@@ -1,8 +1,9 @@
 # fair
-use std.strings { head }
+use std.strings { head, made_of }
 type hex
 fn parse_hex(t: text) → hex?
 fn hex_text(h: hex) → text
+  rule is_of_hex_letters must then made_of(result, "0123456789abcdef")
 fn digits(h: hex) → int = length(hex_text(h))
 record derived {}
   via attr { on = { field } }

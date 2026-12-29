@@ -2,6 +2,7 @@
 use std.cost
 use std.sets
 use std.strings
+use std.tables
 
 section steps_of_a_path
 
@@ -16,10 +17,11 @@ fn step_kind(raw: text) → StepKind = (
   | _ → StepKind.plain
 )
 
-const no_step_holds: set[text] = { "/", "\t", "\n", carriage_return }
+const no_step_holds: set[text] = { "/", "\t", "\n", strings.carriage_return }
 
 pub fn is_plain_step(raw: text) → bool = step_kind(raw) = StepKind.plain
   rule it_holds_no_slash must when result then ¬ strings.contains(raw, "/")
+  rule is_a_cell must when result then tables.is_cell(raw)
   rule is_one_where_its_letters_are must when (
     length(raw) ≥ 3 ∧ strings.made_of(raw, name_chars ++ ".")
   ) then result
@@ -37,6 +39,21 @@ fn slashed(steps: list[PathStep]) → text
   | [@step, ...@rest] → strings.joined(step, "/", slashed(rest))
   rule it_splits_into_the_steps must when steps ≠ [] then strings.split(result, "/") = steps
     via holds_by { rules = { strings.joined.cuts_back, is_plain_step.it_holds_no_slash } }
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by {
+      rules = { strings.joined.holds_no_letter_its_parts_do_not, is_plain_step.is_a_cell }
+    }
+  rule is_empty_for_no_step_alone must then result = "" ⇔ steps = []
+
+fn steps_word(steps: list[PathStep]) → text = slashed(steps)
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by { rules = { slashed.is_a_cell } }
+  rule each_list_has_its_own must then (
+    ∀ other ∈ list[PathStep] · steps_word(other) = result ⇒ other = steps
+  )
+    via holds_by {
+      rules = { slashed.it_splits_into_the_steps, slashed.is_empty_for_no_step_alone }
+    }
 
 fn is_or_inside(steps: list[PathStep], outer: list[PathStep]) → bool = (
   take(steps, length(outer)) = outer
@@ -51,7 +68,7 @@ const refused_paths: list[text] = [
   "a/../b",
   "a\tb",
   "a\nb",
-  "a" ++ carriage_return ++ "b"
+  "a" ++ strings.carriage_return ++ "b"
 ]
 
 pub rule r_no_path_leaves_the_repository must then (
@@ -499,7 +516,7 @@ pub enum ConflictMarker = ours | base | theirs | end
   )
 
 fn without_line_end(line: text) → text = (
-  match strings.ends_with(line, carriage_return)
+  match strings.ends_with(line, strings.carriage_return)
   | true → strings.head(line, length(line) - 1)
   | false → line
 )
@@ -516,7 +533,7 @@ const no_markers: list[text] = [
 
 rule r_a_marker_stands_alone_or_before_a_label must then (
   (
-    ∀ label ∈ ["", " HEAD", carriage_return]
+    ∀ label ∈ ["", " HEAD", strings.carriage_return]
     · (
       ConflictMarker.of("<<<<<<<" ++ label) = ConflictMarker.ours
       ∧ is_conflict_marker_line("<<<<<<<" ++ label)

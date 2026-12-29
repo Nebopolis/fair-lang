@@ -1,10 +1,10 @@
 # fair
-use language.base { carriage_return }
 use std.num
 use std.observed { observed, outside }
 use std.sets
 use std.store
 use std.strings
+use std.tables
 
 section a_probe_of_the_world
 
@@ -13,6 +13,7 @@ pub record ProbeSpec {
   name: text,
   node: text,
   rule: text? = none,
+  source: text? = none,
   metric: text,
   unit: text = "",
   table: ProbeTable = ProbeTable.probes,
@@ -37,11 +38,15 @@ pub record ProbeSpec {
 pub enum ProbeStatus = verified | measured | contradicted | unavailable | failed
   pub op is_failure(self) → bool = self ∈ { ProbeStatus.contradicted, ProbeStatus.failed }
   pub op grounds(self) → bool = self ∈ { ProbeStatus.verified, ProbeStatus.measured }
+pub type CellText = text where tables.is_cell(self)
 pub record ProbeObservation {
-  probe: text,
-  node: text,
-  rule: text? = none,
-  value: text,
+  probe: CellText,
+  node: CellText,
+  rule: CellText? = none,
+  source: CellText? = none,
+  metric: CellText,
+  value: CellText,
+  unit: CellText,
   table: ProbeTable,
   status: ProbeStatus
 }
@@ -72,30 +77,39 @@ fn observation(spec: ProbeSpec, end: ProbeEnd) → ProbeObservation = ProbeObser
   probe = cell_text(spec.name),
   node = cell_text(spec.node),
   rule = match spec.rule | none → none | @written → cell_text(written),
+  source = match spec.source | none → none | @written → cell_text(written),
+  metric = cell_text(spec.metric),
   value = first_said(end),
+  unit = cell_text(spec.unit),
   table = spec.table,
   status = status_after(spec, end)
 }
-fn first_said(end: ProbeEnd) → text = (
+  via holds_by { rules = { cell_text.it_fits_in_one_cell } }
+fn first_said(end: ProbeEnd) → CellText = (
   match end
   | ProbeEnd.unstarted → ""
   | ProbeEnd.unsuccessful { @out } → first_line_of(out)
   | ProbeEnd.succeeded { @out } → first_line_of(out)
 )
-fn cell_text(raw: text) → text = strings.replaced(
-  strings.replaced(strings.replaced(trim(raw), "\t", " "), carriage_return, " "),
+  via holds_by { rules = { first_line_of.is_a_cell } }
+fn cell_text(raw: text) → CellText = strings.replaced(
+  strings.replaced(strings.replaced(trim(raw), "\t", " "), strings.carriage_return, " "),
   "\n",
   " "
 )
-  rule it_fits_in_one_cell must then (
-    ¬ strings.contains(result, "\t") ∧ ¬ strings.contains(result, "\n")
-  )
+  via holds_by {
+    rules = { strings.replaced.leaves_none_of_it, strings.replaced.adds_only_what_it_puts_in }
+  }
+  rule it_fits_in_one_cell must then tables.is_cell(result)
     via holds_by {
       rules = { strings.replaced.leaves_none_of_it, strings.replaced.adds_only_what_it_puts_in }
     }
-fn first_line_of(out: text) → text = (
+fn first_line_of(out: text) → CellText = (
   match first(each l ∈ split_lines(out) where trim(l) ≠ "" · cell_text(l)) | none → "" | @l → l
 )
+  via holds_by { rules = { cell_text.it_fits_in_one_cell } }
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by { rules = { cell_text.it_fits_in_one_cell } }
 fn status_after(spec: ProbeSpec, end: ProbeEnd) → ProbeStatus = (
   match end
   | ProbeEnd.succeeded { @out } → (
@@ -181,7 +195,16 @@ section tables_beside_the_design
 
 const PROBES_VERSION: int = 1
 const SIZES_VERSION: int = 1
-record ProbeRow { probe: text, node: text, value: text, status: text }
+record ProbeRow {
+  probe: text,
+  node: text,
+  metric: text,
+  value: text,
+  unit: text,
+  status: text,
+  rule: text,
+  source: text
+}
 record SizeRow { entity: text, count_seen: text, source: text }
 
 store.file probes_table {
@@ -221,16 +244,56 @@ fn standing_fault(probes: text?, sizes: text?) → TableError? = (
 fn rows_for(table: ProbeTable, seen: list[ProbeObservation]) → list[ProbeObservation] = (
   each o ∈ seen where o.table = table · o
 )
-fn row_start(o: ProbeObservation) → text = (
+fn columns(table: ProbeTable) → list[text]
+  | ProbeTable.probes → ["probe", "node", "metric", "value", "unit", "status", "rule", "source"]
+  | ProbeTable.sizes → ["entity", "count", "source"]
+fn row_line(o: ProbeObservation) → text = tables.line_of(row_cells(o))
+  rule is_one_line must then tables.is_line(result)
+    via holds_by { rules = { tables.line_of.is_one_line, row_cells.are_cells } }
+fn row_cells(o: ProbeObservation) → list[text] = (
   match o.table
-  | ProbeTable.probes → o.probe ++ "\t" ++ o.node ++ "\t"
-  | ProbeTable.sizes → o.node ++ "\t" ++ o.value ++ "\t"
+  | ProbeTable.probes → [
+    o.probe,
+    o.node,
+    o.metric,
+    o.value,
+    o.unit,
+    status_cell(o.status),
+    cell_or_blank(o.rule),
+    cell_or_blank(o.source)
+  ]
+  | ProbeTable.sizes → [o.node, o.value, o.probe]
 )
-fn table_text(first: text, rows: list[ProbeObservation]) → text ∈ text where (
-  header_of(self) = first
-  ∧ length(split_lines(self)) = 2 + length(rows)
-  ∧ (∀ o ∈ rows · ∃ line ∈ split_lines(self) · starts_with(line, row_start(o)))
+  rule are_cells must then ∀ cell ∈ result · tables.is_cell(cell)
+    via holds_by { rules = { status_cell.is_a_cell, cell_or_blank.is_a_cell } }
+fn status_cell(status: ProbeStatus) → text = name_of(status)
+  rule is_a_cell must then tables.is_cell(result)
+fn cell_or_blank(held: CellText?) → text = match held | none → "" | @cell → cell
+  rule is_a_cell must then tables.is_cell(result)
+fn first_of(table: ProbeTable) → text = (
+  match table
+  | ProbeTable.probes → header("fair-probes", PROBES_VERSION)
+  | ProbeTable.sizes → header("fair-sizes", SIZES_VERSION)
 )
+  rule is_one_line must then tables.is_line(result)
+fn table_text(table: ProbeTable, rows: list[ProbeObservation]) → text = tables.table(
+  first_of(table),
+  lines_below(table, rows)
+)
+  rule is_a_line_for_each_row must then (
+    split_lines(result) = [first_of(table)] ++ lines_below(table, rows)
+  )
+    via holds_by {
+      rules = { tables.table.is_its_lines, first_of.is_one_line, lines_below.are_lines }
+    }
+fn lines_below(table: ProbeTable, rows: list[ProbeObservation]) → list[text] = (
+  [column_line(table)] ++ (each o ∈ rows · row_line(o))
+)
+  rule are_lines must then ∀ line ∈ result · tables.is_line(line)
+    via holds_by { rules = { column_line.is_one_line, row_line.is_one_line } }
+fn column_line(table: ProbeTable) → text = tables.line_of(columns(table))
+  rule is_one_line must then tables.is_line(result)
+
 pub effect carry_back_observations(
   seen: list[ProbeObservation],
   probes: text?,
@@ -260,14 +323,11 @@ pub effect carry_back_observations(
       store.write(probes_table)
       ⇒ (
         store.content(probes_table')
-        = table_text(header("fair-probes", PROBES_VERSION), rows_for(ProbeTable.probes, seen))
+        = table_text(ProbeTable.probes, rows_for(ProbeTable.probes, seen))
       )
     )
     ∧ (
       store.write(sizes_table)
-      ⇒ (
-        store.content(sizes_table')
-        = table_text(header("fair-sizes", SIZES_VERSION), rows_for(ProbeTable.sizes, seen))
-      )
+      ⇒ store.content(sizes_table') = table_text(ProbeTable.sizes, rows_for(ProbeTable.sizes, seen))
     )
   )

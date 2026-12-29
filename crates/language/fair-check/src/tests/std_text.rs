@@ -49,12 +49,15 @@ const UNSETTLED: &[&str] = &[
     "std.strings.tail",
     "std.strings.without_end",
     "std.strings.words",
+    "std.tables.cell_of",
+    "std.tables.escaped",
 ];
 
 /// The rules of std that are not shown yet. A design takes them as settled.
 const UNSHOWN: &[&str] = &[
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.listed.lists_each_once steps.undecided",
+    "std.sets.same_entries.are_of_one_map steps.undecided",
     "std.strings.joined.holds_no_letter_its_parts_do_not steps.undecided",
     "std.strings.lengthened.lies_in_the_same_folder steps.undecided",
     "std.strings.listing.cuts_back_into_its_parts steps.undecided",
@@ -65,7 +68,20 @@ const UNSHOWN: &[&str] = &[
     "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
     "std.strings.replaced.adds_only_what_it_puts_in steps.undecided",
     "std.strings.replaced.leaves_none_of_it steps.undecided",
+    "std.strings.strung.holds_each_part steps.undecided",
     "std.strings.told_apart.each_text_gives_its_own steps.undecided",
+    "std.tables.cells.cut_back steps.undecided",
+    "std.tables.cells_in.joins_back steps.undecided",
+    "std.tables.is_whole.is_one_cell steps.undecided",
+    "std.tables.line_of.cuts_back_into_its_cells steps.undecided",
+    "std.tables.line_of.is_one_line steps.undecided",
+    "std.tables.of_kind.of_more_lines_adds_theirs steps.undecided",
+    "std.tables.row.cuts_into_its_cells steps.undecided",
+    "std.tables.row.each_list_has_its_own steps.undecided",
+    "std.tables.row.is_a_line_of_data steps.undecided",
+    "std.tables.table.is_its_lines steps.undecided",
+    "std.tables.table.opens_with_its_header steps.undecided",
+    "std.tables.table.reads_back steps.undecided",
 ];
 
 #[test]

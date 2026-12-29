@@ -330,10 +330,6 @@ pub rule r_a_design_with_no_table_has_no_keys must then (
   ∀ files ∈ DesignFiles · files.ids = none ⇒ sets.keys(Keyed.read(files).parts) = {}
 )
 
-pub rule r_a_table_reads_back_as_written must then (
-  ∀ rows ∈ set[IdsRow] · read_ids(write_ids(rows)).rows = rows
-)
-
 pub rule r_what_the_design_refuses_leaves_no_files must then (
   ∀ d ∈ Keyed
   · (

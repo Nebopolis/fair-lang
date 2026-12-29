@@ -137,6 +137,25 @@ fn named_reads(said: map[Callee, SaidOf]) → map[Callee, Reach] ∈ map[Callee,
     )
   )
 )
+  via met_by { answer = each callee ∈ sets.keys(said) · (callee, most_read(lookup(said, callee))) }
+  via holds_by {
+    rules = { most_read.covers_what_the_rules_name, most_read.covers_each_place_where_it_calls }
+  }
+fn most_read(said: SaidOf?) → Reach = (
+  match said
+  | none → no_place
+  | @one → (
+    match one.calls
+    | [] → one.names
+    | [@call, etc] → Reach.everything { why = ReachesAll.not_a_place { at = call.site.at } }
+  )
+)
+  rule covers_what_the_rules_name must when said ≠ none then (
+    ∀ place ∈ Place · said.names.covers(place) ⇒ result.covers(place)
+  )
+  rule covers_each_place_where_it_calls must when said ≠ none ∧ said.calls ≠ [] then (
+    ∀ place ∈ Place · result.covers(place)
+  )
 rule r_a_call_a_rule_names_reads_what_the_calls_it_leads_to_read must then (
   ∀ said ∈ map[Callee, SaidOf]
   · (

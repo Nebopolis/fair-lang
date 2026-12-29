@@ -2,13 +2,13 @@
 use std.git
 use std.sets
 use std.strings
+use std.tables
 
 section names
 
 const lower_letters: text = "abcdefghijklmnopqrstuvwxyz"
 const upper_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 const decimal_digits: text = "0123456789"
-pub const carriage_return: text = ""
 
 pub record Name { text: (text where is_name(self)) }
   provides Word
@@ -31,7 +31,7 @@ fn leading(chars: list[text]) → list[text]
 
 const name_chars: text = lower_letters ++ upper_letters ++ decimal_digits ++ "_"
 
-fn is_name(raw: text) → bool = (
+pub fn is_name(raw: text) → bool = (
   strings.made_of(raw, name_chars)
   ∧ (
     match strings.head(raw, 1)
@@ -66,9 +66,7 @@ pub record Cell { text: (text where is_valid_cell(self)) }
     match is_valid_cell(raw) | true → Cell { text = raw } | false → none
   )
 
-pub fn is_valid_cell(raw: text) → bool = (
-  raw ≠ "" ∧ trim(raw) = raw ∧ ¬ (∃ c ∈ ["\t", "\n", carriage_return] · strings.contains(raw, c))
-)
+pub fn is_valid_cell(raw: text) → bool = raw ≠ "" ∧ trim(raw) = raw ∧ tables.is_cell(raw)
 
 pub record ModelName { text: (text where self ≠ "") }
   provides Word
@@ -105,7 +103,7 @@ const refused_cells: list[text] = [
   "trail ",
   "a\tb",
   "a\nb",
-  "a" ++ carriage_return ++ "b"
+  "a" ++ strings.carriage_return ++ "b"
 ]
 
 rule r_a_name_starts_with_a_letter must then (

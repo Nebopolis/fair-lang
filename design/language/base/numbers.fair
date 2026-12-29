@@ -3,6 +3,7 @@ use std.cost
 use std.num
 use std.observed { fact, outside }
 use std.strings
+use std.tables
 
 section keys_and_hashes
 
@@ -11,14 +12,20 @@ pub type NonNeg = int where self ≥ 0
 const crockford: text = "0123456789abcdefghjkmnpqrstvwxyz"
 const lower_hex: text = "0123456789abcdef"
 
-fn is_hex(raw: text, digits: int) → bool = length(raw) = digits ∧ strings.made_of(raw, lower_hex)
+pub fn is_hex(raw: text, digits: int) → bool = (
+  length(raw) = digits ∧ strings.made_of(raw, lower_hex)
+)
   rule is_a_plain_word must when result ∧ digits > 0 then is_plain_word(raw)
     via holds_by { rules = { strings.made_of.more_letters_allow_it } }
+  rule is_a_cell must when result then tables.is_cell(raw)
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
 
 pub type NodeKey = text where is_node_key(self)
 pub const node_key_mark: text = "^"
 
 pub fn is_node_key(raw: text) → bool = length(raw) = 8 ∧ strings.made_of(raw, crockford)
+  rule is_a_cell must when result then tables.is_cell(raw)
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
 
 pub fn parse_node_key(raw: text) → Result[NodeKey, Unparsed] = (
   match is_node_key(raw) | true → Result.ok { value = raw } | false → refused_read("node key", raw)

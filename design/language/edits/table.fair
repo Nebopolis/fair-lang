@@ -1,7 +1,21 @@
 # fair
-use language.base { DesignPath, FolderPath, Name, NodeKey, PathChange, ShortHash }
+use language.base {
+  DesignPath,
+  FolderPath,
+  folder_word,
+  is_hex,
+  is_name,
+  is_node_key,
+  is_plain_step,
+  Name,
+  NodeKey,
+  PathChange,
+  ShortHash
+}
 use std.observed { observed }
 use std.sets
+use std.strings
+use std.tables
 use std.language { node_kind }
 
 section ids_table
@@ -73,12 +87,97 @@ fn read_ids(table: DesignText?) → IdsRead ∈ IdsRead where (
     )
   }
 
-fn row_on(line: text) → IdsRow? ∈ IdsRow?
-  via observed
+fn row_on(line: text) → IdsRow? = the row ∈ IdsRow where row_text(row) = line
+  via holds_by { rules = { row_text.each_row_has_its_own } }
+  rule reads_what_was_written must then ∀ row ∈ IdsRow · row_text(row) = line ⇒ result = row
+    via holds_by { rules = { row_text.each_row_has_its_own } }
 
-fn write_ids(rows: set[IdsRow]) → DesignText? ∈ DesignText? where (
-  read_ids(self) = IdsRead { rows, unread = [], version_bad = false }
+fn row_text(row: IdsRow) → text = tables.line_of(row_cells(row))
+  rule each_row_has_its_own must then ∀ other ∈ IdsRow · row_text(other) = result ⇒ other = row
+    via holds_by {
+      rules = {
+        tables.line_of.cuts_back_into_its_cells,
+        row_cells.are_cells,
+        row_cells.each_row_has_its_own
+      }
+    }
+  rule is_one_line must then tables.is_line(result)
+    via holds_by { rules = { tables.line_of.is_one_line, row_cells.are_cells } }
+fn row_cells(row: IdsRow) → list[text] = [
+  key_cell(row.id),
+  kind_cell(row.meta.kind),
+  folder_word(row.meta.folder.names),
+  key_cell(row.meta.parent),
+  name_cell(row.meta.name),
+  hash_cell(row.meta.fingerprint)
+]
+  rule are_cells must then result ≠ [] ∧ (∀ cell ∈ result · tables.is_cell(cell))
+    via holds_by {
+      rules = {
+        key_cell.is_a_cell,
+        kind_cell.is_a_cell,
+        folder_word.is_a_cell,
+        name_cell.is_a_cell,
+        hash_cell.is_a_cell
+      }
+    }
+  rule each_row_has_its_own must then ∀ other ∈ IdsRow · row_cells(other) = result ⇒ other = row
+    via holds_by {
+      rules = {
+        key_cell.each_key_has_its_own,
+        kind_cell.each_kind_has_its_own,
+        folder_word.each_folder_has_its_own,
+        name_cell.each_name_has_its_own,
+        hash_cell.each_hash_has_its_own
+      }
+    }
+fn key_cell(key: NodeKey?) → text = match key | none → "" | @held → held
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by { rules = { is_node_key.is_a_cell } }
+  rule each_key_has_its_own must then ∀ other ∈ NodeKey? · key_cell(other) = result ⇒ other = key
+fn name_cell(name: Name?) → text = match name | none → "" | @held → held.text
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by { rules = { is_name.a_name_is_a_step_of_a_path, is_plain_step.is_a_cell } }
+  rule each_name_has_its_own must then ∀ other ∈ Name? · name_cell(other) = result ⇒ other = name
+fn hash_cell(hash: ShortHash) → text = hash.hex
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by { rules = { is_hex.is_a_cell } }
+  rule each_hash_has_its_own must then (
+    ∀ other ∈ ShortHash · hash_cell(other) = result ⇒ other = hash
+  )
+fn kind_cell(kind: node_kind) → text = name_of(kind)
+  rule is_a_cell must then tables.is_cell(result)
+  rule each_kind_has_its_own must then (
+    ∀ other ∈ node_kind · kind_cell(other) = result ⇒ other = kind
+  )
+
+fn write_ids(rows: set[IdsRow]) → DesignText? = DesignText { text = ids_text(rows) }
+  rule is_headed must then ¬ read_ids(result).version_bad
+    via holds_by { rules = { ids_text.is_its_lines } }
+  rule reads_back must then read_ids(result).rows = rows
+    via holds_by {
+      rules = {
+        ids_text.is_its_lines,
+        row_lines.say_each_row,
+        row_lines.say_no_other_row,
+        row_on.reads_what_was_written
+      }
+    }
+  rule leaves_no_line_unread must then read_ids(result).unread = []
+    via holds_by { rules = { ids_text.is_its_lines, row_lines.say_no_other_row } }
+fn ids_text(rows: set[IdsRow]) → text = (
+  match rows = {} | true → "" | false → tables.table(ids_header, row_lines(rows))
 )
+  rule is_its_lines must then (
+    split_lines(result) = (match rows = {} | true → [] | false → [ids_header] ++ row_lines(rows))
+  )
+    via holds_by { rules = { tables.table.is_its_lines, row_lines.are_lines } }
+fn row_lines(rows: set[IdsRow]) → list[text] = each row ∈ rows by row.id · row_text(row)
+  rule are_lines must then ∀ line ∈ result · tables.is_line(line)
+    via holds_by { rules = { row_text.is_one_line } }
+  rule say_each_row must then ∀ row ∈ rows · row_text(row) ∈ result
+  rule say_no_other_row must then ∀ line ∈ result · row_on(line) ∈ rows
+    via holds_by { rules = { row_on.reads_what_was_written } }
 
 section writes_that_meet
 

@@ -39,6 +39,8 @@ fn values[K, V](m: map[K, V]) → list[V]
   given values
 fn entries[K, V](m: map[K, V]) → set[(K, V)]
   given entries
+fn same_entries[K, V](one: map[K, V], other: map[K, V]) → bool = entries(one) = entries(other)
+  rule are_of_one_map must when result then one = other
 fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
   rule lists_each_of_them must then set_of(result) = held
   rule holds_each_of_them must then ∀ one ∈ held · one ∈ result

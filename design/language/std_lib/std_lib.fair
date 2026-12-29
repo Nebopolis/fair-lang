@@ -1,7 +1,7 @@
 # fair
 via deliver.code { path = "../crates/language/fair-std", adopted = true, lang = rust }
 use language.extra { extra_modules }
-use language.names { StdError }
+use language.names { Name, StdError }
 use std.observed
 use std.sets
 use std.strings
@@ -11,7 +11,7 @@ section std_as_a_design_reads_it
 pub opaque record Std { modules: list[StdModule] } where sets.distinct(each m ∈ modules · m.at)
 record StdModule { at: MountedAt, texts: list[text] }
 enum MountedAt = std_module { name: text } | extra_module { name: text } | bare_deliver
-pub record ImportedProject { name: text, files: list[text] }
+pub record ImportedProject { name: Name, files: list[text] }
 
 pub fn read_std(deliver: DeliverModule, imports: list[ImportedProject]) → Result[
   Std,
@@ -65,6 +65,7 @@ const module_names: list[text] = [
   "slot",
   "store",
   "strings",
+  "tables",
   "view",
   "world"
 ]
