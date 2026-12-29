@@ -1871,7 +1871,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// That `applied`, what `call` gives at `args`, is within each limit its
-    /// own line states.
+    /// own line states. A limit to the values of the type the line gives says no more
+    /// than the type, which is asked or given beside it.
     pub(super) fn limits_hold(
         &mut self,
         call: &PromisedCall,
@@ -1888,7 +1889,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let bound = (body.params().into_iter().zip(args))
             .map(|(local, arg)| (local, LocalBound::Value(arg.clone())))
             .collect();
-        let (at, limits) = (body.root().at(), (limits.domain, limits.holds));
+        let gives = self.resolved(call.gives);
+        let is_type =
+            |of: &Domain<_>| matches!(of, Domain::Type(ty) if self.resolved(*ty) == gives);
+        let domain = limits.domain.filter(|of| !is_type(of));
+        let (at, limits) = (body.root().at(), (domain, limits.holds));
         let value = (applied.clone(), call.gives);
         let each = self.callee(bound, |s| s.bounded(at, value, limits, w));
         each.into_iter().collect()

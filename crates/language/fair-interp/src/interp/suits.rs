@@ -353,7 +353,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// That the answer `via met_by` on `of` states meets what `of` promises at any input,
     /// each call of `of` itself read as what that answer gives there, and so of each other
     /// whose promise turns on that of `of` in turn and that states one. Nothing that rests
-    /// on what these promise is given.
+    /// on what these promise is given. That the answer is of the type is asked where the
+    /// design writes it, as of each value given in a place.
     pub fn answer_meets(&mut self, of: Declared<'m, kind::CallableDecl>, w: &mut W) -> W::Truth {
         let by = ReadBy::from(of.id());
         let model = self.model;
@@ -364,9 +365,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let stated = |one| (ReadBy::from(one), Pin::Stated);
         self.pins = answered.into_iter().map(stated).collect();
-        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+        self.at_any_input(of.id(), w, |s, (call, args, _), w| {
             let gives = s.answer_at(by, args, w)?.ok_or(UNREAD)?;
-            s.meets_all(call, args, &gives, at, w)
+            let typed = w.truth_of(true);
+            s.promises(call, (args, &gives), typed, w)
         })
     }
 
