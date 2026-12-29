@@ -72,19 +72,13 @@ fn at_rest(stated: StatedRule, conditions: set[Place]) → AtStart = AtStart {
   ends = false
 }
 
-fn every_at_start(design: EveryStep, rules: set[StatedRule], conditions: set[Place]) → list[
+fn every_at_start(design: EveryStep, rules: set[StatedRule], conditions: set[Place]) → set[
   AtStart
-] ∈ list[AtStart] where (
-  sets.distinct(self)
-  ∧ (
-    sets.set_of(self)
-    = (
-      (each stated ∈ rules where design.leaves_at_rest(stated) · at_rest(stated, conditions))
-      ∪ sets.union_all(
-        each one ∈ design.machines
-        · each stated ∈ rules where is_at_start(one, stated) · at_start_of(one, stated, conditions)
-      )
-    )
+] = (
+  (each stated ∈ rules where design.leaves_at_rest(stated) · at_rest(stated, conditions))
+  ∪ sets.union_all(
+    each one ∈ design.machines
+    · each stated ∈ rules where is_at_start(one, stated) · at_start_of(one, stated, conditions)
   )
 )
 

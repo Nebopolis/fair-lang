@@ -2241,7 +2241,6 @@
 3gz7kye6	qg8jwzjv:src/file.rs	<Language as std::fmt::Debug>::fmt	carries	worker	fd35d787.77c89385
 3gz7kye6	qg8jwzjv:src/file.rs	Language	carries	worker	fd35d787.7fc8e12c
 3h56qx0c	m18fgyva:src/probes/runner.rs	check_expectations	carries	worker	79428c38.f61ae681
-3h5mps2j	46e774mr:src/repo.rs	RepoDir::within	carries	worker	3fd0381b.776bd0e8
 3hdmr72r	tg5w6s9t:src/surface.rs	Design::project_surface	carries	worker	ec593fd3.3a71c418
 3hdmr72r	tg5w6s9t:src/surface.rs	FileProjector	carries	worker	ec593fd3.c3f35899
 3hdmr72r	tg5w6s9t:src/surface.rs	FileProjector::advance_multiline	carries	worker	ec593fd3.a8fc8dd8
@@ -2567,7 +2566,6 @@
 4a5wpe6h	n7ntmxj9:src/range.rs	RangeTuple::unvalued	carries	worker	22e6ab41.3057c30c	the tuples whose latest member is on the line
 4adv2hfb	tg5w6s9t:src/edit.rs	Edit::compared	carries	worker	7db8a5be.a65b48fc
 4ae4btbk	46e774mr:src/repo/entry.rs	RepoEntry::held_in	carries	worker	602de37b.1af9e894
-4an9e6t1	brwbsx4t:src/steps.rs	starting	carries	worker	822c0ba7.b1187d08
 4ane99nm	brwbsx4t:src/ledger.rs	Row::about	carries	worker	e6ef8088.487a21aa
 4b4se77d	3w7e0emq:src/answer.rs	<NotBuilt as From<Error>>::from	carries	worker	183ad691.6cdb4efc
 4b4se77d	3w7e0emq:src/answer.rs	<NotBuilt as From<OutOfRange>>::from	carries	worker	183ad691.8c70dd1f
@@ -7264,7 +7262,7 @@ dghx5ss0	szc3skfa:src/ways/built_by.rs	Way::as_variant	carries	worker	a1348f1c.9
 dghx5ss0	szc3skfa:src/ways/built_by.rs	Way::listing	carries	worker	a1348f1c.63d61b03
 dghx5ss0	szc3skfa:src/ways/built_by.rs	Way::says_only_by_parts	carries	worker	a1348f1c.9a3be923
 dgmn66jn	vmsscg2n:src/lib.rs	KeyOrder	carries	worker	97a903f9.c47389a8
-dh0fptbt	46e774mr:src/repo.rs	<RepoPath as Borrow<str>>::borrow	carries	worker	6292771f.82595489
+twh3tmra	46e774mr:src/repo.rs	<RepoPath as Borrow<str>>::borrow	carries	worker	6292771f.82595489
 dh2hgdee	tg5w6s9t:src/same.rs	Old::compare	carries	worker	f2787e5f.1a40d9d4
 dh2hgdee	tg5w6s9t:tests/all/same.rs	a_node_only_one_design_holds_is_new_or_gone	tests	worker	f2787e5f.ffae6f97	relied_on: a node one design alone holds is new or gone
 dh7eqzg5	a4v9xr0s:src/format.rs	<Toml as Print>::print	carries	worker	61259577.3c9e5171

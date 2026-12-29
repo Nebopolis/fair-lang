@@ -163,21 +163,15 @@ fn change_kind(prior: Bytes?, wrote: Bytes?) → PathChange? = (
   | (_, none) → PathChange.removed
   | (@was, @now_there) → (match was = now_there | true → none | false → PathChange.changed)
 )
-fn changes_of(
-  w: WorkingTree,
-  t: map[path, Facts],
-  files: FileWrites
-) → FileChanges ∈ FileChanges where (
-  sets.keys(self.changes) ⊆ sets.keys(files.writes)
-  ∧ (
-    ∀ p ∈ sets.keys(files.writes)
+fn changes_of(w: WorkingTree, t: map[path, Facts], files: FileWrites) → FileChanges = FileChanges {
+  changes = (
+    each p ∈ sets.keys(files.writes)
     · (
-      match on_disk(w, p)
-      | none → lookup(self.changes, p) = none
-      | @r → lookup(self.changes, p) = change_kind(bytes_at(t, r.at), bytes_asked(files, p))
+      p,
+      match on_disk(w, p) | none → none | @r → change_kind(bytes_at(t, r.at), bytes_asked(files, p))
     )
   )
-)
+}
 fn stopped_at(refused: Unwritten, p: RepoPath) → bool = (
   ∃ f ∈ Failure
   · (

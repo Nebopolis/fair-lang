@@ -1,5 +1,6 @@
 # fair
 use std.observed
+use std.sets
 use language.base { NonNeg }
 
 section search_passes
@@ -51,12 +52,9 @@ record Returns { known: map[Callable, bool] }
       )
     )
 
-fn sets_at(known: map[Callable, bool], callable: Callable, shown: bool) → map[Callable, bool] ∈ map[
-  Callable,
-  bool
-] where (
-  lookup(self, callable) = shown
-  ∧ (∀ other ∈ Callable · other ≠ callable ⇒ lookup(self, other) = lookup(known, other))
+fn sets_at(known: map[Callable, bool], callable: Callable, shown: bool) → map[Callable, bool] = (
+  each one ∈ sets.keys(known) ∪ { callable }
+  · (one, match one = callable | true → shown | false → lookup(known, one))
 )
 
 fn may_assume_return(read: ReturnRead) → bool = (
