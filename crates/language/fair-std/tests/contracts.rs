@@ -13,14 +13,14 @@ use fair_value::EvalValue;
 
 /// The names each design gives the inputs it is computed at.
 const AMONG: &str = "\
-const texts: list[text] = [\"\", \"a\", \"b\", \"ab\", \"ba\", \"aab\", \"aba\", \"a b\", \" a \", \"a\\nb\", \"a\r\\nb\\n\", \"\\n\", \"a\r\", \"a.b.a\", \"..\", \"é/é\"]
+const texts: list[text] = [\"\", \"a\", \"b\", \"ab\", \"ba\", \"aab\", \"aba\", \"a b\", \" a \", \"a\\nb\", \"a\r\\nb\\n\", \"\\n\", \"a\r\", \"a.b.a\", \"..\", \"é/é\", \"Ab É\"]
 const lists: list[list[int]] = [[], [1], [1, 1], [1, 2], [2, 1], [1, 2, 1], [2, 2, 1], [3, 1, 2], [1, 2, 3, 1]]
 const few: list[set[int]] = [{}, {0}, {1}, {2}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2}]
 ";
 
 /// Each function std states something of with no proof, and the members each
 /// of its parameters takes.
-const INPUTS: [(&str, &[(&str, &str)]); 17] = [
+const INPUTS: [(&str, &[(&str, &str)]); 18] = [
     ("zip", &[("a", "lists"), ("b", "lists")]),
     ("split_once", &[("t", "texts"), ("s", "texts")]),
     (
@@ -31,6 +31,7 @@ const INPUTS: [(&str, &[(&str, &str)]); 17] = [
     ("head", &[("t", "texts"), ("n", "-2 .. 4")]),
     ("tail", &[("t", "texts"), ("n", "-2 .. 4")]),
     ("trim_end", &[("t", "texts")]),
+    ("lower", &[("t", "texts")]),
     ("words", &[("t", "texts")]),
     ("chars", &[("t", "texts")]),
     ("decimal", &[("n", "-20 .. 1200")]),

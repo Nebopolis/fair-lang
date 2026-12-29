@@ -30,6 +30,7 @@ const UNSETTLED: &[&str] = &[
     "std.graph.topo_order",
     "std.lock.held_path",
     "std.num.ceil",
+    "std.num.denominator",
     "std.num.floor",
     "std.num.percent_of",
     "std.num.round",
@@ -39,13 +40,16 @@ const UNSETTLED: &[&str] = &[
     "std.sets.ordered_union",
     "std.strings.chars",
     "std.strings.decimal",
+    "std.strings.lower",
     "std.strings.split",
     "std.strings.tail",
+    "std.strings.without_end",
     "std.strings.words",
 ];
 
 /// The rules of std that are not shown yet. A design takes them as settled.
 const UNSHOWN: &[&str] = &[
+    "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.listed.lists_each_once steps.undecided",
     "std.strings.listing.cuts_back_into_its_parts steps.undecided",
     "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",

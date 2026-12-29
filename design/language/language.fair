@@ -182,6 +182,7 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
 
   pub op trace(self, key: NodeKey) → list[TracedStep]
+    via met_by { answer = [TracedStep { holds = false, subject = key, what = "" }] }
     rule r_a_trace_breaks_only_where_no_rule_reads_the_node must then (
       result ≠ [] ∧ (∀ step ∈ result · step.holds ∨ (result = [step] ∧ step.subject = key))
     )

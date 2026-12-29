@@ -218,6 +218,22 @@ fn reading_of(asked: Asked, nth: int, said: set[Lit]) → Reading ∈ Reading wh
   self,
   asked
 )
+  via met_by { answer = nothing_read(said) }
+fn nothing_read(said: set[Lit]) → Reading = Reading {
+  model = Model { world = World { variables = {}, giving = {} }, rows_read = {} },
+  holds = Result.err { error = out_of(Limit.shared_views) },
+  tables = [{}],
+  table = {},
+  deciding = Deciding.every_variable,
+  waits = {},
+  said,
+  split = {},
+  definitions_missing = {},
+  broken = {},
+  by = Blame.shared_views,
+  counted = {},
+  corrected = {}
+}
 fn read_truly(r: Reading, asked: Asked) → bool = (
   (∀ f ∈ r.split ∪ r.broken · may_be_stated(asked.computes, r.model, f))
   ∧ table_read(r.tables, r.table) ≠ TableRead.read_again

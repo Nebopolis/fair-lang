@@ -179,6 +179,12 @@ record Magnitude { products: set[Product] }
       ∧ (∀ a, b ∈ result.products · a.within(b) ⇒ a = b)
     )
   op looped(self, members: Magnitude) → Magnitude
+    via met_by {
+      answer = Magnitude {
+        products = sets.union_all(each a ∈ self.products · each b ∈ members.products · a.times(b))
+      }
+    }
+    via holds_by { rules = { Product.within.a_product_stands_for_itself } }
     rule a_loop_reads_each_product_once_per_member must then (
       (
         ∀ a ∈ self.products

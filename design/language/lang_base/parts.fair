@@ -108,16 +108,8 @@ enum Failed = out_of_range | divide_by_zero
 const i128_most: int = 170_141_183_460_469_231_731_687_303_715_884_105_727
 const u128_most: int = 340_282_366_920_938_463_463_374_607_431_768_211_455
 
-fn whole(v: ratio) → bool = num.floor(v) = v
-fn divides(k: int, n: int) → bool = whole(n / k)
-fn denom_of(v: ratio) → int ∈ int where (
-  self > 0
-  ∧ whole(v × self)
-  ∧ (whole(v) ⇒ self = 1)
-  ∧ (∀ k ∈ int · 0 < k ∧ k < self ⇒ ¬ whole(v × k))
-)
-fn numer_of(v: ratio) → int ∈ int where self = v × denom_of(v) ∧ (whole(v) ⇒ self = v)
-fn fits(v: ratio) → bool = numer_of(v) ∈ I128 ∧ denom_of(v) ≤ i128_most
+fn divides(k: int, n: int) → bool = num.is_whole(n / k)
+fn fits(v: ratio) → bool = num.numerator(v) ∈ I128 ∧ num.denominator(v) ≤ i128_most
 
 fn exactly(v: ratio) → Result[Rational, OutOfRange] = (
   match fits(v)
@@ -141,7 +133,7 @@ fn sum_of(a: Rational, b: ratio) → Result[Rational, OutOfRange] = (
   | _ → Result.err { error = OutOfRange {} }
 )
 fn shared_denominator(a: ratio, b: ratio) → int = num.floor(
-  denom_of(a) × denom_of(b) / gcd(denom_of(a), denom_of(b))
+  num.denominator(a) × num.denominator(b) / gcd(num.denominator(a), num.denominator(b))
 )
 fn decimal_value(written: Decimal) → ratio = (
   match written.exponent

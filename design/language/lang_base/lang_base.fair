@@ -135,8 +135,8 @@ pub opaque record Rational { value: (ratio where fits(self)) }
   pub op floor(self) → int = num.floor(self.value)
   pub op ceil(self) → int = num.ceil(self.value)
   pub op as_int(self) → int? = match num.floor(self.value) | @n when n = self.value → n | _ → none
-  pub op numer(self) → int = numer_of(self.value)
-  pub op denom(self) → int = denom_of(self.value)
+  pub op numer(self) → int = num.numerator(self.value)
+  pub op denom(self) → int = num.denominator(self.value)
   pub op cmp(self, o: Rational) → int
     | @a, @b when a.value < b.value → -1
     | @a, @b when a.value > b.value → 1

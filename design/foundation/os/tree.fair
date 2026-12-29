@@ -59,6 +59,19 @@ fn tree_opened(w: WorkingTree, p: RepoPath) → Result[text?, Unreadable] ∈ Re
     )
   )
 )
+  via met_by {
+    answer = (
+      match on_disk(w, p)
+      | @r when r ≠ none ∧ plain_file(w, disk, p) → (
+        match text_at(disk, r.at)
+        | none → Result.err { error = Unreadable.undecodable(p, said_by_the_system(r.at)) }
+        | @t → Result.ok { value = t }
+      )
+      | _ → Result.ok { value = none }
+    )
+  }
+fn said_by_the_system(at: path) → CrateWords ∈ CrateWords
+  via observed { by = filesystem }
 fn tree_holds(w: WorkingTree, p: RepoPath) → Result[bool, Unreadable] ∈ Result[
   bool,
   Unreadable

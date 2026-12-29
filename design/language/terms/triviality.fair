@@ -29,6 +29,24 @@ fn holds_in(t: TermRef, env: Env) → bool? ∈ bool? where (
   | _ → true
 )
   via observed.observed
+  via met_by { answer = read_through(t, env) }
+fn read_through(t: TermRef, env: Env) → bool?
+  | TermRef { form = known { written = truth { @holds } }, etc }, _ → holds
+  | TermRef { form = narrowed, parts = [@inner], etc }, @env → read_through(inner, env)
+  | TermRef {
+    form = operation { how = coerce { etc } },
+    parts = [@inner],
+    etc
+  }, @env → read_through(inner, env)
+  | TermRef { form = operation { how = negation { etc } }, parts = [@a], etc }, @env → (
+    match read_through(a, env) | none → none | @told → ¬ told
+  )
+  | TermRef { form = operation { how = logic { @join } }, parts = [@a, @b], etc }, @env → (
+    match (read_through(a, env), read_through(b, env))
+    | (@l, @r) when l ≠ none ∧ r ≠ none → apply(join, l, r)
+    | _ → none
+  )
+  | _, _ → none
 fn same_in(a: TermRef, b: TermRef, env: Env) → bool ∈ bool where shape_of(a) = shape_of(b) ⇒ self
   via observed.observed
 record Shape { form: Form, parts: list[Shape] }

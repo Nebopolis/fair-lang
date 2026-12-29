@@ -16,6 +16,7 @@ pub opaque record Elaborated {
 }
 
 pub opaque record StdModel { model: Modelled }
+  pub op modelled(self) → Modelled = self.model
 
 pub opaque record Modelled {
   elaborated: Elaborated,

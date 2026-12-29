@@ -16,7 +16,7 @@ fn is_cut(t: text, s: text, a: text, b: text) = t = a ++ s ++ b ∧ (s ≠ "" �
   )
 fn ends_with(t: text, s: text)
   given ends_with
-fn lower(t: text) → text
+fn lower(t: text) → text ∈ text where lower(self) = self
   given lower
 fn first_line(t: text) → text = match split_lines(t) | [@l, etc] → l | _ → ""
 fn words(t: text) → list[text] ∈ list[text] where ∀ w ∈ self · words(w) = [w]
@@ -69,6 +69,25 @@ fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
     split_once(result, mark) = (a, b)
   )
     via holds_by { rules = { is_cut.is_of_the_whole, is_cut.is_at_one_place } }
+  rule is_its_parts_in_a_row must then result = a ++ mark ++ b
+  rule holds_only_the_letters_of_its_parts must then (
+    ∀ allowed ∈ text
+    · (
+      made_of(a, allowed) ∧ made_of(mark, allowed) ∧ made_of(b, allowed)
+      ⇒ made_of(result, allowed)
+    )
+  )
+  rule doubles_no_mark_its_parts_do_not must when (
+    length(mark) = 1
+    ∧ ¬ contains(a, mark ++ mark)
+    ∧ ¬ contains(b, mark ++ mark)
+    ∧ ¬ ends_with(a, mark)
+    ∧ ¬ starts_with(b, mark)
+  ) then ¬ contains(result, mark ++ mark)
+fn without_end(t: text, sign: (text where length(self) = 1)) → text ∈ text where (
+  ¬ ends_with(self, sign) ∧ (∃ rest ∈ text · t = self ++ rest ∧ made_of(rest, sign))
+)
+  rule leaves_a_text_that_does_not_end_in_it must when ¬ ends_with(t, sign) then result = t
 fn decimal(n: int) → text ∈ text where (
   parse_decimal(self) = n
   ∧ (

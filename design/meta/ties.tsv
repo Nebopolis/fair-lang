@@ -3838,7 +3838,6 @@
 72mg8x5y	har4b06b:src/verdict/blocking.rs	Blocker::kind	carries	worker	ba51cb01.bad3d558
 72mg8x5y	har4b06b:src/verdict/ruling.rs	<BlockerKind as fmt::Display>::fmt	carries	worker	ba51cb01.1f071ad2
 72mg8x5y	har4b06b:src/verdict/ruling.rs	BlockerKind	carries	worker	ba51cb01.e264b16f
-72mwb0d2	k9fnwmfc:src/lib.rs	std	carries	worker	4119b282.f7538d79
 72q99dy7	46e774mr:src/design/file.rs	DesignFile::merges_as_rows	carries	worker	2df7e845.b6d9d19e
 72sz7862	qg8jwzjv:src/forms.rs	MethodParam	carries	worker	de408ba6.f93568b8
 735fewm8	46e774mr:src/repo.rs	RepoPath::file_name	carries	worker	d76d7f29.2de404f5

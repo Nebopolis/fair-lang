@@ -736,15 +736,15 @@ std's names, each module's in the order it writes them:
 - `std.latch`: records `notice`, `counted`; effects `raise`, `close`, `count`, `reset`.
 - `std.load`: records `rate`, `fan_out`, `retries`, `hedged`, `capacity`.
 - `std.lock`: records `lock`, `owned`; enums `lock_state`, `lock_event`; functions `held_path`; effects `acquire`, `release`; machines `locking`; components `kernel`.
-- `std.num`: functions `product_order`, `product_positive`, `product_opposite`, `product_negatives`, `quotient_order`, `quotient_sign`, `abs_bounds`, `round`, `floor`, `ceil`, `percent_of`, `micros`; computed `median`.
+- `std.num`: functions `product_order`, `product_positive`, `product_opposite`, `product_negatives`, `quotient_order`, `quotient_sign`, `abs_bounds`, `round`, `floor`, `ceil`, `is_whole`, `denominator`, `numerator`, `percent_of`, `micros`; computed `median`.
 - `std.observed`: records `observed`, `outside`, `fact`; enums `reporter`.
 - `std.process`: records `own_group`, `detached`, `holds_pipes`, `exec`; functions `own_exe`, `started`, `start_ticks`, `wrapped`, `shell_words`, `shell_quote`; effects `run`.
 - `std.proto`: records `source`, `refusal`, `number`, `reserved`; enums `status_code`.
 - `std.secret`: records `secret`.
-- `std.sets`: functions `disjoint`, `sym_diff`, `without_place`, `distinct`, `precedes`, `in_order_of`, `listed`, `least_free`, `union_bounds`, `inter_bounds`, `without_bounds`, `empty_least`, `subset_size`, `set_of_size`, `key_member`, `member_key`, `keys_values`, `sum_floor`; computed `set_of`, `dedupe`, `ordered_union`, `keys`, `values`, `entries`, `fresh`, `union_all`.
+- `std.sets`: functions `disjoint`, `sym_diff`, `without_place`, `distinct`, `precedes`, `in_order_of`, `listed`, `one_of`, `least_free`, `union_bounds`, `inter_bounds`, `without_bounds`, `empty_least`, `subset_size`, `set_of_size`, `key_member`, `member_key`, `keys_values`, `sum_floor`; computed `set_of`, `dedupe`, `ordered_union`, `keys`, `values`, `entries`, `fresh`, `union_all`.
 - `std.slot`: records `pool`; functions `room`; effects `claim`, `free`.
 - `std.store`: records `no_holes`, `file`, `dir`, `mount`, `log`, `reads_entry`, `kept`, `added_in`, `bound`, `sequenced`, `cursor`, `written_as`, `frame`; enums `format`, `write_mode`, `read_mode`, `keeping`, `removal`, `entry_kind`; functions `unread`, `content`, `kind`, `modified`, `size`, `resolved`, `nearest_at_or_above`, `entries`, `read`, `written`, `logged`; effects `advance`, `write`, `remove`, `move`, `link`, `append`; computed `path_of`.
-- `std.strings`: functions `is_cut`, `first_line`, `made_of`, `join`, `listing`, `is_a_line`, `repeated`, `replaced`, `joined`, `numbered`, `numbers_in`, `free_name`, `free_names`; computed `head`, `tail`, `trim_end`, `contains`, `ends_with`, `lower`, `words`, `chars`, `split`, `decimal`, `parse_decimal`.
+- `std.strings`: functions `is_cut`, `first_line`, `made_of`, `join`, `listing`, `is_a_line`, `repeated`, `replaced`, `joined`, `without_end`, `numbered`, `numbers_in`, `free_name`, `free_names`; computed `head`, `tail`, `trim_end`, `contains`, `ends_with`, `lower`, `words`, `chars`, `split`, `decimal`, `parse_decimal`.
 - `std.view`: records `view`, `shown`; enums `surface`, `line_layout`; functions `lines`, `layout_of`, `table_lines`, `fields_lines`, `fields_none`.
 - `std.world`: records `level`, `below`, `part_of`, `owns`, `touches`, `journey`; enums `design_level`; functions `components`, `machines`, `refined_by`, `world_facts`.
 <!-- end of std's names -->
