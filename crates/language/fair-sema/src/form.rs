@@ -31,18 +31,6 @@ use stands::RuleStands;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
 pub(crate) struct StepLine(pub(crate) NodeRef);
 
-/// What the node that carries an attribute binds for it.
-#[derive(Clone, Default, PartialEq, Eq, Debug, Diagnosed, Parts, MapParts)]
-pub enum Carrier<V: Version = Kept> {
-    /// A function's or an effect's parameters, in the signature's order.
-    Params(Box<[V::Local]>),
-    /// An op's `input`.
-    Input(FormBound<V>),
-    /// Nothing.
-    #[default]
-    Nothing,
-}
-
 /// A function's body: its parameters and its value. A definition's
 /// parameters are `this` and, where its op takes one, `input`.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Parts, MapParts)]
@@ -283,6 +271,8 @@ pub struct AttrSite {
 pub struct AttrOf<V: Version = Kept> {
     /// The attribute's record.
     pub record: RecordId,
+    /// The local of each parameter of what carries it, in the signature's order.
+    pub params: Box<[V::Local]>,
     /// The fields given, in the record's order.
     pub given: Box<[(FieldId, V::Term)]>,
 }

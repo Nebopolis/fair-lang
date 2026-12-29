@@ -40,17 +40,43 @@ fn cut(raw: text, sep: text, fields: list[Field]) → list[text]?
     | none → true
     | @words → strings.join(words, sep) = raw ∧ length(words) = length(fields)
   )
-fn cut_from_end(raw: text, sep: text, fields: list[Field]) → list[text]? ∈ list[text]? where (
-  (self ≠ none ⇒ is_cut_from_end(raw, sep, fields, self))
-  ∧ ((∃ words ∈ list[text] · is_cut_from_end(raw, sep, fields, words)) ⇒ self ≠ none)
-)
-fn is_cut_from_end(raw: text, sep: text, fields: list[Field], words: list[text]) → bool = (
-  strings.join(words, sep) = raw
-  ∧ length(words) = length(fields)
-  ∧ (
-    ∀ word ∈ drop(words, 1)
-    · ¬ strings.contains(strings.tail(sep ++ word, length(sep) + length(word) - 1), sep)
+fn cut_from_end(raw: text, sep: text, fields: list[Field]) → list[text]?
+  | _, _, [] → none
+  | _, _, [_] → [raw]
+  | _, _, [_, ...@rest] → (
+    match strings.split_last(raw, sep)
+    | none → none
+    | (@more, @word) → (
+      match cut_from_end(more, sep, rest) | none → none | @words → strings.followed(words, word)
+    )
   )
+  rule a_word_is_read_for_each_field must then (
+    match result | none → true | @words → words ≠ [] ∧ length(words) = length(fields)
+  )
+  rule the_words_say_the_whole_text must then (
+    match result | none → true | @words → strings.join(words, sep) = raw
+  )
+    via holds_by {
+      rules = {
+        cut_from_end.a_word_is_read_for_each_field,
+        strings.split_last.parts_the_whole_text,
+        strings.followed.joins_to_one_part_more
+      }
+    }
+  rule each_word_from_the_end_is_the_shortest must then (
+    match result
+    | none → true
+    | @words → (∀ word ∈ drop(words, 1) · holds_no_separator_after_the_first(word, sep))
+  )
+    via holds_by {
+      rules = {
+        cut_from_end.a_word_is_read_for_each_field,
+        strings.split_last.cuts_at_the_last_one
+      }
+    }
+fn holds_no_separator_after_the_first(word: text, sep: text) → bool = ¬ strings.contains(
+  strings.tail(sep ++ word, length(sep) + length(word) - 1),
+  sep
 )
 rule two_fields_read_back_where_the_first_holds_no_separator must then (
   ∀ first, last ∈ text

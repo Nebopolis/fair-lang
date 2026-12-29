@@ -211,8 +211,10 @@ pub opaque record NameWord { word: (text where is_name_word(self)) }
     via holds_by { rules = { id_word.is_letters_and_digits, is_plain_word.is_a_name_word } }
   pub op from_job(job: JobHash) → NameWord = NameWord { word = job.word() }
     via holds_by { rules = { is_hex.is_a_plain_word, is_plain_word.is_a_name_word } }
-  pub op dashed(self, next: NameWord) → NameWord
-    rule a_dash_parts_the_two must then result.word = self.word ++ "-" ++ next.word
+  pub op dashed(self, next: NameWord) → NameWord = NameWord {
+    word = with_dash(self.word, next.word)
+  }
+    via holds_by { rules = { is_name_word.two_with_a_dash_between_are_one } }
   pub op as_branch(self) → BranchName = BranchName { name = self.word }
     via holds_by { rules = { is_name_word.is_one_literal_step, literal_steps.git_takes_its_steps } }
 
@@ -233,6 +235,35 @@ fn is_name_word(raw: text) → bool = (
     ∧ strings.made_of(raw, lower_letters ++ decimal_digits ++ "-")
     ∧ ¬ strings.contains(raw, "-")
   ) then result
+  rule two_with_a_dash_between_are_one must when result then (
+    ∀ next ∈ text · is_name_word(next) ⇒ is_name_word(with_dash(raw, next))
+  )
+    via holds_by {
+      rules = {
+        with_dash.holds_only_the_letters_of_a_name,
+        with_dash.begins_and_ends_as_its_parts,
+        with_dash.holds_no_two_dashes_in_a_row
+      }
+    }
+
+fn with_dash(first: text, next: text) → text = strings.joined(first, "-", next)
+  rule holds_only_the_letters_of_a_name must when (
+    strings.made_of(first, lower_letters ++ decimal_digits ++ "-")
+    ∧ strings.made_of(next, lower_letters ++ decimal_digits ++ "-")
+  ) then strings.made_of(result, lower_letters ++ decimal_digits ++ "-")
+    via holds_by { rules = { strings.joined.holds_only_the_letters_of_its_parts } }
+  rule begins_and_ends_as_its_parts must when first ≠ "" ∧ next ≠ "" then (
+    result ≠ ""
+    ∧ (starts_with(result, "-") ⇔ starts_with(first, "-"))
+    ∧ (strings.ends_with(result, "-") ⇔ strings.ends_with(next, "-"))
+  )
+  rule holds_no_two_dashes_in_a_row must when (
+    ¬ strings.contains(first, "--")
+    ∧ ¬ strings.contains(next, "--")
+    ∧ ¬ strings.ends_with(first, "-")
+    ∧ ¬ starts_with(next, "-")
+  ) then ¬ strings.contains(result, "--")
+    via holds_by { rules = { strings.joined.doubles_no_mark_its_parts_do_not } }
 
 fn is_plain_word(raw: text) → bool = (
   raw ≠ "" ∧ strings.made_of(raw, lower_letters ++ decimal_digits)

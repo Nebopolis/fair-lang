@@ -68,32 +68,78 @@ fn row_pick(base: RowMeta?, ours: RowMeta?, theirs: RowMeta?) → RowPick = (
 section ids_table_merge
 
 pub opaque record IdsTable { rows: map[NodeKey, RowMeta] }
-  pub op merged(self, base: IdsTable, theirs: IdsTable) → IdsMerged
-    rule merged_takes_each_row_by_its_key must then (
-      ∀ key ∈ NodeKey
-      · (
-        match (pick_at(base, self, theirs, key), result)
-        | (RowPick.gone, IdsMerged.settled { @table, @restated }) → (
-          lookup(table.rows, key) = none ∧ key ∉ restated
-        )
-        | (RowPick.row { @meta }, IdsMerged.settled { @table, @restated }) → (
-          lookup(table.rows, key) = meta ∧ key ∉ restated
-        )
-        | (RowPick.restated { @meta }, IdsMerged.settled { @table, @restated }) → (
-          lookup(table.rows, key) = meta ∧ key ∈ restated
-        )
-        | (RowPick.apart, IdsMerged.met { @meeting }) → IdsMet.row { key } ∈ meeting.met
-        | (RowPick.apart, _) → false
-        | (_, IdsMerged.met { @meeting }) → IdsMet.row { key } ∉ meeting.met
-      )
+  pub op merged(self, base: IdsTable, theirs: IdsTable) → IdsMerged = merged_by(
+    picks_of(base, self, theirs),
+    self,
+    theirs
+  )
+    rule merged_takes_each_row_by_its_key must then takes_each_by_its_pick(
+      picks_of(base, self, theirs),
+      result
     )
-    rule merged_settles_no_node_of_two_keys must then (
-      match result
-      | IdsMerged.settled { @table, etc } → (
-        ∀ one, other ∈ NodeKey · ¬ keyed_apart(self, theirs, table, one, other)
-      )
-      | _ → true
+      via holds_by { rules = { merged_by.takes_each_row_by_its_pick } }
+    rule merged_settles_no_node_of_two_keys must then settles_each_node(self, theirs, result)
+      via holds_by { rules = { merged_by.settles_no_node_of_two_keys } }
+
+fn picks_of(base: IdsTable, ours: IdsTable, theirs: IdsTable) → map[NodeKey, RowPick] = (
+  each key ∈ sets.keys(ours.rows) ∪ sets.keys(theirs.rows)
+  · (key, row_pick(lookup(base.rows, key), lookup(ours.rows, key), lookup(theirs.rows, key)))
+)
+  rule leaves_out_only_what_both_took_out must then (
+    ∀ key ∈ NodeKey
+    · (
+      pick_of(result, key)
+      = row_pick(lookup(base.rows, key), lookup(ours.rows, key), lookup(theirs.rows, key))
     )
+  )
+fn pick_of(picks: map[NodeKey, RowPick], key: NodeKey) → RowPick = (
+  match lookup(picks, key) | none → RowPick.gone | @pick → pick
+)
+fn takes_each_by_its_pick(picks: map[NodeKey, RowPick], merged: IdsMerged) → bool = (
+  ∀ key ∈ NodeKey
+  · (
+    match (pick_of(picks, key), merged)
+    | (RowPick.gone, IdsMerged.settled { @table, @restated }) → (
+      lookup(table.rows, key) = none ∧ key ∉ restated
+    )
+    | (RowPick.row { @meta }, IdsMerged.settled { @table, @restated }) → (
+      lookup(table.rows, key) = meta ∧ key ∉ restated
+    )
+    | (RowPick.restated { @meta }, IdsMerged.settled { @table, @restated }) → (
+      lookup(table.rows, key) = meta ∧ key ∈ restated
+    )
+    | (RowPick.apart, IdsMerged.met { @meeting }) → IdsMet.row { key } ∈ meeting.met
+    | (RowPick.apart, _) → false
+    | (_, IdsMerged.met { @meeting }) → IdsMet.row { key } ∉ meeting.met
+  )
+)
+fn settles_each_node(ours: IdsTable, theirs: IdsTable, merged: IdsMerged) → bool = (
+  match merged
+  | IdsMerged.settled { @table, etc } → (
+    ∀ one, other ∈ NodeKey · ¬ keyed_apart(ours, theirs, table, one, other)
+  )
+  | _ → true
+)
+
+fn merged_by(picks: map[NodeKey, RowPick], ours: IdsTable, theirs: IdsTable) → IdsMerged = (
+  match apart_in(picks, ours, theirs) = {}
+  | true → IdsMerged.settled {
+    table = IdsTable { rows = rows_taken(picks) },
+    restated = keys_restated(picks)
+  }
+  | false → IdsMerged.met { meeting = IdsMeeting { met = apart_in(picks, ours, theirs) } }
+)
+  rule takes_each_row_by_its_pick must then takes_each_by_its_pick(picks, result)
+    via holds_by {
+      rules = {
+        rows_taken.holds_what_each_key_takes,
+        keys_restated.holds_each_restated,
+        rows_apart.holds_each_row_apart,
+        nodes_apart.holds_nodes_alone
+      }
+    }
+  rule settles_no_node_of_two_keys must then settles_each_node(ours, theirs, result)
+    via holds_by { rules = { nodes_apart.is_empty_only_where_no_node_has_two } }
 
 pub enum IdsMet = row { key: NodeKey } | node { keys: set[NodeKey] }
 
@@ -106,10 +152,45 @@ pub opaque record IdsMeeting { met: set[IdsMet] } where met ≠ {}
 
 pub opaque record IdsUnread { line: int }
 
-fn pick_at(base: IdsTable, ours: IdsTable, theirs: IdsTable, key: NodeKey) → RowPick = row_pick(
-  lookup(base.rows, key),
-  lookup(ours.rows, key),
-  lookup(theirs.rows, key)
+fn taken(pick: RowPick) → RowMeta? = (
+  match pick | RowPick.row { @meta } → meta | RowPick.restated { @meta } → meta | _ → none
+)
+fn rows_taken(picks: map[NodeKey, RowPick]) → map[NodeKey, RowMeta] = (
+  each key ∈ sets.keys(picks) · (key, taken(pick_of(picks, key)))
+)
+  rule holds_what_each_key_takes must then (
+    ∀ key ∈ NodeKey · lookup(result, key) = taken(pick_of(picks, key))
+  )
+fn keys_restated(picks: map[NodeKey, RowPick]) → set[NodeKey] = (
+  each key ∈ sets.keys(picks) where pick_of(picks, key) is restated · key
+)
+  rule holds_each_restated must then (
+    ∀ key ∈ NodeKey · key ∈ result ⇔ pick_of(picks, key) is restated
+  )
+fn rows_apart(picks: map[NodeKey, RowPick]) → set[IdsMet] = (
+  each key ∈ sets.keys(picks) where pick_of(picks, key) = RowPick.apart · IdsMet.row { key }
+)
+  rule holds_each_row_apart must then (
+    ∀ key ∈ NodeKey · IdsMet.row { key } ∈ result ⇔ pick_of(picks, key) = RowPick.apart
+  )
+fn apart_in(picks: map[NodeKey, RowPick], ours: IdsTable, theirs: IdsTable) → set[IdsMet] = (
+  rows_apart(picks) ∪ nodes_apart(ours, theirs, rows_taken(picks))
+)
+fn nodes_apart(ours: IdsTable, theirs: IdsTable, merged: map[NodeKey, RowMeta]) → set[IdsMet] = (
+  each one ∈ sets.keys(merged)
+  where (
+    ∃ other ∈ sets.keys(merged) · keyed_apart(ours, theirs, IdsTable { rows = merged }, one, other)
+  )
+  · IdsMet.node { keys = keys_of_the_node_of(merged, one) }
+)
+  rule holds_nodes_alone must then ∀ met ∈ result · met is node
+  rule is_empty_only_where_no_node_has_two must when result = {} then (
+    ∀ one, other ∈ NodeKey · ¬ keyed_apart(ours, theirs, IdsTable { rows = merged }, one, other)
+  )
+fn keys_of_the_node_of(merged: map[NodeKey, RowMeta], one: NodeKey) → set[NodeKey] = (
+  each key ∈ sets.keys(merged)
+  where key = one ∨ both_seated(IdsTable { rows = merged }, one, key)
+  · key
 )
 
 fn one_seat(a: RowMeta, b: RowMeta) → bool = (

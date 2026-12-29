@@ -4,8 +4,8 @@ use fair_lang_base::Diagnosed;
 use fair_terms::Kept;
 
 use super::{
-    AttrParts, AttrSite, BodyKey, Carrier, CondParts, EffectParts, FnParts, KeptRule, StepLine,
-    StepParts, ValueParts,
+    AttrParts, AttrSite, BodyKey, CondParts, EffectParts, FnParts, KeptRule, StepLine, StepParts,
+    ValueParts,
 };
 
 /// The form a body is of. Its expressions are its parts, in the order written.
@@ -17,7 +17,7 @@ pub(crate) enum Form {
     Rule(KeptRule),
     Effect(EffectParts<Kept>),
     Transition(StepParts<Kept>),
-    Attribute(AttrSite, Carrier<Kept>, AttrParts<Kept>),
+    Attribute(AttrSite, AttrParts<Kept>),
 }
 
 impl Form {
@@ -107,7 +107,7 @@ impl Form {
 
     pub(crate) const fn attribute(&self) -> Option<(AttrSite, &AttrParts<Kept>)> {
         match self {
-            Form::Attribute(site, _, parts) => Some((*site, parts)),
+            Form::Attribute(site, parts) => Some((*site, parts)),
             Form::Function(_)
             | Form::Refinement(_)
             | Form::Value(_)

@@ -122,7 +122,9 @@ fn unread_keys(unread: set[UnreadValue]) → set[NodeKey] = sets.union_all(
 fn keeps_out_of_git(one: Deliverable) → bool = (
   match one.scope | Scope.covering { @scope } → scope.ephemeral | _ → false
 )
-fn the_first(among: set[Deliverable]) → Deliverable? = min one ∈ among by line_of(one.at)
+fn the_first(among: set[Deliverable]) → Deliverable? = (
+  min one ∈ among by written_at(one.at).file by written_at(one.at).line
+)
 fn listed(folders: set[FolderPath]) → list[FolderPath] ∈ list[FolderPath] where (
   sets.set_of(self) = folders ∧ sets.distinct(self)
 )

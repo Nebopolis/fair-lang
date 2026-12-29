@@ -220,7 +220,7 @@ impl<'a, K> Driver<'a, K> {
                 self,
                 job,
                 |elab| (elab.attribute_at(job, site, attr), None),
-                |s, t, p, sc, _g| s.attribute(t, site, p.0, p.1, sc),
+                |s, t, p, sc, _g| s.attribute(t, site, p, sc),
             ),
         }
     }

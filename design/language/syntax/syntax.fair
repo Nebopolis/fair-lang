@@ -174,9 +174,20 @@ fn write_whole(pragma: Result[Pragma, Reported], tree: FileTree) → Result[text
     | Result.ok { etc } → unread_in(tree_of(tree.file, lines_text(tree), 0)) = {}
     | _ → true
   )
-fn first_stop(tree: FileTree) → Reported ∈ Reported where (
-  ¬ too_deep(tree) ∧ unread_in(tree) ≠ {} ⇒ self ∈ unread_in(tree)
+fn first_stop(tree: FileTree) → Reported = (
+  match too_deep(tree)
+  | true → reported(ParseCode.syntax, Span.point(tree.file, 0))
+  | false → one_of_them(unread_in(tree))
 )
+fn one_of_them(faults: set[Reported]) → Reported ∈ Reported where faults ≠ {} ⇒ self ∈ faults
+  via met_by {
+    answer = (
+      match sets.one_of(faults)
+      | none → reported(ParseCode.syntax, Span.point(FileId.of_design(0), 0))
+      | @one → one
+    )
+  }
+  via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
 fn refused(faults: list[Reported]) → Result[text, Error] = Result.err {
   error = Error { why = Refusal.unread { faults } }
 }

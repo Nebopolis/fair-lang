@@ -19,8 +19,8 @@ use fair_sema::calls::{PreCalls, ReachedBy};
 use fair_sema::form::occasion::Occasion;
 use fair_sema::form::stands::RuleStands;
 use fair_sema::form::{
-    AttrOf, AttrParts, AttrSite, Carrier, CaseParts, Does, EffectParts, Goes, RuleParts, Served,
-    StepOn, StepParts, Taken, Under,
+    AttrOf, AttrParts, AttrSite, CaseParts, Does, EffectParts, Goes, RuleParts, Served, StepOn,
+    StepParts, Taken, Under,
 };
 use fair_syntax::{
     AnswerFrame, Attr, DoCall, EffectHead, Expr, FieldPats, FlowDecl, GoalFold, InStore,
@@ -1549,12 +1549,12 @@ impl<'a> Elab<'_, 'a> {
         job: &Job<Defined<'a>>,
         site: AttrSite,
         attr: InStore<'a, Attr>,
-    ) -> (Carrier<Building>, AttrParts<Building>) {
+    ) -> AttrParts<Building> {
         match self.record_at(site.at) {
             Ok(of) => self.attribute(job, of, attr.items(), site.on),
             Err(why) => {
                 let failed = self.broken(why, site.at, Vec::new());
-                (Carrier::Nothing, AttrParts::Failed([failed].into()))
+                AttrParts::Failed([failed].into())
             }
         }
     }
@@ -1565,12 +1565,13 @@ impl<'a> Elab<'_, 'a> {
         of: RecordId,
         items: InlineParts<'a, Item>,
         on: Holder,
-    ) -> (Carrier<Building>, AttrParts<Building>) {
+    ) -> AttrParts<Building> {
+        let definition = AnswerId::of(job.owner).map(|of| Callee::from(Callable::Answer(of)));
         let Carried {
-            carrier,
+            params,
             names,
             gives,
-        } = match self.callee_of(job.owner) {
+        } = match definition.or_else(|| self.callee_of(job.owner)) {
             Some(callee) => AttrCarries {
                 elab: self,
                 at: job.at,
@@ -1586,14 +1587,14 @@ impl<'a> Elab<'_, 'a> {
         let given = self.scoped(names, Vec::new(), |elab| {
             elab.given(job.at, (of, &args), items, on)
         });
-        let parts = match given {
+        match given {
             Ok(given) => AttrParts::Of(AttrOf {
                 record: of,
+                params,
                 given: given.into(),
             }),
             Err(failed) => AttrParts::Failed([failed].into()),
-        };
-        (carrier, parts)
+        }
     }
 }
 
@@ -1643,7 +1644,7 @@ impl<'p> GoalFold<'p> for Going<'_, '_, 'p> {
 /// it gives.
 #[derive(Default)]
 struct Carried {
-    carrier: Carrier<Building>,
+    params: Box<[BuiltLocal]>,
     names: FormLocals,
     gives: Option<OpenTy>,
 }
@@ -1660,7 +1661,7 @@ impl AttrCarries<'_, '_, '_> {
     {
         let (params, gives) = self.elab.signed(owner);
         Carried {
-            carrier: Carrier::Params(params.into()),
+            params: params.into(),
             names: Vec::new(),
             gives,
         }
@@ -1680,9 +1681,8 @@ impl AttrCarries<'_, '_, '_> {
                         .into_iter()
                         .flatten()
                         .collect();
-                    let locals: Box<[_]> = names.iter().map(|(_, local)| *local).collect();
                     Carried {
-                        carrier: Carrier::Params(locals),
+                        params: names.iter().map(|(_, local)| *local).collect(),
                         names,
                         gives: None,
                     }
@@ -1698,7 +1698,7 @@ impl AttrCarries<'_, '_, '_> {
             Some(answer) => {
                 let answering = self.elab.answering(answer);
                 Carried {
-                    carrier: Carrier::Params(answering.params.into()),
+                    params: answering.params.into(),
                     names: answering.names,
                     gives: answering.answer,
                 }

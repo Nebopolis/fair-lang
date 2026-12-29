@@ -71,8 +71,7 @@ section where_a_declaration_states_its_value
 pub record Says { types: list[Name], params: list[SaysParam], result: Span?, said_by: SaysBy }
 pub record SaysParam { name: Name, at: Span, ty: Span? }
 pub enum SaysBy = value { at: Span } | member { set: Span, refine: Span? } | cases | nothing | other
-  subset of_a_value = value
-  subset of_a_member = member
+enum SaidAs = value | member | cases | nothing | other
 
 fn bound_of(form: Form) → (BoundTo?, bool)? = (
   match form
@@ -89,28 +88,55 @@ fn fork_bound[H](head: Forks[H, BoundTo?, Case]) → (BoundTo?, bool)? = (
   | Forks.under { etc } → (none, true)
   | Forks.failed { etc } → none
 )
-fn agrees(said_by: SaysBy, bound: BoundTo?, has_cases: bool) → bool = (
-  match (bound, has_cases)
-  | (_, true) → said_by = SaysBy.cases
-  | (none, false) → said_by = SaysBy.nothing
-  | (BoundTo.value { value = ValueExpr.expr { etc } }, false) → said_by ∈ SaysBy.of_a_value
-  | (BoundTo.member { etc }, false) → said_by ∈ SaysBy.of_a_member
-  | _ → said_by = SaysBy.other
-)
-fn says_what_is_bound(said: Says?, form: Form?) → bool = (
-  match (said, form)
-  | (none, Form.rule { @decl }) → decl.head is err
-  | (none, @some ∈ Form) → bound_of(some) = none
-  | (none, none) → true
-  | (@one ∈ Says, Form.rule { @decl }) → decl.head is ok ∧ one.said_by ∈ SaysBy.of_a_value
-  | (@one ∈ Says, @some ∈ Form) → (
+fn said_as(form: Form?) → SaidAs? = (
+  match form
+  | none → none
+  | Form.rule { @decl } → (match decl.head is ok | true → SaidAs.value | false → none)
+  | @some → (
     match bound_of(some)
-    | (@bound, @has_cases) → agrees(one.said_by, bound, has_cases)
-    | none → false
+    | none → none
+    | (_, true) → SaidAs.cases
+    | (none, false) → SaidAs.nothing
+    | (BoundTo.value { value = ValueExpr.expr { etc } }, false) → SaidAs.value
+    | (BoundTo.member { etc }, false) → SaidAs.member
+    | _ → SaidAs.other
   )
-  | _ → false
 )
-pub fn says(file: File, at: Slot) → Says? ∈ Says? where says_what_is_bound(
+fn is_said_as(said: Says?, as: SaidAs?) → bool = (
+  match said
+  | none → as = none
+  | @one → (
+    match one.said_by
+    | SaysBy.value { etc } → as = SaidAs.value
+    | SaysBy.member { etc } → as = SaidAs.member
+    | SaysBy.cases → as = SaidAs.cases
+    | SaysBy.nothing → as = SaidAs.nothing
+    | SaysBy.other → as = SaidAs.other
+  )
+)
+pub fn says(file: File, at: Slot) → Says? ∈ Says? where is_said_as(
   self,
-  lookup(file.tree.store.forms, at)
+  said_as(lookup(file.tree.store.forms, at))
 )
+  via met_by {
+    answer = said(said_as(lookup(file.tree.store.forms, at)), Span.point(file.tree.file, 0))
+  }
+  via holds_by { rules = { said.is_said_so } }
+fn said(as: SaidAs?, at: Span) → Says? = (
+  match as
+  | none → none
+  | @some → Says {
+    types = [],
+    params = [],
+    result = none,
+    said_by = (
+      match some
+      | SaidAs.value → SaysBy.value { at }
+      | SaidAs.member → SaysBy.member { set = at, refine = none }
+      | SaidAs.cases → SaysBy.cases
+      | SaidAs.nothing → SaysBy.nothing
+      | SaidAs.other → SaysBy.other
+    )
+  }
+)
+  rule is_said_so must then is_said_as(result, as)

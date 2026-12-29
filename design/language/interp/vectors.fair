@@ -23,6 +23,29 @@ pub fn select_covering_vectors(evaluated: set[SynthesizedVector]) → set[Synthe
       ∨ (length(result) = max_vectors_per_fn ∧ (∀ a, b ∈ result · a.expected = b.expected ⇒ a = b))
     )
   )
+  via met_by { answer = sets.some_of(one_for_each_output(evaluated), max_vectors_per_fn) }
+  via holds_by {
+    rules = {
+      sets.some_of.takes_none_but_these,
+      sets.some_of.takes_no_more,
+      sets.some_of.takes_all_where_they_fit,
+      sets.some_of.is_full_where_they_do_not_fit,
+      one_for_each_output.holds_one_of_each,
+      one_for_each_output.holds_no_two_of_one,
+      one_for_each_output.takes_none_but_these
+    }
+  }
+
+fn one_for_each_output(evaluated: set[SynthesizedVector]) → set[SynthesizedVector] = (
+  each v ∈ evaluated where sets.one_of(giving(evaluated, v.expected)) = v · v
+)
+  rule takes_none_but_these must then result ⊆ evaluated
+  rule holds_one_of_each must then ∀ v ∈ evaluated · ∃ one ∈ result · one.expected = v.expected
+    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
+  rule holds_no_two_of_one must then ∀ a, b ∈ result · a.expected = b.expected ⇒ a = b
+fn giving(evaluated: set[SynthesizedVector], output: text) → set[SynthesizedVector] = (
+  each v ∈ evaluated where v.expected = output · v
+)
 
 pub enum ValueForm = int | ratio | millis | bool | text | texts | text_set | other | unvalued
 

@@ -9,9 +9,21 @@ use std.clock
 use std.observed
 use std.process
 use std.sets
+use std.strings
 use foundation.form { Bytes, Fault, FileOf, Format, NonNeg, Print, read_bytes }
 use language.base { CheckEnd, DirName, Failure, Fails, FileChanges, FileWrites, Files }
-use language.base { Cited, FilesWrite, OwnWords, Piece, RepoDir, Unwritten, Word, crate_words }
+use language.base {
+  Cited,
+  FilesWrite,
+  OwnWords,
+  Piece,
+  RepoDir,
+  RepoPath,
+  Unreadable,
+  Unwritten,
+  Word
+}
+use language.base { crate_words }
 
 section what_is_on_the_disk
 
@@ -419,6 +431,7 @@ pub opaque record WorkingTree {
         match answer | Result.ok { @value } → (∀ path ∈ value · input.holds(path) ≠ none) | _ → true
       )
       rule r_a_listing_is_the_trees must then is_listing_of(this, input, answer)
+      via met_by { answer = unlisted(input) }
     op is_dir = dir_there(this.paths(input))
     op changes = changed
   provides FilesWrite[WorkingTree]
@@ -452,6 +465,10 @@ pub opaque record WorkingTree {
         ∨ (∃ p ∈ sets.keys(files.writes) · match on_disk(self, p) | none → false | @r → r.at = q)
       )
     )
+
+fn unlisted(dir: RepoDir) → Result[list[RepoPath], Unreadable] = Result.err {
+  error = Unreadable.listing(dir, Failure.io, said_by_the_system(strings.path_of(dir.word())))
+}
 
 section why_the_system_refused
 
