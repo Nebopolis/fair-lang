@@ -1,5 +1,7 @@
 # fair
 use language.base { NonNeg }
+use std.graph
+use std.sets
 
 section runs_reach
 
@@ -11,14 +13,16 @@ record Followed { initial: set[State], arcs: set[Arc] }
 fn surely(taken: Taken) → bool = taken ∈ { Taken.always, Taken.can }
 fn possibly(taken: Taken) → bool = taken ≠ Taken.never
 
-fn closed_under(states: set[State], arcs: set[Arc]) → bool = (
-  ∀ arc ∈ arcs · arc.from ∈ states ∧ arc.to ≠ none ⇒ arc.to ∈ states
+fn ways_of(arc: Arc) → set[graph.edge[State]] = (
+  match arc.to | none → {} | @to → { graph.edge { from = arc.from, to } }
 )
-fn reach_by(arcs: set[Arc], starts: set[State]) → set[State] ∈ set[State] where (
-  starts ⊆ self
-  ∧ closed_under(self, arcs)
-  ∧ (∀ other ∈ set[State] · starts ⊆ other ∧ closed_under(other, arcs) ⇒ self ⊆ other)
+fn reach_by(arcs: set[Arc], starts: set[State]) → set[State] = graph.reach(
+  sets.union_all(each arc ∈ arcs · ways_of(arc)),
+  starts
 )
+  rule more_arcs_reach_more must then (
+    ∀ more ∈ set[Arc] · arcs ⊆ more ⇒ result ⊆ reach_by(more, starts)
+  )
 fn sure_arcs(m: Followed) → set[Arc] = each arc ∈ m.arcs where surely(arc.taken) · arc
 fn possible_arcs(m: Followed) → set[Arc] = each arc ∈ m.arcs where possibly(arc.taken) · arc
 fn leaves(arc: Arc, state: State) → bool = arc.from = state ∧ arc.to ≠ state
@@ -70,15 +74,16 @@ fn left_verdict(m: Followed, state: State) → Decision = (
     )
   )
 
-fn leads_to(arc: Arc, states: set[State]) → bool = arc.to = none ∨ arc.to ∈ states
-fn leads_back(states: set[State], arcs: set[Arc]) → bool = (
-  ∀ arc ∈ arcs · leads_to(arc, states) ⇒ arc.from ∈ states
+fn ways_back(arc: Arc) → set[graph.edge[State]] = (
+  match arc.to | none → {} | @to → { graph.edge { from = to, to = arc.from } }
 )
-fn back_from(arcs: set[Arc], ends: set[State]) → set[State] ∈ set[State] where (
-  ends ⊆ self
-  ∧ leads_back(self, arcs)
-  ∧ (∀ other ∈ set[State] · ends ⊆ other ∧ leads_back(other, arcs) ⇒ self ⊆ other)
+fn back_from(arcs: set[Arc], ends: set[State]) → set[State] = graph.reach(
+  sets.union_all(each arc ∈ arcs · ways_back(arc)),
+  ends ∪ (each arc ∈ arcs where arc.to = none · arc.from)
 )
+  rule more_arcs_lead_back_to_more must then (
+    ∀ more ∈ set[Arc] · arcs ⊆ more ⇒ result ⊆ back_from(more, ends)
+  )
 fn can_end(m: Followed, taken: set[Arc], ends: set[State]) → bool = (
   reach_by(taken, m.initial) ⊆ back_from(taken, ends)
 )
@@ -101,6 +106,9 @@ fn ends_verdict(m: Followed, ends: set[State], free: set[Arc]) → Decision
       )
     )
   )
+    via holds_by {
+      rules = { reach_by.more_arcs_reach_more, back_from.more_arcs_lead_back_to_more }
+    }
 
 fn arcs_past(arcs: set[Arc], passed: set[State]) → set[Arc] = (
   each arc ∈ arcs where arc.to ≠ none ∧ arc.to ∉ passed · arc
@@ -109,6 +117,11 @@ fn reach_unpassed(m: Followed, arcs: set[Arc], passed: set[State]) → set[State
   arcs_past(arcs, passed),
   m.initial ∖ passed
 )
+  rule more_arcs_reach_more must then (
+    ∀ more ∈ set[Arc] · arcs ⊆ more ⇒ result ⊆ reach_unpassed(m, more, passed)
+  )
+    via holds_by { rules = { reach_by.more_arcs_reach_more } }
+  rule each_start_that_did_not_pass_is_in_it must then m.initial ∖ passed ⊆ result
 
 fn once_verdict(m: Followed, occasion: set[State], passed: set[State]) → Decision = (
   match (
@@ -125,6 +138,7 @@ fn once_verdict(m: Followed, occasion: set[State], passed: set[State]) → Decis
   rule a_start_on_the_occasion_has_passed_it must then (
     result = Decision.holds ⇒ (∀ state ∈ m.initial · state ∈ occasion ⇒ state ∈ passed)
   )
+    via holds_by { rules = { reach_unpassed.each_start_that_did_not_pass_is_in_it } }
   rule a_passing_stands_whatever_an_open_guard_turns_out must then (
     ∀ taken ∈ set[Arc]
     · (
@@ -135,6 +149,7 @@ fn once_verdict(m: Followed, occasion: set[State], passed: set[State]) → Decis
       )
     )
   )
+    via holds_by { rules = { reach_unpassed.more_arcs_reach_more } }
 
 section runs_waits
 

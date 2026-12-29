@@ -69,17 +69,13 @@ const module_names: list[text] = [
   "world"
 ]
 rule no_two_modules_of_std_share_a_name must then sets.distinct(module_names)
-fn own_modules → list[StdModule] ∈ list[StdModule] where (
-  length(self) = length(module_names)
-  ∧ (
-    ∀ pair ∈ zip(self, module_names)
-    · pair.0.at = std_module { name = pair.1 } ∧ length(pair.0.texts) = 1
-  )
-  ∧ (
-    ∀ m ∈ self
-    · m.at = std_module { name = "core" } ⇒ (∃ t ∈ m.texts · strings.contains(t, "enum wire_case"))
-  )
+fn own_modules → list[StdModule] = (
+  each name ∈ module_names · StdModule { at = std_module { name }, texts = [shipped_text(name)] }
 )
+fn shipped_text(name: text) → text ∈ text where (
+  name = "core" ⇒ strings.contains(self, "enum wire_case")
+)
+  via met_by { answer = "enum wire_case" }
 pub fn module_texts(std_read: Std) → list[text] = flatten(
   each m ∈ std_read.modules where ¬ (m.at is extra_module) · m.texts
 )

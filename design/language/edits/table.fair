@@ -103,6 +103,7 @@ fn meaning_of(held: DesignText) → Meaning ∈ Meaning
 fn spelled(held: DesignText) → DesignText? ∈ DesignText? where (
   self ≠ none ⇒ spelled(self) = self ∧ meaning_of(self) = meaning_of(held)
 )
+  via met_by { answer = held }
 
 fn file_written(held: DesignText) → DesignText? = (
   match spelled(held) = held | true → none | false → spelled(held)

@@ -85,6 +85,14 @@ fn readers_of(design: Design, key: NodeKey) → set[NodeKey] = (
   where entry.0 ≠ key ∧ key ∈ entry.1.names
   · entry.0
 )
+fn edges_to_readers(design: Design) → set[graph.edge[NodeKey]] = sets.union_all(
+  each entry ∈ sets.entries(held(design.files).nodes)
+  · each named ∈ entry.1.names where named ≠ entry.0 · graph.edge { from = named, to = entry.0 }
+)
+  rule it_leads_from_each_node_to_its_readers must then (
+    ∀ key ∈ NodeKey
+    · ∀ reader ∈ readers_of(design, key) · graph.edge { from = key, to = reader } ∈ result
+  )
 fn parts_edges(design: Design) → set[graph.edge[NodeKey]] = sets.union_all(
   each entry ∈ sets.entries(held(design.files).nodes)
   · match entry.1.parent | none → {} | @above → { graph.edge { from = above, to = entry.0 } }

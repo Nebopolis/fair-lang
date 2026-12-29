@@ -1,7 +1,7 @@
 # fair
 use std.observed { observed }
 use std.sets
-use foundation.form { Bytes, Fault, NonNeg, json_reads_as }
+use foundation.form { Byte, Bytes, Fault, NonNeg, json_reads_as }
 
 section a_file_written_whole
 
@@ -112,8 +112,22 @@ section a_log_of_one_json_line_each
 
 pub type LogRecord = Bytes where line_feed ∉ self
 record LogText { lines: list[LogRecord], cut: LogRecord = [] }
-fn log_bytes(log: LogText) → Bytes = flatten(each l ∈ log.lines · l ++ [line_feed]) ++ log.cut
-fn log_text(b: Bytes) → LogText ∈ LogText where log_bytes(self) = b
+fn log_bytes(log: LogText) → Bytes = lines_bytes(log.lines) ++ log.cut
+fn lines_bytes(lines: list[LogRecord]) → Bytes = (
+  match lines | [] → [] | [@line, ...@rest] → line ++ [line_feed] ++ lines_bytes(rest)
+)
+fn log_text(b: Bytes) → LogText = (
+  match b | [] → LogText { lines = [] } | [@x, ...@rest] → before_log(x, log_text(rest))
+)
+  rule it_writes_back_the_same must then log_bytes(result) = b
+    via holds_by { rules = { before_log.one_byte_goes_first } }
+fn before_log(x: Byte, log: LogText) → LogText = (
+  match (x = line_feed, log.lines)
+  | (true, _) → LogText { ...log, lines = [[]] ++ log.lines }
+  | (false, []) → LogText { ...log, cut = [x] ++ log.cut }
+  | (false, [@line, ...@after]) → LogText { ...log, lines = [[x] ++ line] ++ after }
+)
+  rule one_byte_goes_first must then log_bytes(result) = [x] ++ log_bytes(log)
 
 enum LogLine = whole | torn | wrong
 fn fault_as_asked(b: Bytes) → Fault? ∈ Fault? where json_reads_as(b) ≠ none ⇒ self ≠ none
@@ -152,9 +166,16 @@ fn records_in(at: path, found: Result[Bytes, IoKind]) → Result[list[Bytes], Os
     match records(log_text(b))
     | Result.ok { @value } → Result.ok { value }
     | Result.err { error = @n } → Result.err {
-      error = OsError { failed = Failed.wrong_line { path = at, line = n + 1 } }
+      error = OsError {
+        failed = Failed.wrong_line { path = at, line = n + 1, why = wrong_words(log_text(b), n) }
+      }
     }
   )
+)
+fn wrong_words(log: LogText, at: NonNeg) → text = (
+  match nth(log.lines, at)
+  | none → ""
+  | @b → (match fault_as_asked(b) | none → "" | @fault → fault.summary())
 )
 
 rule r_a_line_cut_short_costs_no_whole_line must then (

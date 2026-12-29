@@ -44,6 +44,18 @@ fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t
   | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
+fn repeated(t: text, n: int) → text = match n ≤ 0 | true → "" | false → t ++ repeated(t, n - 1)
+fn replaced(t: text, sign: (text where self ≠ ""), into: text) → text = join(split(t, sign), into)
+  rule leaves_a_text_without_it must when ¬ contains(t, sign) then result = t
+  rule leaves_none_of_it must when length(sign) = 1 ∧ ¬ contains(into, sign) then (
+    ¬ contains(result, sign)
+  )
+  rule adds_only_what_it_puts_in must then (
+    ∀ mark ∈ text
+    · (
+      length(mark) = 1 ∧ ¬ contains(t, mark) ∧ ¬ contains(into, mark) ⇒ ¬ contains(result, mark)
+    )
+  )
 fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
   rule cuts_back must when length(mark) = 1 ∧ ¬ contains(a, mark) then (
     split_once(result, mark) = (a, b)
@@ -62,6 +74,13 @@ fn parse_decimal(t: text) → ratio?
   given parse_decimal
 fn numbered(base: text, mark: text, n: int) → text = base ++ mark ++ decimal(n)
   rule each_number_gives_its_own must then ∀ m ∈ int · numbered(base, mark, m) = result ⇒ m = n
+  rule holds_the_letters_of_its_parts must when n ≥ 0 then (
+    ∀ allowed ∈ text
+    · (
+      made_of(base, allowed) ∧ made_of(mark, allowed) ∧ made_of("0123456789", allowed)
+      ⇒ result ≠ "" ∧ made_of(result, allowed)
+    )
+  )
 fn numbers_in(base: text, mark: text, taken: set[text]) → set[int] = sets.union_all(
   each one ∈ taken
   · (match (the n ∈ int where numbered(base, mark, n) = one) | none → {} | @n → { n })

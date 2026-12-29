@@ -82,6 +82,7 @@ pub opaque record Model { world: World, rows_read: set[Row] }
       ¬ t.term.states_a_law ⇒ result = holds_in(t, self.world)
     )
     rule a_law_evaluates_true_whatever_the_model must then t.term.is_a_law ⇒ result
+    via met_by { answer = t.term.states_a_law ∨ holds_in(t, self.world) }
   op keeps_what_is_computed(self, c: Computes) → bool = (
     ∀ row ∈ self.rows_read
     · lookup(self.world.giving, row.call) = row.gives ∧ row.corrected(c.compute(row.call)) = none

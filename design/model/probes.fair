@@ -1,4 +1,6 @@
 # fair
+use language.base { carriage_return }
+use std.num
 use std.observed { observed, outside }
 use std.sets
 use std.store
@@ -80,12 +82,17 @@ fn first_said(end: ProbeEnd) → text = (
   | ProbeEnd.unsuccessful { @out } → first_line_of(out)
   | ProbeEnd.succeeded { @out } → first_line_of(out)
 )
-fn cell_text(raw: text) → text ∈ text where (
-  ¬ strings.contains(self, "\t")
-  ∧ ¬ strings.contains(self, "\n")
-  ∧ strings.words(self) = strings.words(raw)
-  ∧ length(self) = length(trim(raw))
+fn cell_text(raw: text) → text = strings.replaced(
+  strings.replaced(strings.replaced(trim(raw), "\t", " "), carriage_return, " "),
+  "\n",
+  " "
 )
+  rule it_fits_in_one_cell must then (
+    ¬ strings.contains(result, "\t") ∧ ¬ strings.contains(result, "\n")
+  )
+    via holds_by {
+      rules = { strings.replaced.leaves_none_of_it, strings.replaced.adds_only_what_it_puts_in }
+    }
 fn first_line_of(out: text) → text = (
   match first(each l ∈ split_lines(out) where trim(l) ≠ "" · cell_text(l)) | none → "" | @l → l
 )
@@ -105,11 +112,15 @@ fn meets(spec: ProbeSpec, out: text) → bool = (
   ∧ (match spec.expect_not_contains | none → true | @t → ¬ strings.contains(out, t))
   ∧ within(spec, whole_number(first_line_of(out)))
 )
-fn whole_number(t: text) → int? ∈ int? where (
-  match self
-  | none → (∀ n ∈ -9_000_000_000_000_000_000 .. 9_000_000_000_000_000_000 · t ≠ strings.decimal(n))
-  | @n → strings.parse_decimal(t) = n
+const i64_most: int = 9_223_372_036_854_775_807
+fn whole_number(t: text) → int? = (
+  match strings.parse_decimal(t)
+  | @n when n ≠ none ∧ num.floor(n) = n ∧ -i64_most - 1 ≤ n ∧ n ≤ i64_most → num.floor(n)
+  | _ → none
 )
+  rule each_number_reads_back must then (
+    ∀ n ∈ int · t = strings.decimal(n) ∧ abs(n) ≤ i64_most ⇒ result = n
+  )
 fn trimmed(t: text?) → text? = match t | none → none | @some_text → trim(some_text)
 fn within(spec: ProbeSpec, n: int?) → bool = (
   match n

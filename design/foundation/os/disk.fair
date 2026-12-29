@@ -24,16 +24,17 @@ fn kind_of(n: Facts?) → NodeKind? = match n | none → none | @node → node.k
 fn hop(p: path, to: path) → path = match absolute(to) | true → to | false → join_path(parent(p), to)
 fn unreadable(p: path) → bool ∈ bool
   via observed { by = filesystem }
-fn followed(t: map[path, Facts], p: path) → Facts? ∈ Facts? where (
+const most_links: NonNeg = 40
+fn followed(t: map[path, Facts], p: path) → Facts? = followed_past(t, p, most_links)
+fn followed_past(t: map[path, Facts], p: path, links_left: NonNeg) → Facts? = (
   match lookup(t, p)
-  | none → self = none
+  | none → none
   | @n → (
     match n.target
-    | none → self = (match unreadable(p) | true → none | false → n)
-    | @to → self = none ∨ self = followed(t, hop(p, to))
+    | none → (match unreadable(p) | true → none | false → n)
+    | @to → (match links_left | 0 → none | @left → followed_past(t, hop(p, to), left - 1))
   )
 )
-  via observed { by = filesystem }
 
 fn file_at(t: map[path, Facts], p: path) → Result[Bytes, IoKind] ∈ Result[Bytes, IoKind] where (
   match self
@@ -97,8 +98,10 @@ fn reaches(t: map[path, Facts], p: path, how: Change, q: path) → bool = (
   | Change.set_mode { etc } → q = p ∨ kind_of(lookup(t, p)) = NodeKind.link
   | _ → q = p
 )
-fn moved(from: path, to: path, q: path) → path ∈ path where (
-  ∀ rest ∈ text · path_text(q) = path_text(from) ++ rest ⇒ path_text(self) = path_text(to) ++ rest
+fn moved(from: path, to: path, q: path) → path = (
+  match (the rest ∈ text where path_text(q) = path_text(from) ++ rest)
+  | none → q
+  | @rest → path_of(path_text(to) ++ rest)
 )
 fn landed(t: map[path, Facts], t2: map[path, Facts], p: path, how: Change) → bool = (
   match how
@@ -441,17 +444,18 @@ pub opaque record WakingLines { part: Bytes = [] }
       | Came.ended → (NextLine.ended, WakingLines {})
     )
   )
-fn trimmed(b: Bytes) → Bytes ∈ Bytes where (
-  (self = [] ⇔ (∀ x ∈ b · x ∈ blanks))
-  ∧ (self ≠ [] ⇒ nth(self, 0) ∉ blanks ∧ nth(self, length(self) - 1) ∉ blanks)
-  ∧ (
-    ∃ n ∈ 0 .. length(b)
-    · (
-      self = take(drop(b, n), length(self))
-      ∧ (∀ x ∈ take(b, n) ++ drop(b, n + length(self)) · x ∈ blanks)
-    )
+fn trimmed(b: Bytes) → Bytes = (
+  match (
+    min at ∈ 0 .. length(b) - 1 where nth(b, at) ∉ blanks by at,
+    max at ∈ 0 .. length(b) - 1 where nth(b, at) ∉ blanks by at
   )
+  | (@start, @last) when start ≠ none ∧ last ≠ none → drop(take(b, last + 1), start)
+  | _ → []
 )
+  rule it_is_empty_only_where_all_is_blank must then result = [] ⇔ (∀ x ∈ b · x ∈ blanks)
+  rule it_starts_and_ends_on_no_blank must when result ≠ [] then (
+    nth(result, 0) ∉ blanks ∧ nth(result, length(result) - 1) ∉ blanks
+  )
 rule r_one_carriage_return_goes_with_its_line must then (
   without_return([97, carriage_return]) = [97]
   ∧ without_return([97, carriage_return, carriage_return]) = [97, carriage_return]

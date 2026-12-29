@@ -229,7 +229,7 @@ pub fn this_crate → OwnCrate ∈ OwnCrate where self.crate_name.written = self
 
 pub fn said(text: CitedText[Cited]) → CrateWords = WordsOf { author = this_crate, text }
 
-fn crate_words[R](pieces: list[Piece[R]]) → WordsOf[R, OwnCrate] = WordsOf {
+pub fn crate_words[R](pieces: list[Piece[R]]) → WordsOf[R, OwnCrate] = WordsOf {
   author = this_crate,
   text = whole_text(pieces)
 }
@@ -300,7 +300,7 @@ fn mark_of(kind: CiteKind, word: text) → text = (
   open_mark
   ++ kind.spelled
   ++ " "
-  ++ replaced(word, close_mark, close_mark ++ close_mark)
+  ++ strings.replaced(word, close_mark, close_mark ++ close_mark)
   ++ close_mark
 )
 
@@ -314,8 +314,8 @@ pub record MarkedWords[A] { words: WordsOf[Cited, A] }
   )
 
 fn marked(piece: Piece[Cited]) → text
-  | Piece.text { @text } → replaced(
-    replaced(text, open_mark, open_mark ++ open_mark),
+  | Piece.text { @text } → strings.replaced(
+    strings.replaced(text, open_mark, open_mark ++ open_mark),
     close_mark,
     open_mark ++ close_mark
   )

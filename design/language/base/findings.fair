@@ -176,9 +176,24 @@ pub record RowKey { text: text } where one_line(text) = text
     op word = this.text
   pub op `of`(key: Word) → RowKey = row_named(key.word())
 
-fn row_named(raw: text) → RowKey ∈ RowKey where self.text = one_line(raw)
+fn row_named(raw: text) → RowKey = RowKey { text = one_line(raw) }
+  via holds_by { rules = { one_line.it_holds_no_break, one_line.a_text_on_one_line_stays } }
 
-fn one_line(raw: text) → text = replaced(replaced(raw, "\n", " "), carriage_return, " ")
+fn one_line(raw: text) → text = strings.replaced(
+  strings.replaced(raw, "\n", " "),
+  carriage_return,
+  " "
+)
+  rule it_holds_no_break must then (
+    ¬ strings.contains(result, "\n") ∧ ¬ strings.contains(result, carriage_return)
+  )
+    via holds_by {
+      rules = { strings.replaced.leaves_none_of_it, strings.replaced.adds_only_what_it_puts_in }
+    }
+  rule a_text_on_one_line_stays must when (
+    ¬ strings.contains(raw, "\n") ∧ ¬ strings.contains(raw, carriage_return)
+  ) then result = raw
+    via holds_by { rules = { strings.replaced.leaves_a_text_without_it } }
 
 rule r_a_row_key_is_one_line must then one_line("a\nb" ++ carriage_return ++ "c") = "a b c"
 

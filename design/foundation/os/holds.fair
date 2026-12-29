@@ -15,7 +15,8 @@ fn taken(was: map[path, Pid], now_held: map[path, Pid], p: path, by_pid: Pid) �
 
 section a_path_held_while_its_process_lives
 
-const held_wait: duration = 10s
+const held_wait_secs: int = 10
+const held_wait: duration = held_wait_secs × 1s
 const folder_lock: path = "sweep.lock"
 fn folder_lock_of(p: path) → path = join_path(parent(p), folder_lock)
 const name_most: int = 255

@@ -24,7 +24,6 @@
 
 01yftmnd	s8an18b8:src/model/handles.rs	StepRef::leaves_held	4089e679
 
-01za9fmq	har4b06b:src/lower/steps.rs	reached	15b14175
 
 027h96a9	nx80506c:src/anti_theatre.rs	CanonFieldSource	43a8ddf6
 
@@ -17273,7 +17272,6 @@ htma0qep	nx80506c:src/handles.rs	TermRef::written	128c5ccb
 
 htma0qep	nx80506c:src/handles.rs	TermRef::written_op	5145c786
 
-htrv9je4	s8an18b8:src/model/place.rs	Reach::gather	f0fffd19
 
 hv0ahx8y	s8an18b8:src/model/surface.rs	Surface::walk	9916b02e
 
@@ -17731,7 +17729,6 @@ jah0b89c	s8an18b8:src/model/impact.rs	unnamed_reads	1382944a
 
 jate7j1y	kz9hhsqm:src/lib.rs	choice	795ce8d9
 
-jb7440sp	s8an18b8:src/model/mod.rs	Modelled::over	63d4813b
 
 jb8m447q	tg5w6s9t:src/obligations.rs	Obligation	b103dc35
 
@@ -29707,7 +29704,6 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 01yftmnd	3badbab8
 
-01za9fmq	9f18150e
 
 02c9qy3a	364ad84c
 
@@ -32791,7 +32787,6 @@ ht26z5ga	1e256bb1
 
 hthzt3tq	76b4b9f6
 
-htrv9je4	91cd718c
 
 hv544afp	2c1b589b
 

@@ -8,7 +8,7 @@ pub opaque record Term {
   is_a_law: bool,
   states_a_law: bool,
   reads_an_open_variable: bool
-}
+} where is_a_law ⇒ states_a_law
 pub opaque record FnSym { at: int, takes: list[Sort], gives: Sort }
 pub enum Sort =
   | bool_sort

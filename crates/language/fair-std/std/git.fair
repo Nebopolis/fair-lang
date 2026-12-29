@@ -55,6 +55,30 @@ fn dashed(name: text, next: text) → text = name ++ "-" ++ next
     via fact { of = git, source = "git-check-ref-format(1)" }
 fn one_ref_per_branch(a: branch, b: branch) = branch_ref(a) = branch_ref(b) ⇒ a = b
   via law
+fn takes_ref(name: text) → bool
+  rule a_name_it_refuses must when (
+    (∃ end ∈ [".lock", ".", "/"] · strings.ends_with(name, end))
+    ∨ (∃ sign ∈ no_branch_holds · strings.contains(name, sign))
+  ) then ¬ result
+    via fact { of = git, source = "git-check-ref-format(1)" }
+  rule a_plain_name_is_taken must when starts_with(name, "refs/") ∧ plain_steps(name) then result
+    via fact { of = git, source = "git-check-ref-format(1)" }
+fn takes_ref_step(step: text) → bool
+  rule it_holds_no_slash must when result then step ≠ "" ∧ ¬ strings.contains(step, "/")
+    via fact { of = git, source = "git-check-ref-format(1)" }
+  rule a_plain_step_is_taken must when (
+    step ≠ "" ∧ strings.made_of(step, plain_branch_letters)
+  ) then result
+    via fact { of = git, source = "git-check-ref-format(1)" }
+fn ref_in(dir: text, step: text) → text = dir ++ "/" ++ step
+  rule it_is_taken_where_both_are must when (
+    takes_ref(dir) ∧ takes_ref_step(step)
+  ) then takes_ref(result)
+    via fact { of = git, source = "git-check-ref-format(1)" }
+  rule each_branch_is_taken_in_a_folder must when (
+    takes_ref(dir) ∧ takes_branch(step)
+  ) then takes_ref(result)
+    via fact { of = git, source = "git-check-ref-format(1)" }
 record commit { id: object_id, parents: list[object_id], tree: object_id, message: text }
 record ref { name: ref_name, at: object_id? }
 fn head_commit(root: path) → object_id?

@@ -1,5 +1,6 @@
 # fair
 via deliver.code { path = "../crates/language/fair-lang", adopted = true, lang = rust }
+use std.graph
 use std.sets
 use language.base { DeclaredCode, NodeKey, Severity }
 use language.check { EachBelow, RowOutcome }
@@ -157,6 +158,8 @@ pub opaque record Design { std: Std, files: DesignFiles }
     rule r_a_change_reaches_itself_and_all_that_reads_it must then (
       changed_nodes(self, base) ⊆ result ∧ (∀ n ∈ result · readers_of(self, n) ⊆ result)
     )
+    via met_by { answer = graph.reach(edges_to_readers(self), changed_nodes(self, base)) }
+    via holds_by { rules = { edges_to_readers.it_leads_from_each_node_to_its_readers } }
   pub op open(self) → list[OpenItem] = (
     each one ∈ found(self, default_limits).open by one.nodes desc · one
   )

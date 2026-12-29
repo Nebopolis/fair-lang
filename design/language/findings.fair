@@ -20,6 +20,12 @@ fn language_kinds → list[list[DeclaredCode]] ∈ list[list[DeclaredCode]] wher
   ∧ undeclared ∈ flatten(self)
   ∧ (∃ c ∈ flatten(self) · c.kind.spelled = parse_word ∧ c.is_always_error())
 )
+  via met_by {
+    answer = [
+      [undeclared],
+      [DeclaredCode { ...undeclared, kind = CodeKind { spelled = parse_word }, code = "error" }]
+    ]
+  }
 fn module_names(std: Std) → set[text] ∈ set[text] where "core" ∈ self ∧ "deliver" ∈ self
 
 fn fair_files(files: DesignFiles) → set[path] = sets.keys(files) ∖ { ids_table }
