@@ -35,6 +35,8 @@ fair-lang-derive = { path = "../fair-lang-derive" }
 [dev-dependencies]
 # The language's own test kinds and shared std/design fixture harness.
 fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+# Runs the goals about std's own text side by side, as the check of a design does.
+fair-os = { path = "../../foundation/fair-os" }
 
 [lints]
 workspace = true

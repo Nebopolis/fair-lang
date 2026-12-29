@@ -292,7 +292,9 @@ pub(crate) fn over<'m>(
     findings: Findings<'m>,
 ) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
     let proving = Proving::within(ProverLimits::defaults(), one_by_one);
-    Drafted::of(within, roles, design, findings, proving, GoalFilter::All).proved()
+    let drafted = Drafted::of(within, roles, design, findings, proving, GoalFilter::All);
+    fair_os::on_each_core(drafted.entries.len(), &|nth| drafted.decide(nth));
+    drafted.proved()
 }
 
 /// What the checks of one design found by themselves, with the goals they ask

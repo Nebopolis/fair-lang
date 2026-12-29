@@ -44,6 +44,14 @@ fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t
   | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
+fn listing(parts: list[text], mark: (text where length(self) = 1)) → text = join(parts, mark)
+  rule cuts_back_into_its_parts must when (
+    parts ≠ [] ∧ (∀ part ∈ parts · ¬ contains(part, mark))
+  ) then split(result, mark) = parts
+  rule reads_as_its_parts_line_by_line must when mark = "\n" ∧ (∀ part ∈ parts · is_a_line(part)) then (
+    split_lines(result) = parts
+  )
+fn is_a_line(t: text) → bool = t ≠ "" ∧ ¬ contains(t, "\n") ∧ trim_end(t) = t
 fn repeated(t: text, n: int) → text = match n ≤ 0 | true → "" | false → t ++ repeated(t, n - 1)
 fn replaced(t: text, sign: (text where self ≠ ""), into: text) → text = join(split(t, sign), into)
   rule leaves_a_text_without_it must when ¬ contains(t, sign) then result = t
@@ -74,6 +82,11 @@ fn parse_decimal(t: text) → ratio?
   given parse_decimal
 fn numbered(base: text, mark: text, n: int) → text = base ++ mark ++ decimal(n)
   rule each_number_gives_its_own must then ∀ m ∈ int · numbered(base, mark, m) = result ⇒ m = n
+  rule each_base_and_number_gives_its_own must when (
+    length(mark) = 1 ∧ ¬ contains("-0123456789", mark)
+  ) then (
+    ∀ other ∈ text · ∀ m ∈ int · numbered(other, mark, m) = result ⇒ other = base ∧ m = n
+  )
   rule holds_the_letters_of_its_parts must when n ≥ 0 then (
     ∀ allowed ∈ text
     · (

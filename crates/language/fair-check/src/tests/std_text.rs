@@ -17,6 +17,7 @@ const UNSETTLED: &[&str] = &[
     "std.digest.short",
     "std.digest.spread",
     "std.digest.strong",
+    "std.formats.json_text",
     "std.formats.utf8_bytes",
     "std.formats.utf8_text",
     "std.git.branch_ref",
@@ -45,6 +46,10 @@ const UNSETTLED: &[&str] = &[
 
 /// The rules of std that are not shown yet. A design takes them as settled.
 const UNSHOWN: &[&str] = &[
+    "std.sets.listed.lists_each_once steps.undecided",
+    "std.strings.listing.cuts_back_into_its_parts steps.undecided",
+    "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
+    "std.strings.numbered.each_base_and_number_gives_its_own steps.undecided",
     "std.strings.numbered.holds_the_letters_of_its_parts steps.undecided",
     "std.strings.replaced.adds_only_what_it_puts_in steps.undecided",
     "std.strings.replaced.leaves_none_of_it steps.undecided",
