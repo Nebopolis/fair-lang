@@ -232,9 +232,19 @@ pub(crate) struct ItemSlot<M>(SlotKind<M>);
 enum SlotKind<M> {
     /// A member of its own, with where it is written.
     Own(M, Span),
-    /// A spread or an include: what its path names, the node written
-    /// after `...`, and where that is.
-    Takes(Result<Sym, Reported>, NodeRef, Span),
+    /// A spread or an include: its type, the node written after `...`,
+    /// and where that is.
+    Takes(Result<TakenType, Reported>, NodeRef, Span),
+}
+
+/// The type a spread or an include takes from.
+#[derive(Clone, Debug)]
+pub(crate) struct TakenType {
+    /// What its path names.
+    pub(crate) head: Sym,
+    /// Each declaration that stands in it: the head and those its type
+    /// arguments name, with what each alias and each default there names.
+    pub(crate) within: Vec<Sym>,
 }
 
 impl<M> ItemSlot<M> {
@@ -243,14 +253,14 @@ impl<M> ItemSlot<M> {
         ItemSlot(SlotKind::Own(member, at))
     }
 
-    /// A spread or an include of what `named` names, written at `node`,
+    /// A spread or an include of the type `taken`, written at `node`,
     /// which is at `at`.
     pub(crate) const fn takes(
-        named: Result<Sym, Reported>,
+        taken: Result<TakenType, Reported>,
         node: NodeRef,
         at: Span,
     ) -> ItemSlot<M> {
-        ItemSlot(SlotKind::Takes(named, node, at))
+        ItemSlot(SlotKind::Takes(taken, node, at))
     }
 }
 
@@ -646,36 +656,54 @@ impl Cycles for Aliases<'_> {
     }
 }
 
-/// The records or the interfaces of one layer as written, by what each
-/// takes from.
-struct TakesFrom<'a, H: LaidOut> {
-    written: &'a BTreeMap<H, Written<H::Member>>,
+/// The records and the interfaces of one layer as written, by what stands
+/// in the types each takes from.
+struct TakesFrom<'a> {
+    records: &'a BTreeMap<RecordId, Written<FieldId>>,
+    interfaces: &'a BTreeMap<InterfaceId, Written<OpId>>,
     layouts: &'a Layouts,
     symbols: &'a Symbols,
 }
 
-impl<H: LaidOut> Graph for TakesFrom<'_, H> {
-    type Node = H;
+impl<'a> TakesFrom<'a> {
+    /// Each spread or include of `holder`, a record or an interface: its
+    /// node, where it is, and what stands in its type.
+    fn takes(&self, holder: Sym) -> impl Iterator<Item = (NodeRef, Span, &'a [Sym])> {
+        (self.takes_in(self.records, holder)).chain(self.takes_in(self.interfaces, holder))
+    }
 
-    fn next(&self, node: H) -> impl Iterator<Item = (H, Span)> {
-        let slots = self.written.get(&node).into_iter().flatten();
-        let slots = slots.flat_map(|(slots, _)| slots);
+    fn takes_in<H: LaidOut>(
+        &self,
+        written: &'a BTreeMap<H, Written<H::Member>>,
+        holder: Sym,
+    ) -> impl Iterator<Item = (NodeRef, Span, &'a [Sym])> {
+        let written = H::of(holder).and_then(|holder| written.get(&holder));
+        let slots = written.into_iter().flatten().flat_map(|(slots, _)| slots);
         slots.filter_map(|slot| match &slot.0 {
-            SlotKind::Takes(Ok(named), _, at) => {
-                let from = self.layouts.named(*named).ok()?;
-                Some((H::of(from)?, *at))
+            SlotKind::Takes(Ok(taken), node, at) => {
+                H::of(self.layouts.named(taken.head).ok()?)?;
+                Some((*node, *at, taken.within.as_slice()))
             }
             SlotKind::Takes(Err(_), ..) | SlotKind::Own(..) => None,
         })
     }
 }
 
-impl<H: LaidOut> Cycles for TakesFrom<'_, H> {
+impl Graph for TakesFrom<'_> {
+    type Node = Sym;
+
+    fn next(&self, node: Sym) -> impl Iterator<Item = (Sym, Span)> {
+        let takes = self.takes(node);
+        takes.flat_map(|(_, at, within)| within.iter().map(move |next| (*next, at)))
+    }
+}
+
+impl Cycles for TakesFrom<'_> {
     const CODE: ErrorCode = error_code!(NamesCode::Cycle);
 
-    fn says(&self, cycle: &[H]) -> CitedText<Cited> {
+    fn says(&self, cycle: &[Sym]) -> CitedText<Cited> {
         CitedText::new()
-            .text("each takes from the next: ")
+            .text("each takes from the next, or from a type that names it: ")
             .then(&said(cycle, self.symbols))
     }
 }
@@ -718,33 +746,27 @@ impl Cycles for Subsetted<'_> {
 }
 
 impl Layouts {
-    /// Lays out every holder of `written`, each after those it takes from.
-    /// A take on a cycle is not laid in: its holder's rest is the cycle's
-    /// error, which stands once, in the layout the cycle is found from.
-    pub(crate) fn lay<H: Layable>(
+    /// Lays out every record and every interface, each after those it
+    /// takes from. A take on a cycle is not laid in: its holder's rest is
+    /// the cycle's error, which stands once, in the layout the cycle is
+    /// found from.
+    pub(crate) fn lay(
         &mut self,
-        written: &BTreeMap<H, Written<H::Member>>,
+        records: &BTreeMap<RecordId, Written<FieldId>>,
+        interfaces: &BTreeMap<InterfaceId, Written<OpId>>,
         symbols: &Symbols,
     ) {
-        let graph = TakesFrom {
-            written,
+        let cyclic = Cyclic::of(&TakesFrom {
+            records,
+            interfaces,
             layouts: self,
             symbols,
-        };
-        let mut cyclic = Cyclic {
-            on: BTreeMap::new(),
-            faults: BTreeMap::new(),
-        };
-        for (cycle, why) in graph.cycles(written.keys().copied()) {
-            for holder in &cycle {
-                cyclic.on.entry(*holder).or_insert_with(|| why.clone());
-            }
-            if let Some(first) = cycle.first() {
-                cyclic.faults.insert(*first, why);
-            }
+        });
+        for record in records.keys() {
+            self.lay_one(*record, records, symbols, &cyclic);
         }
-        for holder in written.keys() {
-            self.lay_one(*holder, written, symbols, &mut cyclic);
+        for interface in interfaces.keys() {
+            self.lay_one(*interface, interfaces, symbols, &cyclic);
         }
     }
 
@@ -753,7 +775,7 @@ impl Layouts {
         holder: H,
         written: &BTreeMap<H, Written<H::Member>>,
         symbols: &Symbols,
-        cyclic: &mut Cyclic<H>,
+        cyclic: &Cyclic,
     ) {
         let Some(own) = written.get(&holder).filter(|_| !H::kept(self, holder)) else {
             return;
@@ -765,7 +787,8 @@ impl Layouts {
                 return;
             }
         };
-        let faults = cyclic.faults.remove(&holder).into_iter().collect();
+        let fault = cyclic.faults.get(&holder.symbol());
+        let faults = fault.cloned().into_iter().collect();
         let written_slots = (slots.as_slice(), *open);
         let laid = self.lay_slots(
             holder,
@@ -773,10 +796,9 @@ impl Layouts {
             faults,
             written,
             symbols,
-            |layouts, from| {
-                if cyclic.closes(holder, from, written, layouts, symbols) {
-                    // `closes` holds only of a holder on a cycle, which has its error.
-                    return Err(cyclic.on.get(&holder).cloned());
+            |layouts, from, node| {
+                if let Some(why) = cyclic.takes.get(&node) {
+                    return Err(why.clone());
                 }
                 layouts.lay_one(from, written, symbols, cyclic);
                 Ok(())
@@ -788,8 +810,9 @@ impl Layouts {
     /// The layout of `holder`, written as `slots`, which ends in `etc`
     /// where `open`: each own member where it is written, and the members
     /// of each holder of the kind `F` it takes from, in the place of the
-    /// spread or include. `ready` lays a holder taken from before it is
-    /// read, or says why a take on a cycle is not laid in.
+    /// spread or include. `ready` lays a holder taken from, by the spread
+    /// or include given, before it is read, or says why a take on a cycle
+    /// is not laid in.
     fn lay_slots<F: Layable, H: Group + From<F>>(
         &mut self,
         holder: H,
@@ -797,7 +820,7 @@ impl Layouts {
         faults: Vec<Reported>,
         written: &BTreeMap<F, Written<F::Member>>,
         symbols: &Symbols,
-        mut ready: impl FnMut(&mut Layouts, F) -> Result<(), Option<Reported>>,
+        mut ready: impl FnMut(&mut Layouts, F, NodeRef) -> Result<(), Reported>,
     ) -> Layout<F::Member, H> {
         let holder_sym = holder.symbol();
         let mut laid = Layout {
@@ -821,19 +844,18 @@ impl Layouts {
                     laid.add(*member, home, *at, symbols);
                 }
                 SlotKind::Takes(Err(why), ..) => laid.rest = LayoutRest::Unknown(why.clone()),
-                SlotKind::Takes(Ok(named), node, at) => {
-                    let from = (self.named(*named))
+                SlotKind::Takes(Ok(taken), node, at) => {
+                    let named = taken.head;
+                    let from = (self.named(named))
                         .and_then(|from| symbols.sound(from).map_err(Clone::clone));
                     match from.map(|from| Only::<F>::default().take(from)) {
                         Err(why) => laid.rest = LayoutRest::Unknown(why),
                         Ok(Ok(from)) => {
-                            if let Err(cycle) = ready(self, from) {
-                                if let Some(why) = cycle {
-                                    laid.rest = LayoutRest::Unknown(why);
-                                }
+                            if let Err(why) = ready(self, from, *node) {
+                                laid.rest = LayoutRest::Unknown(why);
                             } else {
                                 let by = TakenAt {
-                                    named: *named,
+                                    named,
                                     node: *node,
                                     at: *at,
                                 };
@@ -841,7 +863,7 @@ impl Layouts {
                             }
                         }
                         Ok(Err(miss)) => {
-                            let name = symbols.get(*named).name().as_str();
+                            let name = symbols.get(named).name().as_str();
                             laid.fault(miss.code(), *at, miss.says(name, symbols));
                         }
                     }
@@ -879,33 +901,37 @@ impl Layouts {
     }
 }
 
-/// The holders on a cycle of takes, each with the cycle's error, and the
-/// error each cycle stands as, by the holder it is found from.
-struct Cyclic<H> {
-    on: BTreeMap<H, Reported>,
-    faults: BTreeMap<H, Reported>,
+/// The spreads and includes on a cycle of takes, each with the cycle's
+/// error, and the error each cycle stands as, by the holder it is found
+/// from.
+struct Cyclic {
+    takes: BTreeMap<NodeRef, Reported>,
+    faults: BTreeMap<Sym, Reported>,
 }
 
-impl<H: LaidOut> Cyclic<H> {
-    /// Whether `holder` taking from `from` is on a cycle: `from` takes
-    /// from `holder` in turn.
-    fn closes(
-        &self,
-        holder: H,
-        from: H,
-        written: &BTreeMap<H, Written<H::Member>>,
-        layouts: &Layouts,
-        symbols: &Symbols,
-    ) -> bool {
-        if !self.on.contains_key(&holder) {
-            return false;
-        }
-        let graph = TakesFrom {
-            written,
-            layouts,
-            symbols,
+impl Cyclic {
+    /// The cycles of `graph`. A take is on one where what stands in its
+    /// type takes from its holder in turn.
+    fn of(graph: &TakesFrom) -> Cyclic {
+        let mut cyclic = Cyclic {
+            takes: BTreeMap::new(),
+            faults: BTreeMap::new(),
         };
-        graph.reach(from).contains(&holder)
+        let records = graph.records.keys().map(|record| record.symbol());
+        let interfaces = (graph.interfaces.keys()).map(|interface| interface.symbol());
+        for (cycle, why) in graph.cycles(records.chain(interfaces)) {
+            for holder in &cycle {
+                for (node, _, within) in graph.takes(*holder) {
+                    if (within.iter()).any(|one| graph.reach(*one).contains(holder)) {
+                        cyclic.takes.entry(node).or_insert_with(|| why.clone());
+                    }
+                }
+            }
+            if let Some(first) = cycle.first() {
+                cyclic.faults.insert(*first, why);
+            }
+        }
+        cyclic
     }
 }
 
@@ -927,7 +953,7 @@ impl Layouts {
                     Vec::new(),
                     records,
                     symbols,
-                    |_, _| Ok(()),
+                    |_, _, _| Ok(()),
                 )),
                 Err(why) => Err(why.clone()),
             };
