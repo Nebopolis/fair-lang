@@ -29,7 +29,7 @@ use fair_base::{Name, NodePath};
 use fair_lang_base::{Diagnosed, Diags, Reported, Span};
 use fair_syntax::{NodeRef, Parsed};
 
-use declared::{Any, Declarations, Declared, Kind};
+use declared::{Any, Declarations, Declared, Kind, kind};
 use fair_names::scope::occurs::NameWritten;
 
 use applied::{Applied, HasAttrs};
@@ -50,8 +50,8 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, OpId, RecordId,
-    Routine, RuleId, Sym,
+    AnswerId, Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, OpId,
+    RecordId, Routine, RuleId, Sym,
 };
 use fair_terms::{Atom, CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::SignedFiles;
@@ -846,6 +846,90 @@ impl Modelled {
         let (open, called) = self.called_through(calls);
         open.into_iter().any(|of| OpId::of(of).is_some())
             || (called.iter()).any(|of| matches!(of, Callable::Answer(_)))
+    }
+
+    /// Whether what its interface promises of `op` may rest on what is stated of `of`.
+    #[must_use]
+    pub fn promise_rests_on(&self, op: OpId, of: Callable) -> bool {
+        self.one_rests_on(vec![op.symbol()], of)
+    }
+
+    /// Whether what interfaces promise of the ops that `calls` read, at any depth, may
+    /// rest on what is stated of `of`.
+    pub(crate) fn promises_rest_on(&self, calls: Vec<Callee>, of: Callable) -> bool {
+        let (open, called) = self.called_through(calls);
+        let ops = open.into_iter().filter(|sym| OpId::of(*sym).is_some());
+        let kept = (called.into_iter()).filter(|of| matches!(of, Callable::Answer(_)));
+        self.one_rests_on(ops.chain(kept.map(Callable::symbol)).collect(), of)
+    }
+
+    /// Whether `of` is one of `next`, or is read at any depth by what is stated of one of
+    /// them or by what shows that.
+    fn one_rests_on(&self, mut next: Vec<Sym>, of: Callable) -> bool {
+        let mut seen = BTreeSet::new();
+        while let Some(one) = next.pop() {
+            if one == of.symbol() {
+                return true;
+            }
+            if seen.insert(one) {
+                next.extend(self.rests_on(one));
+            }
+        }
+        false
+    }
+
+    /// What is read by what is stated of `of` and by what shows that: by its body, by what
+    /// the type of its value asks, by the answer it states, and by each rule a call of it
+    /// assumes or one of these names. Of an interface's op, each definition of it too.
+    fn rests_on(&self, of: Sym) -> Vec<Sym> {
+        let callable = Callable::of(of);
+        let answered = |of| Some(self.handle::<kind::Answer>(of).op()?.id());
+        let op = OpId::of(of).or_else(|| answered(AnswerId::of(of)?));
+        let Some(by) = op.map(ReadBy::Op).or(callable.map(ReadBy::from)) else {
+            return Vec::new();
+        };
+        let assumed = self
+            .promised(by)
+            .map(|(rule, _)| self.handle::<kind::Rule>(rule));
+        let named = self.declaration(of).reasons_in_turn();
+        let each = assumed.flat_map(|rule| [vec![rule], rule.reasons_in_turn()].concat());
+        let by_rules = each.chain(named).flat_map(|rule| rule.called());
+
+        let mut terms = self.asked_of_the_value(by);
+        if let Some(of) = callable {
+            terms.extend((self.bodies().sound(of).into_iter()).flat_map(|body| body.roots()));
+            terms.extend(self.handle::<kind::CallableDecl>(of).met_by());
+        }
+        let written = (terms.into_iter())
+            .flat_map(fair_terms::TermRef::calls)
+            .map(|call| call.callee);
+
+        let defines = |one: &Declared<'_, kind::Answer>| {
+            OpId::of(of).is_some_and(|op| one.op().is_some_and(|of| of.id() == op))
+        };
+        let definitions = self.every::<kind::Answer>().filter(defines);
+        let sigs = self.signed().sigs();
+        (by_rules.chain(written))
+            .map(|callee| callee.read_by(sigs).map_or(callee.symbol(), Sym::from))
+            .chain(definitions.map(|one| one.sym()))
+            .collect()
+    }
+
+    /// Each condition the type of what a call of `by` gives asks of it.
+    fn asked_of_the_value(&self, by: ReadBy) -> Vec<fair_terms::TermRef<'_>> {
+        let sigs = self.signed().sigs();
+        let gives = match by {
+            ReadBy::Fn(of) => sigs.of(of).ok().and_then(|sig| sig.result),
+            ReadBy::Method(of) => sigs.of(of).ok().and_then(|sig| sig.result),
+            ReadBy::Op(of) => (sigs.of(of).ok()).and_then(|sig| Some(sig.result.as_ref()?.ty)),
+            // Its op says what it gives.
+            ReadBy::Answer(_) => None,
+        };
+        let asks = gives.map_or_else(Vec::new, |ty| self.signed().asks(ty));
+        let asked = asks
+            .into_iter()
+            .filter_map(|ask| self.bodies().sound(ask.refine));
+        asked.flat_map(|asked| asked.roots()).collect()
     }
 
     /// Whether `terms` call `of`, themselves or through the bodies they call.

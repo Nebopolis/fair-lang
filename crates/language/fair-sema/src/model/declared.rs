@@ -517,22 +517,26 @@ impl<'m, K: Kind> Declared<'m, K> {
     /// that what the interface promises may show it.
     #[must_use]
     pub fn rests_on_a_promise(&self) -> bool {
-        let (mut next, mut seen) = (vec![self.any()], BTreeSet::new());
-        while let Some(of) = next.pop() {
-            if !seen.insert(of.sym()) {
-                continue;
+        let reads = match (RuleId::of(self.sym()), Callable::of(self.sym())) {
+            (Some(rule), _) => self.model.handle::<kind::Rule>(rule).reads_an_interface(),
+            (None, Some(body)) => self.model.calls_an_interface(vec![Callee::from(body)]),
+            (None, None) => false,
+        };
+        let mut reasons = self.reasons_in_turn().into_iter();
+        reads || reasons.any(|rule| rule.reads_an_interface())
+    }
+
+    /// Each rule `via holds_by` on it names, and each those name in turn.
+    pub(super) fn reasons_in_turn(&self) -> Vec<Declared<'m, kind::Rule>> {
+        let (mut next, mut seen) = (self.named_reasons(), BTreeSet::new());
+        let mut each = Vec::new();
+        while let Some(rule) = next.pop() {
+            if seen.insert(rule.sym()) {
+                next.extend(rule.named_reasons());
+                each.push(rule);
             }
-            let reads = match (RuleId::of(of.sym()), Callable::of(of.sym())) {
-                (Some(rule), _) => self.model.handle::<kind::Rule>(rule).reads_an_interface(),
-                (None, Some(body)) => self.model.calls_an_interface(vec![Callee::from(body)]),
-                (None, None) => false,
-            };
-            if reads {
-                return true;
-            }
-            next.extend(of.named_reasons().into_iter().map(Declared::any));
         }
-        false
+        each
     }
 
     /// Each rule `via holds_by` on it names, one that shows nothing of it too.
@@ -559,24 +563,24 @@ impl<'m, K: Kind> Declared<'m, K> {
         if on.is_some_and(|on| on.asks_only_of_the_result_of(rule)) {
             return Some(Misnamed::OfTheSameResult);
         }
+        let in_turn = rule.reasons_in_turn();
+        let mut each = in_turn.iter().chain([&rule]);
         // A law may rest on a promise, and then shows none.
-        let callable = Callable::of(self.sym());
-        let shows_a_promise =
-            callable.is_some_and(|of| !matches!(of, Callable::Fn(of) if self.model.law_marked(of)));
-        if shows_a_promise && rule.rests_on_a_promise() {
-            return Some(Misnamed::ByAPromise);
-        }
-        let mut seen = BTreeSet::new();
-        let mut next = vec![rule];
-        while let Some(rule) = next.pop() {
-            if rule.sym() == self.sym() {
-                return Some(Misnamed::RestsOnThis);
-            }
-            if seen.insert(rule.sym()) {
-                next.extend(rule.named_reasons());
+        let callable = Callable::of(self.sym())
+            .filter(|of| !matches!(of, Callable::Fn(of) if self.model.law_marked(*of)));
+        if let Some(of) = callable {
+            let stated = self.model.handle::<kind::CallableDecl>(of);
+            // An answer shows a promise only where that rests on what is stated here.
+            if stated.is_stated_alone() {
+                let calls = each.clone().flat_map(Declared::called).collect();
+                if self.model.promises_rest_on(calls, of) {
+                    return Some(Misnamed::ByAPromiseOnThis);
+                }
+            } else if rule.rests_on_a_promise() {
+                return Some(Misnamed::ByAPromise);
             }
         }
-        None
+        (each.any(|one| one.sym() == self.sym())).then_some(Misnamed::RestsOnThis)
     }
 }
 
@@ -610,6 +614,9 @@ pub enum Misnamed {
     /// It rests on what an interface promises, and what carries it shows a type or
     /// such a promise.
     ByAPromise,
+    /// It rests on what an interface promises, and that promise rests on what is stated of
+    /// what carries it, which its answer is to meet.
+    ByAPromiseOnThis,
     /// It rests on what carries it.
     RestsOnThis,
 }
@@ -1691,15 +1698,19 @@ impl<'m> Declared<'m, kind::Rule> {
     /// depth.
     #[must_use]
     pub fn reads_an_interface(&self) -> bool {
+        self.model.calls_an_interface(self.called())
+    }
+
+    /// What it calls, with the function it is under: nothing where it does not read.
+    pub(super) fn called(&self) -> Vec<Callee> {
         let Some(rule) = self.sound() else {
-            return false;
+            return Vec::new();
         };
         let written = (rule.when().into_iter().chain([rule.then()]))
             .flat_map(fair_terms::TermRef::calls)
             .map(|call| call.callee);
         let under = (self.callable()).and_then(|under| Callable::of(under.sym()));
-        self.model
-            .calls_an_interface(written.chain(under.map(Callee::from)).collect())
+        written.chain(under.map(Callee::from)).collect()
     }
 
     /// Whether it is part of the contract of an interface's op.

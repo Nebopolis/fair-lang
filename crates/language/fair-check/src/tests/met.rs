@@ -148,6 +148,48 @@ fn what_rests_on_the_contract_shows_no_wrong_answer_of_it() {
 }
 
 #[test]
+fn an_answer_is_shown_by_a_rule_that_reads_an_interface_unless_a_definition_reads_the_function() {
+    let design = |defined: &str| {
+        format!(
+            "interface shop\n  op base() → (int where self ≥ 1)\n\
+            record stall {{ at: (int where self ≥ 1) }}\n  provides shop\n    op base = {defined}\n\
+            fn above(s: shop) → int = s.base() + 1\n  rule is_above must then result > s.base()\n\
+            fn f(s: shop) → (int where self ≥ 1) ∈ int where self > s.base()\n\
+            \x20 via met_by {{ answer = above(s) }}\n  via holds_by {{ rules = {{ above.is_above }} }}\n"
+        )
+    };
+    assert_eq!(told(&design("this.at")), (Vec::new(), 0));
+    let (found, _) = told(&design("f(this)"));
+    let said = found.iter().find(|(code, _)| code == "attrs.no_reason");
+    let words = said.map(|(_, words)| words.as_str());
+    let why = "a definition of that op reads this";
+    assert!(words.is_some_and(|words| words.contains(why)), "{found:?}");
+}
+
+#[test]
+fn an_answer_takes_what_an_interface_promises_unless_a_definition_reads_the_function() {
+    let design = |defined: &str| {
+        format!(
+            "interface shop\n  op base() → (int where self ≥ 1)\n\
+            record stall {{ at: (int where self ≥ 1) }}\n  provides shop\n    op base = {defined}\n\
+            fn f(s: shop) → int ∈ int where self = s.base() ∧ self ≥ 1\n\
+            \x20 via met_by {{ answer = s.base() }}\n"
+        )
+    };
+    assert_eq!(told(&design("this.at")), (Vec::new(), 0));
+    // Each function answers by the op whose definition reads the other.
+    let in_turn = "interface shop\n  op base() → (int where self ≥ 1)\n  op other() → (int where self ≥ 1)\n\
+        record stall { at: int }\n  provides shop\n    op base = g(this)\n    op other = f(this)\n\
+        fn f(s: shop) → int ∈ int where self = s.base() ∧ self ≥ 1\n  via met_by { answer = s.base() }\n\
+        fn g(s: shop) → int ∈ int where self = s.other() ∧ self ≥ 1\n  via met_by { answer = s.other() }\n";
+    for (text, open) in [(design("f(this)"), 1), (in_turn.to_owned(), 2)] {
+        let (found, _) = told(&text);
+        let undecided = found.iter().filter(|(code, _)| code.starts_with("steps."));
+        assert_eq!(undecided.count(), open, "{text}: {found:?}");
+    }
+}
+
+#[test]
 fn an_answer_that_answers_nothing_is_an_error() {
     let hint = |answer: &str| format!("\n  via met_by {{ answer = {answer} }}\n");
     for (text, why) in [
