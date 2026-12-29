@@ -22,7 +22,7 @@ use crate::declare::{
 use crate::language::{Cases, Discharge, NodeKind, ProcessEvent};
 use crate::layer::{DeclaredFiles, Files, NameTables, NamesGround};
 use crate::layout::states::StateName;
-use crate::layout::{Layouts, Written};
+use crate::layout::{Layouts, TakenType, Written};
 use crate::marks::{Given, NameRole};
 use crate::path_at::PathAt;
 use crate::scope::brought::Import;
@@ -36,8 +36,8 @@ use crate::standard::{StdError, StdFiles, StdModules};
 use crate::symbols::forms::{FormLocal, TypeForm};
 use crate::symbols::reach::Vis;
 use crate::symbols::{
-    AliasId, ComponentId, EnumId, Group, ModuleId, ModuleOwner, Realm, RecordId, SubsetId, Sym,
-    SymView, SymbolKind, Symbols,
+    AliasId, ComponentId, EnumId, Generic, Group, ModuleId, ModuleOwner, Realm, RecordId, SubsetId,
+    Sym, SymView, SymbolKind, Symbols, TypeParamId,
 };
 use fair_core_ids::{Settled, TableBase};
 
@@ -288,13 +288,29 @@ impl NameTables {
                 self.type_path(files, path, true, items, &mut Vec::new());
             }
         }
+        // What the type of each alias and the default of each type parameter names.
+        let mut stands_for: BTreeMap<Sym, Vec<Sym>> = BTreeMap::new();
+        for (param, paths) in std::mem::take(&mut work.defaults) {
+            let mut named = Vec::new();
+            for path in paths.each() {
+                self.type_path(files, path, true, items, &mut named);
+            }
+            stands_for.insert(param.symbol(), named);
+        }
         let mut bodies = Vec::new();
         for alias in std::mem::take(&mut work.aliases) {
-            let mut aliases = Vec::new();
-            let exact = self.type_paths(files, &alias.paths, items, &mut aliases);
+            let mut named = Vec::new();
+            let exact = self.type_paths(files, &alias.paths, items, &mut named);
+            let aliases = named.iter().copied().filter_map(AliasId::of).collect();
+            stands_for.insert(alias.alias.symbol(), named);
             bodies.push((alias, exact, aliases));
         }
-        let mut head = |path: TypePath| self.type_head(files, &path, items, &mut Vec::new());
+        let mut head = |path: TypePath| {
+            let mut named = Vec::new();
+            let head = self.type_head(files, &path, items, &mut named)?;
+            let within = named_through(named, &stands_for);
+            Ok(TakenType { head, within })
+        };
         let records = written(std::mem::take(&mut work.records), &mut head);
         let variants = written(std::mem::take(&mut work.variants), &mut head);
         let interfaces = written(std::mem::take(&mut work.interfaces), &mut head);
@@ -303,8 +319,7 @@ impl NameTables {
                 .set_alias(alias.alias, exact, aliases, alias.at);
         }
         self.layouts.alias_cycles(&self.symbols);
-        self.layouts.lay(&records, &self.symbols);
-        self.layouts.lay(&interfaces, &self.symbols);
+        self.layouts.lay(&records, &interfaces, &self.symbols);
         (self.layouts).lay_variants(&variants, &records, &self.symbols);
         self.enums(files, &work);
         let mut sign = std::mem::replace(&mut work.sign, ToSign::empty());
@@ -338,20 +353,20 @@ impl NameTables {
         self.put_node(files, NodeId { file, slot }, is);
     }
 
-    /// Resolves each path of a type, adds each alias they name to
-    /// `aliases`, and gives what the type names where it is one path.
+    /// Resolves each path of a type, adds what they name to `named`, and
+    /// gives what the type names where it is one path.
     fn type_paths(
         &mut self,
         files: &Files,
         paths: &TypePaths,
         items: &Known,
-        aliases: &mut Vec<AliasId>,
+        named: &mut Vec<Sym>,
     ) -> Result<Option<Sym>, Reported> {
         if let Some(one) = paths.one() {
-            return self.type_head(files, one, items, aliases).map(Some);
+            return self.type_head(files, one, items, named).map(Some);
         }
         for path in paths.each() {
-            self.type_path(files, path, true, items, aliases);
+            self.type_path(files, path, true, items, named);
         }
         Ok(None)
     }
@@ -363,9 +378,9 @@ impl NameTables {
         files: &Files,
         path: &TypePath,
         items: &Known,
-        aliases: &mut Vec<AliasId>,
+        named: &mut Vec<Sym>,
     ) -> Result<Sym, Reported> {
-        match self.type_path(files, path, true, items, aliases) {
+        match self.type_path(files, path, true, items, named) {
             Resolution::Is(found) => Ok(found),
             Resolution::Missed(why) => Err(why),
             Resolution::Later => {
@@ -386,14 +401,15 @@ impl NameTables {
     /// Resolves `path` as a type where it is `typed`, else leaves each of
     /// its names for the stage that reads types, which reads it as its
     /// head asks. Its arguments are typed where it is and it reads its
-    /// arguments as types. Adds each alias named to `aliases`.
+    /// arguments as types. Adds to `named` each declaration named, and each
+    /// type parameter that takes its default.
     fn type_path(
         &mut self,
         files: &Files,
         path: &TypePath,
         typed: bool,
         items: &Known,
-        aliases: &mut Vec<AliasId>,
+        named: &mut Vec<Sym>,
     ) -> Resolution<Sym, Reported> {
         let refer = &path.refer;
         let found = if typed {
@@ -405,11 +421,14 @@ impl NameTables {
             Resolution::Later
         };
         if let Resolution::Is(found) = found.clone() {
-            aliases.extend(AliasId::of(found));
+            // A type parameter named is given its type, so its default does not stand.
+            named.extend(Some(found).filter(|found| TypeParamId::of(*found).is_none()));
+            let params = type_params(found, &self.symbols).iter();
+            named.extend(params.skip(path.args.len()).map(|param| param.symbol()));
         }
         let reads = typed && reads_types(&found, path.args.len(), &self.symbols, items);
         for arg in path.args.iter().flatten() {
-            self.type_path(files, arg, reads, items, aliases);
+            self.type_path(files, arg, reads, items, named);
         }
         found
     }
@@ -807,11 +826,34 @@ impl NameTables {
     }
 }
 
-/// Each holder as written, with the path of each spread and include
+/// `named`, and what each alias and each default among them names in turn,
+/// as `stands_for` gives it.
+fn named_through(mut named: Vec<Sym>, stands_for: &BTreeMap<Sym, Vec<Sym>>) -> Vec<Sym> {
+    let mut at = 0;
+    while let Some(one) = named.get(at).copied() {
+        at += 1;
+        for next in stands_for.get(&one).into_iter().flatten() {
+            if !named.contains(next) {
+                named.push(*next);
+            }
+        }
+    }
+    named
+}
+
+/// The type parameters that the arguments given `head` stand for: a
+/// subset's are its enum's.
+fn type_params(head: Sym, symbols: &Symbols) -> &[TypeParamId] {
+    let subset = SubsetId::of(head).map(|of| Generic::Enum(symbols.owner(of)));
+    let of = subset.or_else(|| Generic::of(head));
+    of.map_or(&[], |of| symbols.under::<TypeParamId>(of))
+}
+
+/// Each holder as written, with the type of each spread and include
 /// resolved by `head`.
 fn written<H: Ord, M>(
     found: BTreeMap<H, WalkFound<M>>,
-    head: &mut impl FnMut(TypePath) -> Result<Sym, Reported>,
+    head: &mut impl FnMut(TypePath) -> Result<TakenType, Reported>,
 ) -> BTreeMap<H, Written<M>> {
     let mut slot = |slot: Slotted<M>| slot.into_slot(&mut *head);
     let mut holder = |(holder, found): (H, WalkFound<M>)| {
