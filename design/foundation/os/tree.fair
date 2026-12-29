@@ -130,14 +130,10 @@ rule r_a_mounted_folder_hides_what_the_root_holds_there must then (
 
 section a_batch_of_writes
 
-fn text_at(t: map[path, Facts], p: path) → text? ∈ text? where (
+fn text_at(t: map[path, Facts], p: path) → text? = (
   match lookup(t, p)
-  | none → self = none
-  | @f → (
-    match f.kind = NodeKind.file
-    | true → self ≠ none ∧ (∀ s ∈ text · encoded(s) = f.bytes ⇒ self = s)
-    | false → self = none
-  )
+  | @f when f ≠ none ∧ f.kind = NodeKind.file → (the s ∈ text where encoded(s) = f.bytes)
+  | _ → none
 )
 fn bytes_at(t: map[path, Facts], p: path) → Bytes? = (
   match lookup(t, p) | @f when f ≠ none ∧ f.kind = NodeKind.file → f.bytes | _ → none

@@ -74,19 +74,16 @@ fn is_written_out(t: TermRef) = (
   | error { etc } → false
   | @form → reads_nothing(form) ∧ (∀ part ∈ t.parts · is_written_out(part))
 )
-fn whole_number(t: TermRef) → int? ∈ int? where (
-  (self ≠ none ⇒ is_written_out(t))
-  ∧ (
-    match (t.form, t.parts)
-    | (known { written = number { @n, unit = none } }, _) → (
-      (n ∈ int ⇒ self = n) ∧ (n ∉ int ⇒ self = none)
-    )
-    | (operation { how = neg }, [@inner]) → (
-      self = (match whole_number(inner) | none → none | @n → -n)
-    )
-    | _ → true
+fn whole_number(t: TermRef) → int? = (
+  match (t.form, t.parts)
+  | _ when ¬ is_written_out(t) → none
+  | (known { written = number { @n, unit = none } }, _) → (
+    match n | @whole ∈ int → whole | _ → none
   )
+  | (operation { how = neg }, [@inner]) → (match whole_number(inner) | none → none | @n → -n)
+  | _ → none
 )
+  rule only_a_term_written_out_has_one must when result ≠ none then is_written_out(t)
 fn asks_each(quant: Binding, domain: Domain, parts: list[TermRef]) = (
   quant ∈ { Binding.every, Binding.some } ∧ expand_domain(known_domain(domain, parts)) ≠ open
 )

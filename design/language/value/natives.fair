@@ -54,13 +54,19 @@ pub fn median_value(l: EvalValue, at: NodeRef) → Evaluated = (
   }
   | _ → Result.err { error = NoValue.outside { at } }
 )
-fn or_absent(v: EvalValue?) → EvalValue = match v | none → ValueOf.absent | @found → found
-fn in_rank_order(l: list[EvalValue]) → list[EvalValue] ∈ list[EvalValue] where (
-  length(self) = length(l)
-  ∧ sets.set_of(self) = sets.set_of(l)
-  ∧ (∀ x ∈ l · (count y ∈ self · y = x) = (count y ∈ l · y = x))
-  ∧ (∀ next ∈ zip(self, drop(self, 1)) · ¬ ranks_below(next.1, next.0))
-)
+fn or_absent[T](v: ValueOf[T]?) → ValueOf[T] = match v | none → ValueOf.absent | @found → found
+fn in_rank_order[T](l: list[ValueOf[T]]) → list[ValueOf[T]]
+  | [] → []
+  | [@one, ...@rest] → put_by_rank(one, in_rank_order(rest))
+  rule keeps_its_length must then length(result) = length(l)
+    via holds_by { rules = { put_by_rank.is_one_longer } }
+fn put_by_rank[T](one: ValueOf[T], sorted: list[ValueOf[T]]) → list[ValueOf[T]]
+  | _, [@next, ...@rest] when ranks_below(next, one) → [next] ++ put_by_rank(one, rest)
+  | _, _ → [one] ++ sorted
+  rule is_one_longer must then length(result) = length(sorted) + 1
+  rule adds_the_one must then (
+    one ∈ result ∧ (∀ x ∈ sorted · x ∈ result) ∧ (∀ x ∈ result · x = one ∨ x ∈ sorted)
+  )
 fn put_in[T](l: list[T], from: int, x: T) → list[T] = (
   match from > length(l) | true → l ++ [x] | false → take(l, from) ++ [x] ++ drop(l, from)
 )

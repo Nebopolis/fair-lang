@@ -23,10 +23,20 @@ pub fn partial_record[T](
 )
 fn whole_if_each_is[T](fields: FieldValues[RecordId, Result[PartialOf[T], NoValue]]) → PartialOf[
   T
-] ∈ PartialOf[T] where (
-  record_of(self) = fields.of
-  ∧ (self is whole ⇔ (∀ f ∈ fields.fields · is_whole(f.value)))
-  ∧ (∀ f ∈ fields.fields · field_told(self, f.field) = field_in(fields, f.field))
+] = (
+  match lacks_a_field(fields)
+  | true → PartialOf.record { fields }
+  | false → PartialOf.whole {
+    value = ValueOf.record {
+      fields = FieldValues {
+        of = fields.of,
+        fields = flatten(each f ∈ fields.fields · whole_field(f))
+      }
+    }
+  }
+)
+fn whole_field[T](f: FieldHeld[Result[PartialOf[T], NoValue]]) → list[FieldHeld[ValueOf[T]]] = (
+  match f.value | ok { value = whole { @value } } → [FieldHeld { field = f.field, value }] | _ → []
 )
 fn lacks_a_field[T](fields: FieldValues[RecordId, Result[PartialOf[T], NoValue]]) = (
   ∃ f ∈ fields.fields · ¬ is_whole(f.value)
@@ -34,24 +44,28 @@ fn lacks_a_field[T](fields: FieldValues[RecordId, Result[PartialOf[T], NoValue]]
 fn is_whole[T](part: Result[PartialOf[T], NoValue]) = (
   match part | ok { value = whole { etc } } → true | _ → false
 )
-pub fn into_whole[T](part: PartialOf[T]) → Result[ValueOf[T], NoValue] ∈ Result[
-  ValueOf[T],
-  NoValue
-] where (
-  match part
-  | whole { @value } → self = Result.ok { value }
+pub fn into_whole[T](part: PartialOf[T]) → Result[ValueOf[T], NoValue]
+  | whole { @value } → Result.ok { value }
   | `record` { @fields } → (
-    ∃ f ∈ fields.fields
-    · (
-      (∀ g ∈ fields.fields · sets.precedes(fields.fields, g, f) ⇒ is_whole(g.value))
-      ∧ (
+    match first(
+      each f ∈ fields.fields
+      where ¬ is_whole(f.value)
+      · (
         match f.value
-        | err { error = @why } → self = Result.err { error = why }
-        | ok { value = @inner } → into_whole(inner) is err ∧ into_whole(inner) = self
+        | err { error = @why } → Result.err { error = why }
+        | ok { @value } → into_whole(value)
       )
     )
+    | none → Result.ok {
+      value = ValueOf.record {
+        fields = FieldValues {
+          of = fields.of,
+          fields = flatten(each f ∈ fields.fields · whole_field(f))
+        }
+      }
+    }
+    | @told → told
   )
-)
 pub fn shown(part: Interim) → Result[Partial, NoValue]
   | whole { @value } → (
     match leave(value)
@@ -79,32 +93,19 @@ fn shown_fields(fields: list[FieldHeld[Result[Interim, NoValue]]]) → list[
 pub fn upcast[T](part: PartialOf[T], to: RecordId, layouts: Layouts) → Result[
   PartialOf[T],
   NoValue
-] ∈ Result[PartialOf[T], NoValue] where (
-  match self
-  | err { error = @why } → (
-    (why is error ∨ why is fault)
-    ∧ (
-      match record_layout(layouts, to)
-      | sound { @order } → (
-        record_of(part) = none ∨ (∃ field ∈ order · field_told(part, field) = none)
-      )
-      | broken { why = @said } → why = NoValue.error { why = said }
-      | missing { of = @lacking } → (
-        why = NoValue.fault { of = CheckerFault.mislaid { of = lacking } }
-      )
-    )
-  )
-  | ok { value = @out } → (
-    record_of(out) = to
-    ∧ (record_of(part) = to ⇒ out = part)
-    ∧ (
-      match record_layout(layouts, to)
-      | sound { @order } → (∀ field ∈ order · field_told(out, field) ≠ none)
-      | _ → false
-    )
-    ∧ (
-      ∀ field ∈ FieldId
-      · field_told(out, field) ≠ none ⇒ field_told(out, field) = field_told(part, field)
+] = (
+  match (record_of(part) = to, record_layout(layouts, to))
+  | (true, _) → Result.ok { value = part }
+  | (_, broken { @why }) → Result.err { error = NoValue.error { why } }
+  | (_, missing { of = @lacking }) → Result.err {
+    error = NoValue.fault { of = CheckerFault.mislaid { of = lacking } }
+  }
+  | (_, sound { @order }) → partial_record(
+    to,
+    layouts,
+    flatten(
+      each field ∈ order
+      · match field_told(part, field) | none → [] | @value → [FieldHeld { field, value }]
     )
   )
 )

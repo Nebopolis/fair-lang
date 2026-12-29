@@ -562,27 +562,19 @@ fn owners_aside_stay(was: Store, now: Store, but: Slot) → bool = (
   ∀ slot ∈ sets.keys(was.origins)
   · slot = but ∨ mark_under(lookup(was.forms, slot), but) ≠ none ∨ stays(was, now, slot)
 )
-fn is_marked(tree: FileTree, slot: Slot) → bool? ∈ bool? where (
-  marks_top(tree, slot, self)
-  ∧ (
-    ∀ owner ∈ sets.keys(tree.store.origins)
-    · match mark_under(lookup(tree.store.forms, owner), slot) | none → true | @mark → self = mark
+fn is_marked(tree: FileTree, slot: Slot) → bool? = first_mark(
+  (each line ∈ tree.lines where top_slot(line) = slot · top_mark(line))
+  ++ (
+    each owner ∈ sets.listed(sets.keys(tree.store.origins))
+    · mark_under(lookup(tree.store.forms, owner), slot)
   )
 )
-fn marks_top(tree: FileTree, slot: Slot, mark: bool?) → bool = (
-  ∀ line ∈ tree.lines
-  · (
-    top_slot(line) = slot
-    ⇒ (
-      mark
-      = (
-        match line.read
-        | Result.ok { value = Top { line = TopLine.decl { @exported, etc } } } → exported
-        | _ → none
-      )
-    )
-  )
+fn top_mark(line: Line[Top]) → bool? = (
+  match line.read
+  | Result.ok { value = Top { line = TopLine.decl { @exported, etc } } } → exported
+  | _ → none
 )
+
 fn other_marks_stay(was: FileTree, now: FileTree, but: Slot) → bool = (
   ∀ slot ∈ Slot · slot ≠ but ⇒ is_marked(was, slot) = is_marked(now, slot)
 )

@@ -13,10 +13,10 @@ pub fn innermost(spans: list[Written], at: int) → Written? = (
 
 pub record Placed { span: Written, key: NodeKey? }
 
-pub fn keyed_around(placed: list[Placed], at: int) → NodeKey? ∈ NodeKey? where (
+pub fn keyed_around(placed: list[Placed], at: int) → NodeKey? = (
   match innermost(each p ∈ placed where p.key ≠ none · p.span, at)
-  | none → self = none
-  | @around → self ≠ none ∧ (∃ p ∈ placed · p.span = around ∧ p.key = self)
+  | none → none
+  | @around → first(each p ∈ placed where p.key ≠ none ∧ p.span = around · p.key)
 )
 
 pub rule r_a_node_inside_another_is_the_one_found must then (

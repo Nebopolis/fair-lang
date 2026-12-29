@@ -86,18 +86,12 @@ pub record RepoPath { steps: (list[PathStep] where self ≠ []) }
     | @named → last_of(named)
   )
   pub op dir(self) → RepoDir = RepoDir { steps = but_last(self.steps) }
-  pub op above(self) → list[NamedPath]
-    rule each_folder_that_holds_it_nearest_first must then (
-      length(result) = length(self.steps) - 1
-      ∧ (
-        ∀ at ∈ 0 .. length(result) - 1
-        · (
-          match nth(result, at)
-          | none → false
-          | @place → place.covers(self) ∧ length(place.steps) = length(result) - at
-        )
-      )
-    )
+  pub op above(self) → list[NamedPath] = (
+    each kept ∈ 1 .. length(self.steps) - 1
+    by kept desc
+    · NamedPath { steps = take(self.steps, kept) }
+  )
+    rule each_holds_it must then ∀ place ∈ result · place.covers(self)
 
 fn from_outside(raw: text) → text = match split_once(raw, "./") | ("", @rest) → rest | _ → raw
 

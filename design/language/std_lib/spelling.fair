@@ -22,13 +22,15 @@ fn capital(w: text) → text = (
 )
 const small_letters: text = "abcdefghijklmnopqrstuvwxyz"
 const great_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-fn raised(t: text) → text ∈ text where (
-  (t = "" ⇒ self = "")
-  ∧ (
-    ∀ pair ∈ zip(strings.chars(small_letters), strings.chars(great_letters))
-    · t = pair.0 ∨ t = pair.1 ⇒ self = pair.1
+fn raised(t: text) → text = strings.join(each c ∈ strings.chars(t) · great(c), "")
+fn great(c: text) → text = (
+  match first(
+    each pair ∈ zip(strings.chars(small_letters), strings.chars(great_letters))
+    where pair.0 = c
+    · pair.1
   )
-  ∧ (∀ a, b ∈ text · t = a ++ b ⇒ self = raised(a) ++ raised(b))
+  | none → c
+  | @raised_one → raised_one
 )
 
 pub record Spelt { words: list[text], wire: text? }
@@ -56,13 +58,18 @@ const cases_in_order: list[WireCase] = [
   WireCase.lower,
   WireCase.upper
 ]
-fn best_case(spelt: list[Spelt]) → WireCase ∈ WireCase where (
-  (∀ other ∈ WireCase · spells(self, spelt) ≥ spells(other, spelt))
-  ∧ (
-    ∀ other ∈ WireCase
-    · spells(other, spelt) = spells(self, spelt) ⇒ ¬ sets.precedes(cases_in_order, other, self)
+fn best_case(spelt: list[Spelt]) → WireCase = best_of(snake, cases_in_order, spelt)
+fn best_of(so_far: WireCase, rest: list[WireCase], spelt: list[Spelt]) → WireCase
+  | @best, [], _ → best
+  | @best, [@case, ...@more], _ → (
+    match spells(case, spelt) > spells(best, spelt)
+    | true → best_of(case, more, spelt)
+    | false → best_of(best, more, spelt)
   )
-)
+  rule none_spells_more must then (
+    spells(result, spelt) ≥ spells(so_far, spelt)
+    ∧ (∀ other ∈ rest · spells(result, spelt) ≥ spells(other, spelt))
+  )
 fn spells(case: WireCase, spelt: list[Spelt]) → int = (
   count s ∈ spelt · s.wire = spell(case, s.words)
 )

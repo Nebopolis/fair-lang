@@ -86,6 +86,12 @@ fn row_onto(`over`: IdsRow?, written: IdsRow?, own: IdsRow?) → IdsRow? = (
   match written = `over` | true → own | false → written
 )
 
+fn rows_onto(`over`: set[IdsRow], written: set[IdsRow], own: set[IdsRow]) → set[IdsRow] = (
+  each row ∈ written ∪ own
+  where row = row_onto(row_of(`over`, row.id), row_of(written, row.id), row_of(own, row.id))
+  · row
+)
+
 fn reloaded(held: DesignText?, change: PathChange?, now: DesignText?) → DesignText? = (
   match change | none → held | PathChange.removed → none | _ → now
 )

@@ -126,15 +126,9 @@ fn place_of(cost: CommandCost) → NonNeg = (
   match cost.weighed | none → 8 | @weighed → grade_place(weighed.grade)
 )
 
-fn ranked(costs: list[CommandCost]) → list[CommandCost] ∈ list[CommandCost] where (
-  (each cost ∈ sets.set_of(self) · cost.command) = (each cost ∈ sets.set_of(costs) · cost.command)
-  ∧ (
-    ∀ a, b ∈ self
-    · (
-      (place_of(a) < place_of(b) ⇒ a.rank < b.rank)
-      ∧ (a.weighed = none ∧ b.weighed = none ⇒ a.rank = b.rank)
-    )
-  )
+fn ranked(costs: list[CommandCost]) → list[CommandCost] = (
+  each cost ∈ costs
+  · CommandCost { ...cost, rank = 1 + (count other ∈ costs · place_of(other) < place_of(cost)) }
 )
 
 section cost_limits_guards_keep
