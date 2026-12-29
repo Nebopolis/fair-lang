@@ -182,16 +182,11 @@ pub opaque record StdFiles {
     | true → Result.err { error = StdError.duplicate_module { name } }
     | false → Result.ok { value = StdFiles { ...self, imported = self.imported ∪ { name } } }
   )
-  pub op read_order(self) → list[Name]
-    rule the_language_is_read_first_and_the_bare_module_last must then (
-      sets.set_of(result) = self.files
-      ∧ sets.distinct(result)
-      ∧ first(result) = language
-      ∧ (
-        self.bare ∈ self.files ∧ self.bare ≠ language
-        ⇒ (∀ n ∈ result · n ≠ self.bare ⇒ sets.precedes(result, n, self.bare))
-      )
-    )
+  pub op read_order(self) → list[Name] = (
+    [language]
+    ++ (each n ∈ self.files where n ∉ { language, self.bare } by n · n)
+    ++ (match self.bare ∈ self.files ∧ self.bare ≠ language | true → [self.bare] | false → [])
+  )
 
 pub rule r_a_module_added_twice_is_refused must then (
   ∀ std ∈ StdFiles

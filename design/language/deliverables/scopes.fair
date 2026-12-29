@@ -296,18 +296,22 @@ fn ahead(a: Stand, b: Stand) → bool = (
   stands_nearer(a, b) ∨ (¬ stands_nearer(b, a) ∧ b.line < a.line)
 )
 
-fn nearest(among: set[Deliverable], folder: FolderPath) → Deliverable? ∈ Deliverable? where (
-  match self
-  | none → (∀ one ∈ among · ¬ one.holds(folder))
-  | @found → (
-    found ∈ among
-    ∧ found.holds(folder)
-    ∧ (
-      ∀ other ∈ among
-      · other.holds(folder) ∧ other.at ≠ found.at ⇒ ahead(stand(found), stand(other))
+fn nearest(among: set[Deliverable], folder: FolderPath) → Deliverable? = (
+  min one ∈ among
+  where one.holds(folder)
+  by length(one.folder.names) desc
+  by order(one)
+  by line_of(one.at) desc
+)
+  rule none_that_holds_it_stands_ahead must then (
+    match result
+    | none → (∀ one ∈ among · ¬ one.holds(folder))
+    | @found → (
+      found ∈ among
+      ∧ found.holds(folder)
+      ∧ (∀ other ∈ among · other.holds(folder) ⇒ ¬ ahead(stand(other), stand(found)))
     )
   )
-)
 
 pub fn members(all: Deliverables, group: Deliverable) → set[Deliverable] = (
   match group.scope

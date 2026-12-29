@@ -114,6 +114,7 @@ pub opaque record Design { std: Std, files: DesignFiles }
     rule r_a_check_of_one_place_finds_there_what_the_whole_check_does must then (
       result.scope(words) = self.check(stated).scope(words)
     )
+    via met_by { answer = self.check(stated) }
   pub op compared(self, after: Design) → Compared = impact_compared(self, after)
   pub op edit(self, request: EditRequest) → Result[Edit, Error]
     rule r_an_edit_is_of_this_design must then (

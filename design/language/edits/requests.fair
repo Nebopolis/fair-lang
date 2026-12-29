@@ -1,5 +1,6 @@
 # fair
 use language.base { DesignPath, Name, NodeKey, NodePath }
+use std.graph
 use std.observed { observed }
 use std.sets
 
@@ -402,12 +403,19 @@ fn is_namesake_in(one: NodePart?, gone: NodePart?, to: DesignPath) → bool = (
   ∧ own_name(one, none) = own_name(gone, none)
 )
 
-fn is_below(d: Keyed, key: NodeKey, top: NodeKey?) → bool ∈ bool where (
-  self
-  ⇔ (
+fn is_below(d: Keyed, key: NodeKey, top: NodeKey?) → bool = (
+  top ≠ none ∧ top ∈ graph.reach(parents(d), graph.next_of(parents(d), key))
+)
+  rule a_top_level_node_is_below_none must when (
+    match lookup(d.parts, key) | none → true | @p → p.parent = none
+  ) then ¬ result
+
+fn parents(d: Keyed) → set[graph.edge[NodeKey]] = sets.union_all(
+  each key ∈ sets.keys(d.parts)
+  · (
     match lookup(d.parts, key)
-    | none → false
-    | @p → top ≠ none ∧ p.parent ≠ none ∧ (p.parent = top ∨ is_below(d, p.parent, top))
+    | @p when p ≠ none ∧ p.parent ≠ none → { graph.edge { from = key, to = p.parent } }
+    | _ → {}
   )
 )
 

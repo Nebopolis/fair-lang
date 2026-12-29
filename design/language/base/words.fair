@@ -200,9 +200,8 @@ pub record WordsOf[R = Cited, A = OwnCrate] { author: A, text: CitedText[R] }
 
 pub type CrateWords = WordsOf[Cited, OwnCrate]
 
-fn whole_text[R](pieces: list[Piece[R]]) → CitedText[R] ∈ CitedText[R] where (
-  self.pieces = joined(pieces)
-)
+fn whole_text[R](pieces: list[Piece[R]]) → CitedText[R] = CitedText { pieces = joined(pieces) }
+  via holds_by { rules = { joined.nothing_is_left_to_join } }
 
 pub opaque record OwnCrate { pub crate_name: CrateName }
   provides Word

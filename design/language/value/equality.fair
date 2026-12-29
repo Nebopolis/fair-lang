@@ -12,19 +12,19 @@ pub fn same(l: Value, r: Value, how: Common) → Result[bool, NoValue]
   | @l, @r, Common.fields { @ty, @compared } → (
     match first_unequal(l, r, ty, compared) | none → Result.ok { value = true } | @found → found
   )
-pub fn is_member(one: Value, held_in: Value, how: Common, ty: TyId) → Result[
-  bool,
-  NoValue
-] ∈ Result[bool, NoValue] where (
+pub fn is_member(one: Value, held_in: Value, how: Common, ty: TyId) → Result[bool, NoValue] = (
   match members(held_in)
-  | none → self = Result.err { error = NoValue.unread { ty } }
-  | @all → told_of_any(self, each m ∈ sets.set_of(all) · same(one, m, how))
+  | none → Result.err { error = NoValue.unread { ty } }
+  | @all → told_of_any(each m ∈ all · same(one, m, how))
 )
-fn told_of_any(told: Result[bool, NoValue], each_one: set[Result[bool, NoValue]]) = (
-  match told
-  | ok { value = false } → each_one ⊆ { Result.ok { value = false } }
-  | ok { value = true } → told ∈ each_one
-  | err { error = @why } → told ∈ each_one ∧ (why is holed ⇒ Result.ok { value = true } ∉ each_one)
+fn told_of_any(each_one: list[Result[bool, NoValue]]) → Result[bool, NoValue] = (
+  match Result.ok { value = true } ∈ each_one
+  | true → Result.ok { value = true }
+  | false → (
+    match first(each one ∈ each_one where one is err · one)
+    | none → Result.ok { value = false }
+    | @why → why
+  )
 )
 
 fn first_unequal(l: Value, r: Value, ty: TyId, compared: list[FieldId]) → Result[bool, NoValue]?

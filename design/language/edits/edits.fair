@@ -26,21 +26,11 @@ pub record DesignFiles {
     ids = match ids_changed | true → now.ids | false → self.ids,
     home = self.home
   }
-  pub op ids_onto(self, `over`: DesignText?, written: DesignText?) → set[IdsRow]?
-    rule ids_onto_takes_no_table_with_a_line_that_does_not_read must then (
-      result = none ⇔ (∃ one ∈ [`over`, written, self.ids] · read_ids(one).unread ≠ [])
-    )
-    rule ids_onto_takes_each_key_alone must when result ≠ none then (
-      ∀ k ∈ NodeKey
-      · (
-        row_of(result, k)
-        = row_onto(
-          row_of(read_ids(`over`).rows, k),
-          row_of(read_ids(written).rows, k),
-          row_of(read_ids(self.ids).rows, k)
-        )
-      )
-    )
+  pub op ids_onto(self, `over`: DesignText?, written: DesignText?) → set[IdsRow]? = (
+    match (∃ one ∈ [`over`, written, self.ids] · read_ids(one).unread ≠ [])
+    | true → none
+    | false → rows_onto(read_ids(`over`).rows, read_ids(written).rows, read_ids(self.ids).rows)
+  )
 
 pub opaque record Keyed {
   files: DesignFiles,
@@ -393,6 +383,7 @@ pub rule r_a_removal_keeps_the_key_of_each_other_top_level_node must then (
     )
   )
 )
+  via holds_by { rules = { is_below.a_top_level_node_is_below_none } }
 
 pub rule r_a_part_as_it_was_is_no_change must then ∀ p ∈ NodePart? · change_of(p, p) = none
 

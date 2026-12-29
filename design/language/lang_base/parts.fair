@@ -60,12 +60,6 @@ fn cut_at[T](arena: Arena[T], next: NonNeg) → Arena[T] = Arena {
   ...arena,
   items = take(arena.items, max x ∈ { next - arena.first, 0 } · x)
 }
-fn lists_places[T](ids: list[Id[T]], from: int, next: int) → bool = (
-  length(ids) = (max x ∈ { next - from, 0 } · x)
-  ∧ (∀ at ∈ 0 .. length(ids) - 1 · index_at(ids, at) = from + at)
-)
-
-fn index_at[T](ids: list[Id[T]], at: int) → int? = match nth(ids, at) | none → none | @id → id.index
 
 rule an_id_is_held_exactly_where_it_reads_a_value must then (
   ∀ arena ∈ Arena[int] · ∀ id ∈ Id[int] · arena.holds(id) ⇔ arena.get(id) ≠ none

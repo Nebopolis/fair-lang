@@ -237,10 +237,12 @@ pub record Decimal {
     ++ (match self.exponent | none → "" | @e → "e" ++ strings.decimal(e))
   )
 
-fn joined_digits(whole: Digits, fraction: Digits?) → NonNeg ∈ NonNeg where (
-  match fraction
-  | none → self = whole.value
-  | @f → self = whole.value × num.round(pow(10, f.count)) + f.value
+fn joined_digits(whole: Digits, fraction: Digits?) → NonNeg = (
+  match fraction | none → whole.value | @f → moved_left(whole.value, f.count) + f.value
+)
+
+fn moved_left(n: NonNeg, places: NonNeg) → NonNeg = (
+  match places | 0 → n | _ → moved_left(n, places - 1) × 10
 )
 
 fn signed(exponent: (Sign, Digits)?) → int? = (

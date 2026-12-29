@@ -2,6 +2,7 @@
 via deliver.code { path = "../crates/language/fair-syntax", adopted = true, lang = rust }
 use std.strings
 use std.sets
+use std.graph
 use language.base { Count32, FolderPath, Name, NonNeg }
 use language.lang_base { FileId, Reported, Span }
 
@@ -115,7 +116,7 @@ pub opaque record File {
       )
     )
     rule no_name_of_the_text_is_lost must when (
-      is_text_of(raw, self.tree) ∧ unread_in(self.tree) = []
+      is_text_of(raw, self.tree) ∧ unread_in(self.tree) = {}
     ) then (
       ∀ spelling ∈ result
       · ∃ slot ∈ sets.keys(self.tree.store.names) · lookup(self.tree.store.names, slot) = spelling.1
@@ -152,18 +153,18 @@ fn read_file(file: FileId, raw: text, project: bool) → File = File {
   )
 }
 fn write_whole(pragma: Result[Pragma, Reported], tree: FileTree) → Result[text, Error] = (
-  match (pragma, unread_in(tree) = [] ∧ ¬ too_deep(tree))
+  match (pragma, unread_in(tree) = {} ∧ ¬ too_deep(tree))
   | (Result.err { error = @why }, _) → refused([why])
   | (_, false) → refused([first_stop(tree)])
   | (Result.ok { value = @heads }, true) → Result.ok { value = text_of(heads, tree) }
 )
   rule what_is_written_reads_with_no_error must then (
     match result
-    | Result.ok { etc } → unread_in(tree_of(tree.file, lines_text(tree), 0)) = []
+    | Result.ok { etc } → unread_in(tree_of(tree.file, lines_text(tree), 0)) = {}
     | _ → true
   )
 fn first_stop(tree: FileTree) → Reported ∈ Reported where (
-  ¬ too_deep(tree) ∧ unread_in(tree) ≠ [] ⇒ self ∈ unread_in(tree)
+  ¬ too_deep(tree) ∧ unread_in(tree) ≠ {} ⇒ self ∈ unread_in(tree)
 )
 fn refused(faults: list[Reported]) → Result[text, Error] = Result.err {
   error = Error { why = Refusal.unread { faults } }
@@ -212,9 +213,9 @@ fn too_deep(tree: FileTree) → bool ∈ bool where tree.lines = [] ⇒ ¬ self
 fn lines_text(tree: FileTree) → text ∈ text where (
   (self = "" ∨ strings.ends_with(self, "\n"))
   ∧ (
-    unread_in(tree) = [] ∧ ¬ too_deep(tree)
+    unread_in(tree) = {} ∧ ¬ too_deep(tree)
     ⇒ (
-      unread_in(tree_of(tree.file, self, 0)) = []
+      unread_in(tree_of(tree.file, self, 0)) = {}
       ∧ (
         is_tidy(tree)
         ⇒ (
@@ -238,29 +239,30 @@ fn reads_back_as(was: FileTree, now: FileTree) → bool = (
   )
   ∧ (was.is_read ⇒ same_but_places(was, now))
 )
-fn unread_in(tree: FileTree) → list[Reported] ∈ list[Reported] where (
-  ∀ why ∈ Reported
-  · (
-    why ∈ self
-    ⇔ (
-      (∃ line ∈ tree.lines · unread_why(line) = why)
-      ∨ (∃ slot ∈ held(tree) · why ∈ node_faults(tree.store, slot))
-    )
-  )
+fn unread_in(tree: FileTree) → set[Reported] = (
+  sets.set_of(flatten(each line ∈ tree.lines · match unread_why(line) | none → [] | @why → [why]))
+  ∪ sets.union_all(each slot ∈ held(tree) · sets.set_of(node_faults(tree.store, slot)))
 )
 fn strays_in(tree: FileTree) → set[Reported] ∈ set[Reported]
 fn told_of(file: File) → set[Reported] = (
   (match file.pragma | Result.err { @error } → { error } | _ → {})
-  ∪ sets.set_of(unread_in(file.tree))
+  ∪ unread_in(file.tree)
   ∪ strays_in(file.tree)
 )
 fn unread_why(line: Line[Top]) → Reported? = (
   match line.read | Result.err { error = @unread } → unread.why | _ → none
 )
-fn held(tree: FileTree) → set[Slot] ∈ set[Slot] where (
-  (tree.is_read ⇒ self = sets.keys(tree.store.origins))
-  ∧ (∀ line ∈ tree.lines · match top_slot(line) | none → true | @slot → slot ∈ self)
-  ∧ (∀ slot ∈ self · ∀ under ∈ slots_under(tree.store, slot) · under ∈ self)
+fn held(tree: FileTree) → set[Slot] = (
+  match tree.is_read
+  | true → sets.keys(tree.store.origins)
+  | false → graph.reach(
+    edges_under(tree.store),
+    sets.set_of(flatten(each line ∈ tree.lines · match top_slot(line) | none → [] | @slot → [slot]))
+  )
+)
+fn edges_under(store: Store) → set[graph.edge[Slot]] = sets.union_all(
+  each slot ∈ sets.keys(store.origins)
+  · each under ∈ sets.set_of(slots_under(store, slot)) · graph.edge { from = slot, to = under }
 )
 fn slots_under(store: Store, slot: Slot) → list[Slot] ∈ list[Slot] where (
   ∀ under ∈ self · lookup(store.origins, under) ≠ none
@@ -308,7 +310,7 @@ rule a_first_line_reads_back must then (
   )
 )
 pub rule a_file_with_a_line_that_did_not_read_is_not_written must then (
-  ∀ file ∈ File · unread_in(file.tree) ≠ [] ⇒ Language.write(file) is err
+  ∀ file ∈ File · unread_in(file.tree) ≠ {} ⇒ Language.write(file) is err
 )
 pub rule a_file_that_is_written_may_still_hold_a_stray_bind must then (
   ∀ file ∈ File · Language.write(file) is ok ⇒ told_of(file) = strays_in(file.tree)

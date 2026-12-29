@@ -41,12 +41,9 @@ pub opaque record Arena[T] { first: NonNeg, items: list[T] }
   pub op truncate(self, next: NonNeg) writes self
     rule truncate_drops_from_the_place_on must then self' = cut_at(self, next)
   pub op ids(self) → list[Id[T]] = self.ids_from(self.first)
-  pub op ids_from(self, from: NonNeg) → list[Id[T]]
-    rule ids_from_lists_each_later_place must then lists_places(
-      result,
-      max x ∈ { self.first, from } · x,
-      self.next()
-    )
+  pub op ids_from(self, from: NonNeg) → list[Id[T]] = (
+    each index ∈ (max x ∈ { self.first, from } · x) .. self.next() - 1 by index · Id { index }
+  )
 
 section diagnostics
 
@@ -160,9 +157,6 @@ pub opaque record NumError { failed: Failed }
   )
 
 pub fn is_whole_decimal(written: Decimal) → bool = written.places = 0 ∧ written.exponent = none
-pub fn gcd(a: NonNeg, b: (int where self > 0)) → int ∈ int where (
-  self > 0
-  ∧ divides(self, a)
-  ∧ divides(self, b)
-  ∧ (∀ k ∈ int · k > 0 ∧ divides(k, a) ∧ divides(k, b) ⇒ k ≤ self)
+pub fn gcd(a: NonNeg, b: (int where self > 0)) → int = (
+  max k ∈ 1 .. b where divides(k, a) ∧ divides(k, b) · k
 )

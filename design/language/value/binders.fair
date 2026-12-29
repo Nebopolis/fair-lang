@@ -70,32 +70,16 @@ pub fn first_by(
   members: list[Keyed],
   keys: list[KeyOrder],
   order: ExtremeOrder
-) → Value ∈ Value where (
-  match members
-  | [] → self = ValueOf.absent
-  | _ when (∃ one ∈ members · length(one.keys) ≠ length(keys)) → true
-  | _ → (
-    ∃ one ∈ members
-    · (
-      self = one.member
-      ∧ (
-        ∀ other ∈ members
-        · (
-          ¬ beats(other.keys, one.keys, keys, order)
-          ∧ (sets.precedes(members, other, one) ⇒ beats(one.keys, other.keys, keys, order))
-        )
-      )
-    )
+) → Value = or_absent(
+  first(
+    each one ∈ members
+    where ¬ (∃ other ∈ members · beats(other.keys, one.keys, keys, order))
+    · one.member
   )
 )
-pub fn extreme(values: list[Value], order: ExtremeOrder) → Value ∈ Value where (
-  match values
-  | [] → self = ValueOf.absent
-  | _ → (
-    self ∈ values
-    ∧ (
-      ∀ v ∈ values
-      · match order | least → ¬ ranks_below(v, self) | greatest → ¬ ranks_below(self, v)
-    )
-  )
+pub fn extreme(values: list[Value], order: ExtremeOrder) → Value = or_absent(
+  first(each v ∈ values where ¬ (∃ other ∈ values · goes_before(other, v, order)) · v)
+)
+fn goes_before(a: Value, b: Value, order: ExtremeOrder) → bool = (
+  match order | least → ranks_below(a, b) | greatest → ranks_below(b, a)
 )
