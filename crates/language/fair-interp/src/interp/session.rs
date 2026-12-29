@@ -4,6 +4,7 @@
 //! keyed by the interpreter's own identities, so a domain is handed values, handles
 //! and closures alone.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1178,6 +1179,9 @@ pub struct Session<'m, W: World<'m>> {
     /// Each op of an interface whose promise a call was not given, as the goal may not
     /// rest on it: the promise may rule out the value the call has.
     pub(super) held_back: BTreeSet<OpId>,
+    /// Whether what is promised of each op asked for rests on none of the answers the
+    /// goal asks.
+    promised_apart: RefCell<BTreeMap<OpId, bool>>,
     /// What the contracts of the calls `pins` holds state, where the
     /// session gathers them in place of giving them.
     pub(super) diverted: Option<Vec<W::Truth>>,
@@ -1260,6 +1264,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             contracts: Contracts::Given,
             shows: Shows::Else,
             held_back: BTreeSet::new(),
+            promised_apart: RefCell::new(BTreeMap::new()),
             diverted: None,
             case: None,
             plan: over.plan(),
@@ -1754,8 +1759,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether the goal may rest here on what `of` promises of the value it gives.
     /// Where a goal of the design has to show that, it counts at the calls a body
     /// makes, and at none that a law or a rule only mentions: what mentions it may be
-    /// what shows it. A law, and a rule another goal names, rest on none of it, but
-    /// for the promises of interfaces where they show none.
+    /// what shows it. An answer stated of a function shows no promise but one that rests
+    /// on what is stated of the function, so its goal takes each other. A law, and a rule
+    /// another goal names, rest on none of it, but for the promises of interfaces where
+    /// they show none.
     pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
         // At a case, what is promised says which values are tried.
         if self.case.is_some() || !self.within.laws().owes(self.model, of) {
@@ -1766,8 +1773,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some(Trusted::Interfaces) => {
                 !matches!(of.callable(), Some(Callable::Fn(_) | Callable::Method(_)))
             }
-            _ => !self.head().mentions,
+            _ => {
+                !self.head().mentions || matches!(of, ReadBy::Op(op) if self.is_promised_apart(op))
+            }
         }
+    }
+
+    /// Whether the goal asks answers stated of functions, and what is promised of `op`
+    /// rests on nothing that is stated of those.
+    fn is_promised_apart(&self, op: OpId) -> bool {
+        let answered = self.answers_asked();
+        let rests =
+            |of: &Sym| Callable::of(*of).is_none_or(|of| self.model.promise_rests_on(op, of));
+        let mut known = self.promised_apart.borrow_mut();
+        !answered.is_empty()
+            && *known
+                .entry(op)
+                .or_insert_with(|| !answered.iter().any(rests))
     }
 
     /// Whether the call `t` of `of` is one that a body of the recursion the goal goes
