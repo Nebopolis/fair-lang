@@ -1120,6 +1120,43 @@ fn a_diagram_of_time_points_states_the_gaps_between_their_values() -> Tested {
     })
 }
 
+/// No term is a member of the set or a key of the map, so only what the facts say
+/// of the set and the map themselves tells how many each has.
+#[test]
+fn a_diagram_says_what_a_set_and_a_map_of_opaque_values_hold() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let mark = Sort::from(e.opaque_sort());
+        let (marks, held) = (e.set_sort(mark), e.map_sort(mark, mark));
+        let (a, pool, map) = (
+            e.var(mark, Key::Job(0)),
+            e.var(marks, Key::Pool),
+            e.var(held, Key::Held),
+        );
+        let keys = e.keys(map);
+        let (two, never) = (e.int(2), e.truth(false));
+        let (of_pool, of_map) = (e.size(pool), e.size(keys));
+        let given = [
+            e.same(of_pool, two)?,
+            e.same(of_map, two)?,
+            e.member(a, pool)?,
+        ];
+        let Answer::Refuted(model) = ask(e, &asks, &given, never, &mut ())? else {
+            panic!("a set and a map can hold two");
+        };
+        let facts = e.diagram(&model, &[pool.into(), a, map.into()])?.facts;
+        for fact in &facts {
+            assert!(e.closed(*fact).is_ok(), "{fact:?}");
+        }
+        for goal in given {
+            let answer = ask(e, &asks, &facts, goal, &mut ())?;
+            assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        }
+        let answer = ask(e, &asks, &facts, never, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
 #[test]
 fn a_time_point_no_gap_reads_still_has_a_value() -> Tested {
     Engine::<Key>::with(|e, asks| {

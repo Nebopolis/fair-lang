@@ -5,9 +5,9 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use fair_base::OutOfRange;
 use fair_lang_base::{Arena, Rational};
 
+use super::diagram::Names;
 use super::head::{
     Combine, DecimalHead, DecimalOp, MakeHead, MapHead, MapOp, Moving, SeqHead, SeqOp, SetOp,
     Symbol,
@@ -18,7 +18,7 @@ use super::sort::held::{AnySort, Data, Family, FinValue, FnSym, MapSort, SeqSort
 use super::sort::sealed::Numbered;
 use super::sort::{SortForm, Sorted as _, TermId};
 use super::value::{DataValue, Value};
-use crate::answer::{Checked, Defect, Error, NotBuilt, Unanswered};
+use crate::answer::{Checked, Defect, Error, NotBuilt};
 use crate::difference::Gaps;
 use crate::linear::{ArithVar, Compared, Linear, Order, Polarity, Sides};
 use crate::profile::{SearchStats, SearchTrace};
@@ -1049,88 +1049,6 @@ impl<K: Clone + Eq + Hash> Store<K> {
             }
         }
         true
-    }
-
-    /// What `valued` gives each term, as terms: each truth, number and
-    /// value of a finite sort, each char, sequence, set and data value written
-    /// out, and of the other values and sets, which two are one and which
-    /// set holds which value, and of the time points, the two gaps against
-    /// the first that fix each difference. Whether one is or holds a number or is
-    /// a time point.
-    pub(crate) fn diagram(
-        &mut self,
-        valued: &[(TermId, Value)],
-    ) -> Result<(Vec<TermId>, bool), Unanswered> {
-        let mut facts = Vec::new();
-        let mut numbers = false;
-        let mut first = None;
-        for (at, (t, value)) in valued.iter().enumerate() {
-            let sort = self.sort(*t);
-            match (sort.0, value) {
-                (SortForm::Bool, Value::Bool(holds)) => {
-                    facts.push(if *holds { *t } else { self.not(*t) });
-                }
-                (SortForm::Num(_), Value::Num(q)) => {
-                    numbers = true;
-                    let n = self.num(Linear::constant(*q));
-                    facts.push(self.same(*t, n)?);
-                }
-                (SortForm::Time, Value::Num(r)) => {
-                    numbers = true;
-                    let Some((first, q)) = first else {
-                        first = Some((*t, *r));
-                        continue;
-                    };
-                    let apart = r.checked_sub(q)?.as_int().ok_or(Defect::UNREAD)?;
-                    facts.push(self.within(first, *t, apart)?);
-                    let back = apart.checked_neg().ok_or(OutOfRange)?;
-                    facts.push(self.within(*t, first, back)?);
-                }
-                (SortForm::Fin(fin), Value::Fin(index)) => {
-                    let value = fin.value(*index).ok_or(Defect::UNREAD)?;
-                    facts.push(self.is(*t, value));
-                }
-                (SortForm::Any(_) | SortForm::Char | SortForm::Seq(_) | SortForm::Set(_), _)
-                    if let Some(written) = self.value_term(value, sort) =>
-                {
-                    numbers |= value.holds_number();
-                    facts.push(self.same(*t, written)?);
-                }
-                (
-                    SortForm::Any(_)
-                    | SortForm::Set(_)
-                    | SortForm::Char
-                    | SortForm::Seq(_)
-                    | SortForm::Map(_),
-                    _,
-                ) => {
-                    for (other, other_value) in &valued[at + 1..] {
-                        if self.sort(*other) != sort {
-                            continue;
-                        }
-                        let same = self.same(*t, *other)?;
-                        facts.push(if value == other_value {
-                            same
-                        } else {
-                            self.not(same)
-                        });
-                    }
-                    let (Value::Set(members), Some((_, of))) = (value, self.member_sort(*t)) else {
-                        continue;
-                    };
-                    for (member, member_value) in valued {
-                        if self.sort(*member) != of {
-                            continue;
-                        }
-                        let holds = self.in_set(*member, *t);
-                        let has = members.contains(member_value);
-                        facts.push(if has { holds } else { self.not(holds) });
-                    }
-                }
-                _ => return Err(Defect::UNREAD.into()),
-            }
-        }
-        Ok((facts, numbers))
     }
 
     /// The keys of the variables the terms read, each once.
@@ -2456,16 +2374,24 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// data value made of such. A value of an opaque sort or a map is
     /// written by none.
     pub(crate) fn writes_value(&self, value: &Value, sort: Sort) -> bool {
-        write(&mut WriteCheck(self), value, sort).is_some()
+        write(&mut WriteCheck(self, &Names::new()), value, sort).is_some()
     }
 
     /// The term that writes `value`, of `sort`, out, where one does
     /// ([`Store::writes_value`]). Nothing is built where none does.
     pub(crate) fn value_term(&mut self, value: &Value, sort: Sort) -> Option<TermId> {
-        if !self.writes_value(value, sort) {
-            return None;
-        }
-        write(&mut WriteBuild(self), value, sort)
+        self.named_term(value, sort, &Names::new())
+    }
+
+    /// The same, where a value of `names` is written by its name.
+    pub(crate) fn named_term(
+        &mut self,
+        value: &Value,
+        sort: Sort,
+        names: &Names,
+    ) -> Option<TermId> {
+        write(&mut WriteCheck(self, names), value, sort)?;
+        write(&mut WriteBuild(self, names), value, sort)
     }
 
     /// `value`, of `sort`, whole: a value of a data sort as its variant and
@@ -2897,6 +2823,7 @@ impl SeqOp {
 trait ValueWriter<K> {
     type Out;
     fn store(&self) -> &Store<K>;
+    fn named(&self, value: &Value, sort: Sort) -> Option<Self::Out>;
     fn truth(&mut self, holds: bool) -> Self::Out;
     fn number(&mut self, q: Rational) -> Self::Out;
     fn int(&mut self, n: i128) -> Self::Out;
@@ -2907,17 +2834,27 @@ trait ValueWriter<K> {
     fn made(&mut self, sort: AnySort, variant: usize, each: Vec<Self::Out>) -> Option<Self::Out>;
 }
 
+/// The name of `value`, of `sort`, where it has one.
+fn find(names: &Names, value: &Value, sort: Sort) -> Option<TermId> {
+    // Only a value no term writes has a name, and most questions name none.
+    (!names.is_empty()).then(|| names.get(&(sort, value.clone())).copied())?
+}
+
 /// A store read, to check that a term writes a value out.
-struct WriteCheck<'a, K>(&'a Store<K>);
+struct WriteCheck<'a, K>(&'a Store<K>, &'a Names);
 
 /// A store written to, to build the term that writes a value out.
-struct WriteBuild<'a, K>(&'a mut Store<K>);
+struct WriteBuild<'a, K>(&'a mut Store<K>, &'a Names);
 
 impl<K: Clone + Eq + Hash> ValueWriter<K> for WriteCheck<'_, K> {
     type Out = ();
 
     fn store(&self) -> &Store<K> {
         self.0
+    }
+
+    fn named(&self, value: &Value, sort: Sort) -> Option<()> {
+        find(self.1, value, sort).map(|_| ())
     }
 
     fn truth(&mut self, _: bool) {}
@@ -2944,6 +2881,10 @@ impl<K: Clone + Eq + Hash> ValueWriter<K> for WriteBuild<'_, K> {
 
     fn store(&self) -> &Store<K> {
         self.0
+    }
+
+    fn named(&self, value: &Value, sort: Sort) -> Option<TermId> {
+        find(self.1, value, sort)
     }
 
     fn truth(&mut self, holds: bool) -> TermId {
@@ -2982,12 +2923,15 @@ impl<K: Clone + Eq + Hash> ValueWriter<K> for WriteBuild<'_, K> {
 /// `value`, of `sort`, written out by `to`, where a term writes it: a
 /// truth, a number, a value of a finite sort, a char, a sequence or a set
 /// of such, or a data value made of such. A value of an opaque sort or a
-/// map is written by none.
+/// map is written by its name alone.
 fn write<K: Clone + Eq + Hash, W: ValueWriter<K>>(
     to: &mut W,
     value: &Value,
     sort: Sort,
 ) -> Option<W::Out> {
+    if let Some(name) = to.named(value, sort) {
+        return Some(name);
+    }
     Some(match (sort.0, value) {
         (SortForm::Bool, Value::Bool(holds)) => to.truth(*holds),
         (SortForm::Num(NumSort::Rat), Value::Num(q)) => to.number(*q),

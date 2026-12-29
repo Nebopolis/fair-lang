@@ -5,6 +5,7 @@
 //! plain matches here.
 
 pub(crate) mod data;
+pub(crate) mod diagram;
 pub(crate) mod handle;
 pub(crate) mod head;
 pub(crate) mod node;

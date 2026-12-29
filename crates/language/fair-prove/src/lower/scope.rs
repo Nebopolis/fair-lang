@@ -558,7 +558,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Truth<'m, 's>,
         confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-            ModelRead<'_, 'm, 'e, 's>,
+            &ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         self.refute(s, Refuting::Rule, asked, confirm)
@@ -573,7 +573,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Truth<'m, 's>,
         confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-            ModelRead<'_, 'm, 'e, 's>,
+            &ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         self.refute(s, Refuting::Stated, asked, confirm)
@@ -587,7 +587,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Truth<'m, 's>,
         confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-            ModelRead<'_, 'm, 'e, 's>,
+            &ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         self.refute(s, Refuting::Made, asked, confirm)
@@ -603,7 +603,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         calls: KeepsCalls,
         mut confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-            ModelRead<'_, 'm, 'e, 's>,
+            &ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<(), NoTerm<'m>>,
     ) -> Result<Satisfied<'m>, NoTerm<'m>> {
         let asked = self.domain.engine.not(holds?);
@@ -1224,12 +1224,12 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Truth<'m, 's>,
         mut confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-            ModelRead<'_, 'm, 'e, 's>,
+            &ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         let asked = asked?;
         let mut confirm = |read: &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-                           model: ModelRead<'_, 'm, 'e, 's>| {
+                           model: &ModelRead<'_, 'm, 'e, 's>| {
             let witness = confirm(read, model)?;
             // A law is given at the terms the goal has, and may rule the model
             // out at a value none of them is, such as one a contract calls itself at.
@@ -1447,13 +1447,13 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         model: &Model<'s>,
         confirm: &mut impl FnMut(
             &mut ReadBack<'_, 'm, Self, Over>,
-            ModelRead<'_, 'm, 'e, 's>,
+            &ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<T, NoTerm<'m>>,
     ) -> (Result<T, NoTerm<'m>>, Vec<Unstated<'m>>) {
         let read = ModelRead::of(self, model);
-        let mut found = SolverModel::of(read);
+        let mut found = SolverModel::of(&read);
         let mut readback = s.readback(&mut found);
-        let mut shown = confirm(&mut readback, read);
+        let mut shown = confirm(&mut readback, &read);
         if shown.is_ok() && !self.share.is_met() {
             shown = Err(NoTerm::LESS_STATED);
         } else if shown.is_ok() && readback.inputs_ruled_out() {

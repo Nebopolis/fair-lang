@@ -6,8 +6,19 @@ use std.strings
 component git
   via outside { version = "2.23" }
 type object_id
-fn parse_object_id(t: text) → object_id?
+fn object_id_of[T](content: T) → object_id
+  rule each_content_has_its_own must then (
+    ∀ other ∈ T · object_id_of(other) = result ⇒ other = content
+  )
+    via fact { of = git, source = "gitdatamodel(7)" }
 fn object_id_text(o: object_id) → text
+  rule is_written_in_hex must then result ≠ "" ∧ strings.made_of(result, "0123456789abcdef")
+    via fact { of = git, source = "gitdatamodel(7)" }
+  rule each_id_has_its_own must then (
+    ∀ other ∈ object_id · object_id_text(other) = result ⇒ other = o
+  )
+    via fact { of = git, source = "gitdatamodel(7)" }
+fn parse_object_id(t: text) → object_id? = the o ∈ object_id where object_id_text(o) = t
 type ref_name
 fn parse_ref_name(t: text) → ref_name?
 fn ref_name_text(r: ref_name) → text

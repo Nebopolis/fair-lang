@@ -151,6 +151,17 @@ fn two_guards_that_overlap_break_disjoint_with_the_values_that_take_both() {
 }
 
 #[test]
+fn a_guard_may_tell_two_values_of_an_opaque_type_apart_where_records_hold_them() {
+    let text = "use std.observed\ntype mark\nrecord tag { of: mark }\nenum phase = idle | done\n\
+        enum ev = go { on_it: tag } via observed.observed\n\
+        record task { state: phase, own: tag }\n\
+        machine m over task.state on ev initial idle terminal done\n  \
+        idle on go { @on_it }\n    | own = on_it → done\n    | else → stay\n";
+    let (found, _) = machines(text);
+    assert_eq!(found, Vec::<&DeclaredCode>::new());
+}
+
+#[test]
 fn a_state_reached_only_through_a_guard_that_never_holds_is_unreachable() {
     let text = "enum state = idle | busy\nenum event = go | stop\n\
         record task { state: state, n: int }\n\
