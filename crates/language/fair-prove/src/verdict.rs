@@ -889,7 +889,7 @@ fn cited_list(
 
 /// What a model gives the values `reads` names, after `lead`, or nothing
 /// where there are none.
-fn read_shown(lead: &str, reads: &ModelReads<'_>) -> CitedText<Cited> {
+pub(crate) fn read_shown(lead: &str, reads: &ModelReads<'_>) -> CitedText<Cited> {
     let each = reads
         .iter()
         .map(|(named, value)| (named.clone(), value.said()));

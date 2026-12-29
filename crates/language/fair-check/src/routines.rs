@@ -11,6 +11,7 @@ use fair_sema::term::{ArgRelation, RecursionCall};
 use fair_types::codes::TypesCode;
 
 use crate::check::Report;
+use crate::counts::{self, Decls};
 use crate::ends::{self, Held};
 use crate::finding::Found;
 use crate::layer::Cx;
@@ -50,6 +51,19 @@ pub(crate) enum Owed {
     /// A call of a chain that comes back to its function with no parameter
     /// less than it was.
     Recursion { of: CitedText<Cited> },
+    /// A call of a chain that comes back to its function, where the function called has no
+    /// number that `via ends_by` states and takes over none.
+    Uncounted {
+        of: CitedText<Cited>,
+        callee: CitedText<Cited>,
+    },
+    /// A call of a chain that comes back to its function, with what it does to each number
+    /// that `via ends_by` states.
+    Unended {
+        of: CitedText<Cited>,
+        callee: CitedText<Cited>,
+        counts: Vec<CitedText<Cited>>,
+    },
     /// A rule of an effect that states an after-value its `writes` omits.
     Writes { place: CitedText<Cited> },
     /// A rule that says a call happened which the `do` of its effect or
@@ -71,7 +85,9 @@ impl Found for Owed {
             | Owed::Unwritable { .. }
             | Owed::Writes { .. } => TypesCode::Writes,
             Owed::Servers { .. } => TypesCode::Servers,
-            Owed::Recursion { .. } => TypesCode::Recursion,
+            Owed::Recursion { .. } | Owed::Uncounted { .. } | Owed::Unended { .. } => {
+                TypesCode::Recursion
+            }
             Owed::Unlisted { .. } => TypesCode::Calls,
         }
         .declared()
@@ -109,7 +125,17 @@ fair_base::words!(Owed: fair_deliver::FindingCites {
     ],
     Owed::Recursion { of } => [
         then(of),
-        " comes back to itself through this call with no parameter less than it was, so the calls need not end: hand on a part of one, or a lesser number where its type has a least one",
+        " comes back to itself through this call with no parameter less than it was, so the calls need not end: hand on a part of one, or a lesser number where its type has a least one, or state by `via ends_by` a number that each call back makes less",
+    ],
+    Owed::Uncounted { of, callee } => [
+        then(of), " comes back to itself through this call of ", then(callee),
+        ", which states no number by `via ends_by` and takes over none: it takes over one of ", then(of),
+        " only where that has no type parameters and this call hands on unchanged each parameter that the number reads. State one on ",
+        then(callee),
+    ],
+    Owed::Unended { of, callee, counts } => [
+        then(of), " comes back to itself through this call of ", then(callee),
+        ", and the calls are not shown to end: ", each(counts, ", and ", |count| [then(count)]),
     ],
     Owed::Writes { place } => [
         "this rule states what ", then(place), " holds after the effect, which its `writes` omits",
@@ -436,17 +462,17 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
 }
 
 /// A call one routine makes of another.
-struct Leads {
-    from: Routine,
-    to: Routine,
-    call: RecursionCall,
+pub(crate) struct Leads<'m> {
+    pub(crate) from: Routine,
+    pub(crate) to: Routine,
+    pub(crate) call: RecursionCall<'m>,
 }
 
-impl Leads {
+impl Leads<'_> {
     /// Whether an effect or a framed inherent op calls another by its name.
     fn is_by_effects(&self) -> bool {
         let steps = |of| matches!(of, Routine::Effect(_) | Routine::Method(_));
-        self.call.callee.makes_step() && steps(self.from) && steps(self.to)
+        self.call.call.callee.makes_step() && steps(self.from) && steps(self.to)
     }
 }
 
@@ -473,8 +499,7 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let answers = (cx.declared_by_design::<kind::Answer>()).map(Declared::from);
     let methods = (cx.declared_by_design::<kind::Method>()).map(Declared::from);
     let routines = functions.chain(effects).chain(answers).chain(methods);
-    let decls: BTreeMap<Routine, Declared<'_, kind::RoutineDecl>> =
-        routines.map(|one| (one.id(), one)).collect();
+    let decls: Decls<'_> = routines.map(|one| (one.id(), one)).collect();
     let mut provided: BTreeMap<OpId, Vec<Routine>> = BTreeMap::new();
     for answer in cx.declared_by_design::<kind::Answer>() {
         if let Some(op) = answer.op() {
@@ -485,9 +510,10 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let mut calls = Vec::new();
     for (&from, decl) in &decls {
         for call in decl.recursion_calls() {
-            let to = match call.callee.of_any_provider() {
+            let callee = call.call.callee;
+            let to = match callee.of_any_provider() {
                 Some(op) => provided.get(&op).cloned().unwrap_or_default(),
-                None => Routine::of(call.callee.symbol()).into_iter().collect(),
+                None => Routine::of(callee.symbol()).into_iter().collect(),
             };
             calls.extend(to.into_iter().map(|to| {
                 let call = call.clone();
@@ -500,11 +526,12 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let said = around_cycles(by_effects.map(|one| (one.from, one.to)));
     calls
         .retain(|one| !(one.is_by_effects() && said.contains(&one.from) && said.contains(&one.to)));
-    let (ats, calls): (Vec<_>, Vec<_>) = (calls.into_iter())
+    let leads = calls;
+    let mut calls: Vec<_> = (leads.iter())
         .map(|one| {
             let (from, to) = (one.from, one.to);
             let keeps_above = |at| decls.get(&to).is_some_and(|to| to.keeps_above(at));
-            let held = |((from, at), how)| {
+            let held = |(&(from, at), how): (&(usize, usize), &ArgRelation)| {
                 let held = match how {
                     ArgRelation::Equal => Held::Same,
                     ArgRelation::Strict => Held::Less,
@@ -513,12 +540,24 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
                 };
                 Some(((from, at), held))
             };
-            let hands_on = one.call.hands_on.into_iter().filter_map(held).collect();
-            (one.call.at, ends::Call { from, to, hands_on })
+            let hands_on = one.call.hands_on.iter().filter_map(held).collect();
+            ends::Call { from, to, hands_on }
         })
-        .unzip();
-    for at in ends::endless(&calls) {
-        let of = decls[&calls[at].from].said();
-        out.say((ats[at], Subject::WHOLE), &Owed::Recursion { of });
+        .collect();
+    let mut told = counts::ask(cx, &decls, &leads, &mut calls, out);
+    let endless = ends::endless(&calls);
+    let held = |at: &usize| told.get(at).map_or(Some(Held::Less), |told| told.held);
+    // Of the calls of one circle, those that hand on the least of a count are to blame.
+    let to_blame = |at: &usize| {
+        let circle = ends::circle_of(&calls, calls[*at].from);
+        let mut beside = (endless.iter()).filter(|one| circle.contains(&calls[**one].from));
+        beside.all(|one| held(at) <= held(one))
+    };
+    let blamed: Vec<usize> = endless.iter().copied().filter(to_blame).collect();
+    for at in blamed {
+        let owed = told.remove(&at).map(|told| told.owed);
+        let of = || decls[&calls[at].from].said();
+        let owed = owed.unwrap_or_else(|| Owed::Recursion { of: of() });
+        out.say((leads[at].call.call.term.at(), Subject::WHOLE), &owed);
     }
 }

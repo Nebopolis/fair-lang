@@ -197,7 +197,7 @@ fn edges_of(taken: set[TakenPart]) → set[graph.edge[LocalRef]] = (
   each t ∈ taken · graph.edge { from = t.by, to = t.from.local }
 )
 
-pub record RecursionCall { callee: Callee, hands_on: map[(NonNeg, NonNeg), ArgRelation] }
+pub record RecursionCall { call: TermRef, hands_on: map[(NonNeg, NonNeg), ArgRelation] }
 pub fn calls_that_recur(body: TermRef) → set[TermRef] = (
   match body.form
   | undecided { how = { among, first_by_keys } } → {}

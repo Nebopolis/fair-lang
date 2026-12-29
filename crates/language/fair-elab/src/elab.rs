@@ -54,6 +54,8 @@ struct Driver<'e, K> {
     open: Types<Infer>,
     defaults: &'e BTreeSet<FieldId>,
     doers: &'e decl::Doers,
+    /// Whether some function states what each call back to it makes less.
+    counts: bool,
 }
 
 macro_rules! run_body {
@@ -63,7 +65,7 @@ macro_rules! run_body {
         |$elab:ident| $build:expr,
         |$s:ident, $t:ident, $p:ident, $sc:ident, $g:ident| $store:expr $(,)?
     ) => {{
-        let draft = DraftBody::of($job, $self.sink.signed().names());
+        let draft = DraftBody::of($job, $self.sink.signed().names(), $self.counts);
         let scope = draft.scope;
         let ($t, $p, failed_pats, $g) = {
             let mut reader = $self.sink.reader($self.files);
@@ -257,6 +259,11 @@ fn drive<'p, K>(files: &'p Files, mut sink: Elaborating<K>, left: Unelaborated<'
     };
     let open = sink.signed().open();
     let vocab = sink.vocab();
+    let names = sink.signed().names();
+    let counts = attrs.iter().any(|at| {
+        let record = names.symbol_at(at.attr.record().last());
+        record.is_some_and(|record| vocab.is_count_mark(record))
+    });
     let mut driver = Driver {
         sink,
         vocab,
@@ -264,6 +271,7 @@ fn drive<'p, K>(files: &'p Files, mut sink: Elaborating<K>, left: Unelaborated<'
         open,
         defaults: &defaults,
         doers: &doers,
+        counts,
     };
     let mut done_refines: std::collections::BTreeSet<RefineId> = jobs
         .iter()
@@ -795,6 +803,8 @@ pub(crate) struct DraftBody {
     pub(crate) env: Vec<(Name, BuiltLocal)>,
     pub(crate) pending: Vec<(Name, BuiltLocal)>,
     pub(crate) facts: Vec<InferFact>,
+    /// Whether what holds where each call stands is kept.
+    pub(crate) calls_stand: bool,
     pub(crate) itself: Option<BuiltLocal>,
     pub(crate) writes_this: bool,
     /// Each local binding already declared at a node for a name, so repeated
@@ -824,7 +834,7 @@ pub(crate) struct Elab<'e, 'a> {
 }
 
 impl DraftBody {
-    fn of<D>(job: &Job<D>, names: &DeclaredFiles) -> DraftBody {
+    fn of<D>(job: &Job<D>, names: &DeclaredFiles, calls_stand: bool) -> DraftBody {
         DraftBody {
             file: job.at.file,
             scope: names.reads_in(job.at.file, job.scope),
@@ -834,6 +844,7 @@ impl DraftBody {
             env: Vec::new(),
             pending: Vec::new(),
             facts: Vec::new(),
+            calls_stand,
             itself: None,
             writes_this: false,
             bound_at: BTreeMap::new(),

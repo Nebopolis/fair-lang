@@ -10,7 +10,7 @@ use fair_names::scope::Named;
 use fair_names::symbols::Group;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::term::Contract;
-use fair_terms::{Arose, Constructed, Form, Operation, Owed, TermRef, Terms};
+use fair_terms::{Arose, Constructed, Fact, Form, Operation, Owed, TermRef, Terms};
 
 /// Loads `text` as the one file of a design, and gives `with` the design.
 fn design<T>(text: &str, with: impl FnOnce(&Design) -> T) -> T {
@@ -340,10 +340,10 @@ fn an_argument_against_a_refined_parameter_owes_it_where_the_guard_holds() {
             Plainly(&one.arose.said(signed.names())).to_string(),
             "the parameter `a.half.n` of `a.half`"
         );
-        assert!(
-            one.held_terms()
-                .any(|cond| cond.shown(signed).starts_with("> at int : bool\n"))
-        );
+        assert!(one.facts().iter().any(|fact| matches!(
+            fact,
+            Fact::Holds(cond) if cond.shown(signed).starts_with("> at int : bool\n")
+        )));
     });
 }
 

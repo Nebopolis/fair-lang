@@ -417,7 +417,7 @@ A finding with the code `steps.undecided` or `types.undecided` says why the prov
 
 If the message tells you to state what it rests on as a rule under each function it turns on, first check that the rule is true. An edit elsewhere can make it false, for example a stricter type. If it is true, find the functions that make it true. Under each, state a rule on what it gives, for example `rule never_below_the_fee must then result ≥ fee(order)` under `total`. Then name those rules under the first one, for example `via holds_by { rules = { total.never_below_the_fee } }`. `check` then reads each named rule in place of the body of its function, which takes less work, and it checks each named rule on its own. If the message says that what `via holds_by` names does not show it, name a rule of a function that is missing, or state more in one that is there.
 
-The code `attrs.no_reason` says that a rule cannot be named there, and why. The code `attrs.no_answer` says the same of an answer that `via met_by` states.
+The code `attrs.no_reason` says that a rule cannot be named there, and why. The code `attrs.no_answer` says the same of an answer that `via met_by` states, and `attrs.no_count` of a number that `via ends_by` states.
 
 No option raises the other limits, such as the limit on members of a set or a list. Change what the rule asks, or accept a check up to a size, as the next paragraph describes. If the finding says that a type grows each time, `fair` cannot check a rule about that type, so change the type.
 

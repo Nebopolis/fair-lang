@@ -197,6 +197,8 @@ pub struct Terms {
     pub(crate) locals: Arena<KeptLocal>,
     pub(crate) roots: Box<[TermId]>,
     pub(crate) meets: Vec<Obligation>,
+    /// What holds where each call stands, of a design that states what one makes less.
+    pub(crate) stands: Vec<(TermId, Box<[Fact<Kept>]>)>,
     pub(crate) state: BodyState,
 }
 
@@ -216,6 +218,22 @@ impl Terms {
             arose: &obligation.arose,
             obligation,
         })
+    }
+
+    /// Each local that `fact` binds or takes apart, at any depth.
+    fn binds(&self, fact: &Fact<Kept>) -> BTreeSet<LocalId> {
+        let mut locals: BTreeSet<LocalId> = fact.all_parts().into_iter().collect();
+        let mut pats: Vec<PatId> = fact.all_parts();
+        let terms: Vec<TermId> = fact.all_parts();
+        for term in terms.iter().flat_map(|term| self.term(*term).descendants()) {
+            pats.extend(Parts::<PatId>::all_parts(term.raw_kind()));
+        }
+        while let Some(pat) = pats.pop() {
+            let form = &self.pats.get(pat.0).kind;
+            pats.extend(Parts::<PatId>::all_parts(form));
+            locals.extend(Parts::<LocalId>::all_parts(form));
+        }
+        locals
     }
 
     /// The error the body is shown by, none where the body is sound.
@@ -414,18 +432,6 @@ impl<'b> Owed<'b> {
             .iter()
             .map(|fact| fact.map_parts(&mut view))
             .collect()
-    }
-
-    /// Each condition `Fact::Holds` states holds directly where the value stands.
-    pub fn held_terms(self) -> impl Iterator<Item = TermRef<'b>> + use<'b> {
-        let terms = self.terms;
-        self.obligation.facts.iter().filter_map(move |fact| {
-            if let Fact::Holds(cond) = fact {
-                Some(terms.term(*cond))
-            } else {
-                None
-            }
-        })
     }
 }
 
@@ -795,6 +801,47 @@ impl<'b> CallRef<'b> {
             place.ok_or(arg)
         })
     }
+
+    /// What is known where the call stands without a call that `leaves_out` says is left
+    /// out: none where the body does not keep what holds there.
+    pub fn known(self, leaves_out: impl Fn(Callee) -> bool) -> Option<KnownThere<'b>> {
+        let body = self.term.body;
+        let (_, facts) = body.stands.iter().find(|(of, _)| *of == self.term.id)?;
+        let mut lost: BTreeSet<LocalId> = BTreeSet::new();
+        let reads_lost = |term: TermRef<'b>, lost: &BTreeSet<LocalId>| {
+            term.descendants().into_iter().any(|one| {
+                let is_left_out = one.as_call().is_some_and(|call| leaves_out(call.callee));
+                let mut locals = Parts::<LocalId>::all_parts(one.raw_kind()).into_iter();
+                is_left_out || locals.any(|local| lost.contains(&local))
+            })
+        };
+        let mut view = ViewingTerms(body);
+        let mut held = Vec::with_capacity(facts.len());
+        for fact in facts {
+            let terms = Parts::<TermId>::all_parts(fact);
+            let is_lost = (terms.iter()).any(|term| reads_lost(body.term(*term), &lost));
+            if is_lost {
+                lost.extend(body.binds(fact));
+            }
+            held.push((!is_lost).then(|| fact.map_parts(&mut view)));
+        }
+        let args = self
+            .args()
+            .map(|arg| (!reads_lost(arg, &lost)).then_some(arg));
+        let args = args.collect();
+        Some(KnownThere { facts: held, args })
+    }
+}
+
+/// What is known where a call stands without some of the calls beside it: a value that
+/// one gives is not even known to be of its type.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct KnownThere<'b> {
+    /// Each fact that holds there, outermost first, none for one that reads such a value.
+    pub facts: Vec<Option<Fact<Viewed<'b>>>>,
+    /// Each argument of the call, none for one that reads such a value.
+    pub args: Vec<Option<TermRef<'b>>>,
 }
 
 /// Why a term's own read reaches every place.
@@ -1829,7 +1876,7 @@ impl<'b> TermRef<'b> {
     /// Every call under `self` (none when `self`'s root is a free choice) paired
     /// with structural subterm and equality flows from `params` into its arguments.
     #[must_use]
-    pub fn recursion_calls(self, params: &[LocalRef<'b>]) -> Vec<RecursionCall> {
+    pub fn recursion_calls(self, params: &[LocalRef<'b>]) -> Vec<RecursionCall<'b>> {
         if matches!(
             self.raw_kind(),
             Form::Undecided(Undecided::Among { .. } | Undecided::Extreme(_))
@@ -1879,11 +1926,7 @@ impl<'b> TermRef<'b> {
                         }
                     }
                 }
-                RecursionCall {
-                    callee: call.callee,
-                    at: call.term.at(),
-                    hands_on,
-                }
+                RecursionCall { call, hands_on }
             })
             .collect()
     }
@@ -2348,11 +2391,9 @@ pub type HandsOn = BTreeMap<(usize, usize), ArgRelation>;
 
 /// One call within a body, with what of the body's parameters it hands on.
 #[derive(Clone, Debug)]
-pub struct RecursionCall {
-    /// The called routine.
-    pub callee: Callee,
-    /// Source node of the call expression.
-    pub at: NodeRef,
+pub struct RecursionCall<'b> {
+    /// The call.
+    pub call: CallRef<'b>,
     /// What it hands on of the parameters.
     pub hands_on: HandsOn,
 }

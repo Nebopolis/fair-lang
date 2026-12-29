@@ -11,6 +11,7 @@ use crate::eval::{Evaluator, Locals, Met, Vocabulary};
 use crate::moment::Moment;
 use fair_names::symbols::{Group as _, RuleId, Sym, ValueId};
 use fair_sema::model::Modelled;
+use fair_sema::model::count::CountedCall;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
 use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
 use fair_sema::model::place::{Place, PlaceAt};
@@ -641,6 +642,15 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let frame = Known(self.session.env.here().collect());
         let (mut eval, mut w) = self.second();
         eval.met_of(owed.owed(), &frame, &mut w)
+    }
+
+    /// Whether evaluation shows that the call `asked` is made in the model and does not do
+    /// what [`Interpreting::falls`] asks.
+    pub fn stands_still(&mut self, asked: &CountedCall<'m>, strictly: bool) -> bool {
+        let (mut eval, mut w) = self.second();
+        let falls = eval.falls(asked, strictly, &mut w);
+        let is_made = w.vacuous().is_none() && w.unread_fact().is_none();
+        is_made && matches!(eval.truth_read(falls, &w), Ok(false))
     }
 
     /// The inputs the model gives, where the trial of them breaks the rule

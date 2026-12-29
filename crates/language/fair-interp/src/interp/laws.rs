@@ -1157,7 +1157,9 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let laws = within.laws().given(std_only);
         for law in laws.filter(|law| shows.takes(law.rests_on_a_promise)) {
             let defined = Defined::Stated(law.of);
-            if self.memo.laws.contains(&defined) {
+            let unended = self.unended.as_ref().filter(|_| law.design);
+            let is_left_out = unended.is_some_and(|of| of.may_show(law.of.symbol()));
+            if is_left_out || self.memo.laws.contains(&defined) {
                 continue;
             }
             let met = law.covers.iter().any(|cover| {

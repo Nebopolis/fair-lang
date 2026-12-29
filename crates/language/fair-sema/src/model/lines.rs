@@ -135,6 +135,13 @@ impl<'m> AttrRef<'m> {
         self.record().id() == self.model.vocab().met_by
     }
 
+    /// Whether it is `via ends_by`, which states what each call back to what carries it
+    /// makes less.
+    #[must_use]
+    pub fn states_a_count(&self) -> bool {
+        self.record().id() == self.model.vocab().ends_by
+    }
+
     /// Whether this `observed` attribute writes `by` and its body reads.
     #[must_use]
     pub fn observed_writes_by(&self) -> bool {

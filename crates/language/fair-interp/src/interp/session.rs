@@ -19,6 +19,7 @@ use fair_names::symbols::{
     Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
+use fair_sema::model::count::{CountedCall, Unended};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
@@ -1171,6 +1172,9 @@ pub struct Session<'m, W: World<'m>> {
     /// Which definitions of the design its calls are read by: each where it is
     /// none.
     bodies: Option<Bodies<'m>>,
+    /// The functions of which the goal asks whether they end, so that nothing that rests
+    /// on one is given.
+    pub(super) unended: Option<Rc<Unended>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
     /// Whether the goal shows a type or what an interface promises, so no law that
@@ -1261,6 +1265,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             alone: None,
             shown: Vec::new(),
             bodies: None,
+            unended: None,
             contracts: Contracts::Given,
             shows: Shows::Else,
             held_back: BTreeSet::new(),
@@ -1836,6 +1841,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.bodies = bodies.cloned();
     }
 
+    /// From now on, a call that turns on one of `unended` has no meaning.
+    pub fn leave_out(&mut self, unended: &Rc<Unended>) {
+        self.unended = Some(Rc::clone(unended));
+    }
+
+    /// Whether a call of `callee` has no meaning in the goal: one of the functions that are
+    /// not shown to end, or one of which what the design has to show may rest on them.
+    pub(super) fn is_left_out(&self, callee: Callee) -> bool {
+        let of = callee.read_by(self.model.signed().sigs());
+        let (Some(unended), Some(of)) = (&self.unended, of) else {
+            return false;
+        };
+        let owes = || self.within.laws().owes(self.model, of);
+        unended.is_one(of.symbol()) || unended.may_show(of.symbol()) && owes()
+    }
+
     /// Whether the session was told to leave the bodies of some definitions unread.
     pub(super) const fn leaves_some(&self) -> bool {
         self.bodies.is_some()
@@ -2132,6 +2153,13 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         }
         let (truth, _) = self.trial_outcome(trial, w);
         truth
+    }
+
+    /// That the call `asked` makes the count of the function that makes it less and keeps
+    /// it at or above zero, or, where not `strictly`, that it makes it no more.
+    pub fn falls(&mut self, asked: &CountedCall<'m>, strictly: bool, w: &mut W) -> W::Truth {
+        let falls = self.fallen(asked, strictly, w);
+        self.truth_or_failed(falls, w)
     }
 }
 

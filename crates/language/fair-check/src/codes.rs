@@ -164,6 +164,9 @@ pub(crate) enum AttrsCode {
     /// A `via met_by` that states no answer of what carries it.
     #[codes(code = "no_answer", severity = Error)]
     NoAnswer,
+    /// A `via ends_by` whose number shows of no call that the calls end.
+    #[codes(code = "no_count", severity = Error)]
+    NoCount,
 }
 
 /// The codes of the `model` kind: rules over the model's declarations,

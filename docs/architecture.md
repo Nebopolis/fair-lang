@@ -132,6 +132,8 @@ For a function with no body, the goal is that some answer meets all that is stat
 
 Where what is stated of functions turns on each other, an answer of each alone is not enough. The prover then asks whether all that is stated leaves a value of a call (`BySolver::conflict` in `crates/language/fair-prove/src/prover.rs`). If it does not, the goal breaks. If neither is shown, the goal is undecided. The answers that `via met_by` states of such functions are asked together.
 
+Where the calls between functions are not seen to end by what they hand on, `crates/language/fair-check/src/counts.rs` asks the prover what each call does to the number that `via ends_by` states (`Prover::falls`). The goal is given nothing that rests on those functions, because the equation of a function that does not end can be false. `ImpactGraph::resting_on` finds what rests on them, and a call of any of it has no meaning in the goal (`is_left_out` in `crates/language/fair-interp/src/interp/session.rs`).
+
 Nothing may show itself. A goal takes what an interface promises, and the type of a function's result, only at the calls that a body makes. A law of the design and a named rule rest on the laws of std alone. If one reads an op of an interface, it also takes what the interface promises, and then it shows no promise and no type. `may_rest_on` in `crates/language/fair-interp/src/interp/session.rs` decides this.
 
 A goal that a step keeps a rule can also hold because no run reaches a state that breaks it. `Prover::decide` in `crates/language/fair-prove/src/prover.rs` holds this order.

@@ -44,6 +44,25 @@ pub(crate) enum Fault {
     NoReason { rule: NodePath, why: Misnamed },
     /// A `via met_by` that states no answer of what carries it.
     NoAnswer { of: NodePath, why: Misanswered },
+    /// A `via ends_by` whose number shows of no call that the calls end.
+    NoCount {
+        of: CitedText<Cited>,
+        why: Miscounted,
+    },
+}
+
+/// Why the number a `via ends_by` states shows of no call that the calls end.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Miscounted {
+    /// The calls back to what carries it, if any, are seen to end without it.
+    Unneeded,
+    /// It calls one of the functions that it is to show the end of.
+    OfItself,
+    /// A `do` list makes the calls of what carries it.
+    OfSteps,
+    /// What carries it is an interface's op, which each type that provides the interface
+    /// defines for itself.
+    OfAnInterface,
 }
 
 impl Found for Fault {
@@ -56,6 +75,7 @@ impl Found for Fault {
             Fault::Missing { .. } => AttrsCode::Missing,
             Fault::NoReason { .. } => AttrsCode::NoReason,
             Fault::NoAnswer { .. } => AttrsCode::NoAnswer,
+            Fault::NoCount { .. } => AttrsCode::NoCount,
         }
         .declared()
     }
@@ -76,7 +96,26 @@ fair_base::words!(Fault: fair_deliver::FindingCites {
     ],
     Fault::NoReason { rule, why } => ["`via holds_by` cannot name ", cite(rule), " here: ", text(shows_nothing(*why))],
     Fault::NoAnswer { of, why } => ["`via met_by` states no answer of ", cite(of), ": ", text(answers_nothing(*why))],
+    Fault::NoCount { of, why } => ["`via ends_by` shows no call of ", then(of), " to end: ", text(counts_nothing(*why))],
 });
+
+/// Why a number so stated shows no end, and what to write.
+const fn counts_nothing(why: Miscounted) -> &'static str {
+    match why {
+        Miscounted::Unneeded => {
+            "no call comes back to it, or each that does is seen to end without a number: remove it"
+        }
+        Miscounted::OfItself => {
+            "the number calls a function that comes back to it, and so assumes the end it is to show: write one that does not"
+        }
+        Miscounted::OfSteps => {
+            "its `do` list makes its calls, and a number is asked only of the calls that a value makes: remove it"
+        }
+        Miscounted::OfAnInterface => {
+            "each type that provides the interface gives its own value: state the number on the definition of the op, in the type that needs it"
+        }
+    }
+}
 
 /// Why an answer so stated is none, and what to write.
 const fn answers_nothing(why: Misanswered) -> &'static str {
@@ -155,6 +194,11 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         for mark in op.attrs().filter(AttrRef::states_an_answer) {
             let (of, why) = (op.path(), Misanswered::OfAnInterface);
             out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
+        }
+        for mark in op.attrs().filter(AttrRef::states_a_count) {
+            let of = CitedText::new().cite(op.path());
+            let why = Miscounted::OfAnInterface;
+            out.say((mark.at(), Subject::WHOLE), &Fault::NoCount { of, why });
         }
     }
     for attr in cx.repeated_attrs() {

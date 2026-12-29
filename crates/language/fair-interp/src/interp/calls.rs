@@ -172,6 +172,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         args: &[TermRef<'m>],
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if self.is_left_out(callee) {
+            return Err(Why::Nested(t.at()));
+        }
         match callee {
             Callee::Fn(of) => self.call_target(t, CallTarget::Callable(Callable::Fn(of)), args, w),
             Callee::Method(of) => {

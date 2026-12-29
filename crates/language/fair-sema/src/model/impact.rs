@@ -223,6 +223,9 @@ pub struct ImpactGraph {
     /// If `key` changes, the goals of each symbol in `asked_with[key]` are asked again, though it says
     /// what it said, so nothing that only reads it is.
     asked_with: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// The rules each declaration names, which are asked again too: what names a rule decides which
+    /// laws that rule may rest on, and shows nothing of it.
+    names: BTreeMap<Sym, BTreeSet<Sym>>,
     /// The definitions of each op with a rule: a finding of one is keyed by that rule, as the others' are.
     answers_ruled: BTreeMap<Sym, BTreeSet<Sym>>,
     /// The rules each machine takes as holding because no step changes what they read.
@@ -268,6 +271,7 @@ impl ImpactGraph {
         let mut graph = ImpactGraph {
             edges: BTreeMap::new(),
             asked_with: BTreeMap::new(),
+            names: BTreeMap::new(),
             answers_ruled: BTreeMap::new(),
             at_rest: BTreeMap::new(),
             holder_children: BTreeMap::new(),
@@ -426,6 +430,20 @@ impl ImpactGraph {
         }
     }
 
+    /// Each declaration that says something that reads one of `of`, or is shown by what
+    /// does, at any depth: none where that may be any.
+    #[must_use]
+    pub(super) fn resting_on(&self, of: &BTreeSet<Sym>) -> Option<BTreeSet<Sym>> {
+        let mut closure = self.closure();
+        let mut next = of.clone();
+        while !next.is_empty() {
+            closure.expand(next, of.iter().copied())?;
+            next = self.shown_by(closure.affected.iter().copied());
+            next.retain(|sym| !closure.contains(*sym));
+        }
+        Some(closure.into_affected())
+    }
+
     /// Every callee rule transitively reachable from `root` through calls,
     /// `via step_of` effects, `Op -> Answer` dispatch, `StepBy::Served` rules,
     /// and calls written inside callee rules.
@@ -508,7 +526,16 @@ impl ImpactGraph {
 
     /// Each declaration whose own goals are asked again when those of `affected`
     /// are, though it says what it said.
-    pub fn asked_beside(&self, affected: impl Iterator<Item = Sym>) -> BTreeSet<Sym> {
+    pub fn asked_beside(&self, affected: impl Iterator<Item = Sym> + Clone) -> BTreeSet<Sym> {
+        let named = affected.clone().filter_map(|sym| self.names.get(&sym));
+        let named: Vec<Sym> = named.flatten().copied().collect();
+        let mut asked = self.shown_by(affected);
+        asked.extend(named);
+        asked
+    }
+
+    /// Each declaration of which a goal of one of `affected` shows something.
+    fn shown_by(&self, affected: impl Iterator<Item = Sym>) -> BTreeSet<Sym> {
         let direct = affected.filter_map(|sym| self.asked_with.get(&sym));
         let mut asked: BTreeSet<Sym> = direct.flatten().copied().collect();
         let shared = asked.iter().filter_map(|op| self.answers_ruled.get(op));
@@ -1239,11 +1266,9 @@ impl ImpactGraph {
                 self.design_laws.insert(Sym::from(law_fn));
             }
         }
-        // What names a rule decides which laws that rule may rest on.
         for of in model.declared_by_design::<Any>() {
-            for rule in of.named_reasons() {
-                self.add_asked(of.sym(), rule.sym());
-            }
+            let named = of.named_reasons().into_iter().map(|rule| rule.sym());
+            self.names.entry(of.sym()).or_default().extend(named);
         }
     }
 

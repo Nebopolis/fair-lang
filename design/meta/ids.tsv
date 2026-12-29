@@ -844,7 +844,7 @@
 2y1xpm27	rule	language/lang_base		only_a_zero_divisor_is_no_overflow	f552172d
 2y524s42	case	language/base	emr4t244		87cf0935
 2y784fye	rule	language/value	dwf3d6tc	runs_on	e37f3b53
-2ykqw4g6	enum	language/sema		ModelRole	aebcd84b
+2ykqw4g6	enum	language/sema		ModelRole	3aaea787
 2ym59fdh	record	language/terms		Ask	252ffa54
 2ynb288g	fn	language/value		joined_sets	644f29d9
 2yrrx7dr	op	foundation/os	awnet0d1	mark_shebang_executable	17f11aee
@@ -3798,7 +3798,7 @@ e0rryyhg	op	language/solve	fdr33fgv	spend	38711a9f
 e0tfb86q	case	language/terms	a1jswzex		4bd7328a
 e0y2k46x	case	language/types	rj09xteg		15261c8f
 e0yx2k0n	case	language/lang_base	gh5s8jwk		b3f461cd
-e137eecy	const	language/check		plain_errors	3e79beea
+e137eecy	const	language/check		plain_errors	8010daa9
 e17764ba	case	language/types	vyy5rd95		45dcae63
 e1adshn9	fn	language/sema		at_rest	d1488fe0
 e1dfmvxk	op	language/deliverables	edvzvvxv	same_as	79b97c3b
@@ -4137,7 +4137,7 @@ f8ykehst	rule	language/interp	w3745xfs	no_step_moves_an_instance_its_own_calls_t
 f91f1vg4	rule	language/edits	hm7gk0kh	r_only_a_row_settled_on_is_taken	45376564
 f96ykwxf	case	language/interp	r8v3stpm		4a848d41
 f9awt5a7	section	language/edits		what_following_finds	a2facb69
-f9es0147	record	language/terms		RecursionCall	0c59a53b
+f9es0147	record	language/terms		RecursionCall	d19a15ac
 f9f0g0k4	fn	language		answered	e54937f3
 f9fhwzgc	op	language/base	qp13bd0g	unmark	c1a8baf6
 f9qeshtc	fn	language/value		asked	04f36840

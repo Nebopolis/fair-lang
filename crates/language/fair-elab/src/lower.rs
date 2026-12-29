@@ -222,7 +222,12 @@ impl Elab<'_, '_> {
         ty: OpenTy,
         at: NodeRef,
     ) -> DraftTerm {
-        self.built(args, at, Form::Call(callee, types, args.into()), ty)
+        let call = self.built(args, at, Form::Call(callee, types, args.into()), ty);
+        if self.draft.calls_stand {
+            let facts = self.draft.facts.clone();
+            self.draft.build.stand(call, facts);
+        }
+        call
     }
 
     pub(super) fn lower_computed(

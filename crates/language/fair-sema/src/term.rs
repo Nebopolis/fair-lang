@@ -246,7 +246,7 @@ impl<'b> Opened<'b, FnParts> {
 
     /// Each call this body makes, with what of its parameters it hands on.
     #[must_use]
-    pub fn recursion_calls(&self) -> Vec<fair_terms::RecursionCall> {
+    pub fn recursion_calls(&self) -> Vec<RecursionCall<'b>> {
         self.root().recursion_calls(&self.params())
     }
 }
@@ -284,7 +284,7 @@ impl<'b> Opened<'b, EffectParts> {
 
     /// Each call its `do` list makes or reads, with what of its parameters each
     /// argument is.
-    pub(crate) fn recursion_calls(&self) -> Vec<RecursionCall> {
+    pub(crate) fn recursion_calls(&self) -> Vec<RecursionCall<'b>> {
         let params = self.params();
         let each = self.calls().map(|call| call.term.recursion_calls(&params));
         each.flatten().collect()

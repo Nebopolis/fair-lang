@@ -22,5 +22,5 @@ pub use goal::{
     PairCovered, Reached, Starts, StillMeets, Taken,
 };
 pub use profile::{AttemptProfile, GoalProfile, SearchStats, SizeProfile};
-pub use prover::{MayBe, Prover, ProverLimits, Shows};
+pub use prover::{Falls, MayBe, Prover, ProverLimits, Shows};
 pub use verdict::{BlockerKind, Decided, Decision, EvidenceKind, Ruling};

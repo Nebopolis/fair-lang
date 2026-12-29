@@ -4,6 +4,7 @@
 
 pub mod applied;
 mod called_at;
+pub mod count;
 pub mod declared;
 pub mod effects;
 pub mod fixed;

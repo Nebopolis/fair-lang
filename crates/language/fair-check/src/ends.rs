@@ -84,6 +84,18 @@ fn reached<F: Copy + Ord, I: Iterator<Item = F>>(start: F, next: impl Fn(F) -> I
     met
 }
 
+/// The functions that calls of `from` lead to, itself among them.
+pub(crate) fn led_to<F: Copy + Ord>(calls: &[Call<F>], from: F) -> BTreeSet<F> {
+    let of = |from: F| calls.iter().filter(move |call| call.from == from);
+    reached(from, |at| of(at).map(|call| call.to))
+}
+
+/// The functions that calls of `of` lead to and that lead back to it, itself among them.
+pub(crate) fn circle_of<F: Copy + Ord>(calls: &[Call<F>], of: F) -> BTreeSet<F> {
+    let led = led_to(calls, of).into_iter();
+    led.filter(|to| led_to(calls, *to).contains(&of)).collect()
+}
+
 /// The most chains of one design's calls that are told apart.
 const MOST_CHAINS: usize = 1 << 14;
 
@@ -91,9 +103,8 @@ const MOST_CHAINS: usize = 1 << 14;
 /// function it starts at and may be made without end. All that come back where
 /// the chains are too many to tell apart.
 pub(crate) fn endless<F: Copy + Ord>(calls: &[Call<F>]) -> BTreeSet<usize> {
-    let of = |from: F| calls.iter().filter(move |call| call.from == from);
     let back: Vec<(usize, &Call<F>)> = (calls.iter().enumerate())
-        .filter(|(_, call)| reached(call.to, |at| of(at).map(|call| call.to)).contains(&call.from))
+        .filter(|(_, call)| led_to(calls, call.to).contains(&call.from))
         .collect();
     let mut open: VecDeque<Chain<F>> = (back.iter())
         .map(|&(at, call)| Chain {

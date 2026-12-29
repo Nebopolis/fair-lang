@@ -8,7 +8,9 @@ use std::convert::Infallible;
 
 use fair_base::OutOfRange;
 use fair_lang_base::{NumError, Rational};
-use fair_names::symbols::{ConstId, FieldId, Group as _, RecordId, Sym, ValueId, VariantId};
+use fair_names::symbols::{
+    Callable, ConstId, FieldId, Group as _, RecordId, Sym, ValueId, VariantId,
+};
 use fair_syntax::{LiteralPart, NodeRef};
 use fair_terms::{
     Arith, Atom as TermAtom, Binder, Binding, CallRef, Cond, Constructed, Domain, Fact,
@@ -22,6 +24,7 @@ use crate::eval::FRAMES;
 use crate::moment::Moment;
 use fair_sema::form::Valued;
 use fair_sema::model::Modelled;
+use fair_sema::model::count::{Count, CountedCall};
 use fair_sema::model::place::{Place, Root};
 use fair_sema::term::Contract;
 
@@ -554,18 +557,85 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(why) = valued.body().error() {
             return Err(Why::Error(why.clone()));
         }
+        let facts: Vec<_> = owed.facts().into_iter().map(Some).collect();
+        self.facts_given(&facts, valued.at(), w);
+        let value = self.partial_of(valued, w)?;
+        self.asked_parts(value, valued.ty(), owed.ask, valued.at(), w)
+    }
+
+    /// Gives each of `facts`, which hold at the node `at` of the goal's body: a doubt for
+    /// each that is not known.
+    fn facts_given(&mut self, facts: &[Option<Fact<Viewed<'m>>>], at: NodeRef, w: &mut W) {
         // An equality binds its local before any fact reads it.
-        for cond in owed.held_terms() {
-            self.fix(cond, w);
+        for fact in facts {
+            if let Some(Fact::Holds(cond)) = fact {
+                self.fix(*cond, w);
+            }
         }
-        for (place, fact) in (0..).zip(owed.facts()) {
-            if let Some(holds) = self.fact(&fact, w) {
+        for (place, fact) in (0..).zip(facts) {
+            let holds = match fact {
+                Some(fact) => self.fact(fact, w),
+                None => Some(Err(Why::Nested(at))),
+            };
+            if let Some(holds) = holds {
                 let given = Given::new(GivenOf::Fact(place), None, self.model);
                 self.assume(holds, given, w);
             }
         }
-        let value = self.partial_of(valued, w)?;
-        self.asked_parts(value, valued.ty(), owed.ask, valued.at(), w)
+    }
+
+    /// That the call `asked` makes the count less and keeps it at or above zero, or, where
+    /// not `strictly`, that it makes it no more, under what holds where it stands.
+    pub(super) fn fallen(
+        &mut self,
+        asked: &CountedCall<'m>,
+        strictly: bool,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let goal = self.head().over(Opens::Goal, (Moment::Before, None));
+        self.env.push(goal, Vec::new());
+        let (term, callee) = (asked.call.term, asked.call.callee);
+        let at = term.at();
+        let there = asked.call.known(|callee| self.is_left_out(callee));
+        let there = there.ok_or(Why::Nested(at))?;
+        self.facts_given(&there.facts, at, w);
+        let own = |s: &mut Self, place: usize, w: &mut W| {
+            let param = asked.params.get(place).ok_or(Why::Nested(at))?;
+            s.local_of(*param, at, w)
+        };
+        let before = self.read_by_count(&asked.from, own, w)?;
+        let before = self.callee(before, |s| s.meant(asked.from.gives, w))?;
+        let handed = |s: &mut Self, place: usize, w: &mut W| {
+            let arg = there.args.get(place).copied().flatten();
+            s.meant(arg.ok_or(Why::Nested(at))?, w)
+        };
+        let after = self.read_by_count(&asked.to, handed, w)?;
+        let of = Callable::of(callee.symbol()).ok_or(Why::Nested(at))?;
+        let after = self.call_frame((of.into(), term), None, after, |s| {
+            s.meant(asked.to.gives, w)
+        })?;
+        if !strictly {
+            return self.number_order(false, after, before, w);
+        }
+        let zero = known_of(Value::Num(Rational::from(0)), after.ty);
+        let above = self.number_order(false, zero, after.clone(), w)?;
+        let less = self.number_order(true, after, before, w)?;
+        Ok(w.and(above, less))
+    }
+
+    /// Each parameter that `count` reads, with its value, which `value` gives by its place.
+    fn read_by_count(
+        &mut self,
+        count: &Count<'m>,
+        value: impl Fn(&mut Self, usize, &mut W) -> Meaning<'m, W>,
+        w: &mut W,
+    ) -> Result<BoundLocals<'m, W>, Why> {
+        let reads = count.reads.iter();
+        let bound = reads.map(|(local, place)| {
+            let value = value(self, *place, w)?;
+            Ok((*local, LocalBound::Value(value)))
+        });
+        bound.collect()
     }
 
     /// Binds the unbound goal local on one side of an equality `cond`

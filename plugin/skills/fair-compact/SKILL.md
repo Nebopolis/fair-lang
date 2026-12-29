@@ -163,6 +163,8 @@ An edit can leave a rule or a function undecided at the solver's work limit, suc
 
 A function with no body is right only where some value meets all that is stated of it. `fair check --unanswered` lists each one for which the check finds none. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
 
+A function that calls itself with what a table or another function gives needs a reason why its calls end. State a whole number that each call back makes less, by `via ends_by { count = rank_of(t, at) }` under the function, over its parameters. A `types.recursion` finding says what a call does to the number. Do not state the function as a condition to get around it, since then nothing shows that an answer exists.
+
 Answer every finding by changing the design.
 
 ### 12. Report the findings

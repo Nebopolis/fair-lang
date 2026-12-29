@@ -1466,7 +1466,7 @@ impl<'m> Declared<'m, kind::Machine> {
     }
 }
 
-impl Declared<'_, kind::RoutineDecl> {
+impl<'m> Declared<'m, kind::RoutineDecl> {
     /// How a message names it: a definition as the one its provider provides,
     /// and any other by its path.
     #[must_use]
@@ -1480,7 +1480,7 @@ impl Declared<'_, kind::RoutineDecl> {
     /// Each call that its value and its `do` list make, with what of its
     /// parameters each hands on.
     #[must_use]
-    pub fn recursion_calls(&self) -> Vec<RecursionCall> {
+    pub fn recursion_calls(&self) -> Vec<RecursionCall<'m>> {
         let bodies = self.model.bodies();
         let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
         let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));

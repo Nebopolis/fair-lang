@@ -93,6 +93,8 @@ pub struct Build {
     names: BTreeMap<Built, Vec<(NodeRef, Named)>>,
     loose: Vec<(NodeRef, Named)>,
     meets: Vec<OwesEntry>,
+    /// Each call whose facts are kept, with what holds where it stands.
+    stands: Vec<(Built, Vec<Fact<Building>>)>,
     templates: Vec<HoledEntry>,
     unheld: Vec<Reported>,
 }
@@ -110,6 +112,7 @@ impl Build {
             names: BTreeMap::new(),
             loose: Vec::new(),
             meets: Vec::new(),
+            stands: Vec::new(),
             templates: Vec::new(),
             unheld: Vec::new(),
         }
@@ -289,6 +292,11 @@ impl Build {
         });
     }
 
+    /// Keeps `facts` as what holds where `call` stands.
+    pub fn stand(&mut self, call: Built, facts: Vec<Fact<Building>>) {
+        self.stands.push((call, facts));
+    }
+
     /// Records a template term whose `{hole}` names are checked after solving.
     pub fn template(&mut self, value: Built, holes: Holes<Infer>, holes_at: Vec<(NodeRef, Name)>) {
         self.templates.push(HoledEntry {
@@ -400,6 +408,16 @@ impl Build {
                 Err(why) => errors.push(why),
             }
         }
+        let mut stands = Vec::new();
+        for (call, facts) in &self.stands {
+            if let Some(call) = finish.done.get(call).copied() {
+                let at = finish.terms.get(call.0).at;
+                match finish.facts(facts, at) {
+                    Ok(facts) => stands.push((call, facts)),
+                    Err(why) => errors.push(why),
+                }
+            }
+        }
         for template in &self.templates {
             errors.extend(finish.holes(template).err());
         }
@@ -430,6 +448,7 @@ impl Build {
             locals: finish.locals,
             roots: kept_roots,
             meets,
+            stands,
             state,
         };
         BuiltBody {
@@ -905,12 +924,7 @@ impl Finish<'_, '_> {
         if asked.is_empty() {
             return Ok(Vec::new());
         }
-        let facts: Result<Box<[Fact<Kept>]>, Infer> = owes
-            .facts
-            .iter()
-            .map(|f| MapParts::try_map_parts(f, self))
-            .collect();
-        let facts = facts.map_err(|_| self.closing.unsolved(&self.under, at))?;
+        let facts = self.facts(&owes.facts, at)?;
         let each = asked.into_iter().map(|ask| Obligation {
             value,
             ask,
@@ -918,6 +932,18 @@ impl Finish<'_, '_> {
             arose: owes.arose,
         });
         Ok(each.collect())
+    }
+
+    fn facts(
+        &mut self,
+        facts: &[Fact<Building>],
+        at: NodeRef,
+    ) -> Result<Box<[Fact<Kept>]>, Reported> {
+        let facts: Result<_, Infer> = facts
+            .iter()
+            .map(|f| MapParts::try_map_parts(f, self))
+            .collect();
+        facts.map_err(|_| self.closing.unsolved(&self.under, at))
     }
 
     fn holes(&mut self, template: &HoledEntry) -> Result<(), Reported> {

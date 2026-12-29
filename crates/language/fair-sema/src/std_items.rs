@@ -176,6 +176,10 @@ pub struct Vocab {
     pub(crate) met_by: RecordId,
     /// That answer.
     pub(crate) met_by_answer: FieldId,
+    /// The mark of what states a number that each call back to it makes less.
+    pub(crate) ends_by: RecordId,
+    /// That number.
+    pub(crate) ends_by_count: FieldId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional channel field of `observed`.
@@ -276,6 +280,8 @@ impl Vocab {
             holds_by_rules: InterpRole::holds_by_rules(&interp),
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
+            ends_by: InterpRole::ends_by(&interp),
+            ends_by_count: InterpRole::ends_by_count(&interp),
             observed: ModelRole::observed(&model),
             observed_by: ModelRole::observed_by(&model),
             observed_of: ModelRole::observed_of(&model),

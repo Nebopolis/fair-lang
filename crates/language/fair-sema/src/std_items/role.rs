@@ -301,4 +301,10 @@ pub(crate) enum InterpRole {
     /// That answer.
     #[role(field)]
     MetByAnswer,
+    /// The mark of a function that states a number that each call back to it makes less.
+    #[role(record)]
+    EndsBy,
+    /// That number.
+    #[role(field)]
+    EndsByCount,
 }

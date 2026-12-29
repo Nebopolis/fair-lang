@@ -7,6 +7,7 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 
+use fair_base::{Cited, CitedText};
 use fair_lang_base::Reported;
 
 use fair_interp::eval::{Eval, Met};
@@ -17,6 +18,7 @@ use fair_interp::interp::session::{
     Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
+use fair_sema::model::count::{CountedCall, Unended};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
 use fair_sema::model::start::Start;
@@ -36,11 +38,24 @@ use crate::lower::{
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
     Blocker, Concluded, Decided, Evidence, Fits, Loosely, ModelReads, NoStart, Verdict, Witness,
+    read_shown,
 };
 
 mod recorded;
 
 pub use recorded::MayBe;
+
+/// How a call leaves the count of the function that makes it, with values where it is not
+/// less, where some are found.
+#[derive(Clone, Debug)]
+pub enum Falls {
+    /// It is less, and not below zero.
+    Less,
+    /// It is no more.
+    Same(Option<CitedText<Cited>>),
+    /// Neither is shown.
+    Unshown(Option<CitedText<Cited>>),
+}
 
 /// Decides a goal by computing it, with nothing beyond the design read.
 struct ByEval<'a> {
@@ -833,6 +848,30 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     .answer_breaks_at(of)
                     .map_err(|(said, reads)| Blocker::Unconfirmed(Loosely::Goal(said, reads)))?;
                 Ok(Witness::Choices(takes))
+            })
+        })
+    }
+
+    /// Whether the call `asked` makes the count less, or, where not `strictly`, no more,
+    /// with nothing that rests on one of `unended` given.
+    fn falls(
+        &self,
+        asked: &CountedCall<'a>,
+        unended: &Rc<Unended>,
+        strictly: bool,
+    ) -> Concluding<'a> {
+        self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, self.trusted);
+            s.read_by(self.bodies);
+            s.leave_out(unended);
+            let falls = s.falls(asked, strictly, w.domain());
+            w.decide(&mut s, falls, |read, _| {
+                if read.stands_still(asked, strictly) {
+                    Ok(Witness::Choices(read.named()))
+                } else {
+                    Err(NoTerm::UNCONFIRMED)
+                }
             })
         })
     }
@@ -2129,6 +2168,42 @@ impl<'a> Prover<'a> {
         };
         crate::profile::set_tactic("small");
         Ok(said)
+    }
+
+    /// How the call `asked` leaves the count, by the rules `via holds_by` on the function
+    /// that makes it names and then by every body. Nothing that rests on one of `unended`
+    /// is given, as an equation of a function that does not end can be false.
+    pub fn falls(&self, asked: &CountedCall<'a>, unended: &Rc<Unended>) -> Falls {
+        let named: Rc<[_]> = asked.by.any().holds_by().into_iter().collect();
+        let named = (!named.is_empty()).then_some((Some(Bodies::Named(named)), BY_NAMES));
+        let ways: Vec<_> = (named.into_iter())
+            .chain(IN_FULL.map(|turn| (None, turn)))
+            .collect();
+        let shown = |strictly| {
+            for (bodies, (tells, part)) in &ways {
+                let budget = Cell::new((self.limits.work_budget() / part).max(1));
+                let by = BySolver {
+                    bodies: bodies.as_ref(),
+                    tells: *tells,
+                    ..BySolver::over(self, &budget, Trusted::All)
+                };
+                match by.falls(asked, unended, strictly) {
+                    Ok(Concluded::Holds(_)) => return Ok(()),
+                    Ok(Concluded::Breaks(Witness::Choices(at))) => return Err(Some(at)),
+                    Ok(Concluded::Breaks(_)) | Err(_) => {}
+                }
+            }
+            Err(None)
+        };
+        let Err(at) = shown(true) else {
+            return Falls::Less;
+        };
+        let at = at.map(|at| read_shown("", &at));
+        if shown(false).is_ok() {
+            Falls::Same(at)
+        } else {
+            Falls::Unshown(at)
+        }
     }
 
     /// What `ask` decides in `work`, and the work left: resting on what the
