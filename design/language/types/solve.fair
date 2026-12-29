@@ -85,6 +85,17 @@ pub opaque record Bindings {
         )
       )
     )
+    via met_by {
+      answer = Bindings {
+        bound = (
+          each id ∈ sets.keys(self.bound)
+          where id ∉ drop(self.trail, mark)
+          · (id, lookup(self.bound, id))
+        ),
+        trail = match self.trials ≤ 1 | true → [] | false → take(self.trail, mark),
+        trials = max n ∈ { 0, self.trials - 1 } · n
+      }
+    }
 
 fn solves(was: map[VarId, Ty], now_bound: map[VarId, Ty], id: VarId, to: Ty) → bool = (
   ∀ other ∈ VarId

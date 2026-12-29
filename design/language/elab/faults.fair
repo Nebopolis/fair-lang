@@ -44,6 +44,13 @@ fn cause(parts: list[Term]) → Fault? ∈ Fault? where (
   | none → (∀ part ∈ parts · part.rests_on() = none)
   | @why → (∃ part ∈ parts · part.rests_on() = why)
 )
+  via met_by {
+    answer = (
+      match first(each part ∈ parts where part.rests_on() ≠ none · part)
+      | none → none
+      | @part → part.rests_on()
+    )
+  }
 fn said_by(parts: list[Term]) → set[Fault] = sets.union_all(
   each part ∈ sets.set_of(parts) · part.says()
 )

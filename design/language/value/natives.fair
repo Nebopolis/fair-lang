@@ -98,12 +98,7 @@ fn unslashed(p: text) → text ∈ text where (
   ∧ (¬ strings.ends_with(p, "/") ⇒ self = p)
   ∧ (∃ rest ∈ text · p = self ++ rest ∧ only_slashes(rest))
 )
-fn only_slashes(t: text) → bool ∈ bool where (
-  (t = "" ⇒ self)
-  ∧ (t ≠ "" ∧ ¬ starts_with(t, "/") ⇒ ¬ self)
-  ∧ (t ≠ "" ∧ ¬ strings.ends_with(t, "/") ⇒ ¬ self)
-  ∧ (∀ rest ∈ text · t = "/" ++ rest ⇒ self = only_slashes(rest))
-)
+fn only_slashes(t: text) → bool = strings.made_of(t, "/")
 fn is_under(p: text, q: text) → bool = (
   match (q, unslashed(q))
   | ("", _) → p = ""

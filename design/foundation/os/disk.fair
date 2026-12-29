@@ -384,9 +384,14 @@ section lines_read_as_they_arrive
 const line_feed: int = 10
 const carriage_return: int = 13
 
-fn split_line(b: Bytes) → (Bytes, Bytes)? ∈ (Bytes, Bytes)? where (
-  match self | none → line_feed ∉ b | @cut → b = cut.0 ++ [line_feed] ++ cut.1 ∧ line_feed ∉ cut.0
+fn split_line(b: Bytes) → (Bytes, Bytes)? = (
+  match index(b, line_feed) | none → none | @at → (take(b, at), drop(b, at + 1))
 )
+  rule a_line_is_cut_at_its_first_line_feed must then (
+    match result
+    | none → line_feed ∉ b
+    | @cut → b = cut.0 ++ [line_feed] ++ cut.1 ∧ line_feed ∉ cut.0
+  )
 fn without_return(line: Bytes) → Bytes = (
   match nth(line, length(line) - 1) = carriage_return
   | true → take(line, length(line) - 1)

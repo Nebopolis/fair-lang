@@ -41,6 +41,18 @@ pub fn fieldless_value[T](`of`: VariantId, layouts: Layouts) → Result[ValueOf[
   | (_, err { error = @why }) → why is fault
   | _ → false
 )
+  via met_by {
+    answer = (
+      match payload_layout(layouts, `of`)
+      | sound { order = [] } → Result.ok {
+        value = ValueOf.variant { fields = FieldValues { `of`, fields = [] } }
+      }
+      | missing { etc } → Result.ok {
+        value = ValueOf.variant { fields = FieldValues { `of`, fields = [] } }
+      }
+      | _ → Result.err { error = NoValue.fault { of = CheckerFault.malformed_term } }
+    )
+  }
 
 enum Layout =
   | sound { order: (list[FieldId] where sets.distinct(self)) }

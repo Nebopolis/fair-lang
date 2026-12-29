@@ -136,6 +136,13 @@ pub opaque record Guard { limits: map[Choice, Arms] }
         · ∀ a, b ∈ State · part.allows(a) ∧ part.allows(b) ⇒ guard.allows(a) = guard.allows(b)
       )
     )
+    via met_by {
+      answer = (
+        match self.limits = {} ∧ (∀ guard ∈ guards · guard.limits = {})
+        | true → { self }
+        | false → none
+      )
+    }
 
 const most_states: int = 1024
 
