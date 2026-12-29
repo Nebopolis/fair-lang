@@ -115,18 +115,14 @@ fn an_answer_outside_the_type_is_told_once_where_it_is_written() {
 
 #[test]
 fn an_undecided_goal_tells_what_the_solver_found_and_whether_it_was_evaluated() {
-    let first = "first(each s ∈ seats where s.name = name · s)";
-    let evaluated = format!(
-        "record Seat {{ name: text, id: text? }}\n\
-        fn found(name: text, seats: list[Seat]) → Seat?\n  via met_by {{ answer = match {first} | none → none | @seat → seat }}\n\
-        \x20 rule is_the_first must then match result | none → (∀ s ∈ seats · s.name ≠ name) | @seat → seat = {first}\n"
-    );
+    let evaluated = "fn doubled(held: list[int]) → int\n  via met_by { answer = sum n ∈ held · n + n }\n\
+        \x20 rule is_twice_the_sum must then result = (sum n ∈ held · n) + (sum n ∈ held · n)\n";
     let at_a_few = "fn low(n: int) → int ∈ int where self < n\n\
         rule each_is_low must then ∀ n ∈ int · ∀ k ∈ int · low(n) > k ∨ (∃ m ∈ int · m > k ∧ low(m) > n)\n";
     let told_of: [(&str, &[&str]); 2] = [
         (
-            &evaluated,
-            &["evaluation with them shows it holds: ", ".seats` = ["],
+            evaluated,
+            &["evaluation with them shows it holds: ", ".held` = ["],
         ),
         (at_a_few, &["what is stated of every value of a type"]),
     ];

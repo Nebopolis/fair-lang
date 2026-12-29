@@ -5,8 +5,7 @@ use fair_lang_base::{Reported, Span};
 use fair_syntax::NodeRef;
 
 use super::TypePath;
-use crate::layout::ItemSlot;
-use crate::symbols::Sym;
+use crate::layout::{ItemSlot, TakenType};
 
 /// One item a holder is written with, before its paths are resolved.
 #[derive(Clone, Debug)]
@@ -23,7 +22,7 @@ impl<M> Slotted<M> {
     /// include resolved by `head`.
     pub(crate) fn into_slot(
         self,
-        head: impl FnOnce(TypePath) -> Result<Sym, Reported>,
+        head: impl FnOnce(TypePath) -> Result<TakenType, Reported>,
     ) -> ItemSlot<M> {
         match self {
             Slotted::Own(member, at) => ItemSlot::own(member, at),

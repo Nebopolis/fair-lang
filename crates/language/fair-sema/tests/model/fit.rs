@@ -287,6 +287,89 @@ fn a_variable_leaves_the_answer_open_and_names_what_would_settle_it() {
     assert_eq!(settles(&mut types, have, want), Some((first, list)));
 }
 
+/// The code and the words of each error of `text`, read after a record
+/// `held` and an interface `inc` of one type parameter each.
+fn errors(text: &str) -> Vec<(String, String)> {
+    let text = format!(
+        "# fair\nrecord held[T] {{ size: int }}\ninterface inc[T]\n  op size(n: int) → int\n{text}"
+    );
+    let built = design(&[("a/x.fair", &text)]);
+    (built.diags().into_iter())
+        .map(|diag| (diag.code().to_string(), diag.what().to_string()))
+        .collect()
+}
+
+#[test]
+fn what_stands_in_the_type_it_takes_from_is_refused_and_its_comparison_ends() {
+    let circles = [
+        (
+            "record round { ...held[template[held[template[round]]]] }\n\
+             fn taken(one: round) → held[template[round]] = one\n",
+            "a.round → a.round",
+        ),
+        (
+            "record small { n: int }\n\
+             record grown[T] { ...held[template[held[template[grown[grown[T]]]]]] }\n\
+             fn taken(one: grown[small]) → held[template[grown[small]]] = one\n",
+            "a.grown → a.grown",
+        ),
+        (
+            "type back = held[template[round]]\n\
+             record round { ...held[template[back]] }\n\
+             fn taken(one: round) → held[template[round]] = one\n",
+            "a.round → a.round",
+        ),
+        (
+            "record deep[T = template[held[template[round]]]] { ...held[T] }\n\
+             record round { ...deep }\n\
+             fn taken(one: round) → held[template[round]] = one\n",
+            "a.round → a.round",
+        ),
+        (
+            "record round { ...held[template[held[template[other]]]] }\n\
+             record other { ...round }\n\
+             fn taken(one: other) → held[template[other]] = one\n",
+            "a.round → a.other → a.round",
+        ),
+        (
+            "interface own\n  ...inc[TYPE[inc[TYPE[own]]]]\n\
+             fn taken(one: own) → inc[TYPE[own]] = one\n",
+            "a.own → a.own",
+        ),
+        (
+            "record round { ...held[TYPE[inc[TYPE[held[TYPE[own]]]]]] }\n\
+             interface own\n  ...inc[TYPE[round]]\n\
+             fn taken(one: round) → held[TYPE[own]] = one\n",
+            "a.round → a.own → a.round",
+        ),
+    ];
+    for (text, circle) in circles {
+        let said = errors(text);
+        let said: Vec<&str> = (said.iter())
+            .filter(|(code, _)| code == "names.cycle")
+            .map(|(_, what)| what.as_str())
+            .collect();
+        assert!(
+            matches!(said[..], [one] if one.replace('`', "").ends_with(&format!(": {circle}"))),
+            "{text}: {said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_type_argument_that_does_not_lead_back_to_the_record_is_taken() {
+    let text = "record tree { below: list[tree] }\n\
+        record w[T] { ...held[list[T]] }\n\
+        record leaf { up: node? }\n\
+        record node { ...held[leaf] }\n\
+        record deep[T = filled] { ...held[T] }\n\
+        record filled { ...deep[int] }\n\
+        fn grown(one: w[w[int]]) → held[list[w[int]]] = one\n\
+        fn above(one: node) → held[leaf] = one\n\
+        fn written(one: filled) → held[int] = one\n";
+    assert_eq!(errors(text), Vec::new());
+}
+
 #[test]
 fn asks_collects_nested_generic_instantiation_refinements() {
     let text = "\

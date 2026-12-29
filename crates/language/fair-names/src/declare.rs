@@ -163,6 +163,8 @@ pub(crate) struct Work<'p> {
     pub(crate) imports: BTreeMap<FileId, Unlinked<FileImports>>,
     /// The paths of each type no holder takes.
     pub(crate) types: Vec<TypePaths>,
+    /// Each type parameter with a default, with the default's paths.
+    pub(crate) defaults: Vec<(TypeParamId, TypePaths)>,
     /// Each alias, with the paths of its type.
     pub(crate) aliases: Vec<AliasWork>,
     pub(crate) records: BTreeMap<RecordId, WalkFound<FieldId>>,
@@ -198,6 +200,7 @@ impl Work<'_> {
             uses_in: BTreeMap::new(),
             imports: BTreeMap::new(),
             types: Vec::new(),
+            defaults: Vec::new(),
             aliases: Vec::new(),
             records: BTreeMap::new(),
             variants: BTreeMap::new(),
@@ -696,16 +699,17 @@ impl<'p> FileWalk<'_, 'p> {
         let mut bound = BTreeMap::new();
         for param in params {
             // A default reads the parameters before it alone.
-            if let Some(default) = param.default() {
+            let default = param.default().map(|default| {
                 let before = self.scopes.alloc(Some(scope), Names::bound(bound.clone()));
-                self.ty(default, before);
-            }
+                self.type_of(default, before)
+            });
             let named = param.name();
             let name = named.name();
             if let Some(first) = bound.get(name).and_then(|bound: &Import| bound.name()) {
                 let at = self.span(named);
                 let is = self.missed(Miss::Twice { first }, name, at);
                 self.put(named, is);
+                self.work.types.extend(default);
                 continue;
             }
             let at = TypedAt {
@@ -713,6 +717,8 @@ impl<'p> FileWalk<'_, 'p> {
                 ty: param.default().map(|default| default.place().slot),
             };
             let declared: TypeParamId = self.declare(name, named, at, of);
+            let default = default.map(|paths| (declared, paths));
+            self.work.defaults.extend(default);
             bound.insert(name.clone(), Import::Name(declared.symbol()));
         }
         self.scopes.alloc(Some(scope), Names::bound(bound))
