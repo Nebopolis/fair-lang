@@ -136,16 +136,12 @@ section asks_starts
 record HeldAtStart { machine: Decl, rules: set[Decl] }
 record AskedAtStart { machine: Decl, rule: Decl }
 
-fn asked_at_start(held: list[HeldAtStart], seen: set[Decl]) → list[AskedAtStart] = (
+fn asked_at_start(held: list[HeldAtStart], seen: set[Decl]) → set[AskedAtStart] = (
   match held
-  | [] → []
-  | [@one, ...@rest] → each_new(one, seen) ++ asked_at_start(rest, seen ∪ one.rules)
-)
-fn each_new(one: HeldAtStart, seen: set[Decl]) → list[AskedAtStart] ∈ list[AskedAtStart] where (
-  sets.distinct(self)
-  ∧ (
-    sets.set_of(self)
-    = (each asked ∈ one.rules ∖ seen · AskedAtStart { machine = one.machine, rule = asked })
+  | [] → {}
+  | [@one, ...@rest] → (
+    (each asked ∈ one.rules ∖ seen · AskedAtStart { machine = one.machine, rule = asked })
+    ∪ asked_at_start(rest, seen ∪ one.rules)
   )
 )
 
@@ -154,14 +150,12 @@ rule a_rule_two_machines_are_held_to_is_asked_at_the_start_of_the_first must the
   · (
     ∀ one ∈ Decl
     · (
-      sets.set_of(
-        asked_at_start(
-          [
-            HeldAtStart { machine = first, rules = { one } },
-            HeldAtStart { machine = second, rules = { one } }
-          ],
-          {}
-        )
+      asked_at_start(
+        [
+          HeldAtStart { machine = first, rules = { one } },
+          HeldAtStart { machine = second, rules = { one } }
+        ],
+        {}
       )
       = { AskedAtStart { machine = first, rule = one } }
     )

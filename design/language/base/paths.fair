@@ -175,7 +175,7 @@ pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where depth = length(st
     match dir.lies_in(self) | true → dir_at(drop(steps_of(dir.steps), self.depth)) | false → none
   )
   pub op within(self, paths: set[RepoPath]) → list[RepoPath] = (
-    each path ∈ in_path_order(paths) where self.holds(path) ≠ none · path
+    each path ∈ paths where self.holds(path) ≠ none by path.steps · path
   )
     via cost.budget { all = true }
   pub op resolve(self, written: text) → Result[RepoDir, PathRefused] = (
@@ -202,17 +202,6 @@ fn dir_at(steps: list[text]) → RepoDir = (
     depth = length(parts(joined, "/"))
   }
   | _ → RepoDir.top()
-)
-
-fn in_path_order(paths: set[RepoPath]) → list[RepoPath] ∈ list[RepoPath] where (
-  sets.set_of(self) = paths
-  ∧ sets.distinct(self)
-  ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇒ text_before(a.steps, b.steps))
-)
-  via cost.uses { n = length(paths) }
-
-fn text_before(a: text, b: text) → bool ∈ bool where (
-  (a = b ⇒ ¬ self) ∧ (a ≠ b ⇒ self ⇔ ¬ text_before(b, a)) ∧ (starts_with(b, a) ∧ a ≠ b ⇒ self)
 )
 
 section written_paths

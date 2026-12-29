@@ -278,9 +278,7 @@ fn written_seen(d: Design) → list[Seen] = (
 )
 
 fn fmt_seen(d: Design, check: bool) → Seen ∈ Seen where is_fmt_of(d, check, self)
-fn read_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
-  self = [answer_to(c, d)] ++ files_left_out(d)
-)
+fn read_ran(c: Command, d: Design) → list[Seen] = [answer_to(c, d)] ++ files_left_out(d)
 fn ran(c: Command, d: Design) → list[Seen] = (
   match c
   | Command.check { @at, @work_limit, @timeline_limit, etc } → (

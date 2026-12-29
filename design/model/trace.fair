@@ -66,15 +66,9 @@ fn written(value: TraceFieldValue) → Written = (
   | TraceFieldValue.text { @value } → Written.word { value }
   | TraceFieldValue.null → Written.absent
 )
-fn written_each(values: map[text, TraceFieldValue]) → map[text, Written] ∈ map[
-  text,
-  Written
-] where (
-  sets.keys(self) = sets.keys(values)
-  ∧ (
-    ∀ name ∈ sets.keys(values)
-    · match lookup(values, name) | none → true | @value → lookup(self, name) = written(value)
-  )
+fn written_each(values: map[text, TraceFieldValue]) → map[text, Written] = (
+  each name ∈ sets.keys(values)
+  · (name, match lookup(values, name) | none → none | @value → written(value))
 )
 fn record_of(held: map[text, TraceFieldValue], ev: TraceEvent) → StepRecord = StepRecord {
   state = ev.state,

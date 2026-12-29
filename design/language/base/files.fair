@@ -109,18 +109,15 @@ pub record FileChanges { changes: map[RepoPath, PathChange] }
   pub op `record`(self, path: RepoPath, change: PathChange) writes self.changes
     rule the_last_word_on_a_path_stands must then puts(self.changes, self.changes', path, change)
   pub op of_kind(self, kind: PathChange) → list[RepoPath] = (
-    each path ∈ in_path_order(sets.keys(self.changes))
-    where lookup(self.changes, path) = kind
-    · path
+    each path ∈ sets.keys(self.changes) where lookup(self.changes, path) = kind by path.steps · path
   )
-  pub op within(self, dir: RepoDir) → FileChanges
-    rule it_keeps_the_changes_under_dir must then (
-      ∀ path ∈ RepoPath
-      · (
-        lookup(result.changes, path)
-        = (match dir.holds(path) | none → none | _ → lookup(self.changes, path))
-      )
+  pub op within(self, dir: RepoDir) → FileChanges = FileChanges {
+    changes = (
+      each path ∈ sets.keys(self.changes)
+      where dir.holds(path) ≠ none
+      · (path, lookup(self.changes, path))
     )
+  }
 
 pub record FileWrites { writes: map[RepoPath, text?] }
   via cost.table
@@ -199,19 +196,18 @@ rule r_a_dir_in_memory_is_there_where_it_lists_a_file must then (
   )
 )
 
-fn written(files: MemoryFiles, batch: FileWrites) → MemoryFiles ∈ MemoryFiles where (
-  self.since ≠ none
-  ∧ (
-    ∀ path ∈ RepoPath
-    · (
-      lookup(self.files, path) = after_batch(files, batch, path)
-      ∧ (
-        lookup(self.since.changes, path)
-        = change_of(lookup(files.files, path), after_batch(files, batch, path))
-      )
+fn written(files: MemoryFiles, batch: FileWrites) → MemoryFiles = MemoryFiles {
+  files = (
+    each path ∈ sets.keys(files.files) ∪ sets.keys(batch.writes)
+    · (path, after_batch(files, batch, path))
+  ),
+  since = FileChanges {
+    changes = (
+      each path ∈ sets.keys(batch.writes)
+      · (path, change_of(lookup(files.files, path), after_batch(files, batch, path)))
     )
-  )
-)
+  }
+}
 
 fn after_batch(files: MemoryFiles, batch: FileWrites, path: RepoPath) → text? = (
   match path ∈ sets.keys(batch.writes)

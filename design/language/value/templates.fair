@@ -83,13 +83,18 @@ pub fn joined(l: Value, r: Value, ty: TyId) → Result[Value, NoValue] = (
 fn filled_parts(parts: TextOf, `given`: Value) → TextOf = (
   match syntax.filled(parts, texts_told(`given`)) | none → parts | @t → syntax.literal[Name](t)
 )
-fn texts_told(`given`: Value) → map[Name, text] ∈ map[Name, text] where (
+fn texts_told(`given`: Value) → map[Name, text] = (
   match `given`
   | ValueOf.record { @fields } → (
-    (∀ f ∈ fields.fields · lookup(self, spelled_name(f.field)) = written_out(f.value))
-    ∧ (∀ name ∈ sets.keys(self) · ∃ f ∈ fields.fields · spelled_name(f.field) = name)
+    each name ∈ sets.set_of(each f ∈ fields.fields · spelled_name(f.field))
+    · (
+      name,
+      match first(each f ∈ fields.fields where spelled_name(f.field) = name · f)
+      | none → none
+      | @f → written_out(f.value)
+    )
   )
-  | _ → sets.keys(self) = {}
+  | _ → {}
 )
 fn written_out(v: Value) → text?
   | ValueOf.text { @t } → held_whole(t)

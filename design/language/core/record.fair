@@ -38,10 +38,9 @@ fn hold[T](table: map[text, T], clashes: list[text], name: text, one: T) → Hel
   | _ → Held { table, clashes = clashes ++ [name] }
 )
 
-fn with_key[T](table: map[text, T], name: text, one: T) → map[text, T] ∈ map[text, T] where (
-  sets.keys(self) = sets.keys(table) ∪ { name }
-  ∧ lookup(self, name) = one
-  ∧ (∀ key ∈ sets.keys(table) · key ≠ name ⇒ lookup(self, key) = lookup(table, key))
+fn with_key[T](table: map[text, T], name: text, one: T) → map[text, T] = (
+  each key ∈ sets.keys(table) ∪ { name }
+  · (key, match key = name | true → one | false → lookup(table, key))
 )
 
 fn tables_with(tables: Tables, wrote: Wrote) → Tables ∈ Tables where (

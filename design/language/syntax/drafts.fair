@@ -448,9 +448,8 @@ fn all_places(lines: list[Line[Top]]) → set[int] = 0 .. length(lines) - 1
 fn reaches_the_end(lines: list[Line[Top]], at: set[int]) → bool = (
   length(lines) - 1 ∈ at ∨ lines = []
 )
-fn lines_at(lines: list[Line[Top]], at: set[int]) → list[Line[Top]] ∈ list[Line[Top]] where (
-  at ⊆ all_places(lines)
-  ⇒ length(self) = length(at) ∧ (∀ k ∈ at · nth(self, count j ∈ at · j < k) = nth(lines, k))
+fn lines_at(lines: list[Line[Top]], at: set[int]) → list[Line[Top]] = flatten(
+  each place ∈ at by place · match nth(lines, place) | none → [] | @line → [line]
 )
 fn same_line(was: Line[Top]?, from: Store, now: Line[Top]?, to: Store) → bool = (
   match (was, now)
