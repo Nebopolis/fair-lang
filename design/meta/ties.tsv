@@ -17,7 +17,6 @@
 01d9hmbf	n7ntmxj9:src/interp/case/along.rs	Waited	carries	worker	f193e92a.ada4cf7c
 01g0j1ve	brwbsx4t:src/shapes.rs	RuleShape::code	carries	worker	cc1d29c5.611d4672
 01yftmnd	s8an18b8:src/model/handles.rs	StepRef::leaves_held	carries	worker	6dadaa97.b5830bdf
-01za9fmq	har4b06b:src/lower/steps.rs	reached	carries	worker	d157c37a.7d2a41a5
 027h96a9	nx80506c:src/anti_theatre.rs	CanonFieldSource	carries	worker	6ac897d4.50bcb889
 027h96a9	nx80506c:src/anti_theatre.rs	CanonMemberIn	carries	worker	6ac897d4.54c47eab
 027h96a9	nx80506c:src/anti_theatre.rs	CanonPat	carries	worker	6ac897d4.15ca8227
@@ -10027,7 +10026,6 @@ ht26z5ga	m18fgyva:src/trace.rs	TraceReport::covers	carries	worker	8a8e6021.6f201
 hthzt3tq	46e774mr:src/num.rs	<Decimal as fmt::Display>::fmt	carries	worker	f6ef5820.a635cc1a
 htma0qep	nx80506c:src/handles.rs	TermRef::written	carries	worker	16e872ee.8a72bf9e
 htma0qep	nx80506c:src/handles.rs	TermRef::written_op	carries	worker	16e872ee.5f3d59fb
-htrv9je4	s8an18b8:src/model/place.rs	Reach::gather	carries	worker	835018e7.201bfbc4
 hv0ahx8y	s8an18b8:src/model/surface.rs	Surface::walk	carries	worker	9734afc3.2da95655
 hv3yg4hj	ywca9pze:Read a finding		page	worker
 hv544afp	fyszkwej:src/error_code.rs	ErrorCode::of	carries	worker	198623b6.ccd2d125
@@ -10263,7 +10261,6 @@ jah0b89c	s8an18b8:src/model/impact.rs	declared_values	carries	worker	47a8cfc2.84
 jah0b89c	s8an18b8:src/model/impact.rs	reflecting_syms	carries	worker	47a8cfc2.7af4c595
 jah0b89c	s8an18b8:src/model/impact.rs	unnamed_reads	carries	worker	47a8cfc2.86680f6e
 jate7j1y	kz9hhsqm:src/lib.rs	choice	carries	worker	eb6807d7.3896308e
-jb7440sp	s8an18b8:src/model/mod.rs	Modelled::over	carries	worker	c26d223c.331efaf7
 jb8m447q	tg5w6s9t:src/obligations.rs	Obligation	carries	worker	73b99527.2ab9c08c
 jbtr84ws	fk2ds5t3:Which crate to call		page	worker
 jcwhdzya	s8an18b8:src/model/effects.rs	Drafted::of	carries	worker	7df21a78.ef008d57

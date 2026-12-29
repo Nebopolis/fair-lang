@@ -8,7 +8,7 @@ section names
 const lower_letters: text = "abcdefghijklmnopqrstuvwxyz"
 const upper_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 const decimal_digits: text = "0123456789"
-const carriage_return: text = ""
+pub const carriage_return: text = ""
 
 pub record Name { text: (text where is_name(self)) }
   provides Word
@@ -65,18 +65,18 @@ pub record ModelName { text: (text where self ≠ "") }
   )
 
 pub record CrateName { written: (text where self ≠ ""), rust: text } where (
-  rust = replaced(written, "-", "_")
+  rust = strings.replaced(written, "-", "_")
 )
   provides Word
     op word = this.rust
   pub op parse(raw: text) → Result[CrateName, Unparsed] = read_as(
     raw,
     "crate name",
-    match raw | "" → none | _ → CrateName { written = raw, rust = replaced(raw, "-", "_") }
+    match raw | "" → none | _ → CrateName { written = raw, rust = strings.replaced(raw, "-", "_") }
   )
   pub op fixed(
     raw: (text where self ≠ "" ∧ ¬ strings.contains(self, "-"))
-  ) → CrateName = CrateName { written = raw, rust = replaced(raw, "-", "_") }
+  ) → CrateName = CrateName { written = raw, rust = strings.replaced(raw, "-", "_") }
     via reject { kind = compile_fail }
   pub op same(self, other: CrateName) → bool = self.rust = other.rust
   pub op own(self) → bool = self.rust ∈ own_library
@@ -192,8 +192,12 @@ rule r_git_takes_a_literal_and_no_option must then (
 pub opaque record NameWord { word: (text where is_name_word(self)) }
   pub op fixed(raw: (text where is_name_word(self))) → NameWord = NameWord { word = raw }
     via reject { kind = compile_fail }
-  pub op numbered(value: Numbered) → NameWord ∈ NameWord where self.word = value.word()
-  pub op from_job(job: JobHash) → NameWord ∈ NameWord where self.word = job.word()
+  pub op numbered(value: Numbered) → NameWord = NameWord {
+    word = id_word(value.prefix(), value.number())
+  }
+    via holds_by { rules = { id_word.is_letters_and_digits, is_plain_word.is_a_name_word } }
+  pub op from_job(job: JobHash) → NameWord = NameWord { word = job.word() }
+    via holds_by { rules = { is_hex.is_a_plain_word, is_plain_word.is_a_name_word } }
   pub op dashed(self, next: NameWord) → NameWord
     rule a_dash_parts_the_two must then result.word = self.word ++ "-" ++ next.word
   pub op as_branch(self) → BranchName = BranchName { name = self.word }
@@ -208,6 +212,23 @@ fn is_name_word(raw: text) → bool = (
     via holds_by {
       rules = {
         literal_steps.a_word_with_no_slash_is_one_step,
+        strings.made_of.a_mark_of_none_is_not_in_it
+      }
+    }
+  rule a_word_with_no_dash_is_one must when (
+    raw ≠ ""
+    ∧ strings.made_of(raw, lower_letters ++ decimal_digits ++ "-")
+    ∧ ¬ strings.contains(raw, "-")
+  ) then result
+
+fn is_plain_word(raw: text) → bool = (
+  raw ≠ "" ∧ strings.made_of(raw, lower_letters ++ decimal_digits)
+)
+  rule is_a_name_word must when result then is_name_word(raw)
+    via holds_by {
+      rules = {
+        is_name_word.a_word_with_no_dash_is_one,
+        strings.made_of.more_letters_allow_it,
         strings.made_of.a_mark_of_none_is_not_in_it
       }
     }

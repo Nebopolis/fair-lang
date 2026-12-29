@@ -152,6 +152,25 @@ pub fn laid_out(
     )
   )
 )
+  via met_by {
+    answer = Layouts {
+      laid = (
+        each holder ∈ sets.keys(written)
+        · (
+          holder,
+          match lookup(on_a_cycle, holder)
+          | none → (match lookup(written, holder) | none → none | @its_slots → lay(its_slots))
+          | @why → Layout {
+            members = [],
+            rest = LayoutRest.unknown { why },
+            takes = [],
+            twice = {}
+          }
+        )
+      ),
+      aliases
+    }
+  }
 
 section what_a_layout_promises
 
@@ -302,21 +321,32 @@ fn alias_edges(aliases: map[Sym, AliasLine]) → set[graph.edge[Sym]] = sets.uni
   )
 )
 
-pub fn named(aliases: map[Sym, AliasLine], at: Sym) → Result[Sym, Reported] ∈ Result[
+fn on_a_cycle_of(edges: set[graph.edge[Sym]], a: Sym) → bool = (
+  a ∈ graph.reach(edges, graph.next_of(edges, a))
+)
+fn cycle_words(at: Sym) → Reported ∈ Reported
+
+pub fn named(aliases: map[Sym, AliasLine], at: Sym) → Result[Sym, Reported] = named_past(
+  aliases,
+  at,
+  length(sets.keys(aliases))
+)
+fn named_past(aliases: map[Sym, AliasLine], at: Sym, left: (int where self ≥ 0)) → Result[
   Sym,
   Reported
-] where (
-  match at ∈ graph.reach(alias_edges(aliases), graph.next_of(alias_edges(aliases), at))
-  | true → self is err
-  | false → (
-    match lookup(aliases, at)
-    | none → self = Result.ok { value = at }
-    | @line → (
-      match line.names
-      | AliasName.path { @to } → self = named(aliases, to)
-      | AliasName.failed { @why } → self = Result.err { error = why }
-      | AliasName.no_path → self = Result.ok { value = at }
+] = (
+  match (lookup(aliases, at), on_a_cycle_of(alias_edges(aliases), at))
+  | (none, _) → Result.ok { value = at }
+  | (_, true) → Result.err { error = cycle_words(at) }
+  | (@line ∈ AliasLine, false) → (
+    match line.names
+    | AliasName.path { @to } → (
+      match left
+      | 0 → Result.err { error = cycle_words(at) }
+      | @more → named_past(aliases, to, more - 1)
     )
+    | AliasName.failed { @why } → Result.err { error = why }
+    | AliasName.no_path → Result.ok { value = at }
   )
 )
 

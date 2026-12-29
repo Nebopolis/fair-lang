@@ -65,6 +65,16 @@ pub fn excerpt(e: End, head: NonNeg, tail: NonNeg) → PrintedExcerpt ∈ Printe
   ∧ (self.left > 0 ⇒ length(self.front) ≤ head ∧ length(self.back) ≤ tail)
   ∧ (e.out.left_out + e.err.left_out = 0 ∧ length(trimmed(joined(e))) ≤ head + tail ⇒ self.left = 0)
 )
+  via met_by { answer = cut_past(trimmed(joined(e)), e.out.left_out + e.err.left_out, head, tail) }
+fn cut_past(said: Bytes, left_out: NonNeg, head: NonNeg, tail: NonNeg) → PrintedExcerpt = (
+  match left_out = 0 ∧ length(said) ≤ head + tail
+  | true → PrintedExcerpt { front = said, back = [], left = 0 }
+  | false → PrintedExcerpt {
+    front = take(said, head),
+    back = [],
+    left = left_out + length(drop(said, head))
+  }
+)
 
 section how_a_run_ended
 

@@ -1,5 +1,6 @@
 # fair
 use language.names { MachineId, RuleId }
+use std.graph
 use std.sets
 
 section the_rules_a_run_starts_by
@@ -115,12 +116,12 @@ fn is_given(all: list[AtStart], one: AtStart, asked: AtStart, starter: Starter?)
   )
 )
 
-fn gathered(first: Reach, among: set[AtStart]) → set[AtStart] ∈ set[AtStart] where (
-  is_gathered(first, among, self)
-  ∧ (∀ other ∈ set[AtStart] · is_gathered(first, among, other) ⇒ self ⊆ other)
+fn gathered(first: Reach, among: set[AtStart]) → set[AtStart] = graph.reach(
+  sets.union_all(each one ∈ among · met_by_reads(one, among)),
+  each one ∈ among where one.reads.meets(first) · one
 )
-fn is_gathered(first: Reach, among: set[AtStart], found: set[AtStart]) → bool = (
-  found ⊆ among ∧ (∀ one ∈ among · bears_on(first, found, one.reads) ⇒ one ∈ found)
+fn met_by_reads(one: AtStart, among: set[AtStart]) → set[graph.edge[AtStart]] = (
+  each other ∈ among where other.reads.meets(one.reads) · graph.edge { from = one, to = other }
 )
 fn bears_on(first: Reach, found: set[AtStart], `reads`: Reach) → bool = (
   `reads`.meets(first) ∨ (∃ one ∈ found · `reads`.meets(one.reads))

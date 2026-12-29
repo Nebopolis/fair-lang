@@ -7,14 +7,14 @@ section world_models_shipped_beside_std
 
 pub fn extra_version → text = "0.1"
 pub record ExtraModule { name: text, source: text } where starts_with(source, "# fair")
-pub fn extra_modules → list[ExtraModule] ∈ list[ExtraModule] where (
-  length(self) = length(models)
-  ∧ (
-    ∀ pair ∈ zip(self, models)
-    · pair.0.name = pair.1.name ∧ strings.contains(pair.0.source, "component " ++ pair.1.stands_for)
-  )
+pub fn extra_modules → list[ExtraModule] = (
+  each m ∈ models · ExtraModule { name = m.name, source = shipped_text(m) }
 )
 record Model { name: text, stands_for: text }
+fn shipped_text(m: Model) → text ∈ text where (
+  starts_with(self, "# fair") ∧ strings.contains(self, "component " ++ m.stands_for)
+)
+  via met_by { answer = "# fair\ncomponent " ++ m.stands_for }
 const models: list[Model] = [
   Model { name = "anthropic", stands_for = "anthropic" },
   Model { name = "claude_code", stands_for = "claude_code" },

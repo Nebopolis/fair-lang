@@ -11,7 +11,7 @@ use std.process
 use std.sets
 use foundation.form { Bytes, Fault, FileOf, Format, NonNeg, Print, read_bytes }
 use language.base { CheckEnd, DirName, Failure, Fails, FileChanges, FileWrites, Files }
-use language.base { Cited, FilesWrite, OwnWords, Piece, RepoDir, Unwritten, Word }
+use language.base { Cited, FilesWrite, OwnWords, Piece, RepoDir, Unwritten, Word, crate_words }
 
 section what_is_on_the_disk
 
@@ -301,15 +301,15 @@ pub opaque record Run {
     stop = none,
     reach = Reach.group
   }
-  pub op stdin(self, piped: Print) → Result[Run, OsError]
-    rule r_a_run_whose_input_does_not_print_never_starts must then (
-      match (piped.print(), result)
-      | (Result.ok { value = @b }, Result.ok { value = @run }) → run = Run { ...self, fed = b }
-      | (Result.err { etc }, Result.err { @error }) → (
-        error.failed is Failed.spawn { program = self.program, etc }
-      )
-      | _ → false
-    )
+  pub op stdin(self, piped: Print) → Result[Run, OsError] = (
+    match piped.print()
+    | Result.ok { value = @b } → Result.ok { value = Run { ...self, fed = b } }
+    | Result.err { @error } → Result.err {
+      error = OsError {
+        failed = Failed.spawn { program = self.program, kind = kind_told(error.kind) }
+      }
+    }
+  )
   pub op `until`(self, start: LineStart) → Run = Run { ...self, awaits = start }
   pub op stopped_by(self, stop: Stop) → Run = Run { ...self, stop }
   pub op leaving(self) → Run = Run { ...self, reach = Reach.program }
@@ -459,10 +459,7 @@ pub opaque record OsError { failed: Failed }
   provides Fails
     op failure = failure_of(failed)
   provides OwnWords[Cited]
-    op words
-      rule r_its_words_are_the_systems_as_this_crate_tells_them must then (
-        answer.text.pieces = [Piece.text { text = failed_words(failed) }]
-      )
+    op words = crate_words([Piece.text { text = failed_words(failed) }])
   provides Word
     op word = failed_words(failed)
   pub op path(self) → path = failed_path(self.failed)

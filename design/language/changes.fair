@@ -35,6 +35,7 @@ fn said_by(raw: text) → list[text] ∈ list[text] where (
   self = [] ⇔ (∀ l ∈ split_lines(raw) · trim(l) = "" ∨ starts_with(l, "#"))
 )
 fn spelled(raw: text) → text ∈ text where spelled(self) = self ∧ said_by(self) = said_by(raw)
+  via met_by { answer = raw }
 rule r_fmt_loses_nothing_a_file_says must then (
   ∀ files ∈ DesignFiles
   · (

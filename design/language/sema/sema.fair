@@ -26,17 +26,6 @@ pub opaque record Modelled {
 }
   pub op bodies(self) → Bodies = self.elaborated.bodies
   pub op footprint(self, `of`: Callee) → Footprint? = lookup(self.footprints, `of`)
-  op goes_on_from(self, std: StageGround) → bool = (
-    match std.std
-    | none → true
-    | @below → (
-      (
-        ∀ `of` ∈ sets.keys(below.footprints)
-        · lookup(self.footprints, `of`) = lookup(below.footprints, `of`)
-      )
-      ∧ (∀ id ∈ sets.keys(below.machines) · lookup(self.machines, id) = lookup(below.machines, id))
-    )
-  )
   op `machine`(self, id: MachineId) → Result[MachineModel, Reported]? = lookup(self.machines, id)
 
 fn callee_of(key: BodyKey) → Callee?
@@ -46,13 +35,17 @@ fn callee_of(key: BodyKey) → Callee?
   | BodyKey.doer { of = Doer.method { @id } } → Callee.made { of = StepMade.by_method { of = id } }
   | _ → none
 
-fn drafts_of(elaborated: Elaborated, std: map[Callee, Footprint]) → Drafts ∈ Drafts where (
-  self.std = std
-  ∧ (
-    ∀ key ∈ sets.keys(elaborated.bodies.own)
-    · match callee_of(key) | none → true | @callee → callee ∈ sets.keys(self.own)
-  )
-)
+fn drafts_of(elaborated: Elaborated, std: map[Callee, Footprint]) → Drafts = Drafts {
+  own = (
+    each callee ∈ sets.union_all(
+      each key ∈ sets.keys(elaborated.bodies.own)
+      · match callee_of(key) | none → {} | @callee → { callee }
+    )
+    · (callee, drafted(elaborated, callee))
+  ),
+  std
+}
+fn drafted(elaborated: Elaborated, callee: Callee) → Drafted ∈ Drafted
 
 fn source_of(elaborated: Elaborated, prints: map[Callee, Footprint], id: MachineId) → Result[
   MachineSource,
@@ -70,43 +63,76 @@ fn source_of(elaborated: Elaborated, prints: map[Callee, Footprint], id: Machine
   )
 )
 
-record StageGround { std: Modelled? }
+record StageGround {
+  footprints: map[Callee, Footprint] = {},
+  machines: map[MachineId, Result[MachineModel, Reported]] = {}
+}
 
-pub fn over_std(elaborated: Elaborated) → StdModel ∈ StdModel where (
-  self.model.elaborated = elaborated ∧ self.model.goes_on_from(StageGround { std = none })
-)
-
-pub fn `over`(elaborated: Elaborated, std: StdModel) → Modelled ∈ Modelled where (
-  self.elaborated = elaborated
-  ∧ self.flows.lines = elaborated.lines
-  ∧ self.goes_on_from(StageGround { std = std.model })
-  ∧ (
-    ∀ id ∈ sets.keys(elaborated.transitions) ∖ sets.keys(std.model.machines)
-    · (
-      match source_of(elaborated, self.footprints, id)
-      | Result.ok { @value } → self.machine(id) = Result.ok { value = value.modelled() }
-      | Result.err { @error } → self.machine(id) = Result.err { error }
-    )
-  )
-  ∧ (
-    match drafts_of(elaborated, std.model.footprints)
-    | @drafts → (
-      ∀ `of` ∈ sets.keys(drafts.own) ∖ sets.keys(std.model.footprints)
-      · lookup(self.footprints, `of`) = lookup(effects_of(drafts), `of`)
-    )
+fn footprints_on(elaborated: Elaborated, ground: StageGround) → map[Callee, Footprint] = (
+  match effects_of(drafts_of(elaborated, ground.footprints))
+  | @own → (
+    each `of` ∈ sets.keys(ground.footprints) ∪ sets.keys(own)
+    · (`of`, match lookup(ground.footprints, `of`) | none → lookup(own, `of`) | @print → print)
   )
 )
-
-pub rule r_a_design_reads_std_as_std_reads_itself must then (
-  ∀ elaborated ∈ Elaborated
+  rule the_grounds_stay must then (
+    ∀ `of` ∈ sets.keys(ground.footprints) · lookup(result, `of`) = lookup(ground.footprints, `of`)
+  )
+fn machines_on(elaborated: Elaborated, ground: StageGround, prints: map[Callee, Footprint]) → map[
+  MachineId,
+  Result[MachineModel, Reported]
+] = (
+  each id ∈ sets.keys(ground.machines) ∪ sets.keys(elaborated.transitions)
   · (
-    ∀ std ∈ StdModel
-    · (
-      ∀ `of` ∈ sets.keys(std.model.footprints)
-      · `over`(elaborated, std).footprint(`of`) = std.model.footprint(`of`)
-    )
+    id,
+    match lookup(ground.machines, id) | none → machine_read(elaborated, prints, id) | @held → held
   )
 )
+  rule the_grounds_stay must then (
+    ∀ id ∈ sets.keys(ground.machines) · lookup(result, id) = lookup(ground.machines, id)
+  )
+fn machine_read(elaborated: Elaborated, prints: map[Callee, Footprint], id: MachineId) → Result[
+  MachineModel,
+  Reported
+] = (
+  match source_of(elaborated, prints, id)
+  | Result.ok { @value } → Result.ok { value = value.modelled() }
+  | Result.err { @error } → Result.err { error }
+)
+fn attributes_in(elaborated: Elaborated) → map[RecordId, AttrType] ∈ map[RecordId, AttrType]
+fn flows_in(elaborated: Elaborated) → DataFlow ∈ DataFlow where self.lines = elaborated.lines
+  via met_by {
+    answer = DataFlow {
+      lines = elaborated.lines,
+      outside = {},
+      machines = [],
+      servers = {},
+      timed = {},
+      observed = {},
+      sent = []
+    }
+  }
+
+fn modelled_on(elaborated: Elaborated, ground: StageGround) → Modelled = Modelled {
+  elaborated,
+  attributes = attributes_in(elaborated),
+  footprints = footprints_on(elaborated, ground),
+  machines = machines_on(elaborated, ground, footprints_on(elaborated, ground)),
+  flows = flows_in(elaborated)
+}
+
+pub fn over_std(elaborated: Elaborated) → StdModel = StdModel {
+  model = modelled_on(elaborated, StageGround {})
+}
+
+pub fn `over`(elaborated: Elaborated, std: StdModel) → Modelled = modelled_on(
+  elaborated,
+  StageGround { footprints = std.model.footprints, machines = std.model.machines }
+)
+  rule std_reads_as_it_reads_itself must then (
+    ∀ `of` ∈ sets.keys(std.model.footprints) · result.footprint(`of`) = std.model.footprint(`of`)
+  )
+    via holds_by { rules = { footprints_on.the_grounds_stay } }
 
 section what_the_model_may_find_wrong_with_a_machine
 

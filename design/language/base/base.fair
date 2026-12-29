@@ -28,8 +28,19 @@ pub interface Numbered
   op number() → NonNeg
 
 pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.number then (
-  this.word() = this.prefix() ++ strings.decimal(answer)
+  this.word() = id_word(this.prefix(), answer)
 )
+
+fn id_word(prefix: text, number: NonNeg) → text = strings.numbered(prefix, "", number)
+  rule is_letters_and_digits must when strings.made_of(prefix, lower_letters) then is_plain_word(
+    result
+  )
+    via holds_by {
+      rules = {
+        strings.numbered.holds_the_letters_of_its_parts,
+        strings.made_of.more_letters_allow_it
+      }
+    }
 
 pub rule r_an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then strings.made_of(
   answer,
@@ -130,11 +141,6 @@ fn read_as[T](raw: text, what: text, held: T?) → Result[T, Unparsed] = (
 fn refused_read[T](what: text, raw: text) → Result[T, Unparsed] = Result.err {
   error = Unparsed { what = what, text = raw }
 }
-
-fn replaced(raw: text, sign: (text where self ≠ ""), into: text) → text = strings.join(
-  strings.split(raw, sign),
-  into
-)
 
 fn last_of(steps: list[text]) → text = match nth(steps, length(steps) - 1) | none → "" | @s → s
 
