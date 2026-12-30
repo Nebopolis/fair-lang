@@ -307,7 +307,14 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 // held false, it names a member the set did not have.
                 self.leaf_trying(t, every, true)?
             }
-            Node::Forall(form) => self.leaf(t, Quantified { leaf: t, law: form })?,
+            Node::Forall(form) => {
+                // A call is told of by the values of its arguments, so what a trigger
+                // reads at no variable has its value in the model too.
+                for at in self.store.fixed_in_triggers(&form) {
+                    self.reach(at)?;
+                }
+                self.leaf(t, Quantified { leaf: t, law: form })?
+            }
             // A bool variable, and the forms no term of the bool sort has,
             // take a literal of their own.
             Node::Own(_) | Node::Local(_) | Node::Sum(_) | Node::Product(_) | Node::Ite(_) => {

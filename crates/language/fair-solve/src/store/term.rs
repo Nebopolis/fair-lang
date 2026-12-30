@@ -2418,6 +2418,13 @@ impl<K: Clone + Eq + Hash> Store<K> {
         Some(triggers)
     }
 
+    /// The arguments of the triggers of `law` that read no variable.
+    pub(crate) fn fixed_in_triggers(&self, law: &forms::Forall) -> Vec<TermId> {
+        let calls = law.triggers.iter().flatten().filter_map(|&call| self.app(call));
+        let parts = calls.flat_map(|app| app.args().iter().copied());
+        parts.filter(|&part| self.get(part).free.is_empty()).collect()
+    }
+
     /// The calls in `t` that read a variable of `reads` and none bound inside `t`,
     /// but for those that read no more of them than a call inside does.
     fn calls_of(&self, t: TermId, reads: &[usize]) -> Vec<TermId> {
