@@ -19,10 +19,12 @@ use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
+use super::calls::called_bounds;
 use super::forms::{InCase, SkolemPlan, cases_of, part_plans, skolem_plan};
 use super::handles::{Given, GivenOf, Unmeant, Why};
-use super::machine::opened_body;
-use super::session::{BoundLocals, LocalBound, Meaning, Session, Truthful};
+use super::laws::Defined;
+use super::machine::{opened_body, opened_rule};
+use super::session::{BoundLocals, LocalBound, Meaning, Meant, Session, Truthful};
 use super::theory::World;
 
 /// Active structural induction context for a rule under a recursive function
@@ -37,6 +39,8 @@ pub(super) struct Inducting {
 /// The question of one rule over every input of one function or definition.
 #[derive(Clone, Debug)]
 pub struct Trial<'m> {
+    /// The function or the definition.
+    of: Callable,
     params: Vec<TrialParam<'m>>,
     /// What the rule reads as the function's value.
     gives: Gives<'m>,
@@ -280,6 +284,7 @@ impl<'m> Trial<'m> {
             });
         }
         Ok(Trial {
+            of: function,
             params,
             gives,
             rule: claimed.rule,
@@ -352,7 +357,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         self.inducting = None;
         let truth = match &result {
-            Ok(result) => self.rule_at((trial, part), LocalBound::Value(result.clone()), w),
+            Ok(result) => (self.give_named_beside(trial, result, w))
+                .and_then(|()| self.rule_at((trial, part), LocalBound::Value(result.clone()), w)),
             // At a case with no value of the function, the rule may hold whatever it is.
             Err(_) if self.case.is_some() => {
                 let none = LocalBound::Place(Atom::of(AtomOf::Undecided(at)));
@@ -361,6 +367,30 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Err(why) => Err(why.clone()),
         };
         (self.truth_or_failed(truth, w), result)
+    }
+
+    /// Gives what each rule that the goal names under the function of `trial` says of its
+    /// inputs and of `result`, the function's value there.
+    fn give_named_beside(
+        &mut self,
+        trial: &Trial<'m>,
+        result: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        let named = self.in_place_of(trial.of).unwrap_or_default();
+        for rule in named {
+            let contract = opened_rule(self.model, rule)?;
+            let mut inputs = Vec::with_capacity(trial.params.len());
+            for local in trial.params.iter().filter_map(|param| param.locals[0]) {
+                let input = self.local_of(local, trial.at(), w)?;
+                inputs.push(input.retyped(self.resolved(local.ty())));
+            }
+            let bound = called_bounds(contract, inputs, result);
+            let holds = self.scoped(bound, |session| session.implied(contract, w));
+            let from = Given::new(GivenOf::Law(Defined::Rule(rule)), None, self.model);
+            self.assume(holds, from, w);
+        }
+        Ok(())
     }
 
     /// That the rule of `trial`, or the part of it beside it, holds at its inputs, where
