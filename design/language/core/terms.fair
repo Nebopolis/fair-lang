@@ -84,7 +84,12 @@ pub enum Term =
 
 const deepest: int = 1000
 
-pub fn deep(term: Term) → int ∈ int where self ≥ 1 ∧ (∀ one ∈ term.inside() · deep(one) < self)
+pub fn deep(term: Term) → int = (
+  match term.inside() | [] → 1 | _ → 1 + (max one ∈ term.inside() · deep(one))
+)
+  rule is_deeper_than_what_is_inside must then (
+    result ≥ 1 ∧ (∀ one ∈ term.inside() · deep(one) < result)
+  )
 
 rule r_naming_a_value_makes_a_term_deeper_than_it must then (
   ∀ name ∈ text

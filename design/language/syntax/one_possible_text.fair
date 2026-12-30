@@ -1,0 +1,161 @@
+# fair
+use std.formats
+use std.sets
+use std.strings
+use language.base { Name, NonNeg }
+use language.lang_base { FileId, Span }
+
+section one_possible_text
+
+fn without_places(tree: FileTree) → FileTree = FileTree {
+  ...tree,
+  is_read = true,
+  store = Store {
+    ...tree.store,
+    origins = each slot ∈ sets.keys(tree.store.origins) · (slot, Origin.made),
+    faults = {}
+  }
+}
+  rule reads_as_the_tree_does must then reads_back_as(tree, result)
+  rule has_no_more_places_to_lose must then without_places(result) = result
+  rule is_as_good_to_write must when can_be_written(tree) ∧ is_tidy(tree) then (
+    can_be_written(result) ∧ is_tidy(result)
+  )
+    via holds_by { rules = { faults_of_nodes.are_none_where_the_store_has_none } }
+  rule is_fit_to_read_from_a_text_with_its_names must when (
+    can_be_written(tree) ∧ is_tidy(tree)
+  ) then (
+    ∀ below ∈ text
+    · holds_each_name(below, result.store.names) ⇒ is_fit_to_read(result, tree.file, below)
+  )
+    via holds_by { rules = { faults_of_nodes.are_none_where_the_store_has_none } }
+  rule holds_nothing_where_the_tree_does must then holds_nothing(result) ⇔ holds_nothing(tree)
+  rule is_a_tree_with_no_line_where_the_tree_holds_nothing must when holds_nothing(tree) then (
+    result = no_lines(tree.file, true)
+  )
+fn holds_nothing(tree: FileTree) → bool = (
+  tree.lines = []
+  ∧ tree.tail = []
+  ∧ sets.keys(tree.store.origins) = {}
+  ∧ sets.keys(tree.store.names) = {}
+  ∧ sets.keys(tree.store.forms) = {}
+)
+fn possible_text(tree: FileTree) → text = (
+  match (can_be_written(tree) ∧ is_tidy(tree) ∧ ¬ holds_nothing(tree), without_places(tree))
+  | (true, @bare) → value_and_names(bare, bare.store.names)
+  | _ → ""
+)
+  rule is_whole_lines must then result ∈ (text where self = "" ∨ strings.ends_with(self, "\n"))
+  rule is_empty_where_the_tree_is_not_tidy must when ¬ is_tidy(tree) then result = ""
+  rule is_the_same_without_the_places must when can_be_written(tree) ∧ is_tidy(tree) then (
+    possible_text(without_places(tree)) = result
+  )
+    via holds_by {
+      rules = {
+        without_places.is_as_good_to_write,
+        without_places.holds_nothing_where_the_tree_does,
+        without_places.has_no_more_places_to_lose
+      }
+    }
+  rule reads_back must when can_be_written(tree) ∧ is_tidy(tree) then (
+    possible_tree(tree.file, result) = without_places(tree)
+  )
+    via holds_by {
+      rules = {
+        value_and_names.reads_back,
+        value_and_names.holds_each_of_the_names,
+        without_places.is_fit_to_read_from_a_text_with_its_names,
+        without_places.is_a_tree_with_no_line_where_the_tree_holds_nothing
+      }
+    }
+fn is_fit_to_read(held: FileTree, file: FileId, below: text) → bool = (
+  can_be_written(held)
+  ∧ (∀ skipped ∈ NonNeg · is_well_formed(held, file, skipped))
+  ∧ holds_each_name(below, held.store.names)
+)
+fn possible_tree(file: FileId, below: text) → FileTree = (
+  match (below, value_at_the_start[FileTree](below))
+  | ("", _) → no_lines(file, true)
+  | (_, @held) when held ≠ none ∧ is_fit_to_read(held, file, below) → held
+  | _ → unread_tree(file)
+)
+  rule is_read_from_the_text must then (
+    ∀ skipped ∈ NonNeg · is_read_from(result, file, below, skipped)
+  )
+  rule has_no_fault_or_a_line_that_did_not_read must then (
+    unread_in(result) = {} ∨ (result.lines ≠ [] ∧ length(unread_in(result)) = 1)
+  )
+    via holds_by { rules = { unread_tree.has_one_fault } }
+  rule has_no_line_where_there_is_no_text must when below = "" then (
+    result = no_lines(file, true) ∧ unread_in(result) = {}
+  )
+fn value_and_names[T](value: T, names: map[Slot, Name]) → text = value_before(
+  value,
+  strings.strung(each name ∈ sets.values(names) · name.text, "\n") ++ "\n"
+)
+  rule holds_each_of_the_names must then holds_each_name(result, names)
+    via holds_by {
+      rules = { value_before.ends_with_what_comes_after, strings.strung.holds_each_part }
+    }
+  rule reads_back must then value_at_the_start(result) = value
+    via holds_by { rules = { value_before.reads_back } }
+
+fn unread_tree(file: FileId) → FileTree = FileTree {
+  ...no_lines(file, true),
+  lines = [
+    Line {
+      before = [],
+      read = Result.err {
+        error = Unread { why = reported(ParseCode.syntax, Span.point(file, 0)) }
+      },
+      comment = none,
+      at = Origin.made
+    }
+  ]
+}
+  rule has_one_fault must then result.lines ≠ [] ∧ length(unread_in(result)) = 1
+fn one_reading(tree: FileTree) → ReadText = ReadText {
+  words = Words { tokens = min n ∈ { length(tree.lines), 1 } · n },
+  comments = [],
+  rows = (
+    match tree.lines
+    | [] → []
+    | _ → [
+      CursorRow {
+        placed = unread_in(tree) = {},
+        reading = LineReads.whole,
+        takes_lines = false,
+        under = []
+      }
+    ]
+  ),
+  tree,
+  strays = {}
+}
+
+section a_value_and_what_follows_it
+
+fn value_before[T](value: T, after: text) → text = strings.joined(
+  formats.json_text(formats.stored(value)),
+  "\n",
+  after
+)
+  rule reads_back must then value_at_the_start(result) = value
+    via holds_by {
+      rules = {
+        strings.joined.cuts_back,
+        formats.json_text.is_one_line,
+        formats.json_text.each_value_has_its_own,
+        formats.stored.reads_back
+      }
+    }
+  rule ends_with_what_comes_after must then strings.ends_with(result, after)
+fn value_at_the_start[T](whole: text) → T? = (
+  match split_once(whole, "\n")
+  | none → none
+  | (@line, _) → (
+    match (the bytes ∈ list[formats.byte] where formats.json_text(bytes) = line)
+    | none → none
+    | @bytes → formats.read_stored(bytes)
+  )
+)
