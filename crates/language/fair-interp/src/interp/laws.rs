@@ -2252,9 +2252,9 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
             said.any(TermRef::reads_state)
         })
     };
-    let bodied = bodied(layer);
-    let places: BTreeSet<Callable> = bodied.iter().copied().filter(reads_place).collect();
-    (bodied.into_iter())
+    let every = bodied(layer);
+    let places: BTreeSet<Callable> = every.iter().copied().filter(reads_place).collect();
+    (every.into_iter())
         .filter(|of| (layer.callables_reached(*of)).any(|of| places.contains(&of)))
         .collect()
 }
