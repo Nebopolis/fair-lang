@@ -33,7 +33,7 @@ rule r_each_machine_of_a_design_with_an_error_is_exported_with_it must then (
 section what_became_of_each_rule
 
 enum ObligationDischarge = check | assumption | open
-enum ObligationStatus = discharged | failed | open | of_call | assumption
+pub enum ObligationStatus = discharged | failed | open | of_call | assumption
 
 record Obligation {
   name: text,
