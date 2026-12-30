@@ -20,8 +20,9 @@ pub(crate) enum Aim {
     Holds,
     /// Whether all it is given can hold.
     Given,
-    /// Whether all it is given but the rules of its step's calls can.
-    GivenBare,
+    /// Whether the claim can hold with all it is given but the rules of its
+    /// step's calls.
+    HoldsBare,
 }
 
 /// A question as an SMT-LIB script.
@@ -393,7 +394,7 @@ impl<'q> Writer<'q> {
         self.heads(&question.claim, &mut heads);
         let mut facts: Vec<&'q Fact> = Vec::new();
         for fact in &question.given {
-            if aim == Aim::GivenBare && fact.of_call {
+            if aim == Aim::HoldsBare && fact.of_call {
                 continue;
             }
             self.heads(&fact.holds, &mut heads);
@@ -422,8 +423,8 @@ impl<'q> Writer<'q> {
         let claim = self.term(&question.claim, Some(&Sort::Truth), &env)?.text;
         match aim {
             Aim::Fails => self.holds.push(format!("(not {claim})")),
-            Aim::Holds => self.holds.push(claim),
-            Aim::Given | Aim::GivenBare => {}
+            Aim::Holds | Aim::HoldsBare => self.holds.push(claim),
+            Aim::Given => {}
         }
         for fact in facts.iter().filter(|fact| fact.sorts.is_empty()) {
             let said = self.term(&fact.holds, Some(&Sort::Truth), &env);

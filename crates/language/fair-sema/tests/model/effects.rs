@@ -64,24 +64,23 @@ fn an_effect_writes_what_its_callee_writes_of_its_argument() {
 }
 
 #[test]
-fn a_call_of_an_undescribed_function_reads_everything() {
-    let text = "fn undescribed(x: int) → int\n\
+fn a_call_of_an_undescribed_function_of_the_design_reads_everything() {
+    let text = "var k: int\n\
+        fn undescribed(x: int) → int\n\
         fn f(x: int) → int = undescribed(x)\n\
         fn known(x: int) → int = x\n\
         enum s = a | b\n\
-        enum ev = call_undescribed | call_known\n\
+        enum ev = call_undescribed | call_known | call_std\n\
         record r { state: s }\n\
         machine m over r.state on ev initial a terminal b otherwise stay\n\
         \x20 a on call_undescribed when f(1) = 0 → b\n\
-        \x20 a on call_known when known(1) = 0 → b\n";
+        \x20 a on call_known when known(1) = 0 → b\n\
+        \x20 a on call_std when pow(2, k) = 0 → b\n";
     design(text, |design| {
-        assert!(
-            step_on(design, "call_undescribed")
-                .reads()
-                .places()
-                .is_none()
-        );
-        assert!(step_on(design, "call_known").reads().places().is_some());
+        let reads = |event| step_on(design, event).reads();
+        assert!(reads("call_undescribed").places().is_none());
+        assert!(reads("call_known").places().is_some());
+        assert_eq!(places_said(&reads("call_std")), ["`a.k`"]);
     });
 }
 

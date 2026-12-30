@@ -385,7 +385,7 @@ impl Asking<'_> {
             Aim::Fails => "fails",
             Aim::Holds => "holds",
             Aim::Given => "given",
-            Aim::GivenBare => "given-bare",
+            Aim::HoldsBare => "holds-bare",
         };
         let script = match script(self.questions, self.question, aim) {
             Ok(script) => script,
@@ -431,8 +431,8 @@ impl Asking<'_> {
                 }
                 other => other.open(),
             },
-            "takes" => match self.answer(Aim::Given) {
-                Answer::Unsat => match self.answer(Aim::GivenBare) {
+            "takes" => match self.answer(Aim::Holds) {
+                Answer::Unsat => match self.answer(Aim::HoldsBare) {
                     Answer::Unsat => Found::Holds,
                     model if model.is_model() => Found::Breaks,
                     other => other.open(),
