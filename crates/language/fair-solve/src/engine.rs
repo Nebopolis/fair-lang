@@ -128,6 +128,8 @@ pub(crate) struct QuestionTree {
     pub(crate) shared: Vec<(Place, TermId)>,
     /// The equalities the search tries true first.
     tried: HashSet<TermId>,
+    /// The pairs of terms tied: a tie stated again says nothing.
+    tied: HashSet<(TermId, TermId)>,
     /// The parts that enter only once the search holds their guard.
     pub(crate) waits: Waits,
     /// What the assignment leaves open of the clauses.
@@ -150,6 +152,7 @@ impl QuestionTree {
             leaves: HashMap::new(),
             shared: Vec::new(),
             tried: HashSet::new(),
+            tied: HashSet::new(),
             waits: Waits::default(),
             relevant: Relevant::default(),
             entered: BTreeSet::new(),
@@ -160,6 +163,15 @@ impl QuestionTree {
 
     pub(crate) fn equality(&self) -> &Equality {
         self.theories.theory()
+    }
+
+    /// Those of `pairs` that no tie holds yet.
+    pub(crate) fn untied(
+        &self,
+        pairs: impl IntoIterator<Item = (TermId, TermId)>,
+    ) -> Vec<(TermId, TermId)> {
+        let is_tied = |(t, u)| self.tied.contains(&(t, u)) || self.tied.contains(&(u, t));
+        pairs.into_iter().filter(|pair| !is_tied(*pair)).collect()
     }
 }
 
@@ -307,7 +319,14 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 // held false, it names a member the set did not have.
                 self.leaf_trying(t, every, true)?
             }
-            Node::Forall(form) => self.leaf(t, Quantified { leaf: t, law: form })?,
+            Node::Forall(form) => {
+                // A call is told of by the values of its arguments, so what a trigger
+                // reads at no variable has its value in the model too.
+                for at in self.store.fixed_in_triggers(&form) {
+                    self.reach(at)?;
+                }
+                self.leaf(t, Quantified { leaf: t, law: form })?
+            }
             // A bool variable, and the forms no term of the bool sort has,
             // take a literal of their own.
             Node::Own(_) | Node::Local(_) | Node::Sum(_) | Node::Product(_) | Node::Ite(_) => {
@@ -592,6 +611,9 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 part: differs,
             });
             return Ok(());
+        }
+        if let Axiom::Tie(t, u) = fact {
+            self.tree.tied.insert((t, u));
         }
         if let Some(tried) = fact.tried(self.store) {
             self.tree.tried.insert(tried);
@@ -1055,6 +1077,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
             lower_aborted: false,
             fell_short: false,
             leading: Vec::new(),
+            trailing: Vec::new(),
             pending_lower_work: lower_work,
             scope: PhantomData,
         })
@@ -1089,6 +1112,8 @@ pub struct Question<'s> {
     pub(crate) fell_short: bool,
     /// The places of the givens told first where few are told.
     pub(crate) leading: Vec<usize>,
+    /// The places of the givens told after each other one that a model breaks.
+    pub(crate) trailing: Vec<usize>,
     /// Lowering work already deducted from `budget` since the last search
     /// phase reported `SearchStats`, folded into the next phase's stats.
     pending_lower_work: u64,

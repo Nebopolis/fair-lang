@@ -39,8 +39,8 @@ use super::session::{
 };
 use super::sorts::Shape;
 use super::step::{Argued, bind_result};
-use super::theory::{Readout, World};
-use super::truths::{self, Reach, both, either, then};
+use super::theory::World;
+use super::truths::{self, Reach, both, either, is_known, then};
 use super::turns::Done;
 
 /// Maximum nesting depth when inlining rule-named call preconditions.
@@ -162,11 +162,6 @@ impl<'m, W: World<'m>> PreScope<'m, W> {
         self.uppers.extend(other.uppers);
         self.rels.extend(other.rels);
     }
-}
-
-/// Whether `w` knows `truth` to be `holds`.
-fn is_known<'m, W: World<'m>>(truth: &W::Truth, holds: bool, w: &W) -> bool {
-    matches!(w.answered_truth(truth), Readout::Known(known) if known == holds)
 }
 
 /// Whether `t`, as a rule that holds makes it, names a call of the step

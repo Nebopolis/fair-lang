@@ -1098,8 +1098,7 @@ pub(super) enum LongRanges {
 }
 
 /// The definitions of the design a goal's calls are read by, where not by each.
-/// A call of any other gives any value, of its type where the check of its body
-/// shows that.
+/// A call of any other gives any value, of its type where the goal may rest on that.
 #[derive(Clone, Debug)]
 pub enum Bodies<'m> {
     /// By the body of this alone.
@@ -1112,6 +1111,9 @@ pub enum Bodies<'m> {
     /// which may be any, as it is of the function's inputs, and a call is computed or
     /// kept apart from its body only where one of these rules needs it to be.
     Named(Rc<[Declared<'m, kind::Rule>]>),
+    /// As [`Bodies::Named`], with what a type asks of a value read by the bodies it
+    /// calls too, where the others leave it as it is named.
+    NamedInTypes(Rc<[Declared<'m, kind::Rule>]>),
 }
 
 /// Whether a session gives calls what their contracts state.
@@ -1124,17 +1126,28 @@ pub(super) enum Contracts {
 /// What a goal shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Shows {
-    /// The type of a body's value, or what an interface promises.
-    APromise,
-    /// Anything else, which no promise rests on.
+    /// The type of a value in the body of this, or what an interface promises of the op it
+    /// defines.
+    APromise(Sym),
+    /// What this rule or law says, or that some value meets what is stated of this function.
+    AClaim(Sym),
+    /// Anything else, which no other goal rests on.
     Else,
 }
 
 impl Shows {
     /// Whether the goal may be given a law, which rests on what an interface promises
     /// where `rests_on_a_promise`.
-    pub(super) fn takes(self, rests_on_a_promise: bool) -> bool {
-        self == Shows::Else || !rests_on_a_promise
+    pub(super) const fn takes(self, rests_on_a_promise: bool) -> bool {
+        !matches!(self, Shows::APromise(_)) || !rests_on_a_promise
+    }
+
+    /// The declaration it is a goal of.
+    const fn of(self) -> Option<Sym> {
+        match self {
+            Shows::APromise(of) | Shows::AClaim(of) => Some(of),
+            Shows::Else => None,
+        }
     }
 }
 
@@ -1880,12 +1893,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Whether the goal may rest here on what `of` promises of the value it gives.
-    /// Where a goal of the design has to show that, it counts at the calls a body
-    /// makes, and at none that a law or a rule only mentions: what mentions it may be
-    /// what shows it. An answer stated of a function shows no promise but one that rests
-    /// on what is stated of the function, so its goal takes each other. A law, and a rule
-    /// another goal names, rest on none of it, but for the promises of interfaces where
-    /// they show none.
+    /// Where a goal of the design has to show that, the type of what a body gives counts as
+    /// [`Self::takes_type_of`] says. What an interface promises, and the type of what turns on
+    /// a state, count at the calls a body makes, and at none that a law or a rule only
+    /// mentions: what mentions it may be what shows it. An answer stated of a function shows
+    /// no promise but one that rests on what is stated of the function, so its goal takes each
+    /// other. A law, and a rule another goal names, rest on none of these, but for the
+    /// promises of interfaces where they show none.
     pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
         if self.unsaid.contains(&Sym::from(of)) {
             return false;
@@ -1893,6 +1907,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // At a case, what is promised says which values are tried.
         if self.case.is_some() || !self.within.laws().owes(self.model, of) {
             return true;
+        }
+        if let Some(body) = of.callable()
+            && self.within.laws().typed_by_body(body)
+        {
+            return self.takes_type_of(body);
         }
         match self.trusted {
             Some(Trusted::Std) => false,
@@ -1903,6 +1922,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 !self.head().mentions || matches!(of, ReadBy::Op(op) if self.is_promised_apart(op))
             }
         }
+    }
+
+    /// Whether the goal may take here that what the body of `of` gives is of its type. The
+    /// goals of that body show it, so any other goal may where those rest on nothing that it
+    /// shows. A goal of a body may at each call that a body makes too: what it shows of the
+    /// value at some inputs rests there on calls that end before that value is given.
+    fn takes_type_of(&self, of: Callable) -> bool {
+        let is_made = !self.head().mentions && self.refining.is_empty();
+        let by_body = matches!(self.shows, Shows::APromise(on) if Callable::of(on).is_some());
+        let mut each = self.shows.of().into_iter().chain(self.answers_asked());
+        is_made && by_body && self.model.is_shown_by_calls(of)
+            || each.all(|on| self.model.is_shown_apart(of, on))
     }
 
     /// Whether the goal asks answers stated of functions, and what is promised of `op`
@@ -1976,7 +2007,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether the goal is asked with the rules it names, as [`Bodies::Named`] says.
     pub(super) const fn is_by_named(&self) -> bool {
-        matches!(self.bodies, Some(Bodies::Named(_)))
+        matches!(
+            self.bodies,
+            Some(Bodies::Named(_) | Bodies::NamedInTypes(_))
+        )
     }
 
     /// The rules given of a call of `of` in place of its body: none where the
@@ -1988,14 +2022,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let is_read = !symbols.is_design(of.symbol()) || definition.sym() == of.symbol();
                 (!is_read).then(Vec::new)
             }
-            Bodies::But(rules) | Bodies::Named(rules) => {
+            bodies @ (Bodies::But(rules) | Bodies::Named(rules) | Bodies::NamedInTypes(rules)) => {
                 let under = |rule: &&Declared<'m, kind::Rule>| {
                     (rule.callable()).is_some_and(|under| under.sym() == of.symbol())
                 };
                 let given: Vec<RuleId> = rules.iter().filter(under).map(Declared::id).collect();
-                // What a type asks of a value stands as it is named.
                 let symbols = self.model.signed().names().symbols();
-                let is_of_a_type = !self.refining.is_empty() && symbols.is_design(of.symbol());
+                let is_of_a_type = !matches!(bodies, Bodies::NamedInTypes(_))
+                    && !self.refining.is_empty()
+                    && symbols.is_design(of.symbol());
                 (!given.is_empty() || is_of_a_type).then_some(given)
             }
         }
@@ -2147,6 +2182,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// That the rule `rule` holds, read before any step: its condition,
     /// where it has one, implies what it states.
     pub fn rule_truth(&mut self, rule: Contract<'m>, w: &mut W) -> W::Truth {
+        self.shows = Shows::AClaim(rule.then().body().owner());
         let holds = self.implied(rule, w);
         self.truth_or_failed(holds, w)
     }
@@ -2160,15 +2196,16 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
 
     /// A plan for each part of a rule that reads no state, which holds where each
     /// does: each conjunct, at each member of a written set a leading `∀` ranges
-    /// over. None where it is one goal.
+    /// over. Empty where it is one goal.
     #[must_use]
     pub fn part_plans(rule: Contract<'m>) -> Vec<SkolemPlan<'m>> {
-        super::forms::part_plans(rule)
+        super::forms::part_plans(rule, Vec::new())
     }
 
     /// That a skolemized pure rule holds, lowering peeled variables as
     /// goal-level atoms and peeled guards as top-level givens.
     pub fn rule_truth_skolem(&mut self, plan: &SkolemPlan<'m>, w: &mut W) -> W::Truth {
+        self.shows = Shows::AClaim(plan.body.body().owner());
         let holds = self.skolem_rule_truth(plan, w);
         self.truth_or_failed(holds, w)
     }
@@ -2189,6 +2226,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         inputs: Option<&[EvalValue]>,
         w: &mut W,
     ) -> W::Truth {
+        self.shows = Shows::AClaim(plan.body.body().owner());
         let holds = self.stated_rule_truth(plan, inputs, w);
         self.truth_or_failed(holds, w)
     }
@@ -2244,20 +2282,26 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// of those.
     pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
         self.alone = alone;
-        self.shows = Shows::APromise;
+        self.shows = Shows::APromise(owed.owner().sym());
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }
 
-    /// That the rule of `trial` holds of each input its function takes,
-    /// with what the type of each input asks given, and, for a rule under
-    /// the function, the rule given at each call its body makes of itself.
-    pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
-        if trial.is_on_an_op() {
-            self.shows = Shows::APromise;
+    /// That the rule of `trial`, or `part` of it where that is some, holds of
+    /// each input its function takes, with what the type of each input asks
+    /// given, and, for a rule under the function, the rule given at each call
+    /// its body makes of itself.
+    pub fn inputs(
+        &mut self,
+        trial: &Trial<'m>,
+        part: Option<&SkolemPlan<'m>>,
+        w: &mut W,
+    ) -> W::Truth {
+        self.shows = trial.shows();
+        match self.trial_apart((trial, part), w) {
+            Some(truth) => truth,
+            None => self.trial_outcome(trial, part, w).0,
         }
-        let (truth, _) = self.trial_outcome(trial, w);
-        truth
     }
 }
 

@@ -119,12 +119,16 @@ The prover takes these steps in order, and stops at the first that decides the g
 4. The prover evaluates the goal where it can. Otherwise it asks the solver, with a small share of the work limit.
 5. It asks the comparison.
 6. It asks both again with fewer bodies read: first the body of the goal's own function alone, then every body but those that the types of its values call. As in step 3, this can only show that the goal holds.
-7. It asks the solver again with every body, if the first try ran out of its share.
-8. It computes the goal at small values, which can show that a goal breaks.
+7. It asks for each part of a rule alone, in the ways that `WAYS` in `crates/language/fair-prove/src/prover.rs` lists: by the named rules, then by the solver and then by the comparison, both with every body and with the fewer bodies of steps 3 and 6. The parts are the conjuncts of the rule and the members of a written set that it ranges over. A rule under a function that reads `result` also has a part for each case of the function's definition, and one for the inputs that take no case, so the parts leave no input out. The rule holds if each part holds. It breaks if a part breaks with every body read.
+8. It gives steps 3, 6 and 7 their long turns.
+9. It asks the solver again with every body, if the first try ran out of its share.
+10. It computes the goal at small values, which can show that a goal breaks.
 
-In steps 3, 6 and 7 the solver is asked in several ways, which `Tells` in `crates/language/fair-prove/src/lower.rs` describes. They differ in what the solver states when a model it finds is none. No way settles all that another does, so each has a turn. `IN_FULL`, `BY_NAMES` and `BY_BODIES` in `crates/language/fair-prove/src/prover.rs` hold the turns, short ones first. A long turn has all of the work limit.
+In steps 3, 6, 7 and 9 the solver is asked in several ways, which `Tells` in `crates/language/fair-prove/src/lower.rs` describes. They differ in what the solver states when a model it finds is none. No way settles all that another does, so each has a turn. `IN_FULL` and `Turns` in `crates/language/fair-prove/src/prover.rs` hold the turns, short ones first. A long turn has all of the work limit.
 
-The first turn of step 3 tells the solver the named rules before anything else. What a rule says of every value of a type is told of the values that its calls have in the question, and what else is given follows as a model calls for it.
+The first turn of step 3 tells the solver the named rules before anything else. What a rule says of every value of a type is told of the values that its calls have in the question, and what else is given follows as a model calls for it. If the rule has parts, it has a small turn of this kind as one goal, then each part has one, and then the whole rule has a larger one. A type is one fact in these turns, that a value is of it, and what the type says is told only where a model needs it. A call that a named rule stands for also has the type of what it gives.
+
+What is said of every value of a type holds of the values that saying it leads to, too. A rule over every list `more` is an example, and so is what an induction assumes. Telling such a statement can go on without end, so the solver tells it at most two steps away from the terms of the question. Past that it gives no model as an answer. `Generations` in `crates/language/fair-solve/src/generations.rs` counts the steps.
 
 A rule that `via holds_by` names is a goal of its own.
 

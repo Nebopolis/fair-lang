@@ -1240,6 +1240,44 @@ record Full { xs: list[int] } where length(xs) ≥ 1
 }
 
 #[test]
+fn a_call_a_definition_comes_to_make_takes_a_type_from_a_law_it_rests_on_and_matches_full() {
+    // The law is found by a call of `same`, and what shows the type of `size` rests on the op.
+    let laws = "\
+# fair
+pub type pos = int where self ≥ 1
+pub type nat = int where self ≥ 0
+pub interface Src
+  op get(n: nat) → int
+fn raw(n: nat) → int = match n | 0 → 1 | _ → raw(n - 1) + 1
+  rule is_large must then result ≥ 1
+fn size(s: Src, n: nat) → pos = raw(n) + abs(s.get(n))
+  via holds_by { rules = { raw.is_large } }
+pub fn same(n: nat) → int = n
+fn is_up(s: Src, n: nat) → bool = size(s, n) + same(n) ≥ 1
+  via law
+";
+    let apart = "\
+# fair
+use laws { Src, nat, same }
+record Full { x: nat }
+  provides Src
+    op get = n + this.x
+";
+    let calls = apart.replace("= n + this.x", "= same(n) + this.x");
+    let before = keyed_of(&[("laws/laws.fair", laws), ("full/full.fair", apart)]);
+    assert!(!has_file(
+        before.check(Vec::new()).findings(),
+        "laws/laws.fair"
+    ));
+    let after = apply_written(&before, &[("full/full.fair", &calls)]);
+    let added = assert_scoped(&before, &after);
+    assert!(
+        has_file_code(&added.refused, "laws/laws.fair", "steps.undecided"),
+        "{added:?}"
+    );
+}
+
+#[test]
 fn process_event_rule_and_served_op_rule_edits_reach_machine_and_match_full() {
     let crash_before = "\
 # fair

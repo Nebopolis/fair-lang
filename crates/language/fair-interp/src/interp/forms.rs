@@ -89,6 +89,9 @@ pub(super) fn undecided_limits(root: TermRef<'_>) -> Option<UndecidedBounds<'_>>
 /// instead of lowering the entire rule body inside a binder.
 #[derive(Clone, Debug)]
 pub struct SkolemPlan<'m> {
+    /// The case of its function's definition that this part of the rule is of, for a
+    /// rule under a function: none where it is of every case.
+    pub(super) case: Option<InCase<'m>>,
     /// Universally quantified variables `(local, type, span)` peeled from the prefix.
     pub(super) vars: Vec<(LocalRef<'m>, TyId, NodeRef)>,
     /// Variables that range over a written set `(local, member, set type)`, each
@@ -98,6 +101,52 @@ pub struct SkolemPlan<'m> {
     pub(super) guards: Vec<TermRef<'m>>,
     /// Remaining goal body under `vars` and `guards`.
     pub(super) body: TermRef<'m>,
+}
+
+/// The inputs of a function that take one case of its definition, or that take none.
+#[derive(Clone, Debug)]
+pub(super) struct InCase<'m> {
+    /// That they take no case before it, and take it where there is one.
+    pub(super) facts: Vec<Fact<Viewed<'m>>>,
+    /// What the case gives. None where they take no case, so it gives any value.
+    pub(super) gives: Option<TermRef<'m>>,
+}
+
+/// The inputs that take each case of `body`, where it is defined by cases, and after
+/// them those that take none: of a case that gives a value by cases, those that take each
+/// of these. An input takes some first case or takes none, so these leave no input out,
+/// whether or not the cases cover each value.
+pub(super) fn cases_of(body: TermRef<'_>) -> Vec<InCase<'_>> {
+    let Form::Match(subjects, arms) = body.form() else {
+        return Vec::new();
+    };
+    let mut passed = Vec::with_capacity(arms.len());
+    let mut cases = Vec::with_capacity(arms.len() + 1);
+    for arm in &arms {
+        let takes: Box<[_]> = (subjects.iter().copied())
+            .zip(arm.pats.iter().copied())
+            .collect();
+        let mut facts = passed.clone();
+        facts.push(Fact::Takes(takes.clone()));
+        facts.extend(arm.when.map(Fact::Holds));
+        let within = cases_of(arm.value);
+        cases.extend(within.iter().map(|case| InCase {
+            facts: facts.iter().chain(&case.facts).cloned().collect(),
+            gives: case.gives,
+        }));
+        if within.is_empty() {
+            cases.push(InCase {
+                facts,
+                gives: Some(arm.value),
+            });
+        }
+        passed.push(Fact::Passed(takes, arm.when));
+    }
+    cases.push(InCase {
+        facts: passed,
+        gives: None,
+    });
+    cases
 }
 
 impl SkolemPlan<'_> {
@@ -172,17 +221,29 @@ pub(super) fn skolem_plan(rule: Contract<'_>) -> Option<SkolemPlan<'_>> {
 const MOST_PARTS: usize = 32;
 
 /// A plan for each part of `rule`: each conjunct of it, at each member of a
-/// written set that a leading `∀` ranges over. The rule holds where each part
-/// does. None where it has one part, or more than [`MOST_PARTS`].
-pub(super) fn part_plans(rule: Contract<'_>) -> Vec<SkolemPlan<'_>> {
-    let mut open = vec![peeled_on(law_plan_of(rule, 0), usize::MAX)];
+/// written set that a leading `∀` ranges over, in each of `cases` where there are
+/// some. The rule holds where each part does. Empty where it has one part, or more
+/// than [`MOST_PARTS`].
+pub(super) fn part_plans<'m>(rule: Contract<'m>, cases: Vec<InCase<'m>>) -> Vec<SkolemPlan<'m>> {
+    let whole = peeled_on(unpeeled(rule), usize::MAX);
+    // The next to split is the last.
+    let mut open: Vec<_> = (cases.into_iter().rev())
+        .map(|case| SkolemPlan {
+            case: Some(case),
+            ..whole.clone()
+        })
+        .collect();
+    if open.is_empty() {
+        open.push(whole);
+    }
     let mut parts = Vec::new();
     while let Some(plan) = open.pop() {
         let split = split(&plan);
         if split.is_empty() {
             parts.push(plan);
         }
-        open.extend(split.into_iter().map(|one| peeled_on(one, usize::MAX)));
+        let split = split.into_iter().rev();
+        open.extend(split.map(|one| peeled_on(one, usize::MAX)));
         if parts.len() + open.len() > MOST_PARTS {
             return Vec::new();
         }
@@ -194,7 +255,7 @@ pub(super) fn part_plans(rule: Contract<'_>) -> Vec<SkolemPlan<'_>> {
 }
 
 /// `plan` at each conjunct of its body, or at each member of the written set
-/// that a `∀` its body starts with ranges over. None where it is one goal.
+/// that a `∀` its body starts with ranges over. Empty where it is one goal.
 fn split<'m>(plan: &SkolemPlan<'m>) -> Vec<SkolemPlan<'m>> {
     let conjuncts = plan.body.conjuncts();
     if conjuncts.len() > 1 {
@@ -233,22 +294,28 @@ fn split<'m>(plan: &SkolemPlan<'m>) -> Vec<SkolemPlan<'m>> {
     members.iter().map(at_member).collect()
 }
 
-/// The plan of `rule` with at most the first `most` variables its leading
-/// `∀` binds peeled: a `∀` that binds one past them stays in the body.
-fn peeled(rule: Contract<'_>, most: usize) -> Option<SkolemPlan<'_>> {
-    let plan = SkolemPlan {
+/// The plan of `rule` with nothing peeled: its condition is its one guard.
+fn unpeeled(rule: Contract<'_>) -> SkolemPlan<'_> {
+    SkolemPlan {
+        case: None,
         vars: Vec::new(),
         chosen: Vec::new(),
         guards: rule.when().into_iter().collect(),
         body: rule.then(),
-    };
-    Some(peeled_on(plan, most)).filter(SkolemPlan::binds)
+    }
+}
+
+/// The plan of `rule` with at most the first `most` variables its leading
+/// `∀` binds peeled: a `∀` that binds one past them stays in the body.
+fn peeled(rule: Contract<'_>, most: usize) -> Option<SkolemPlan<'_>> {
+    Some(peeled_on(unpeeled(rule), most)).filter(SkolemPlan::binds)
 }
 
 /// `plan` with the `∀` over types and the guards its body starts with peeled
 /// too, while it has at most `most` variables.
 fn peeled_on(plan: SkolemPlan<'_>, most: usize) -> SkolemPlan<'_> {
     let SkolemPlan {
+        case,
         mut vars,
         chosen,
         mut guards,
@@ -288,6 +355,7 @@ fn peeled_on(plan: SkolemPlan<'_>, most: usize) -> SkolemPlan<'_> {
         }
     }
     SkolemPlan {
+        case,
         vars,
         chosen,
         guards,
@@ -304,12 +372,7 @@ pub(super) fn law_plan(rule: Contract<'_>) -> SkolemPlan<'_> {
 
 /// [`law_plan`] with at most the first `most` variables peeled.
 pub(super) fn law_plan_of(rule: Contract<'_>, most: usize) -> SkolemPlan<'_> {
-    peeled(rule, most).unwrap_or_else(|| SkolemPlan {
-        vars: Vec::new(),
-        chosen: Vec::new(),
-        guards: rule.when().into_iter().collect(),
-        body: rule.then(),
-    })
+    peeled(rule, most).unwrap_or_else(|| unpeeled(rule))
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -579,14 +642,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for cond in owed.held_terms() {
             self.fix(cond, w);
         }
-        for (place, fact) in (0..).zip(owed.facts()) {
+        self.give_facts(owed.facts(), w);
+        let value = self.partial_of(valued, w)?;
+        self.asked_parts(value, valued.ty(), owed.ask, valued.at(), w)
+    }
+
+    /// Gives the domain that each of `facts` holds, which leaves what each binds in
+    /// the frame on top.
+    pub(super) fn give_facts(
+        &mut self,
+        facts: impl IntoIterator<Item = Fact<Viewed<'m>>>,
+        w: &mut W,
+    ) {
+        for (place, fact) in (0..).zip(facts) {
             if let Some(holds) = self.fact(&fact, w) {
                 let given = Given::new(GivenOf::Fact(place), None, self.model);
                 self.assume(holds, given, w);
             }
         }
-        let value = self.partial_of(valued, w)?;
-        self.asked_parts(value, valued.ty(), owed.ask, valued.at(), w)
     }
 
     /// Binds the unbound goal local on one side of an equality `cond`

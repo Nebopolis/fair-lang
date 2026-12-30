@@ -710,7 +710,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             given.push((param, ModelPartial::new(model, value)));
         }
         let (mut eval, mut w) = self.second();
-        let (truth, result) = eval.trial_outcome(trial, &mut w);
+        let (truth, result) = eval.trial_outcome(trial, None, &mut w);
         if eval
             .truth_read(truth, &w)
             .map_err(|why| ModelNoValue::new(model, why))?

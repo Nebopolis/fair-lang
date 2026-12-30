@@ -455,26 +455,42 @@ pub enum Unfolds {
     /// function a value its definition does not there, which whoever asked
     /// confirms by computing the function.
     Reached,
+    /// The instances the search reached, as far as calls lead: the law defines a
+    /// function whose body does not come back to it.
+    Ending,
     /// The instances the search reached, each true in the model: the law defines a
     /// function that nothing computes in a model, and whoever asked confirms what one
     /// left out would say.
     Tested,
+    /// The instances the search reached, those of a call that a definition makes among
+    /// them, each true in the model: the law is what is said of each value of a type,
+    /// and nothing else tests that.
+    Said,
 }
 
 impl Unfolds {
     /// The most generations of the law's instances one question states.
     pub(crate) const fn generations(self) -> usize {
         match self {
-            Unfolds::Kept | Unfolds::Every => 8,
+            Unfolds::Kept | Unfolds::Every | Unfolds::Ending => 8,
             Unfolds::Reached | Unfolds::Tested => 1,
+            Unfolds::Said => 2,
         }
+    }
+
+    /// Whether an instance of `generation` is stated where a wrong value contradicts it.
+    /// Each step of a definition computes a value, however far it leads. What is said of
+    /// each value of a type may make a longer call of the function it is about, and is
+    /// said of that one too, without end.
+    pub(crate) const fn corrects_at(self, generation: usize) -> bool {
+        !matches!(self, Unfolds::Said) || generation <= self.generations()
     }
 
     /// Whether each instance stated has to be true in a model.
     pub(crate) const fn keeps(self) -> bool {
         match self {
-            Unfolds::Kept | Unfolds::Tested => true,
-            Unfolds::Every | Unfolds::Reached => false,
+            Unfolds::Kept | Unfolds::Tested | Unfolds::Said => true,
+            Unfolds::Every | Unfolds::Reached | Unfolds::Ending => false,
         }
     }
 
@@ -483,7 +499,7 @@ impl Unfolds {
     pub(crate) fn withholds(self) -> bool {
         match self {
             Unfolds::Kept | Unfolds::Every => true,
-            Unfolds::Reached | Unfolds::Tested => false,
+            Unfolds::Reached | Unfolds::Ending | Unfolds::Tested | Unfolds::Said => false,
         }
     }
 }

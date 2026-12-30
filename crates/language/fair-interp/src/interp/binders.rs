@@ -1123,8 +1123,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Meant::answer(image, t.ty(), w)
     }
 
-    /// `each k ∈ c · (k, v)` where a map is asked: a map of its own whose keys are the
-    /// members taken at which `v` is a value, each holding it.
+    /// `each k ∈ c · (k, v)` where a map is asked: the map whose keys are the members taken
+    /// at which `v` is a value, each holding it.
     fn mapped(
         &mut self,
         t: TermRef<'m>,
@@ -1136,10 +1136,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Err(Why::Fault(CheckerFault::UnexpectedForm));
         };
         let sort = self.sort_of(t.ty(), w)?;
-        let made = w.choose(&sort, Vec::new(), false);
-        let (made_keys, keys_sort) = self.map_keys(made.clone(), key_ty, w)?;
         let (over, known) = self.ranging(members, true, t.at(), w)?;
         let scope = self.member_scope(t, vars).knowing(known);
+        let mut entry = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+            self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
+                let (taken, (is_there, pair)) = s.of_taken(filter, w, |s, w| {
+                    let is_there = s.entry_holds(body, w);
+                    let pair = s.meant(body, w);
+                    (is_there, s.value_or_failed(pair, body.ty(), w))
+                });
+                (Self::entry_taken(taken, is_there, w), pair)
+            })
+            .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), body.ty(), w)))
+        };
+        let made = w.image_unsaid(over.clone(), &mut entry, &sort);
+        let (made_keys, keys_sort) = self.map_keys(made.clone(), key_ty, w)?;
         let mut taken = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
             self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
                 let (taken, (is_there, key)) = s.of_taken(filter, w, |s, w| {

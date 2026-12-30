@@ -3,7 +3,7 @@
 //! encoding, so a check writes them and the prover alone decides them.
 
 use fair_base::{Cited, CitedText};
-use fair_interp::interp::session::{Condition, Trusted};
+use fair_interp::interp::session::{Condition, SkolemPlan, Trusted};
 use fair_interp::interp::trial::Trial;
 use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
@@ -28,6 +28,20 @@ pub use goals::Goal;
 pub(crate) use goals::GoalForms;
 pub(crate) use reach_asked::{ReachAsked, ReachGoal, ReachKind};
 pub(crate) use step_asked::StepGoal;
+
+/// What a way of showing a goal is asked: a goal, or one part of the rule it asks. An
+/// input that breaks a part breaks the rule.
+#[derive(Clone, Copy, Debug)]
+pub struct Posed<'g, 'm> {
+    pub(crate) goal: &'g Goal<'m>,
+    pub(crate) part: Option<&'g SkolemPlan<'m>>,
+}
+
+impl<'g, 'm> From<&'g Goal<'m>> for Posed<'g, 'm> {
+    fn from(goal: &'g Goal<'m>) -> Posed<'g, 'm> {
+        Posed { goal, part: None }
+    }
+}
 
 /// A value against one refinement its place asks: an obligation the
 /// elaborator recorded in a body, with the facts in force there.

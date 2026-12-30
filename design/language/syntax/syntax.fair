@@ -11,8 +11,17 @@ section the_language
 pub enum ParseCode = syntax | table | place | version
 
 pub record LanguageVersion { major: Count32, minor: Count32 }
-  pub op phrase(self) → text = strings.decimal(self.major) ++ "." ++ strings.decimal(self.minor)
+  pub op phrase(self) → text = strings.joined(
+    strings.decimal(self.major),
+    ".",
+    strings.decimal(self.minor)
+  )
+    rule each_version_has_its_own must then (
+      ∀ other ∈ LanguageVersion · other.phrase() = result ⇒ other = self
+    )
+      via holds_by { rules = { strings.joined.cuts_back } }
   pub op parse(raw: text) → LanguageVersion? = the v ∈ LanguageVersion where v.phrase() = raw
+    via holds_by { rules = { LanguageVersion.phrase.each_version_has_its_own } }
 pub const CURRENT: LanguageVersion = LanguageVersion { major = 1, minor = 0 }
 
 enum Pragma = plain | versioned { version: LanguageVersion }
@@ -329,6 +338,7 @@ rule a_first_line_reads_back must then (
     = Result.ok { value = Pragma.versioned { version = CURRENT } }
   )
 )
+  via holds_by { rules = { LanguageVersion.phrase.each_version_has_its_own } }
 pub rule a_file_with_a_line_that_did_not_read_is_not_written must then (
   ∀ file ∈ File · unread_in(file.tree) ≠ {} ⇒ Language.write(file) is err
 )

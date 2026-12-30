@@ -10,7 +10,12 @@ use fair_value::Value;
 use super::forms::known_of;
 use super::handles::Why;
 use super::session::{Meaning, Meant, Session, Truthful};
-use super::theory::{Theory, World};
+use super::theory::{Readout, Theory, World};
+
+/// Whether `w` knows `truth` to be `holds`.
+pub(super) fn is_known<'m, W: World<'m>>(truth: &W::Truth, holds: bool, w: &W) -> bool {
+    matches!(w.answered_truth(truth), Readout::Known(known) if known == holds)
+}
 
 /// What reaches a part: a case's selection, or the opening of a join's right
 /// side or of a named call's rules.

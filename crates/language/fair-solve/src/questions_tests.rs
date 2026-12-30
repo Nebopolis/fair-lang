@@ -1358,7 +1358,7 @@ fn a_law_tells_a_call_with_a_wrong_value_by_the_values_of_its_arguments() -> Tes
 #[test]
 fn lists_joined_of_known_lists_are_one_whatever_the_order() -> Tested {
     /// Little enough that no two lists are compared by the places of their elements.
-    const WORK: u64 = 6_000;
+    const WORK: u64 = 1_000;
     Engine::<Key>::with(|e, asks| {
         let ints = e.seq_sort(Sort::INT);
         let [a, b] = [0, 1].map(|n| e.var(ints, Key::Job(n)));
@@ -1414,7 +1414,8 @@ fn a_statement_over_a_type_is_told_of_the_values_its_calls_have() -> Tested {
         let int_sets = e.set_sort(Sort::INT);
         let of_type = e.var(int_sets, Key::Jobs);
         let yes = e.truth(true);
-        let (of, ()) = Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
+        let (of_type, of, ()) =
+            Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
         let families = [e.family(), e.family()];
         let first = e.function(families[0], &[Sort::INT, Sort::INT], Sort::INT);
         let meets = e.function(families[1], &[Sort::INT], Sort::BOOL);

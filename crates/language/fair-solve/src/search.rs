@@ -626,7 +626,9 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             views,
             values,
         } = read.apart;
-        let mut confirmed = computed.is_empty() && !bound && read.reads.holds()?;
+        let left = Theories::leaves(&read.differs);
+        let is_open = bound || left.is_some();
+        let mut confirmed = computed.is_empty() && !is_open && read.reads.holds()?;
         let mut broken_made = Vec::new();
         if confirmed && data.is_empty() {
             let data_theory: &DataTheory = self.tree.theories.theory();
@@ -649,13 +651,11 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         // one that fails ties the views that differ too. Terms of one value
         // that equality holds apart are tied only where nothing else is
         // stated against the model.
-        let mut apart = data;
-        if !confirmed {
-            apart.extend(views);
-        }
+        let views = views.into_iter().filter(|_| !confirmed);
+        let mut apart = self.tree.untied(data.into_iter().chain(views));
         if apart.is_empty() && refined.facts.is_empty() && computed.is_empty() {
             if broken_made.is_empty() {
-                apart = values;
+                apart = self.tree.untied(values);
                 if apart.is_empty()
                     && let Some(model) = &self.state.last_read
                 {
@@ -676,7 +676,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             (Some(ends), ..) => ends,
             (None, false, _) => Unknown::limit(Limit::Interface).into(),
             (None, true, false) => self.computed.most().into(),
-            (None, true, true) => return Ok(None),
+            (None, true, true) => return left.map_or(Ok(None), Err),
         };
         self.state.rounds += 1;
         let ties = apart.into_iter().map(|(t, u)| Axiom::Tie(t, u));
