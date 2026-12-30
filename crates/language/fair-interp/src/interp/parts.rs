@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 
 use fair_names::symbols::{Callable, FieldId, Group as _, SymbolKind, VariantId};
 use fair_terms::{Logic, ReadBy};
-use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said};
+use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said, Tested};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim, NoValue, Value};
 
@@ -767,11 +767,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// read, whose reading would ask it again. Of a part that is of a type it
     /// stands inside a value of, it tells nothing: [`Session::says_all`] asks
     /// that of a known value, which has an end. A domain that tests a value for such a
-    /// type is told of each part that is of one.
+    /// type is told of each part that is of one, and where the goal is asked with the
+    /// rules it names, of each part of any type the design names.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
         let signed = self.model.signed();
         let (Said { among, refines }, tested) = if self.tests_types(ty) {
-            signed.said_first(ty)
+            let is_by_named = self.is_by_named();
+            let tested = if is_by_named {
+                Tested::Named
+            } else {
+                Tested::Circular
+            };
+            signed.said_up_to(ty, tested)
         } else {
             (signed.said_of(ty), Vec::new())
         };
@@ -780,6 +787,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .chain(asks.map(Says::Asks))
             .chain(tested.into_iter().map(Says::Again))
             .collect()
+    }
+
+    /// That a value is of `ty`, as the one thing said of it, where the goal is asked with
+    /// the rules it names and `ty` is a type the design names that says something.
+    pub(super) fn says_by_name(&self, ty: TyId) -> Option<Says> {
+        let is_named = self.is_by_named()
+            && self.tests_types(ty)
+            && self.model.signed().is_tested(ty, Tested::Named);
+        let path = Vec::new();
+        is_named.then_some(Says::Again(Again { ty, path }))
+    }
+
+    /// What has to hold of a value for it to be of `ty`: that it is, where
+    /// [`Self::says_by_name`] has it, and else each thing `ty` says.
+    pub(super) fn says_at_once(&self, ty: TyId) -> Vec<Says> {
+        (self.says_by_name(ty)).map_or_else(|| self.says(ty), |one| vec![one])
     }
 
     /// Whether what `ty` says is told of a part of a type that holds itself by a test.

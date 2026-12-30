@@ -114,6 +114,12 @@ fn nearest<K: Clone + Eq + Hash>(
         .collect()
 }
 
+/// Tells each of `untold` that what is told turns on as it stands, so that it adds no
+/// term to those `read`.
+fn tell_what_is_read(untold: &mut Vec<Untold>, told: &mut Vec<Untold>, read: &HashSet<TermId>) {
+    told.extend(untold.extract_if(.., |one| read.contains(&one.holds)));
+}
+
 /// The calls each of `untold` speaks of, but for those that say something of each
 /// value of a type.
 fn calls_of<K: Clone + Eq + Hash>(store: &Store<K>, untold: &[Untold]) -> HashSet<TermId> {
@@ -159,6 +165,9 @@ impl<'s> Question<'s> {
             if left == 0 {
                 return None;
             }
+            if engine.store.telling == Telling::AsFits {
+                tell_what_is_read(&mut untold, &mut told, &read);
+            }
             let round = if untold.is_empty() {
                 left
             } else {
@@ -182,10 +191,17 @@ impl<'s> Question<'s> {
                     (last, false)
                 }
             };
-            let (broken, unvalued) = match &model {
+            let (mut broken, unvalued) = match &model {
                 Some(model) => failing(engine.store, &untold, model),
                 None => (Vec::new(), Vec::new()),
             };
+            let trails = |at: &usize| {
+                let place = untold[*at].place;
+                place.is_some_and(|at| self.trailing.contains(&at))
+            };
+            if !broken.iter().all(trails) {
+                broken.retain(|at| !trails(at));
+            }
             let of_wrong = |at: &usize| {
                 let cone = cone(engine.store, untold[*at].holds);
                 wrong.iter().any(|app| cone.contains(app))

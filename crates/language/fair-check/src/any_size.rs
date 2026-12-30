@@ -9,7 +9,7 @@ use fair_core::{Place, Recorder};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::Bodies;
-use fair_prove::{Goal, Shows};
+use fair_prove::{Posed, Shows};
 
 /// The reading of the goals of the design `within` interprets.
 pub(crate) struct AnySize<'m> {
@@ -25,12 +25,12 @@ impl<'m> AnySize<'m> {
 impl<'m> Shows<'m> for AnySize<'m> {
     fn shows(
         &self,
-        goal: &Goal<'m>,
+        posed: Posed<'_, 'm>,
         bodies: Option<&Bodies<'m>>,
         steps: u64,
     ) -> Option<Vec<Given<'m>>> {
         let mut recorder = Recorder::over(self.within);
-        recorder.goal_by(goal, bodies, Place::default());
+        recorder.goal_by(posed, bodies, Place::default());
         let sources = recorder.sources().clone();
         let questions = recorder.recorded();
         let Asked::Questions { each } = &questions.goals.first()?.asked else {

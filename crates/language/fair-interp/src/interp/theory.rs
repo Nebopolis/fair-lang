@@ -5,7 +5,6 @@
 
 use fair_lang_base::Rational;
 use fair_names::symbols::Callable;
-use fair_sema::model::declared::{Declared, kind};
 
 use fair_value::{EvalValue, NoValue};
 
@@ -391,15 +390,19 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     ) -> Self::Truth {
         holds(self, &value)
     }
-    /// Whether `of` is a verified pure callable whose body obligations all hold,
-    /// allowing callers to assume its return-type refinements guarded by
-    /// argument refinements without unfolding its body.
-    fn return_verified(&mut self, _of: Declared<'m, kind::CallableDecl>) -> bool {
+    /// Whether the domain is given the type of what a call gives beside the body or the rules
+    /// it reads of the call, where the goal may rest on that.
+    fn takes_types(&self) -> bool {
         false
     }
     /// Whether the domain reads what an application means only where a value
     /// it finds for it rests on that.
     fn holds_back(&self) -> bool {
+        false
+    }
+    /// Whether the domain keeps a call of `f`, of `sort`, as its application where it
+    /// reads it now, and knows what its body gives by the law of that body.
+    fn keeps_call(&mut self, _f: &Self::Func, _sort: &Self::Sort) -> bool {
         false
     }
     /// Holds back that the application `applied`, of `sort`, is `means`.
@@ -492,6 +495,17 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
         body: MemberValue<'_, Self, Self::Truth, Self::Value>,
         sort: &Self::Sort,
     ) -> Self::Value;
+    /// The value of `sort` that stands for what `body` gives of each member of `over`
+    /// its filter takes, with nothing said of it. A domain may give one value for two
+    /// bodies that read the same.
+    fn image_unsaid(
+        &mut self,
+        _over: Self::Ranges,
+        _body: MemberValue<'_, Self, Self::Truth, Self::Value>,
+        sort: &Self::Sort,
+    ) -> Self::Value {
+        self.choose(sort, Vec::new(), false)
+    }
     /// The least value `body` gives of a member of `over` its filter
     /// takes, of `sort`, or the greatest where `greatest`.
     fn extreme(

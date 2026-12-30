@@ -14,8 +14,7 @@ use indexmap::IndexMap;
 use fair_interp::interp::handles::{AskedOfText, DataShape, Entity};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::theory::World as _;
-use fair_sema::model::declared::{Declared, kind};
-use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, ReadsOf, SeqS, SetS, Sx, Term};
+use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, ReadsOf, SetS, Sx, Term};
 
 pub(crate) mod across;
 mod encoding;
@@ -145,8 +144,8 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// Filtered-set terms whose `within`/`exact` defining axioms have already
     /// been emitted unconditionally at top level (`self.cases.is_empty()`).
     set_filters_given: std::collections::HashSet<Sx<'s, SetS>>,
-    /// The images of lists whose laws are given at top level.
-    lists_given: std::collections::HashSet<Sx<'s, SeqS>>,
+    /// The images whose laws are given at top level.
+    images_given: std::collections::HashSet<Term<'s>>,
     /// Each range too long to write out, or of an end not known, with how
     /// many members it holds where both are known.
     long_ranges: HashMap<Sx<'s, SetS>, Option<usize>>,
@@ -154,8 +153,6 @@ pub(crate) struct Solving<'m, 'e, 's> {
     tuple_sorts: HashMap<(fair_solve::Sort<'s>, usize), quant::TupleSort<'s>>,
     /// Nesting depth of deferrable nested refinement asks currently being lowered.
     nested_depth: u32,
-    /// Callback querying whether a pure callable's body obligations have all been verified.
-    verify_return: &'e dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
 }
 
 type SetSuperset<'s> = (Option<Sx<'s, BoolS>>, Vec<Term<'s>>);
@@ -289,7 +286,6 @@ pub(crate) fn solving<'m, T: Settles>(
     within: &'m Interpreted,
     work_budget: &Cell<u64>,
     (seeks, tells): (Seeks, Tells),
-    verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> T {
     let total = work_budget.get();
@@ -298,7 +294,7 @@ pub(crate) fn solving<'m, T: Settles>(
         Seeks::Answers => total - total / ANSWERS_REST,
     };
     let share = Share::new(first, Texts::Opaque, tells);
-    let (early, spent) = in_passes(within, (share, seeks), verify_return, &ask);
+    let (early, spent) = in_passes(within, (share, seeks), &ask);
     let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
     let is_final = |said: &T| said.settles() && !(seeks == Seeks::Proof && said.breaks());
@@ -310,7 +306,7 @@ pub(crate) fn solving<'m, T: Settles>(
     if spent.has_text && seeks == Seeks::Verdict {
         let part = remaining.div_ceil(FIRST_PART);
         let share = Share::new(part, Texts::Sampled, tells);
-        let (sampled, spent) = in_passes(within, (share, seeks), verify_return, &ask);
+        let (sampled, spent) = in_passes(within, (share, seeks), &ask);
         remaining = remaining - part + spent.left;
         work_budget.set(remaining);
         if is_final(&sampled) || remaining == 0 {
@@ -318,7 +314,7 @@ pub(crate) fn solving<'m, T: Settles>(
         }
     }
     let share = Share::new(remaining, Texts::Read, tells);
-    let (late, spent) = in_passes(within, (share, seeks), verify_return, &ask);
+    let (late, spent) = in_passes(within, (share, seeks), &ask);
     work_budget.set(spent.left);
     late
 }
@@ -431,7 +427,6 @@ struct Spent {
 fn in_passes<'m, T: Settles>(
     within: &'m Interpreted,
     (share, seeks): (Share, Seeks),
-    verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
     let (texts, tells) = (share.texts, share.tells);
@@ -442,15 +437,15 @@ fn in_passes<'m, T: Settles>(
         };
         let first = share.work / HELD_PART;
         let rest = share.work - first;
-        let (held, _, spent) = asked(within, Pass::Held, of(first), verify_return, ask);
+        let (held, _, spent) = asked(within, Pass::Held, of(first), ask);
         let left = spent.left + rest;
         if held.settles() {
             return (held, Spent { left, ..spent });
         }
-        let (whole, _, spent) = asked(within, Pass::Whole, of(left), verify_return, ask);
+        let (whole, _, spent) = asked(within, Pass::Whole, of(left), ask);
         return (whole, spent);
     }
-    let (held, holding, spent) = asked(within, Pass::Held, share, verify_return, ask);
+    let (held, holding, spent) = asked(within, Pass::Held, share, ask);
     match holding {
         Holding::Untried => return (held, spent),
         Holding::Held if held.settles() => return (held, spent),
@@ -458,7 +453,7 @@ fn in_passes<'m, T: Settles>(
         Holding::Held | Holding::Tried => {}
     }
     let share = Share::new(spent.left, texts, tells);
-    let (whole, _, after) = asked(within, Pass::Whole, share, verify_return, ask);
+    let (whole, _, after) = asked(within, Pass::Whole, share, ask);
     let spent = Spent {
         left: after.left,
         fell_short: spent.fell_short || after.fell_short,
@@ -473,7 +468,6 @@ fn asked<'m, T>(
     within: &'m Interpreted,
     pass: Pass,
     share: Share,
-    verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Holding, Spent) {
     let profiling = crate::profile::is_active();
@@ -518,11 +512,10 @@ fn asked<'m, T>(
             unread: HashMap::new(),
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
-            lists_given: std::collections::HashSet::new(),
+            images_given: std::collections::HashSet::new(),
             long_ranges: HashMap::new(),
             tuple_sorts: HashMap::new(),
             nested_depth: 0,
-            verify_return,
         };
         let mut asking = Asking { asks, domain };
         let answer = ask(&mut asking);
@@ -686,21 +679,5 @@ pub(crate) mod tests {
         /// The asks this thread made of the questions its goals asked again
         /// and again, each counted once.
         pub(crate) static ASKS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    /// Runs `f` with test pass/ask counters temporarily saved and restored on exit or unwind.
-    pub(crate) fn pause_counters<R>(f: impl FnOnce() -> R) -> R {
-        struct Restore(Vec<(Pass, Holding)>, usize);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                PASSES.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
-                ASKS.with(|a| a.set(self.1));
-            }
-        }
-        let _guard = Restore(
-            PASSES.with(|p| std::mem::take(&mut *p.borrow_mut())),
-            ASKS.with(|a| a.replace(0)),
-        );
-        f()
     }
 }

@@ -2,7 +2,7 @@
 //! law table: the door to interpreting it. Every evaluation and every
 //! session is opened over one.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -11,14 +11,11 @@ use crate::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
 use crate::range::RangeValue;
 use fair_names::marks::Given;
 use fair_names::standard::StdError;
-use fair_names::symbols::{Callable, ConstId, FnId, Group as _, RecordId, RuleId, Sym, ValueId};
-use fair_sema::form::Valued;
-use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
+use fair_names::symbols::{Callable, ConstId, Group as _, RecordId, RuleId, Sym, ValueId};
+use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelPartial};
 use fair_sema::model::{Modelled, StdModel};
-use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::CoreNative;
-use fair_terms::Atom;
 use fair_terms::{Callee, ReadBy};
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
@@ -55,58 +52,6 @@ pub struct Interpreted {
     samples: Mutex<HashMap<TyId, Arc<[EvalValue]>>>,
 }
 
-/// Transitive verification dependencies of a pure, total, single-state function.
-#[derive(Debug)]
-pub struct PureReturnDeps<'m> {
-    /// Direct pure `fn` callees with bodies whose own return obligations must verify first.
-    pub callees: Vec<Declared<'m, kind::CallableDecl>>,
-    /// All body obligations of this function and every transitively referenced
-    /// `const`, declared `value`, and constructed field default.
-    pub obligations: Vec<ObligationRef<'m>>,
-}
-
-/// Walks a `Valued` body (`const`, declared `value`, or field default) transitively,
-/// collecting its `fn` callees and obligations while rejecting cycles or impure forms.
-fn visit_pure_value<'m>(
-    model: &'m Modelled,
-    val: Valued,
-    visiting: &mut HashSet<Valued>,
-    visited: &mut HashSet<Valued>,
-    direct_fns: &mut BTreeSet<FnId>,
-    obligations: &mut Vec<ObligationRef<'m>>,
-) -> Option<()> {
-    if visited.contains(&val) {
-        return Some(());
-    }
-    if !visiting.insert(val) {
-        return None;
-    }
-    let opened = model.bodies().sound(val)?;
-    let deps = opened.root().body().pure_deps()?;
-    direct_fns.extend(deps.fns);
-    for atom in deps.atoms {
-        let next = match atom {
-            Atom::Const(id) => Valued::Const(id),
-            Atom::Value(id) => Valued::Line(id),
-        };
-        visit_pure_value(model, next, visiting, visited, direct_fns, obligations)?;
-    }
-    for field in deps.defaults {
-        visit_pure_value(
-            model,
-            Valued::Default(field),
-            visiting,
-            visited,
-            direct_fns,
-            obligations,
-        )?;
-    }
-    obligations.extend(model.body_obligations(val)?);
-    visiting.remove(&val);
-    visited.insert(val);
-    Some(())
-}
-
 /// A value known whole, with its type and the declaration it came from.
 pub(super) type KnownAs = (EvalValue, TyId, Option<Sym>);
 
@@ -120,8 +65,8 @@ pub(super) enum Kept {
 /// What an interpretation computes once for every session over it.
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub(super) enum Once {
-    /// A call of a declarative function at arguments each known whole.
-    Call(FnId, Box<[KnownAs]>),
+    /// A call of a declarative function or op at arguments each known whole.
+    Call(Callable, Box<[KnownAs]>),
     Kept(Kept),
 }
 
@@ -359,6 +304,38 @@ impl Interpreted {
             .collect()
     }
 
+    /// The design's rules that state something of what `gave` holds to a value, and of what
+    /// those do in turn. None where one reads a function of `unsaid`, whose contract would
+    /// show it, and where the contract of another that `gave` holds to nothing states
+    /// something of those too, and is not known to be met whatever they give.
+    pub(super) fn facts_of(
+        &self,
+        gave: &OpenValues,
+        unsaid: &BTreeSet<Sym>,
+    ) -> Option<Vec<Declared<'_, kind::Rule>>> {
+        let of: Vec<Sym> = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
+        let is_apart = |by| self.is_apart(by);
+        let beside = Beside {
+            but: None,
+            unsaid,
+            is_apart: &is_apart,
+        };
+        let linked = self.laws().linked(&of, beside)?;
+        let reads_unsaid =
+            |rule| (self.laws().stated_of(rule).iter()).any(|by| unsaid.contains(by));
+        let mut facts = Vec::with_capacity(linked.len());
+        for one in linked {
+            match one {
+                Linked::Law(law) if !reads_unsaid(law.rule) => {
+                    facts.push(self.model.handle(law.rule));
+                }
+                Linked::Promise(by) if of.contains(&by.symbol()) => {}
+                Linked::Law(_) | Linked::Promise(_) => return None,
+            }
+        }
+        Some(facts)
+    }
+
     /// What a search for values under which `facts` hold starts from, most likely first:
     /// one answer for each function they state something of that says whether something
     /// holds, and no value or an empty collection for each that may give one. What
@@ -470,84 +447,6 @@ impl Interpreted {
     /// The law table of its model, which every session over it reads.
     pub(crate) fn laws(&self) -> &LawTable {
         self.laws.get_or_init(|| LawTable::of(&self.model))
-    }
-
-    /// Collects the direct pure `fn` callees and all body obligations (across
-    /// `of` and every transitively referenced `const`, declared `value`, and
-    /// constructed field default) needed to verify `of`'s return type.
-    ///
-    /// Returns `None` if `of` or any transitive value/callee dependency is not
-    /// a pure, total, single-state, non-recursive function (for example: reads
-    /// state, calls an op/method/answer/effect, is `via observed`, uses
-    /// `GivenFn::Arguments`/`History`, contains an undecided hole/choice, has a
-    /// broken body, or cycles through a `const`/default).
-    #[must_use]
-    pub fn pure_return_deps<'m>(
-        &'m self,
-        of: Declared<'m, kind::CallableDecl>,
-    ) -> Option<PureReturnDeps<'m>> {
-        let Callable::Fn(root_fn) = of.id() else {
-            return None;
-        };
-        let laws = self.laws();
-        let fn_is_pure = |fn_id: FnId| -> bool {
-            let callable = Callable::Fn(fn_id);
-            !laws.reads_state(callable)
-                && !laws.recursive(callable)
-                && !laws.observed(callable)
-                && !matches!(
-                    self.model.vocab().given_fn(fn_id),
-                    Some(GivenFn::Arguments | GivenFn::History(_))
-                )
-        };
-        if !fn_is_pure(root_fn) {
-            return None;
-        }
-        let opened = self.model.bodies().sound(root_fn)?;
-        let root_deps = opened.root().body().pure_deps()?;
-        let mut direct_fns: BTreeSet<FnId> = root_deps.fns.into_iter().collect();
-        let mut visiting = HashSet::new();
-        let mut visited = HashSet::new();
-        let mut obligations = Vec::new();
-        for atom in root_deps.atoms {
-            let next = match atom {
-                Atom::Const(id) => Valued::Const(id),
-                Atom::Value(id) => Valued::Line(id),
-            };
-            visit_pure_value(
-                &self.model,
-                next,
-                &mut visiting,
-                &mut visited,
-                &mut direct_fns,
-                &mut obligations,
-            )?;
-        }
-        for field in root_deps.defaults {
-            visit_pure_value(
-                &self.model,
-                Valued::Default(field),
-                &mut visiting,
-                &mut visited,
-                &mut direct_fns,
-                &mut obligations,
-            )?;
-        }
-        let mut callees = Vec::new();
-        for callee_fn in direct_fns {
-            if callee_fn == root_fn || !fn_is_pure(callee_fn) {
-                return None;
-            }
-            if self.model.bodies().view(callee_fn).is_some() {
-                self.model.bodies().sound(callee_fn)?;
-                callees.push(self.model.handle(Callable::Fn(callee_fn)));
-            }
-        }
-        obligations.extend(self.model.body_obligations(root_fn)?);
-        Some(PureReturnDeps {
-            callees,
-            obligations,
-        })
     }
 
     /// The deliverables, once known.

@@ -128,10 +128,38 @@ fn a_type_is_not_shown_by_the_type_of_a_body_that_rests_on_it() {
 }
 
 #[test]
-fn a_body_left_unread_shows_no_type_it_does_not_keep() {
+fn a_type_that_a_body_does_not_keep_is_an_error_at_that_body_alone() {
     let text = "fn low(n: int) → (int where self ≥ 0) = n\n  rule same must then result = n\n\
         rule r must then ∀ n ∈ int · low(n) ≥ 0\n  via holds_by { rules = { low.same } }\n";
-    assert_eq!(codes(text), ["steps.breaks", "types.refinement"]);
+    assert_eq!(codes(text), ["types.refinement"]);
+}
+
+#[test]
+fn a_type_that_a_named_rule_shows_is_taken_where_a_rule_only_mentions_the_call() {
+    let raw = "type pos = int where self ≥ 1\ntype nat = int where self ≥ 0\n\
+        fn raw(n: nat) → int = match n | 0 → 1 | _ → raw(n - 1) + 1\n\
+        \x20 rule is_large must then result ≥ 1\n";
+    let of_a_function = "fn size(n: nat) → pos = raw(n)\n\
+        \x20 via holds_by { rules = { raw.is_large } }\n\
+        fn same(n: nat) → int = n\n  rule is_up must then size(n) + result ≥ 1\n";
+    let of_an_op = "record box { n: nat }\n  op size(self) → pos = raw(self.n)\n\
+        \x20   via holds_by { rules = { raw.is_large } }\n\
+        fn same(b: box) → int = b.n\n  rule is_up must then b.size() + result ≥ 1\n";
+    for sized in [of_a_function, of_an_op] {
+        assert_eq!(found(&format!("{raw}{sized}")), []);
+    }
+}
+
+/// At another input a call gives what no type says, which would show any rule there.
+#[test]
+fn a_type_is_taken_of_the_inputs_alone_that_the_function_takes() {
+    let text = "type pos = int where self ≥ 1\ntype nat = int where self ≥ 0\n\
+        fn size(n: nat) → pos = match n < 0 | true → -5 | false → (match n | 0 → 1 | _ → size(n - 1))\n\
+        fn same(n: int) → int = n\n  rule is_large must then n ≥ 0 ⇒ size(n) ≥ 1\n\
+        fn asks(n: int) → int = same(n)\n  rule is_up must then n ≥ 0\n\
+        \x20   via holds_by { rules = { same.is_large } }\n\
+        fn is_sized(n: int) → bool = n ≥ 0 ∧ size(n) ≥ 1\n  rule is_up must then n ≥ 0\n";
+    assert_eq!(codes(text), ["steps.breaks", "steps.breaks"]);
 }
 
 /// A function that breaks `result ≥ 1` at a sum of two cubes alone, which no
@@ -193,6 +221,13 @@ fn a_law_and_a_named_rule_may_rest_on_a_promise_that_they_do_not_show() {
     // A value the promise allows breaks one that asks more than it.
     let more = codes(&text.replace("≥ 2", "≥ 5"));
     assert_eq!(more, ["steps.breaks"]);
+    // A type may, too, but where a definition that keeps the promise reads what is of it.
+    let kept = "fn kept(one: sized, n: int) → (int where self ≥ 2) = more(one, n)\n\
+        \x20 via holds_by { rules = { more.grows } }\n";
+    assert_eq!(found(&format!("{text}{kept}")), []);
+    let round = "record ring { of: sized }\n  provides sized\n    op size = kept(this.of, n) - 1\n";
+    let round = codes(&format!("{text}{kept}{round}"));
+    assert!(round.contains(&"attrs.no_reason".to_owned()), "{round:?}");
 }
 
 /// A fact rests on nothing, so what shows another rule may rest on it, whether the
@@ -261,6 +296,41 @@ fn a_type_or_a_promise_does_not_show_itself() {
         (by_promise, "steps.undecided"),
     ] {
         assert_eq!(codes(&format!("{HARD}{text}")), [code], "{text}");
+    }
+}
+
+#[test]
+fn a_type_that_comes_back_to_itself_shows_nothing() {
+    // Each but the last is false at one far value, and the last is of a value that no call gives.
+    let over_two_functions = "fn part(p: two) → pos = raw(p)\n\
+        \x20 via holds_by { rules = { raw.is_large } }\n\
+        fn whole(p: two) → pos = part(p)\n\
+        fn raw(p: two) → int = hard(p)\n  rule is_large must then result ≥ 1 ∨ whole(p) < 1\n";
+    let over_two_rules = "fn part(p: two) → pos = raw(p)\n\
+        \x20 via holds_by { rules = { raw.is_large } }\n\
+        fn deep(p: two) → int = hard(p)\n  rule is_large must then result ≥ 1 ∨ part(p) < 1\n\
+        fn raw(p: two) → int = deep(p)\n  rule is_large must then result ≥ 1\n\
+        \x20   via holds_by { rules = { deep.is_large } }\n";
+    let by_a_condition = "type good = two where part(self) ≥ 1 ⇔ hard(self) ≥ 1\n\
+        fn given_so(p: two) → good = p\n\
+        fn part(p: two) → pos = hard(given_so(p))\n";
+    let by_an_answer = "fn open(p: two) → int\n\
+        \x20 rule is_hard must then result = hard(p) ∧ part(p) ≥ 1\n\
+        \x20 via met_by { answer = hard(p) }\n\
+        fn part(p: two) → pos = open(p)\n";
+    let by_a_default = "fn one_two(n: int) → two\n\
+        record held { n: int, top: pos = part(one_two(1)) }\n\
+        fn made(n: int) → held = held { n }\n\
+        fn part(p: two) → pos = match p = one_two(1) | true → made(1).top | false → 1\n";
+    for (text, code) in [
+        (over_two_functions, "types.undecided"),
+        (over_two_rules, "steps.undecided"),
+        (by_a_condition, "types.undecided"),
+        (by_an_answer, "steps.undecided"),
+        (by_a_default, "types.undecided"),
+    ] {
+        let codes = codes(&format!("{HARD}type pos = int where self ≥ 1\n{text}"));
+        assert!(codes.iter().any(|one| one == code), "{codes:?} of {text}");
     }
 }
 
