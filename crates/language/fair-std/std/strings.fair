@@ -22,6 +22,10 @@ fn lower(t: text) → text ∈ text where lower(self) = self
   given lower
   via met_by { answer = t }
 fn first_line(t: text) → text = match split_lines(t) | [@l, etc] → l | _ → ""
+fn opens_with(t: text, start: text) → bool = starts_with(trim(t), start)
+  rule is_so_where_it_starts_with_it must when (
+    start ≠ "" ∧ trim(start) = start ∧ starts_with(t, start)
+  ) then result
 fn words(t: text) → list[text] ∈ list[text] where ∀ w ∈ self · words(w) = [w]
   given words
   via met_by { answer = [] }
