@@ -63,6 +63,10 @@ pub enum AskHow {
     },
     /// Whole-value refinements (`ask.path.is_empty()`), as for a record built.
     Whole,
+    /// Each of them.
+    Every,
+    /// Those that this type, which the callee states for a call's result, asks.
+    Stated(TyId),
 }
 
 #[derive(Clone, Debug)]
@@ -918,6 +922,12 @@ impl Finish<'_, '_> {
                 asks.into_iter().filter(new).collect()
             }
             AskHow::Whole => asks.into_iter().filter(|ask| ask.path.is_empty()).collect(),
+            AskHow::Every => asks,
+            AskHow::Stated(stated) => {
+                let stated = self.closing.stated(*stated);
+                let is_stated = |ask: &Ask| stated.iter().any(|one| one.refine == ask.refine);
+                asks.into_iter().filter(is_stated).collect()
+            }
         };
         if asked.is_empty() {
             return Ok(Vec::new());

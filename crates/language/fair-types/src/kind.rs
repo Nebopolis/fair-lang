@@ -511,6 +511,12 @@ impl<V: TyVar> Types<V> {
         Ty { types: self, id }
     }
 
+    /// Every type a line or a body holds, std's too.
+    pub fn every(&self) -> impl Iterator<Item = TyId<V>> + '_ {
+        let layers = self.0.layers();
+        layers.flat_map(|layer| StageId::arena_ids(TypeMint::TOKEN, &layer.kinds))
+    }
+
     /// Every type of the layers this table keeps, in the order interned.
     /// A design's table gives the design's types, and not std's.
     pub(crate) fn ids(&self) -> impl Iterator<Item = TyId<V>> + use<V> {
@@ -1588,6 +1594,13 @@ impl<'t, V: TyVar> Ty<'t, V> {
     #[must_use]
     pub fn holds_none(self) -> bool {
         self.unrefined().as_optional().is_some()
+    }
+
+    /// Whether a value of it may be `none`, under its refinements: it is an
+    /// optional, or the type of `none` alone.
+    #[must_use]
+    pub fn may_be_none(self) -> bool {
+        self.holds_none() || matches!(self.types.kind(self.unrefined().id), TyForm::None(_))
     }
 
     /// The one arm of it whose collection, under refinements, is of the

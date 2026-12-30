@@ -14,7 +14,7 @@ use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
     AliasId, AnswerId, ComponentId, ConstId, EffectId, FieldId, FieldOwner, FnId, Group as _,
     Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId, RecordId, Routine,
-    RuleId, SectionId, SubsetId, Sym, Symbols, ValueId, VarId, VariantId,
+    RuleId, SectionId, SubsetId, Sym, Symbols, VarId, VariantId,
 };
 use fair_syntax::{FlowDecl, NodeId, NodeRef};
 use fair_terms::{Callee, LocalRef, TermRef, Terms};
@@ -31,6 +31,7 @@ use super::{
     Modelled,
     declared::{Any, kind},
 };
+use crate::circles::declared_values;
 use crate::elaborated::{HasTerms as _, calls_reading_design, enum_named, reads_nodes};
 use crate::flow::FlowItem;
 use crate::form::{AttrSite, BodyKey, StepLine, StepOn};
@@ -760,7 +761,7 @@ impl ImpactGraph {
     /// each that reads the design whole.
     fn index_unnamed_reads(&mut self, model: &Modelled) {
         let symbols = model.signed().names().symbols();
-        let declared = declared_values(model);
+        let declared = declared_values(model.signed());
         for (key, body) in model.bodies().every::<BodyKey>() {
             let terms = body.built();
             let owners = match key {
@@ -1277,25 +1278,6 @@ impl ImpactGraph {
             }
         }
     }
-}
-
-/// Each value the design or std declares of each std record, by that record:
-/// what listing its values reads.
-fn declared_values(model: &Modelled) -> BTreeMap<RecordId, Vec<Sym>> {
-    let signed = model.signed();
-    let (sigs, types) = (signed.sigs(), signed.types());
-    let mut declared: BTreeMap<RecordId, Vec<Sym>> = BTreeMap::new();
-    for sym in signed.names().symbols().ids() {
-        let ty = match (ValueId::of(sym), ConstId::of(sym)) {
-            (Some(value), _) => sigs.value(value),
-            (_, Some(constant)) => sigs.of(constant).ok().copied(),
-            (None, None) => None,
-        };
-        if let Some(record) = ty.and_then(|ty| types.ty(ty).laid_out_by()) {
-            declared.entry(record).or_default().push(sym);
-        }
-    }
-    declared
 }
 
 /// Each declaration the body `key` reads with no name of it written: the enum
