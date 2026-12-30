@@ -2264,10 +2264,11 @@ impl<'a> Prover<'a> {
         }
         let rules: Rc<[_]> = rules.into();
         crate::profile::set_tactic("named");
-        let named = Bodies::Named(Rc::clone(&rules));
-        let shown = self.by_turn((goal, work), &named, BY_NAMES)?;
-        if shown.is_some() {
-            return Ok(shown);
+        for named in [Bodies::Named, Bodies::NamedInTypes] {
+            let shown = self.by_turn((goal, work), &named(Rc::clone(&rules)), BY_NAMES)?;
+            if shown.is_some() {
+                return Ok(shown);
+            }
         }
         self.by_bodies((goal, work), &Bodies::But(rules), "named")
     }
