@@ -297,6 +297,9 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) reading: CallReading<'m>,
     /// The function, definition or op whose contract the frame gives.
     pub(super) gives: Option<ReadBy>,
+    /// The definition that a value which knows its provider's type, this one, answers the
+    /// call read here by.
+    pub(super) answers: Option<(AnswerId, TyId)>,
     /// What its type parameters' sorts are, where it binds them to sorts.
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
     /// Whether it reads what a law or a rule states, so no body makes a call in it.
@@ -334,6 +337,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             run: self.run.clone(),
             reading: self.reading,
             gives: self.gives,
+            answers: self.answers,
             sorts_by: self.sorts_by,
             mentions: self.mentions,
             rests: self.rests.clone(),
@@ -354,6 +358,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             run: Run::Step,
             reading: CallReading::Make,
             gives: None,
+            answers: None,
             sorts_by: None,
             mentions: false,
             rests: Rests::default(),
@@ -373,6 +378,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             run: self.run.clone(),
             reading: self.reading,
             gives: None,
+            answers: None,
             sorts_by: None,
             mentions: self.mentions || opens == Opens::Law,
             rests: self.rests.clone(),
@@ -1915,6 +1921,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
     /// that it answers.
     fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
+        // The call of an op says its interface's types alone, and the value its provider's.
+        if let Some((answer, at)) = self.head().answers
+            && of == Generic::Answer(answer)
+        {
+            return self.types_provided(answer, at);
+        }
         match t.form() {
             Form::Call(callee, ..) => self.call_types(callee, t),
             _ => self.type_args(of, t),
@@ -2224,6 +2236,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let args = of.types.and_then(|at| types.ty(at).as_tuple());
         let params = symbols.type_params_of(Generic::from(of.of));
         self.resolved(args.map_or(ty, |args| types.filled(ty, &params, args)))
+    }
+
+    /// What each type parameter that the definition `answer` reads stands for where a value of
+    /// the provider's type `at` answers by it.
+    pub(super) fn types_provided(&self, answer: AnswerId, at: TyId) -> TypesAre<'m, W> {
+        let provider = self.model.signed().answers_at(answer, at);
+        let mut types: TypesAre<'m, W> = (provider.into_iter().flatten())
+            .map(|(param, ty)| (param, TypeIs::Ty(ty)))
+            .collect();
+        types.extend(self.interface_types(answer, &types));
+        types
     }
 
     /// What each type parameter of the interface that the provision of the

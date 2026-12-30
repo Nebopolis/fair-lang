@@ -1262,6 +1262,13 @@ impl<'t, V: TyVar> Ty<'t, V> {
             || (form.all_parts().into_iter()).any(|part| self.at(part).reads_param())
     }
 
+    /// Whether it or a part of it is an interface or a meet of them.
+    #[must_use]
+    pub fn reads_interface(self) -> bool {
+        let form = self.types.kind(self.id);
+        form.is_met() || (form.all_parts().into_iter()).any(|part| self.at(part).reads_interface())
+    }
+
     /// Each type parameter that stands in it for what a use gives it, in order, as often as
     /// it does.
     #[must_use]

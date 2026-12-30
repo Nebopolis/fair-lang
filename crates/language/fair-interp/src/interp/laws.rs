@@ -36,7 +36,9 @@ use super::calls::{by_theory, called_bounds};
 use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
-use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
+use super::handles::{
+    AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, ProvidedAt, Why,
+};
 use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
@@ -682,12 +684,13 @@ impl Linked<'_> {
 }
 
 /// How a provider's values are put in the one sort of every interface
-/// value: of the provider's type `from`, read as the interface type `to`.
-/// One injection's values answer each op by one definition.
+/// value: of the provider's type `from`, read at `at` as the interface type
+/// `to`. One injection's values answer each op by one definition.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Injection {
     pub(super) from: TyId,
     pub(super) to: TyId,
+    pub(super) at: ProvidedAt,
 }
 
 /// The moment a frame's reads read, and the one its primed reads read.
@@ -1824,11 +1827,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
         // The law of one injection is of the one type it injects.
         if let Defined::Through(answer, through) = defined {
-            let at = self.model.signed().answers_at(answer, through.from);
-            let provider = at.into_iter().flatten();
-            head.types = provider
-                .map(|(param, ty)| (param, TypeIs::Ty(ty)))
-                .collect();
+            head.types = self.types_provided(answer, through.from);
             return (head, params);
         }
         let symbols = self.model.signed().names().symbols();
@@ -2342,7 +2341,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
         };
         let this_sort = self.sort_of(*this_ty, w)?;
-        let injected = w.inject(this.clone(), &this_sort, &interface);
+        let injected = w.provide(this.clone(), &this_sort, &interface, through.at);
         let mut takes = vec![through.to];
         takes.extend(rest_tys);
         let by = CallingOf::By(AtTypes::any(ReadBy::Op(op)));
@@ -2408,16 +2407,22 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 /// Each callable of `layer` with a type parameter whose value rests on what that stands for:
 /// what says what it gives, or what a callable it calls gives, tests a value for a type that
 /// reads one, ranges over every value of such a type or gives it to a call. One that no body
-/// gives may give any value of its type, so it is one of these where that type reads one.
+/// gives may give any value of its type, so it is one of these where that type reads one. A
+/// value's type alone says whether it provides an interface, so a test for one counts too, and
+/// so does reading a value of such a type as an interface's by a definition that is one of
+/// these.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
-    let asked = |of: Callable| -> Vec<TyId> {
+    let of_param = |ty: TyId| types.ty(ty).reads_param();
+    // Whether what says what a callable gives asks for a type, and the definitions it reads
+    // values of a type parameter's by.
+    let read = |of: Callable| -> (bool, Vec<Callable>) {
         if let Callable::Fn(of) = of
             && layer.vocab().gives_at_any_type(of)
         {
-            return Vec::new();
+            return (false, Vec::new());
         }
         let body = bodies.sound(of).map(|body| body.root());
         // The rules of one that a body gives are shown of what the body gives.
@@ -2425,28 +2430,51 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
         let rules = layer.promised(ReadBy::from(of)).filter(|_| is_left);
         let rules = rules.filter_map(|(rule, _)| bodies.sound(rule));
         let said = body.into_iter().chain(rules.map(|rule| rule.then()));
-        let said = said.map(TermRef::body);
-        let asked = said.flat_map(|said| said.types_tested().chain(said.types_written()));
+        let said: Vec<_> = said.map(TermRef::body).collect();
         let gives = stated_types(layer, of).and_then(|(_, gives)| gives);
         let limit = match body.and_then(undecided_limits).and_then(|of| of.domain) {
             Some(Domain::Type(ty)) => Some(ty),
             _ => None,
         };
-        asked
+        let mut written = (said.iter().flat_map(|said| said.types_written()))
             .chain(gives.filter(|_| is_left))
-            .chain(limit)
-            .collect()
+            .chain(limit);
+        let mut tested = said.iter().flat_map(|said| said.types_tested());
+        let asks = written.any(of_param)
+            || tested.any(|ty| of_param(ty) || types.ty(ty).reads_interface());
+        let coerced = said.iter().flat_map(|said| said.coerced());
+        let answers = (coerced.filter(|(ty, _)| of_param(*ty)))
+            .flat_map(|(_, how)| how.provided())
+            .flat_map(|by| by.answers(symbols));
+        (asks, answers.map(Callable::Answer).collect())
     };
-    let asks = |of: Callable| asked(of).into_iter().any(|ty| types.ty(ty).reads_param());
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));
     let methods = (layer.every::<kind::Method>()).map(|of| Callable::Method(of.id()));
     let answers = (symbols.ids())
         .filter_map(AnswerId::of)
         .map(Callable::Answer);
-    (functions.chain(methods).chain(answers))
+    let mut found = BTreeSet::new();
+    let mut left = Vec::new();
+    for of in (functions.chain(methods).chain(answers))
         .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
-        .filter(|of| layer.callables_reached(*of).any(asks))
-        .collect()
+    {
+        let (asks, answers): (Vec<bool>, Vec<_>) = layer.callables_reached(of).map(read).unzip();
+        if asks.contains(&true) {
+            found.insert(of);
+        } else {
+            left.push((of, answers.concat()));
+        }
+    }
+    loop {
+        let rests = |answers: &[Callable]| answers.iter().any(|answer| found.contains(answer));
+        let (more, rest): (Vec<_>, Vec<_>) =
+            left.into_iter().partition(|(_, answers)| rests(answers));
+        if more.is_empty() {
+            return found;
+        }
+        found.extend(more.into_iter().map(|(of, _)| of));
+        left = rest;
+    }
 }
 
 /// Each of `typed`, the callables of `layer` whose value rests on their types, that what it

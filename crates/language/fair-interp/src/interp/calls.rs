@@ -31,7 +31,7 @@ use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
-use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, Why};
+use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, ProvidedAt, Why};
 use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
@@ -396,20 +396,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (from, to): (TyId, TyId),
         w: &mut W,
     ) -> Meaning<'m, W> {
+        // A refined type provides what the type under its refinements does.
+        let from = (self.model.signed().types()).unrefined(self.resolved(from));
         let through = Injection {
-            from: self.resolved(from),
+            from,
             to: self.resolved(to),
+            at: self.provider_at(from, provisions)?,
         };
         if let Some(known) = value.whole() {
             let provided = Value::Provided(ProvidedValue {
                 through: provisions.clone(),
+                at: through.at.0,
                 value: Box::new(known.clone()),
             });
             return Ok(Meant::known(Interim::Whole(provided), through.to));
         }
         let (from_sort, to_sort) = (self.sort_of(through.from, w)?, self.sort_of(through.to, w)?);
         let value = self.value(value, w)?;
-        let injected = w.inject(value, &from_sort, &to_sort);
+        let injected = w.provide(value, &from_sort, &to_sort, through.at);
         let model = self.model;
         let symbols = model.signed().names().symbols();
         for answer in provisions.answers(symbols) {
@@ -418,6 +422,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         Meant::answer(injected, through.to, w)
+    }
+
+    /// The type that a provider's value of `from` is read at through `provisions`.
+    ///
+    /// # Errors
+    /// A definition rests on a type parameter that a law holds at every sort of, so no type
+    /// says what it gives.
+    fn provider_at(&self, from: TyId, provisions: &Provisions) -> Result<ProvidedAt, Why> {
+        let signed = self.model.signed();
+        let mut answers = provisions.answers(signed.names().symbols());
+        let laws = self.within.laws();
+        if !answers.any(|answer| laws.reads_its_types(Callable::Answer(answer))) {
+            return Ok(ProvidedAt(None));
+        }
+        let params = signed.types().ty(from).own_params();
+        if params.iter().any(|param| self.sort_is(*param).is_some()) {
+            return Err(Why::from(NoValue::Unread(from)));
+        }
+        Ok(ProvidedAt(Some(from)))
     }
 
     /// The function of the domain `of` is, at the types `takes` giving
@@ -851,7 +874,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Meant::known(Interim::from(*provided_val.value), provider_ty),
                 );
                 let of = Callable::Answer(answer);
-                let (value, _) = self.called(t, CallTarget::Callable(of), of, &lowered, w)?;
+                let mut head = self.head().clone();
+                head.answers = provided_val.at.map(|at| (answer, at));
+                let (value, _) = self.reheaded(head, |session| {
+                    session.called(t, CallTarget::Callable(of), of, &lowered, w)
+                })?;
                 return Ok(value);
             }
         }

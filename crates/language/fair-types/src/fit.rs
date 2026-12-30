@@ -2103,39 +2103,48 @@ impl<V> Coercion<V> {
     /// of it, once.
     #[must_use]
     pub fn asked(&self) -> Vec<RefineId> {
-        let mut found = Vec::new();
-        self.asked_into(&mut found);
+        let asks = self.each().into_iter().filter_map(|how| match how {
+            Coercion::Wrap(coercion::Wrapped(wrap, _)) => Some(wrap.asks()),
+            _ => None,
+        });
+        let mut found: Vec<RefineId> = asks.flatten().collect();
         found.sort();
         found.dedup();
         found
     }
 
-    fn asked_into(&self, found: &mut Vec<RefineId>) {
-        match self {
-            Coercion::Same(_)
-            | Coercion::IntToRatio(_)
-            | Coercion::WrittenTextAsPath(_)
-            | Coercion::Absent(_)
-            | Coercion::Named(_)
-            | Coercion::Variant(_)
-            | Coercion::Provides(_) => {}
-            Coercion::Wrap(coercion::Wrapped(wrap, then)) => {
-                found.extend(wrap.asks());
-                then.asked_into(found);
-            }
-            Coercion::Upcast(coercion::Upcast { then, .. })
-            | Coercion::Element(coercion::Element(then)) => then.asked_into(found),
-            Coercion::Pair(coercion::Pair(key, value)) => {
-                key.asked_into(found);
-                value.asked_into(found);
-            }
-            Coercion::Arms(coercion::ByArm(each)) => {
-                each.iter().for_each(|(_, how)| how.asked_into(found));
-            }
-            Coercion::Args(coercion::Args(each)) | Coercion::Tuple(coercion::Tuple(each)) => {
-                each.iter().for_each(|how| how.asked_into(found));
+    /// The provisions that a value so read, or a part of it, is read through.
+    pub fn provided(&self) -> impl Iterator<Item = &Provisions> {
+        self.each().into_iter().filter_map(Coercion::provides)
+    }
+
+    /// How the value is read, and then how each part of it is.
+    fn each(&self) -> Vec<&Coercion<V>> {
+        let mut each = vec![self];
+        let mut at = 0;
+        while let Some(how) = each.get(at).copied() {
+            at += 1;
+            match how {
+                Coercion::Same(_)
+                | Coercion::IntToRatio(_)
+                | Coercion::WrittenTextAsPath(_)
+                | Coercion::Absent(_)
+                | Coercion::Named(_)
+                | Coercion::Variant(_)
+                | Coercion::Provides(_) => {}
+                Coercion::Wrap(coercion::Wrapped(_, then))
+                | Coercion::Upcast(coercion::Upcast { then, .. })
+                | Coercion::Element(coercion::Element(then)) => each.push(then),
+                Coercion::Pair(coercion::Pair(key, value)) => each.extend([&**key, &**value]),
+                Coercion::Arms(coercion::ByArm(arms)) => {
+                    each.extend(arms.iter().map(|(_, how)| how));
+                }
+                Coercion::Args(coercion::Args(parts)) | Coercion::Tuple(coercion::Tuple(parts)) => {
+                    each.extend(parts);
+                }
             }
         }
+        each
     }
 
     /// Whether it reads a text written out as a path, which is a path of

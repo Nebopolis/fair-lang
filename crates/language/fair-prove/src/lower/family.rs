@@ -6,7 +6,7 @@
 use std::cell::OnceCell;
 use std::num::NonZeroU32;
 
-use fair_interp::interp::handles::{ArmAt, DataShape, DeclaredData};
+use fair_interp::interp::handles::{ArmAt, DataShape, DeclaredData, ProvidedAt};
 use fair_solve::{
     AnySort, BoolS, Data, Engine, Family, FinSort, FnSym, Sort as SolverSort, Sx, Term,
 };
@@ -170,8 +170,8 @@ pub(crate) struct Families<'s> {
     pub(crate) quotient: OnceCell<Family<'s>>,
     /// That one value comes before another, as the evaluator orders them.
     pub(crate) before: OnceCell<Family<'s>>,
-    /// A provider's value read as its interface's.
-    pub(crate) inject: OnceCell<Family<'s>>,
+    /// A provider's value read as its interface's, one for each type it is read at.
+    pub(crate) provide: Vec<(ProvidedAt, Family<'s>)>,
     /// The greatest int not above a ratio.
     pub(crate) whole_part: OnceCell<Family<'s>>,
     /// The sum of a numeric list's elements.

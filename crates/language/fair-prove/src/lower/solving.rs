@@ -1,7 +1,7 @@
 //! The operations on the solver's values: one theory operation each, at
 //! the sort the interpreter hands it, a value whose term failed giving its reason on.
 
-use fair_interp::interp::handles::{ArmAt, PartAt, Token, Unmeant};
+use fair_interp::interp::handles::{ArmAt, PartAt, ProvidedAt, Token, Unmeant};
 use fair_interp::interp::theory::{Readout, Sorts, Theory};
 use fair_lang_base::Rational;
 use fair_solve::{
@@ -361,24 +361,38 @@ impl<'m, 's> Theory<'m> for Solving<'m, '_, 's> {
         sort.is_arm(self, &v, arm)
     }
 
-    /// An int as a ratio stands where a ratio is asked. A provider's value
-    /// as its interface's is the application of a function of its own.
+    /// An int as a ratio stands where a ratio is asked.
     fn inject(
+        &mut self,
+        v: Value<'m, 's>,
+        _: &Sort<'m, 's>,
+        ratio: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let whole = self.engine.fit(v?.term(), SolverSort::RAT)?;
+        Ok(Lowered::of(whole, ratio))
+    }
+
+    /// The application of a function of its own, one for each type it is read at.
+    fn provide(
         &mut self,
         v: Value<'m, 's>,
         from: &Sort<'m, 's>,
         to: &Sort<'m, 's>,
+        at: ProvidedAt,
     ) -> Value<'m, 's> {
         let v = v?;
         let (source, target) = (from.solver(self.engine)?, to.solver(self.engine)?);
-        let injected = if source == SolverSort::INT && target == SolverSort::RAT {
-            self.engine.fit(v.term(), SolverSort::RAT)?
-        } else {
-            let family = *self.families.inject.get_or_init(|| self.engine.family());
-            let made = self.engine.function(family, &[source], target);
-            self.engine.apply(made, &[v.term()])?
+        let known = &mut self.families.provide;
+        let family = match known.iter().find(|(one, _)| *one == at) {
+            Some((_, family)) => *family,
+            None => {
+                let family = self.engine.family();
+                known.push((at, family));
+                family
+            }
         };
-        Ok(Lowered::of(injected, to))
+        let made = self.engine.function(family, &[source], target);
+        Ok(Lowered::of(self.engine.apply(made, &[v.term()])?, to))
     }
 
     /// The whole part of a ratio is a function of it, given to be at most

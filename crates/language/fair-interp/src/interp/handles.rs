@@ -1243,6 +1243,30 @@ impl CallingOf {
     }
 }
 
+/// The type a provider's value is read at as its interface's: the provider's where a
+/// definition that answers for it rests on what that type's parameters stand for. One value
+/// read at two is two values.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ProvidedAt(pub(super) Option<TyId>);
+
+impl ProvidedAt {
+    /// The type as text, none where the interface's value rests on none.
+    #[must_use]
+    pub fn written(self, model: &Modelled) -> Option<String> {
+        self.0.map(|ty| named_apart(ty, model))
+    }
+}
+
+/// `ty` as text that no other type has. A type in words leaves out what its refinements
+/// say, so each is named by its place.
+fn named_apart(ty: TyId, model: &Modelled) -> String {
+    let (types, symbols) = (model.signed().types(), model.signed().names().symbols());
+    let refines = types.ty(ty).refines().into_iter();
+    let refines: Vec<String> = refines.map(|by| by.index().to_string()).collect();
+    let said = types.said(ty, symbols);
+    format!("{} {}", fair_base::Plainly(&said), refines.join(" "))
+}
+
 /// A callable as one call reads it: a function, an op on a value, a step's
 /// call. It is the same at every call of it.
 #[derive(Clone, Copy, Debug)]
@@ -1392,13 +1416,7 @@ impl<'m> Calling<'m> {
         let Some(types) = self.of.types() else {
             return name;
         };
-        // A type in words leaves out what its refinements say, so each is named by its place.
-        let signed = self.model.signed().types();
-        let refines = signed.ty(types).refines().into_iter();
-        let refines: Vec<String> = refines.map(|by| by.index().to_string()).collect();
-        let said = signed.said(types, symbols);
-        let said = fair_base::Plainly(&said);
-        format!("{name} for {said} {}", refines.join(" "))
+        format!("{name} for {}", named_apart(types, self.model))
     }
 
     /// Whether it is another function at each list of sorts, which its name does not say and
