@@ -902,7 +902,9 @@ fn contained_through<K: Clone + Eq + Hash>(
         }
     }
     let through = outers.into_iter().find_map(|outer| {
-        let inner = inners.iter().find(|inner| held.one(outer.part, inner.whole))?;
+        let inner = inners
+            .iter()
+            .find(|inner| held.one(outer.part, inner.whole))?;
         Some(Differs::ContainsThrough {
             contains,
             outer,

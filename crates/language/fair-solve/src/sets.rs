@@ -52,9 +52,10 @@ use fair_base::OutOfRange;
 
 use crate::answer::{Checked, Limit, Unanswered, Unknown};
 use crate::axiom::{Axiom, Holder, OpSet};
+use crate::generations::Generations;
 use crate::model::{Eval, Reader, Valuation};
 use crate::store::head::{SeqOp, SetOp, Symbol};
-use crate::store::node::{Chosen, EqualityLeaf, Node};
+use crate::store::node::{Chosen, EqualityLeaf, Node, Unfolds};
 use crate::store::sort::held::Sort;
 use crate::store::sort::{BoolS, SortForm, TermId};
 use crate::store::term::{SortUniverse, Store, Telling};
@@ -182,6 +183,9 @@ pub(crate) enum Differs {
     /// vacuously true over an unpopulated universe; instantiate its members so
     /// the inner universe quantifier enters `Sets`.
     UniverseEnter { every: Every, members: Vec<TermId> },
+    /// A held-true `every` over a type is not said of a term that saying it of others
+    /// led to, past the bound.
+    Deeper,
 }
 
 /// The theory of finite collections: its leaves in the tree, and the facts
@@ -211,6 +215,8 @@ pub(crate) struct Sets {
     compared: HashSet<TermId>,
     /// The `every` leaves and members an instance was stated of.
     done: HashSet<(TermId, TermId)>,
+    /// How far each `every` over a type has led.
+    generations: Generations,
     /// The leaves a witness was stated of.
     witnessed: HashSet<TermId>,
     /// The sets and members a size from below was stated of.
@@ -323,6 +329,7 @@ fn made_by<K: Clone + Eq + Hash>(store: &Store<K>, set: TermId) -> Option<OpSet>
 /// are leaves of equality, and a size, an application of equality.
 impl Enters for Sets {
     fn leaf<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, leaf: TermId) {
+        self.generations.bring(store, leaf, 0);
         match store.get(leaf).node.equality_leaf() {
             Some(EqualityLeaf::Same(a, b)) => {
                 if let Some((_, of)) = store.member_sort(a) {
@@ -348,6 +355,7 @@ impl Enters for Sets {
         let Some(app) = store.app(t) else {
             return;
         };
+        self.generations.bring(store, t, 0);
         let (head, args) = (app.head(), app.args());
         if matches!(head, Symbol::Size)
             && let &[set] = args
@@ -485,6 +493,10 @@ impl Refines for Sets {
         )
     }
 
+    fn is_left(differs: &Differs) -> bool {
+        matches!(differs, Differs::Deeper)
+    }
+
     fn differs<K: Clone + Eq + Hash>(
         &self,
         store: &Store<K>,
@@ -547,10 +559,10 @@ impl Refines for Sets {
         match differs {
             Differs::Fails { every, members } | Differs::UniverseEnter { every, members } => {
                 for member in members {
-                    self.done.insert((every.leaf, member));
-                    out.push(Axiom::EveryAt { every, member });
+                    self.say_at(store, (every, member), &mut out)?;
                 }
             }
+            Differs::Deeper => {}
             Differs::NoneFails { every, members } => {
                 self.witnessed.insert(every.leaf);
                 out.push(Axiom::EveryWitness(every));
@@ -612,9 +624,7 @@ impl Refines for Sets {
                 if self.universe_done.insert((univ.set, member)) {
                     out.push(Axiom::UniverseAt { univ, member });
                 }
-                if self.done.insert((every.leaf, member)) {
-                    out.push(Axiom::EveryAt { every, member });
-                }
+                self.say_at(store, (every, member), &mut out)?;
             }
         }
         Ok(out)
@@ -647,6 +657,39 @@ fn keep_fitting<K: Clone + Eq + Hash, T>(
 }
 
 impl Sets {
+    /// States what `every` says of `member`, once. Over a type, the terms that this
+    /// brings in are of the type too, so it counts how far each is from the question.
+    fn say_at<K: Clone + Eq + Hash>(
+        &mut self,
+        store: &mut Store<K>,
+        (every, member): (Every, TermId),
+        out: &mut Vec<Axiom>,
+    ) -> Checked<()> {
+        if !self.done.insert((every.leaf, member)) {
+            return Ok(());
+        }
+        if store.universe_of(every.set).is_some() {
+            let holds = store.subst(every.body, every.var, member)?;
+            self.generations.bring(store, every.leaf, 0);
+            self.generations.bring(store, member, 0);
+            let generation = self.generations.deepest(store, member) + 1;
+            self.generations.bring(store, holds, generation);
+        }
+        out.push(Axiom::EveryAt { every, member });
+        Ok(())
+    }
+
+    /// Whether an `every` over `set` is not said of `member`, being over a type and
+    /// having led to the member itself.
+    fn is_deeper<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        (set, member): (TermId, TermId),
+    ) -> bool {
+        store.universe_of(set).is_some()
+            && self.generations.deepest(store, member) >= Unfolds::Said.generations()
+    }
+
     fn every_differs<K: Clone + Eq + Hash>(
         &self,
         store: &Store<K>,
@@ -673,6 +716,11 @@ impl Sets {
             let found = eval.of::<BoolS>(leaf)?;
             if said {
                 let present = of(set);
+                let near = |members: &mut Vec<TermId>| {
+                    let all = members.len();
+                    members.retain(|&member| !self.is_deeper(store, (set, member)));
+                    (members.len() < all).then_some(Differs::Deeper)
+                };
                 if !found {
                     let mut fails = Vec::new();
                     for (value, member) in &present {
@@ -691,6 +739,7 @@ impl Sets {
                     keep_fitting(store, (held, model), (var, body), &mut fails, |member| {
                         eval.value(*member).ok()
                     });
+                    out.extend(near(&mut fails));
                     if !fails.is_empty() {
                         out.push(Differs::Fails {
                             every,
@@ -710,6 +759,7 @@ impl Sets {
                             enter.push(alt.member);
                         }
                     }
+                    out.extend(near(&mut enter));
                     if !enter.is_empty() {
                         out.push(Differs::UniverseEnter {
                             every,
@@ -754,7 +804,7 @@ impl Sets {
         let mut untold: Vec<_> = (held.wrong().iter())
             .map(|wrong| held.computing(model, Some(wrong)))
             .collect();
-        let mut missing: Vec<(TermId, Value)> = Vec::new();
+        let (mut missing, mut deeper) = (Vec::new(), None);
         for member in held.terms().chain(model.atom_terms()) {
             if !terms.insert(member)
                 || store.sort(member) != of
@@ -780,10 +830,18 @@ impl Sets {
             if !fails {
                 untold.retain_mut(|one| one.holds_at(var, value.clone(), body) != Ok(false));
             }
-            if fails || untold.len() < left {
+            if !fails && untold.len() == left {
+                continue;
+            }
+            if self.is_deeper(store, (every.set, member)) {
+                // Another term may have the value and be nearer.
+                values.remove(&value);
+                deeper = Some(Differs::Deeper);
+            } else {
                 missing.push((member, value));
             }
         }
+        out.extend(deeper);
         keep_fitting(
             store,
             (held, model),

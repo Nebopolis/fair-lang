@@ -18,6 +18,7 @@ use std::hash::Hash;
 use crate::answer::{Checked, Limit, Unanswered, Unknown};
 use crate::axiom::Axiom;
 use crate::contradicts::AtValues;
+use crate::generations::Generations;
 use crate::model::{Reader, Valuation};
 use crate::store::head::{Combine, DecimalOp, MapOp, Moving, SeqOp, SetOp, Symbol};
 use crate::store::node::{Node, forms};
@@ -135,8 +136,7 @@ pub(crate) struct Instances {
     /// What each instance stated says, with its law and whether every model has
     /// to keep the instances of that law.
     stated: Vec<(TermId, TermId, bool)>,
-    /// The generation of each term an instance brought in.
-    generations: HashMap<TermId, usize>,
+    generations: Generations,
     /// Each law some instance of which was withheld, with why.
     withheld: Vec<(TermId, Unanswered)>,
     said: Levels<(TermId, bool)>,
@@ -289,10 +289,9 @@ impl Refines for Instances {
                 continue;
             }
             for instance in at.unmet(stated, calls, |one| self.done.contains(one)) {
-                let generation = (instance.values().iter())
-                    .filter_map(|value| self.generations.get(value))
-                    .max()
-                    .map_or(1, |at| at + 1);
+                let at_values = instance.values().iter();
+                let deepest = at_values.map(|&value| self.generations.of(value)).max();
+                let generation = deepest.unwrap_or(0) + 1;
                 if generation <= stated.law.unfolds().generations() {
                     out.push(Contradicted {
                         place,
@@ -303,7 +302,7 @@ impl Refines for Instances {
             }
         }
         for wrong in held.wrong() {
-            let generation = self.generations.get(&wrong.app()).map_or(1, |at| at + 1);
+            let generation = self.generations.of(wrong.app()) + 1;
             let found = (self.laws.iter().enumerate())
                 .filter(|(_, stated)| told.contains(&stated.leaf))
                 .filter(|(_, stated)| stated.law.unfolds().corrects_at(generation))
@@ -480,7 +479,7 @@ impl Instances {
         let Some(slots) = self.resolve_trigger_slots(store, target, trigger) else {
             return;
         };
-        let generation = |t: TermId| self.generations.get(&t).copied().unwrap_or(0);
+        let generation = |t: TermId| self.generations.of(t);
         let bucket_for = |idx: usize| -> &[(usize, TermId)] {
             match &slots[idx] {
                 TriggerSlot::Closed(slot) => std::slice::from_ref(slot),
@@ -553,14 +552,14 @@ impl Enters for Instances {
     /// What a leaf no instance brought in reads under a binder is as near the
     /// question as the leaf is, and so is what an application none brought in reads.
     fn leaf<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, leaf: TermId) {
-        self.bring(store, leaf, 0);
+        self.generations.bring(store, leaf, 0);
     }
 
     fn applied<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, t: TermId) {
         let entry = store.get(t);
         if entry.node.triggers() && entry.free.is_empty() && !self.present.contains_key(&t) {
             let at = self.terms.len();
-            self.bring(store, t, 0);
+            self.generations.bring(store, t, 0);
             self.present.insert(t, at);
             self.terms.push((at, t));
             if let Some(key) = TriggerKey::of_term(store, t) {
@@ -641,7 +640,7 @@ impl Instances {
         let keeps = stated.unfolds().keeps();
         match store.instance(stated, &instance.values, &instance.sorts) {
             Ok(holds) => {
-                self.bring(store, holds, generation);
+                self.generations.bring(store, holds, generation);
                 out.push(Axiom::Instance { law, holds });
                 self.stated.push((law, holds, keeps));
                 self.done.insert(instance);
@@ -659,17 +658,6 @@ impl Instances {
         (self.stated.iter())
             .filter(move |(law, _, keeps)| (every || *keeps) && laws.contains(law))
             .map(|(_, holds, _)| *holds)
-    }
-
-    /// Notes each term of `holds` no generation was noted of as of `generation`.
-    fn bring<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, holds: TermId, generation: usize) {
-        let mut todo = vec![holds];
-        while let Some(t) = todo.pop() {
-            if let std::collections::hash_map::Entry::Vacant(new) = self.generations.entry(t) {
-                new.insert(generation);
-                todo.extend(Store::<K>::parts(&store.get(t).node));
-            }
-        }
     }
 
     /// Keeps that an instance of `law` was withheld, and why.

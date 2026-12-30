@@ -330,6 +330,12 @@ pub(crate) trait Refines: Told {
         Self::BINDS
     }
 
+    /// Whether the theory states nothing against a difference, as past a bound. The
+    /// model is then no answer, and what else differs is still stated.
+    fn is_left(_differs: &Self::Differs) -> bool {
+        false
+    }
+
     /// Where the model's evaluation differs from what was told.
     ///
     /// # Errors
@@ -561,6 +567,10 @@ pub(crate) trait TheorySet {
     /// terms evaluate true in it, as any does where `all` do.
     fn binds(differs: &Self::Differs, all: bool) -> bool;
 
+    /// What the question ends as where nothing else is stated and a theory left a
+    /// difference: the end of the first that did.
+    fn leaves(differs: &Self::Differs) -> Option<Unanswered>;
+
     /// The facts each theory states against its differences.
     fn lemmas<K: Clone + Eq + Hash>(
         &mut self,
@@ -638,7 +648,12 @@ impl<T: Whole> TheorySet for T {
     }
 
     fn binds(differs: &Vec<T::Differs>, all: bool) -> bool {
-        differs.iter().any(|one| all || T::is_binding(one))
+        let binds = |one: &T::Differs| (all && !T::is_left(one)) || T::is_binding(one);
+        differs.iter().any(binds)
+    }
+
+    fn leaves(differs: &Vec<T::Differs>) -> Option<Unanswered> {
+        differs.iter().any(T::is_left).then_some(T::ENDS)
     }
 
     fn lemmas<K: Clone + Eq + Hash>(
@@ -739,6 +754,10 @@ impl<A: TheorySet, B: TheorySet> TheorySet for (A, B) {
 
     fn binds((first, second): &Self::Differs, all: bool) -> bool {
         A::binds(first, all) || B::binds(second, all)
+    }
+
+    fn leaves((first, second): &Self::Differs) -> Option<Unanswered> {
+        A::leaves(first).or_else(|| B::leaves(second))
     }
 
     fn lemmas<K: Clone + Eq + Hash>(
