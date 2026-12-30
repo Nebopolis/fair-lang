@@ -2286,17 +2286,21 @@ impl<'m, W: World<'m>> crate::library::Evaluating for Evaluation<'_, 'm, W> {
 /// Whether a recursive call argument carries a known or structurally constructed
 /// value that a match pattern can reduce.
 fn is_structured_repr<'m, W: Theory<'m>>(arg: &Meant<'m, W>) -> bool {
+    is_built(arg) || matches!(arg.held, super::session::Repr::Known(_))
+}
+
+/// Whether a recursive call argument carries its parts.
+fn is_built<'m, W: Theory<'m>>(arg: &Meant<'m, W>) -> bool {
     matches!(
         arg.held,
-        super::session::Repr::Made(..)
-            | super::session::Repr::Listed(..)
-            | super::session::Repr::Known(_)
+        super::session::Repr::Made(..) | super::session::Repr::Listed(..)
     )
 }
 
 /// Whether `root` structurally matches on a parameter bound to a constructed or
-/// known value, avoiding spurious unrolling triggered solely by literal
-/// accumulator/counter arguments (such as `line_no = 1`).
+/// known value, or on what it makes of a constructed one, avoiding spurious
+/// unrolling triggered solely by literal accumulator/counter arguments (such as
+/// `line_no = 1`).
 fn has_reducible_recursive_arg<'m, W: Theory<'m>>(
     root: TermRef<'m>,
     bound: &BoundLocals<'m, W>,
@@ -2312,20 +2316,19 @@ fn has_reducible_recursive_arg<'m, W: Theory<'m>>(
             if !tests_slot {
                 return false;
             }
-            let Form::Local(local) = subject.form() else {
-                return false;
+            let given = |local: LocalRef<'m>, reduces: fn(&Meant<'m, W>) -> bool| {
+                (bound.iter()).any(|(param, val)| {
+                    *param == local && matches!(val, LocalBound::Value(meant) if reduces(meant))
+                })
             };
-            bound.iter().any(|(param, val)| {
-                *param == local
-                    && matches!(val, LocalBound::Value(meant) if is_structured_repr(meant))
-            })
+            match subject.form() {
+                Form::Local(local) => given(local, is_structured_repr),
+                _ => subject.descendants().into_iter().any(
+                    |part| matches!(part.form(), Form::Local(local) if given(local, is_built)),
+                ),
+            }
         }),
-        _ => args.iter().any(|(_, arg)| {
-            matches!(
-                arg.held,
-                super::session::Repr::Made(..) | super::session::Repr::Listed(..)
-            )
-        }),
+        _ => args.iter().any(|(_, arg)| is_built(arg)),
     }
 }
 

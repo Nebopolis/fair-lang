@@ -1600,6 +1600,43 @@ fn a_rule_is_decided_by_the_rules_it_names_in_less_work_than_by_each_body() {
     assert_eq!(decided(holds_each, named), Decision::Holds);
 }
 
+#[test]
+fn a_recursive_call_that_matches_on_other_calls_is_read_at_built_values() {
+    let text = "# fair\n\
+        enum tree = leaf { n: int } | open | node { left: tree }\n\
+        enum said = yes | no | waits\n\
+        fn fits(a: tree, b: tree) → said\n\
+        \x20\x20| open, _ → waits\n\
+        \x20\x20| _, open → waits\n\
+        \x20\x20| leaf { n = @x }, leaf { n = @y } → (match x = y | true → yes | false → no)\n\
+        \x20\x20| node { left = @x }, node { left = @y } → fits(x, y)\n\
+        \x20\x20| _, _ → no\n\
+        fn apart(a: tree, b: tree) → said = (\n\
+        \x20\x20match (fits(a, b), fits(b, a))\n\
+        \x20\x20| (yes, _) → no\n\
+        \x20\x20| (_, yes) → no\n\
+        \x20\x20| _ → apart_by_form(a, b)\n\
+        )\n\
+        fn apart_by_form(a: tree, b: tree) → said\n\
+        \x20\x20| open, _ → waits\n\
+        \x20\x20| _, open → waits\n\
+        \x20\x20| node { left = @x }, node { left = @y } → apart(x, y)\n\
+        \x20\x20| _, _ → yes\n\
+        rule r_apart must then (\n\
+        \x20\x20∀ n, more ∈ int · more > 0 ⇒ (\n\
+        \x20\x20\x20\x20apart(node { left = leaf { n } }, node { left = leaf { n = n + more } }) = yes\n\
+        \x20\x20)\n\
+        )\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let rule = (design.model().declared_by_design::<kind::Rule>())
+        .find(|rule| rule.name().as_str() == "r_apart")
+        .expect("r_apart");
+    let decided = Prover::over(&design.interpreted)
+        .decide(Goal::from(Holds { rule }))
+        .expect("decides");
+    assert_eq!(decided.decision(), Decision::Holds);
+}
+
 /// The named rule speaks of a recursive function, which each of these calls only through
 /// a plain one that has a rule about its own other calls.
 #[test]
