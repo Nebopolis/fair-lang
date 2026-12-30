@@ -326,13 +326,6 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         (self.from.tree.lits.get(&t)).is_some_and(|&lit| (self.from.holds)(lit))
     }
 
-    /// Whether the search was asked if two terms are one, and holds that they are not.
-    fn are_held_apart(&self, t: TermId, u: TermId) -> bool {
-        let leaf = self.from.store.same_made(t, u);
-        let lit = leaf.and_then(|leaf| self.from.tree.lits.get(&leaf));
-        lit.is_some_and(|&lit| (self.from.holds)(!lit))
-    }
-
     pub(crate) fn store(&self) -> &Store<K> {
         self.from.store
     }
@@ -1009,15 +1002,6 @@ impl Valuation {
             before.push(had);
         };
         reader.reads = reader.read_by(&out, owing);
-        // Two rows read at one value rest on what sets apart the arguments that the
-        // search was asked of and holds to be two.
-        let apart_at: Vec<TermId> = (conflicts.iter())
-            .filter(|one| reader.reads.term(one.first) && reader.reads.term(one.at))
-            .flat_map(|one| one.ties(from.store))
-            .filter(|&(t, u)| reader.are_held_apart(t, u))
-            .flat_map(|(t, u)| [t, u])
-            .collect();
-        reader.reads.terms.extend(apart_at);
         let mut apart = reader.apart()?;
         let reads = &reader.reads;
         if settled {

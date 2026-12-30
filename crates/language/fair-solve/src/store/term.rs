@@ -1476,12 +1476,6 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.intern(Node::Same(forms::Same(a.min(b), a.max(b))))
     }
 
-    /// The leaf of equality over two terms, where it was made.
-    pub(crate) fn same_made(&self, a: TermId, b: TermId) -> Option<TermId> {
-        let same = Node::Same(forms::Same(a.min(b), a.max(b)));
-        self.index.get(&same).copied()
-    }
-
     /// That two terms of one sort are one value, as their sort states it.
     pub(crate) fn same(&mut self, a: TermId, b: TermId) -> Checked<TermId> {
         if a == b {

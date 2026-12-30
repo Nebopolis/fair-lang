@@ -653,9 +653,12 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         if !confirmed {
             apart.extend(views);
         }
+        let tied = &self.tree.tied;
+        apart.retain(|pair| !tied.contains(pair));
         if apart.is_empty() && refined.facts.is_empty() && computed.is_empty() {
             if broken_made.is_empty() {
                 apart = values;
+                apart.retain(|pair| !tied.contains(pair));
                 if apart.is_empty()
                     && let Some(model) = &self.state.last_read
                 {

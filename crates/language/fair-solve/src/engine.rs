@@ -128,6 +128,8 @@ pub(crate) struct QuestionTree {
     pub(crate) shared: Vec<(Place, TermId)>,
     /// The equalities the search tries true first.
     tried: HashSet<TermId>,
+    /// The pairs of terms tied: a tie stated again says nothing.
+    pub(crate) tied: HashSet<(TermId, TermId)>,
     /// The parts that enter only once the search holds their guard.
     pub(crate) waits: Waits,
     /// What the assignment leaves open of the clauses.
@@ -150,6 +152,7 @@ impl QuestionTree {
             leaves: HashMap::new(),
             shared: Vec::new(),
             tried: HashSet::new(),
+            tied: HashSet::new(),
             waits: Waits::default(),
             relevant: Relevant::default(),
             entered: BTreeSet::new(),
@@ -599,6 +602,9 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 part: differs,
             });
             return Ok(());
+        }
+        if let Axiom::Tie(t, u) = fact {
+            self.tree.tied.insert((t, u));
         }
         if let Some(tried) = fact.tried(self.store) {
             self.tree.tried.insert(tried);
