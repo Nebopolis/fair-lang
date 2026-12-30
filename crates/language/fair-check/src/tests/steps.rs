@@ -7,7 +7,7 @@ use fair_base::{Plainly, Severity};
 use fair_prove::{CanTake, Keeps, Taken};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
-use fair_sema::model::handles::{MachineRef, StepRef};
+use fair_sema::model::handles::{Graded as _, MachineRef, StepRef};
 use fair_syntax::NodeRef;
 
 /// Each step of each machine of the design, with the node it is written at.
@@ -24,15 +24,16 @@ fn steps(modelled: &Modelled) -> Vec<(StepRef<'_>, NodeRef)> {
     found
 }
 
-/// The machine and the verdict on each rule a machine keeps across a
-/// step, for `design`.
+/// The machine and the verdict on each rule of `design` a machine keeps
+/// across a step.
 fn kept(design: &Design) -> Vec<(MachineRef<'_>, Decided<'_>)> {
     let checked = design.checked();
     let modelled = design.modelled();
     let mut found = Vec::new();
     for (step, _) in steps(modelled) {
         let machine = step.machine();
-        for held in step.held_rules() {
+        let held_rules = step.held_rules();
+        for held in held_rules.filter(|held| held.rule().at_design().is_some()) {
             let want = Goal::from(Keeps { held });
             for decided in decided_of(&checked.ledger, &want) {
                 found.push((machine, decided.clone()));
@@ -43,7 +44,8 @@ fn kept(design: &Design) -> Vec<(MachineRef<'_>, Decided<'_>)> {
 }
 
 /// The verdict on each refinement of a place a step writes
-/// in `design`: what is asked at a step's own node but the calls it makes.
+/// in `design`: what is asked at a step's own node but the calls it makes
+/// and the rules it keeps.
 fn still_meets(design: &Design) -> Vec<Decided<'_>> {
     let checked = design.checked();
     let mut found = Vec::new();
@@ -51,12 +53,14 @@ fn still_meets(design: &Design) -> Vec<Decided<'_>> {
         let calls = Goal::from(CanTake {
             step: Taken::Machine(step),
         });
+        let keeps = step.held_rules().map(|held| Goal::from(Keeps { held }));
+        let others: Vec<_> = keeps.chain([calls]).collect();
         for row in checked.ledger.rows() {
             match row.outcome() {
                 Outcome::Asked { decided, .. }
                     if row.asked_under() == StepsCode::Undecided.declared()
                         && row.about().node == at
-                        && *decided.goal() != calls =>
+                        && !others.contains(decided.goal()) =>
                 {
                     found.push(decided.clone());
                 }
