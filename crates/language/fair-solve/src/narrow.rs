@@ -114,6 +114,12 @@ fn nearest<K: Clone + Eq + Hash>(
         .collect()
 }
 
+/// Tells each of `untold` that what is told turns on as it stands, so that it adds no
+/// term to those `read`.
+fn tell_what_is_read(untold: &mut Vec<Untold>, told: &mut Vec<Untold>, read: &HashSet<TermId>) {
+    told.extend(untold.extract_if(.., |one| read.contains(&one.holds)));
+}
+
 /// The calls each of `untold` speaks of, but for those that say something of each
 /// value of a type.
 fn calls_of<K: Clone + Eq + Hash>(store: &Store<K>, untold: &[Untold]) -> HashSet<TermId> {
@@ -158,6 +164,9 @@ impl<'s> Question<'s> {
             let left = budget.remaining().saturating_sub(end);
             if left == 0 {
                 return None;
+            }
+            if engine.store.telling == Telling::AsFits {
+                tell_what_is_read(&mut untold, &mut told, &read);
             }
             let round = if untold.is_empty() {
                 left
