@@ -16,7 +16,7 @@ pub mod machine;
 mod none;
 pub mod place;
 mod reach;
-mod rests;
+pub mod rests;
 pub mod roles;
 pub mod start;
 pub mod surface;
@@ -612,20 +612,20 @@ impl Modelled {
         })
     }
 
-    /// Whether a goal of `on` that reads `of` may take what the goals of the body of `of` show,
-    /// that what it gives is of its type: they rest on nothing that a goal of `on` shows, by the
-    /// rules they name and by what those and the bodies called read in turn.
+    /// Whether `goal` may take that what the body of `of` gives, and what its text passes to
+    /// each call, is of its type: that rests on nothing that `goal` shows, by the rules named
+    /// and by what those and the bodies called read in turn.
     #[must_use]
-    pub fn is_shown_apart(&self, of: Callable, on: Sym) -> bool {
-        self.circles().are_apart(of.symbol(), on)
+    pub fn are_types_apart(&self, of: Sym, goal: rests::GoalOf) -> bool {
+        self.circles().are_types_apart(of, goal)
     }
 
-    /// Whether what the goals of the body of `of` show comes back to itself, where it does,
-    /// through the calls that bodies make, which the check of a recursion finds to end, and
-    /// through no const, declared value or default.
+    /// Whether that comes back to itself, where it does, through the calls that bodies make,
+    /// which the check of a recursion finds to end, and through no const, declared value or
+    /// default.
     #[must_use]
-    pub fn is_shown_by_calls(&self, of: Callable) -> bool {
-        self.circles().is_by_calls(of.symbol())
+    pub fn are_types_by_calls(&self, of: Sym) -> bool {
+        self.circles().are_types_by_calls(of)
     }
 
     fn circles(&self) -> &rests::Circles {
