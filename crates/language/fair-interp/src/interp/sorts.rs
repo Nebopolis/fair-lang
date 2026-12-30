@@ -222,7 +222,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             TyForm::Tuple(kinds::Tuple(elems)) => {
                 self.data(FamilyOf::Tuple(elems.len()), Some(elems), None)?
             }
-            TyForm::Param(kinds::Param(param)) => Shape::Opaque(OpaqueOf::Param(*param)),
+            TyForm::Param(kinds::Param { param, .. }) => Shape::Opaque(OpaqueOf::Param(*param)),
             // A path and a template are text, char for char, and any other reference's value is opaque.
             TyForm::Ref(form) => match form.value() {
                 RefValue::Text => Shape::Text,
@@ -484,7 +484,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let shape = self.shape(ty)?;
         // A type parameter a law's body or a family binds to a sort is that sort.
         if let Shape::Opaque(OpaqueOf::Param(param)) = *shape
-            && let Some(TypeIs::Sort(sort)) = self.type_is(param)
+            && let Some(sort) = self.sort_is(param)
         {
             return Ok(sort);
         }

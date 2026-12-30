@@ -705,7 +705,8 @@ impl<V: TyVar> Types<V> {
 
     /// The type parameter `param`.
     pub fn param(&mut self, param: TypeParamId) -> TyId<V> {
-        self.intern(TyForm::Param(kinds::Param(param)))
+        let is_own = false;
+        self.intern(TyForm::Param(kinds::Param { param, is_own }))
     }
 
     /// The values of `of` that `refine` holds of.
@@ -890,7 +891,7 @@ impl<V: TyVar> Types<V> {
                 .then(&list(elems, ", "))
                 .text(")"),
             TyForm::Sum(kinds::Sum(arms)) => list(arms, " ∪ "),
-            TyForm::Param(kinds::Param(param)) => cited(param.symbol()),
+            TyForm::Param(kinds::Param { param, .. }) => cited(param.symbol()),
             TyForm::Refined(kinds::Refined { of, .. }) => CitedText::new()
                 .text("(")
                 .then(&self.said(*of, symbols))
@@ -1261,14 +1262,27 @@ impl<'t, V: TyVar> Ty<'t, V> {
             || (form.all_parts().into_iter()).any(|part| self.at(part).reads_param())
     }
 
-    /// Each type parameter that stands in it, in order, as often as it does.
+    /// Each type parameter that stands in it for what a use gives it, in order, as often as
+    /// it does.
     #[must_use]
     pub fn params(self) -> Vec<TypeParamId> {
-        if let Some(param) = self.as_param() {
-            return vec![param];
+        self.params_that(false)
+    }
+
+    /// Each type parameter that stands in it as a type of its own, in order, as often as it
+    /// does.
+    #[must_use]
+    pub fn own_params(self) -> Vec<TypeParamId> {
+        self.params_that(true)
+    }
+
+    fn params_that(self, own: bool) -> Vec<TypeParamId> {
+        match self.types.kind(self.id) {
+            TyForm::Param(kinds::Param { param, is_own }) if *is_own == own => vec![*param],
+            form => (form.all_parts().into_iter())
+                .flat_map(|part| self.at(part).params_that(own))
+                .collect(),
         }
-        let parts = self.types.kind(self.id).all_parts().into_iter();
-        parts.flat_map(|part| self.at(part).params()).collect()
     }
 
     /// Each refinement that stands in it, in order, as often as it does.
@@ -1537,13 +1551,13 @@ impl<'t, V: TyVar> Ty<'t, V> {
         Some(&sum.0)
     }
 
-    /// The parameter, none for any other form.
+    /// The parameter that a use gives a type, none for any other form.
     #[must_use]
     pub(crate) fn as_param(self) -> Option<TypeParamId> {
-        let TyForm::Param(param) = self.types.kind(self.id) else {
-            return None;
-        };
-        Some(param.0)
+        match self.types.kind(self.id) {
+            TyForm::Param(kinds::Param { param, is_own }) => (!is_own).then_some(*param),
+            _ => None,
+        }
     }
 
     /// The reference type, none for any other form.
@@ -2016,7 +2030,7 @@ impl<'t, V: TyVar> Ty<'t, V> {
     /// type parameter), an error, or nothing.
     #[must_use]
     pub fn holes_name(self) -> HolesName<V> {
-        if self.as_param().is_some() {
+        if matches!(self.types.kind(self.id), TyForm::Param(_)) {
             return HolesName::Code;
         }
         if let Some(why) = self.rests_on() {
@@ -2135,11 +2149,12 @@ impl Types {
         Makes::built(&mut table, TyForm::Tuple(kinds::Tuple(each.into())))
     }
 
-    /// The type that is the type parameter `param`, as [`Self::filled`] notes one.
+    /// The type of its own that `param` is where no use gives it one, as [`Self::filled`] notes
+    /// one.
     #[must_use]
-    pub fn of_param(&self, param: TypeParamId) -> TyId {
-        let mut table = self;
-        Makes::intern(&mut table, TyForm::Param(kinds::Param(param)))
+    pub fn own_param(&self, param: TypeParamId) -> TyId {
+        let (mut table, is_own) = (self, true);
+        Makes::intern(&mut table, TyForm::Param(kinds::Param { param, is_own }))
     }
 
     /// Whether no number of `had` is a value of the base type `asked`; none
