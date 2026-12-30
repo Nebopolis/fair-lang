@@ -1002,6 +1002,14 @@ impl Valuation {
             before.push(had);
         };
         reader.reads = reader.read_by(&out, owing);
+        // Which of two rows at one value the model holds rests on whether their
+        // arguments are one, so those are read with the rows.
+        let apart_at = (conflicts.iter())
+            .filter(|one| reader.reads.term(one.first) && reader.reads.term(one.at))
+            .flat_map(|one| one.ties(from.store))
+            .flat_map(|(t, u)| [t, u])
+            .collect::<Vec<_>>();
+        reader.reads.terms.extend(apart_at);
         let mut apart = reader.apart()?;
         let reads = &reader.reads;
         if settled {

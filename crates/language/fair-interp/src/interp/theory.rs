@@ -497,6 +497,17 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
         body: MemberValue<'_, Self, Self::Truth, Self::Value>,
         sort: &Self::Sort,
     ) -> Self::Value;
+    /// The value of `sort` that stands for what `body` gives of each member of `over`
+    /// its filter takes, with nothing said of it. A domain may give one value for two
+    /// bodies that read the same.
+    fn image_unsaid(
+        &mut self,
+        _over: Self::Ranges,
+        _body: MemberValue<'_, Self, Self::Truth, Self::Value>,
+        sort: &Self::Sort,
+    ) -> Self::Value {
+        self.choose(sort, Vec::new(), false)
+    }
     /// The least value `body` gives of a member of `over` its filter
     /// takes, of `sort`, or the greatest where `greatest`.
     fn extreme(

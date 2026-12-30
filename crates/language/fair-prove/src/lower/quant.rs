@@ -466,29 +466,40 @@ impl<'m, 's> Solving<'m, '_, 's> {
         Ok(made)
     }
 
-    /// The list that stands for the image of `from` through `body`, with
-    /// nothing yet stated of it. Outside a binder one body over two equal
-    /// lists gives one list.
-    fn list_named(
+    /// The collection of the sort `to` that stands for the image of what `ranged` is of
+    /// through `body`, with nothing yet stated of it. Outside a binder one body over two
+    /// equal collections gives one. A body with no term gives one of its own, of which
+    /// nothing can be stated.
+    fn image_named(
         &mut self,
-        from: Sx<'s, SeqS>,
-        to: SeqSort<'s>,
-        of: &Sort<'m, 's>,
+        ranged: &Ranged<'m, 's>,
+        to: SolverSort<'s>,
         body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
-    ) -> Result<Sx<'s, SeqS>, NoTerm<'m>> {
+    ) -> Result<Term<'s>, NoTerm<'m>> {
         if !self.members.is_empty() || self.engine.is_open() {
-            return Ok(self.own_term(to.sort())?.narrow()?);
+            return self.own_term(to);
         }
-        let member = of.solver(self.engine)?;
-        Engine::<SolverKey>::seq_image(self, from, to, |w, item| {
+        let from = (ranged.list).map_or_else(|| Term::from(ranged.set), Term::from);
+        let member = ranged.of.solver(self.engine)?;
+        let named = Engine::<SolverKey>::image_named(self, (from, member), to, |w, item| {
             w.bodies.push(Scope::default());
             w.members.push((item, member));
-            let (filter, value) = body(w, &Ok(Lowered::of(item, of)));
+            let (filter, value) = body(w, &Ok(Lowered::of(item, &ranged.of)));
             let taken = w.taken(filter);
             w.members.pop();
             w.bodies.pop();
             Ok::<_, NoTerm<'m>>((taken?, value?.term()))
-        })
+        });
+        named.or_else(|_| self.own_term(to))
+    }
+
+    /// Whether what `image` holds is still to be given here.
+    fn is_ungiven(&mut self, image: Term<'s>) -> bool {
+        if self.is_top_level() {
+            self.images_given.insert(image)
+        } else {
+            !self.images_given.contains(&image)
+        }
     }
 
     /// That the list `to` holds the image of `from` through `body`, which
@@ -2176,23 +2187,34 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         if let Some(from) = ranged.list
             && let Ok(seq) = SeqSort::try_from(sort.solver(self.engine)?)
         {
-            let to = self.list_named(from, seq, &ranged.of, body)?;
-            let new = if self.is_top_level() {
-                self.lists_given.insert(to)
-            } else {
-                !self.lists_given.contains(&to)
-            };
-            if new {
-                self.list_image((from, to), (&ranged.of, &item), body)?;
+            let to = self.image_named(&ranged, seq.sort(), body)?;
+            if self.is_ungiven(to) {
+                self.list_image((from, to.narrow()?), (&ranged.of, &item), body)?;
             }
-            return Ok(Lowered::of(Term::from(to), sort));
+            return Ok(Lowered::of(to, sort));
         }
-        let made = self.own(sort)?;
-        let collection: Collection<'s> = made.narrow()?;
-        let element = item.solver(self.engine)?;
-        let members = self.engine.member_set(collection);
-        self.set_image(&ranged, (members, element), body)?;
+        let to = sort.solver(self.engine)?;
+        let made = Lowered::of(self.image_named(&ranged, to, body)?, sort);
+        if self.is_ungiven(made.term()) {
+            let collection: Collection<'s> = made.narrow()?;
+            let element = item.solver(self.engine)?;
+            let members = self.engine.member_set(collection);
+            self.set_image(&ranged, (members, element), body)?;
+        }
         Ok(made)
+    }
+
+    fn image_unsaid(
+        &mut self,
+        over: Ranges<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let Some(ranged) = self.ranged(over?, false)? else {
+            return self.own(sort);
+        };
+        let to = sort.solver(self.engine)?;
+        Ok(Lowered::of(self.image_named(&ranged, to, body)?, sort))
     }
 
     /// The value chosen is one of the taken members' values, and no taken
