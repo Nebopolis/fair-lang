@@ -1,17 +1,20 @@
 # fair
 use std.strings
+use language.base { Name }
 use language.lang_base { Id, Span }
 
 section made_lines
 
 pub opaque record MadeLine { store: Store, line: Line[Top]? }
-  pub op print(self) → text = match self.line | none → "" | @line → line_text(self.store, line)
+  pub op print(self) → text = (
+    match self.line | none → "" | @line → line_text(self.store.names, self.store.forms, line)
+  )
   op line_use(self) → UseDecl? = match self.line | none → none | @line → use_of(line)
   pub op exported(self) → MadeLine = (
     match self.line | none → self | @line → MadeLine { ...self, line = with_mark(line) }
   )
 
-fn line_text(store: Store, line: Line[Top]) → text ∈ text where (
+fn line_text(names: map[Slot, Name], forms: map[Slot, Form], line: Line[Top]) → text ∈ text where (
   (self = "" ∨ strings.ends_with(self, "\n")) ∧ (line.read is err ⇒ self = "")
 )
 fn with_mark(line: Line[Top]) → Line[Top] = (

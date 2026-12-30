@@ -755,7 +755,9 @@ impl<'m> Given<'m> {
             | GivenOf::Law(Defined::Call(..) | Defined::Through(..) | Defined::Typed(_)) => {
                 Footing::Defines
             }
-            GivenOf::Law(Defined::Stated(_)) | GivenOf::Inductive(..) => Footing::Owed,
+            GivenOf::Law(Defined::Stated(_) | Defined::Course(_)) | GivenOf::Inductive(..) => {
+                Footing::Owed
+            }
         }
     }
 
@@ -913,7 +915,11 @@ impl<'m> Given<'m> {
             | GivenOf::Held(_)
             | GivenOf::Typed
             | GivenOf::Law(
-                Defined::Stated(_) | Defined::Call(..) | Defined::Through(..) | Defined::Typed(_),
+                Defined::Stated(_)
+                | Defined::Call(..)
+                | Defined::Through(..)
+                | Defined::Course(_)
+                | Defined::Typed(_),
             )
             | GivenOf::Inductive(..)
             | GivenOf::Built
@@ -985,6 +991,7 @@ impl<'m> Given<'m> {
                     Defined::Call(..) | Defined::Through(..) => "body_law",
                     Defined::Stated(_) | Defined::Rule(_) => "law",
                     Defined::Promised(_) => "promise",
+                    Defined::Course(_) => "course",
                     Defined::Typed(_) => "type_law",
                 };
                 let of = of.symbol().map(|of| symbols.path(of).to_string());

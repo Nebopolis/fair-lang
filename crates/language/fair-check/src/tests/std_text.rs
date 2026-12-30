@@ -79,6 +79,7 @@ const UNSHOWN: &[&str] = &[
     "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
     "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
     "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word steps.undecided",
+    "std.strings.opens_with.is_so_where_it_starts_with_it steps.undecided",
     "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
     "std.strings.replaced.adds_only_what_it_puts_in steps.undecided",
     "std.tables.cells.cut_back steps.undecided",

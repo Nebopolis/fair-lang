@@ -22,7 +22,7 @@ mod blocking;
 mod ruling;
 mod worded;
 
-pub(crate) use blocking::{Blocker, Loosely, SolverTrace, TimelineTrace};
+pub(crate) use blocking::{Blocker, Loosely, SolverTrace, TimelineTrace, Unmet};
 pub use ruling::{BlockerKind, Decision, EvidenceKind, Ruling};
 pub(crate) use worded::Phrase;
 
