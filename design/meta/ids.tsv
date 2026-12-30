@@ -973,7 +973,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	554946fd
+3aw606qh	enum	language/prove		GoalForm	f26224cc
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
@@ -1093,7 +1093,7 @@
 3t1evm7j	rule	language/derive	w4545698	an_untagged_text_reads_as_a_variant_that_takes_it	5513c416
 3t2dbvnv	rule	foundation/os		r_a_run_whose_stop_has_stopped_starts_nothing	fa0e688a
 3t4qarzd	transition	foundation/os	n7tnjkkw		0a515d37
-3t7qfp67	fn	language/prove		by_parts	b6ded7c4
+3t7qfp67	fn	language/prove		by_parts	1bab708d
 3tcgcehx	case	language/solve	x6zkx9gn		42eddfe1
 3tfhv31v	fn	language/terms		left_known	9b777bc9
 3tgmyz5x	fn	language/check		is_shown_only_if_true	cb17ebd1
@@ -4748,7 +4748,7 @@ h4kvvtfq	type	language/names		MethodId	43d644c9
 h4mpyr0e	type	language/interp		Power	47599875
 h4phrhmx	case	language/terms	9bbvtqk0		70f4306a
 h548f5zf	section	language/value		a_value_held_by_no_member	a2facb69
-h5694a4s	rule	language/prove		what_each_part_shows_is_so	618c4f90
+h5694a4s	rule	language/prove		what_each_part_shows_is_so	e94bcd3d
 h5ahmdwz	case	language/value	kwth0291		b7beec75
 h5nv0spe	fn	language/prove		may_break_from_an_allowed_state	bea94417
 h5skps4y	fn	language/check		waits_by_rows	84bf9009
@@ -4932,7 +4932,7 @@ hr0q3pmh	rule	language/value	a5b94yb0	adds_the_one	6c6c5435
 hrdj3hmv	fn	language/std_lib		with_field	d4fea1d2
 hrg86xvf	case	language/solve	b28s52zp		7da8b1f3
 hrsfdh8p	fn	language/base		zeros	7c56833b
-hrtfn6hg	fn	language/prove		by_parts_or_whole	f05edd23
+hrtfn6hg	fn	language/prove		by_parts_or_whole	da1abba4
 hrw08j1s	fn	language/derive		receiver_of	e68fdde9
 hrxx20bk	rule	language/interp/stepping	4ta4ddqn	a_model_that_breaks_a_pending_rule_never_settles	16b2b263
 hrygwq4g	op	language/check	6h9jdgpy	costliness	bf58e4eb
@@ -6874,7 +6874,7 @@ rkhzpmep	fn	language/types		unit_counts	f371488d
 rkq09sxb	enum	language/elab		Binding	a45b1a88
 rkx0yjae	section	language/interp		domain	a2facb69
 rm3dhnv9	fn	language/check		arcs_into	42fd55fb
-rm3j0fr3	fn	language/prove		parts_of	6dff4762
+rm3j0fr3	fn	language/prove		parts_of	0c4734c7
 rmdr9eg8	rule	language/edits		r_a_node_inside_another_is_the_one_found	c814cf35
 rmjgtv5y	section	language/interp		quantifiers	a2facb69
 rmneaapt	provision	language/base	9a9471mf		6ceafec2

@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::readback::{TakingParts, Unconfirmed};
-use fair_sema::model::declared::{Declared, kind};
+use fair_interp::interp::session::Condition;
+use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::State;
 use fair_solve::{SearchTrace, Unknown};
 
@@ -119,6 +120,9 @@ pub(crate) enum Blocker<'m> {
     /// No answer that was tried is shown to meet a contract, or each fails at these
     /// inputs.
     NoAnswer(Option<Box<Witness<'m>>>),
+    /// The answer the design states is not shown to meet this one condition, for this
+    /// reason, with what to write so that it can be.
+    NotMet(Condition<'m>, Box<Blocker<'m>>, &'static str),
     /// Each model the solver found that breaks it rests on a value the
     /// step's calls leave open, up to the limit on such models.
     Refinements(usize),
@@ -253,6 +257,7 @@ impl<'m> Blocker<'m> {
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
             Blocker::Unshown(_) => BlockerKind::Unshown,
             Blocker::NoAnswer(_) => BlockerKind::NoAnswer,
+            Blocker::NotMet(_, why, _) => why.kind(),
             Blocker::Refinements(_) => BlockerKind::Refinements,
             Blocker::Unsettled(..) => BlockerKind::Unsettled,
             Blocker::Open(_) => BlockerKind::Open,
@@ -273,7 +278,7 @@ impl<'m> Blocker<'m> {
 
     /// Whether the solver may decide the goal where it reads fewer bodies: it
     /// ran out of work, or its models did not settle.
-    pub(crate) const fn is_of_work(&self) -> bool {
+    const fn is_of_work(&self) -> bool {
         match self {
             Blocker::Unconfirmed(of) => of.is_of_goal(),
             _ => matches!(
@@ -284,6 +289,19 @@ impl<'m> Blocker<'m> {
                     | Blocker::Refinements(_)
                     | Blocker::UpTo { .. }
             ),
+        }
+    }
+
+    /// What to write so that a goal it blocks can be decided, where `of` may name the
+    /// rules that show the goal: nothing where the definitions the goal is asked by make
+    /// no difference.
+    pub(crate) fn hint(&self, of: Declared<'m, Any>) -> &'static str {
+        if !self.is_of_work() {
+            ""
+        } else if of.holds_by().is_empty() {
+            "; state what it rests on as a rule under each function it turns on, and name those by `via holds_by { rules = { … } }` under it"
+        } else {
+            "; what `via holds_by` names does not show it"
         }
     }
 
@@ -307,6 +325,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Unconfirmed(Loosely::Goal(..) | Loosely::Asked | Loosely::EveryValue)
             | Blocker::Unshown(_)
             | Blocker::NoAnswer(_)
+            | Blocker::NotMet(..)
             | Blocker::Refinements(_)
             | Blocker::Unsettled(..)
             | Blocker::Open(_)
@@ -395,6 +414,14 @@ impl<'m> Blocker<'m> {
                 .then(&witness.told())
                 .text(", and whether functions that meet all that is stated of them can give what that takes is not found: where they cannot, state it in a contract or in a rule"),
             Blocker::NoAnswer(at) => no_answer(at.as_deref()),
+            Blocker::NotMet(one, why, hint) => {
+                let said = CitedText::new().text("the answer is not shown to meet ");
+                let said = match one {
+                    Condition::OfResult => said.text("the condition of the result type"),
+                    Condition::Rule(rule) => said.cite(rule.path()),
+                };
+                said.text(": ").then(&why.reason()).text(hint)
+            }
             Blocker::Refinements(limit) => CitedText::new().text(&format!(
                 "the limit of {limit} models of other inputs the step's calls leave open"
             )),
