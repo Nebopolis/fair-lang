@@ -208,7 +208,10 @@ fn own_rule(n: int) → int ∈ int where self ≥ n
 ",
     );
     let outside = of_the_outside(&design);
-    assert_eq!(outside, BTreeSet::from(["ruled", "told"].map(str::to_owned)));
+    assert_eq!(
+        outside,
+        BTreeSet::from(["ruled", "told"].map(str::to_owned))
+    );
 }
 
 #[test]
