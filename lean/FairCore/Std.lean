@@ -105,6 +105,23 @@ theorem quotient_order : fact.«law(std.num.quotient_order)».Holds D F ρ := by
   simp only [q0, s0, ite_false, leV_num, Rat.div_def]
   simp; grind
 
+theorem quotient_share : fact.«law(std.num.quotient_share)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_ratio]
+  rintro _ ⟨p, rfl⟩
+  right
+  rintro _ ⟨q, rfl⟩
+  right
+  fair []
+  refine impliesV_of (fun h => ?_)
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have q0 : q ≠ 0 := by grind
+  simp only [q0, ite_false, leV_num, Rat.div_def]
+  have h1 := Rat.mul_nonneg (a := q - p) (b := q⁻¹) (by grind) (Rat.le_of_lt (Rat.inv_pos.2 h.1))
+  have h2 := Rat.mul_inv_cancel q q0
+  have h3 : p * q⁻¹ ≤ 1 := by grind
+  simpa [show mkRat 1 1 = 1 by decide] using h3
+
 theorem quotient_sign : fact.«law(std.num.quotient_sign)».Holds D F ρ := by
   intro tys _
   simp only [den_every_ty, Ty.subst, ofTy_ratio]
@@ -346,8 +363,9 @@ theorem laws : ∀ f ∈ facts, f.2.from_ ∈ assumed ∨ ∀ D F ρ, f.2.Holds 
     .inr fun _ _ _ => abs_bounds, .inr fun _ _ _ => product_negatives,
     .inr fun _ _ _ => product_opposite, .inr fun _ _ _ => product_order,
     .inr fun _ _ _ => product_positive, .inr fun _ _ _ => quotient_order,
-    .inr fun _ _ _ => quotient_sign, .inr fun _ _ _ => inter_bounds,
-    .inr fun _ _ _ => key_member, .inr fun _ _ _ => member_key, .inr fun _ _ _ => set_of_size,
+    .inr fun _ _ _ => quotient_share, .inr fun _ _ _ => quotient_sign,
+    .inr fun _ _ _ => inter_bounds, .inr fun _ _ _ => key_member,
+    .inr fun _ _ _ => member_key, .inr fun _ _ _ => set_of_size,
     .inr fun _ _ _ => union_bounds, .inr fun _ _ _ => without_bounds, .inl (by decide),
     .inl (by decide), .inl (by decide), .inl (by decide), by simp⟩
 
