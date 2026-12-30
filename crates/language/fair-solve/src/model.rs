@@ -173,26 +173,6 @@ impl Reads {
     pub(crate) fn holds(&self) -> Result<bool, Unanswered> {
         self.holds
     }
-
-    /// The ties two applications at one row owe where the evaluation reads
-    /// both: of their arguments that differ, and of themselves.
-    fn owed<K: Clone + Eq + Hash>(
-        &self,
-        store: &Store<K>,
-        conflicts: Vec<Conflict>,
-    ) -> Vec<(TermId, TermId)> {
-        let mut out = Vec::new();
-        for Conflict { first, at } in conflicts {
-            let read = self.term(first) && self.term(at);
-            let (true, Some(one), Some(other)) = (read, store.app(first), store.app(at)) else {
-                continue;
-            };
-            let pairs = (one.args().iter().zip(other.args())).filter(|(x, y)| x != y);
-            out.extend(pairs.map(|(&x, &y)| (x, y)));
-            out.push((first, at));
-        }
-        out
-    }
 }
 
 /// The model of an engine's terms that a search found. It is of the
@@ -864,13 +844,28 @@ struct Conflict {
     at: TermId,
 }
 
+impl Conflict {
+    /// What the search is to tie: the arguments that differ, and the
+    /// applications themselves.
+    fn ties<K: Clone + Eq + Hash>(&self, store: &Store<K>) -> Vec<(TermId, TermId)> {
+        let (Some(one), Some(other)) = (store.app(self.first), store.app(self.at)) else {
+            return Vec::new();
+        };
+        let args = one.args().iter().copied().zip(other.args().iter().copied());
+        args.filter(|(x, y)| x != y)
+            .chain([(self.first, self.at)])
+            .collect()
+    }
+}
+
 /// The pairs of terms a model holds in two views.
 #[derive(Default)]
 pub(crate) struct Apart {
     /// Reads of a field or the variant of one data value that equality
     /// holds one value and their sort's theory two. The model's table holds
     /// one of them, so what the data theory states of the other may fail
-    /// in it, and the model is none.
+    /// in it, and the model is none. So it is with what keeps the rows of
+    /// the tables from settling.
     pub(crate) read: Vec<(TermId, TermId)>,
     /// Other shared terms equality holds one value and their sort's theory
     /// two, and the arguments and values of two applications of one head
@@ -943,14 +938,16 @@ impl Valuation {
         // give are finitely many, and one that never settles meets a table
         // it gave before. The first reading takes each application at the
         // value its term is held at, so rows under rows settle at once where
-        // no two conflict.
+        // no two conflict. Where they never settle, the conflicts of that
+        // reading are what the search is to rule out.
+        let mut at_first = None;
         let mut before = Vec::new();
         let mut held = HashMap::with_capacity(applied.len());
         for &t in applied.keys() {
             held.insert(t, Ok(reader.held(t)?));
         }
         let mut first_values = Some(held);
-        let (mut computed, conflicts) = loop {
+        let (mut computed, conflicts, settled) = loop {
             let taken = first_values.take();
             let settles = taken.is_none();
             let (mut computed, mut conflicts) = (Vec::new(), Vec::new());
@@ -995,10 +992,11 @@ impl Valuation {
                 }
             }
             if settles && next_tables == out.tables {
-                break (computed, conflicts);
+                break (computed, conflicts, true);
             }
+            let at_first = at_first.get_or_insert(conflicts);
             if before.contains(&next_tables) {
-                return Err(Unknown::CIRCULAR.into());
+                break (computed, std::mem::take(at_first), false);
             }
             let had = std::mem::replace(&mut out.tables, next_tables);
             before.push(had);
@@ -1006,7 +1004,16 @@ impl Valuation {
         reader.reads = reader.read_by(&out, owing);
         let mut apart = reader.apart()?;
         let reads = &reader.reads;
-        apart.views.extend(reads.owed(from.store, conflicts));
+        if settled {
+            let of_read = |one: &Conflict| reads.term(one.first) && reads.term(one.at);
+            let read = conflicts.into_iter().filter(of_read);
+            apart.views.extend(read.flat_map(|one| one.ties(from.store)));
+        } else if conflicts.is_empty() {
+            return Err(Unknown::CIRCULAR.into());
+        } else {
+            let ties = conflicts.into_iter().flat_map(|one| one.ties(from.store));
+            apart.read.extend(ties);
+        }
         computed.retain(|row| reads.term(row.app));
         if from.store.telling >= Telling::ByStatement {
             reader.wrong = Wrong::among(&computed, from, &out);

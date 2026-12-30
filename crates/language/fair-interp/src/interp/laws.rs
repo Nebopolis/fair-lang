@@ -21,7 +21,9 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
-use fair_terms::{Atom, CallRef, Callee, Domain, Form, LocalRef, ReadBy, TermRef, Undecided};
+use fair_terms::{
+    Atom, CallRef, Callee, Domain, Form, LocalRef, Op, ReadBy, SetMade, TermRef, Undecided,
+};
 use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_value::{EvalValue, Interim};
 
@@ -1181,7 +1183,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             let defined = Defined::Stated(law.of);
             let is_read = law.covers.is_empty()
                 || (law.covers.iter())
-                    .any(|cover| (cover.iter()).all(|one| self.memo.met.contains(&one.head)));
+                    .any(|cover| (cover.iter()).all(|one| self.is_formed(one.head)));
             if !is_read
                 || !shows.takes(law.rests_on_a_promise)
                 || self.memo.laws.contains(&defined)
@@ -1198,6 +1200,14 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             any |= self.memo.laws.contains(&defined);
         }
         any
+    }
+
+    /// Whether the domain has a term of the form `head`: one the goal or a law given met, or
+    /// the union it makes of the members of a joined list, the one such form it makes itself.
+    fn is_formed(&self, head: Head) -> bool {
+        let met = |head| self.memo.met.contains(&head);
+        let is_union = head == Head::Set(SetMade::Union);
+        met(head) || is_union && met(Head::Concat) && met(Head::Computed(Op::SetOf))
     }
 
     /// Gives the domain each law of std a goal may be given.
