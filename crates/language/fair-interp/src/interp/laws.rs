@@ -21,7 +21,9 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
-use fair_terms::{Atom, CallRef, Callee, Domain, Form, LocalRef, ReadBy, TermRef, Undecided};
+use fair_terms::{
+    Atom, CallRef, Callee, Domain, Form, LocalRef, Op, ReadBy, SetMade, TermRef, Undecided,
+};
 use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_value::{EvalValue, Interim};
 
@@ -763,14 +765,17 @@ pub(crate) struct LawTable {
     /// Each of `recursive` that its own body does not come back to: a rule under it
     /// speaks of its other calls.
     called_again: Vec<Callable>,
+    /// Each callable whose body leads to one that comes back to itself: reading the
+    /// bodies does not end at what it gives.
+    unending: BTreeSet<Callable>,
     /// Each callable (`fn`, inherent `op`, or `provides` answer) whose body,
     /// or one it calls, reads a place.
     reading: BTreeSet<Callable>,
     /// Each callable whose value rests on what its type parameters stand for,
     /// and not on its arguments alone.
     typed: BTreeSet<Callable>,
-    /// Each function whose value rests on the design's declarations alone.
-    declarative: BTreeSet<FnId>,
+    /// Each function and op of a type whose value rests on the design's declarations alone.
+    declarative: BTreeSet<Callable>,
     /// Each callable of the layer the world gives a value of: `via observed`.
     observed: Vec<Callable>,
     /// Each op of an interface that a provider of the design defines.
@@ -835,7 +840,7 @@ impl LawTable {
             .filter(|of| !layer.comes_back(*of))
             .collect();
         let reading = reading(layer);
-        let declarative = declarative(layer, &recursive, &reading, &observed);
+        let declarative = declarative(layer, &reading, &observed);
         LawTable {
             matched: laws,
             stated,
@@ -843,6 +848,7 @@ impl LawTable {
             steps,
             recursive,
             called_again,
+            unending: unending(layer),
             reading,
             typed: typed(layer),
             declarative,
@@ -856,7 +862,7 @@ impl LawTable {
     /// Whether `of`'s value at given arguments rests on the design's
     /// declarations alone, so one call at those arguments is every call's
     /// value, in every goal.
-    pub(super) fn declarative(&self, of: FnId) -> bool {
+    pub(super) fn declarative(&self, of: Callable) -> bool {
         self.declarative.contains(&of)
     }
 
@@ -894,11 +900,23 @@ impl LawTable {
             (ReadBy::Op(op), _) => self.provided.contains(&op),
             (_, Some(Callable::Answer(_))) => true,
             (_, Some(of)) => {
-                let symbols = model.signed().names().symbols();
-                symbols.is_design(of.symbol()) && gives_value(model.bodies(), of)
+                let names = model.signed().names();
+                let is_asked = names.symbols().is_design(of.symbol()) || !names.is_design();
+                is_asked && gives_value(model.bodies(), of)
             }
             (_, None) => false,
         }
+    }
+
+    /// Whether the body of `of` leads to one that comes back to itself.
+    pub(super) fn is_unending(&self, of: Callable) -> bool {
+        self.unending.contains(&of)
+    }
+
+    /// Whether the goals of the body of `of` say of what type each call of it gives: a function
+    /// or an op with a body, whose value turns on nothing but what it takes.
+    pub(super) fn typed_by_body(&self, of: Callable) -> bool {
+        !matches!(of, Callable::Answer(_)) && !self.reads_state(of) && !self.observed(of)
     }
 
     /// Whether no two elements of a collection of `field`'s record share
@@ -1185,21 +1203,34 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
     /// Gives the domain each law the goal may rest on, once and at every
     /// sort of its type parameters: each recursive function's or
     /// definition's body a call read asked for, then each law std or the
-    /// design states that some cover of triggers the goal met, or that has
-    /// a meaning, then the bodies those asked for. A law that has no
-    /// meaning is a doubt only where the goal met each head of one of its
-    /// covers.
+    /// design states that some cover of triggers the goal, or a law given,
+    /// met, with the bodies those asked for. A law that has no meaning is a
+    /// doubt only where the goal itself met each head of one of its covers.
     pub(super) fn laws_given(&mut self, w: &mut W) {
         let Some(std_only) = self.std_only() else {
             return;
         };
         self.laws_defined(w);
-        let within = self.within;
+        while self.met_laws_given(std_only, w) {
+            self.laws_defined(w);
+        }
+        if let Some(trusted) = self.trusted {
+            self.stated_laws_given(trusted, w);
+        }
+    }
+
+    /// Gives the domain each law not given yet that some cover of triggers is met of, and
+    /// whether one was given, which may meet those of another.
+    fn met_laws_given(&mut self, std_only: bool, w: &mut W) -> bool {
         let shows = self.shows;
-        let laws = within.laws().given(std_only);
-        for law in laws.filter(|law| shows.takes(law.rests_on_a_promise)) {
+        let mut any = false;
+        for law in self.within.laws().given(std_only) {
             let defined = Defined::Stated(law.of);
-            if self.memo.laws.contains(&defined) {
+            let is_read = law.covers.is_empty()
+                || (law.covers.iter())
+                    .any(|cover| (cover.iter()).all(|one| self.is_formed(one.head)));
+            if !is_read || !shows.takes(law.rests_on_a_promise) || self.memo.laws.contains(&defined)
+            {
                 continue;
             }
             let met = law.covers.iter().any(|cover| {
@@ -1208,33 +1239,18 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                         .any(|layer| layer.seen.iter().any(|one| one.head == trigger.head))
                 })
             });
-            // `set_of_size` lowers `set_of(l)` to `SeqOp::Members(l)`, which
-            // would otherwise match every `x ∈ l` and `∀ x ∈ l` and inject
-            // `size(members(l))` into `Sets::sized` even when `set_of` is never used.
-            // No theory and no other law makes a `zip` or a `split_once`, so one not met never is.
-            let only_met = !law.covers.is_empty()
-                && law.covers.iter().all(|cover| {
-                    matches!(
-                        cover.as_ref(),
-                        [Trigger {
-                            head: Head::Computed(
-                                fair_terms::Op::SetOf
-                                    | fair_terms::Op::Zip
-                                    | fair_terms::Op::SplitOnce,
-                            ),
-                            ..
-                        }]
-                    )
-                });
-            if only_met && !met {
-                continue;
-            }
             self.law_given(defined, Some(&law.covers), met, w);
+            any |= self.memo.laws.contains(&defined);
         }
-        self.laws_defined(w);
-        if let Some(trusted) = self.trusted {
-            self.stated_laws_given(trusted, w);
-        }
+        any
+    }
+
+    /// Whether the domain has a term of the form `head`: one the goal or a law given met, or
+    /// the union it makes of the members of a joined list, the one such form it makes itself.
+    fn is_formed(&self, head: Head) -> bool {
+        let met = |head| self.memo.met.contains(&head);
+        let is_union = head == Head::Set(SetMade::Union);
+        met(head) || is_union && met(Head::Concat) && met(Head::Computed(Op::SetOf))
     }
 
     /// Gives the domain each law of std a goal may be given.
@@ -1976,7 +1992,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         let model = self.model;
-        let given = Given::new(GivenOf::Law(defined), None, self.model);
+        let ends = matches!(defined, Defined::Call(of, _) if !self.within.laws().recursive(of));
+        let given = Given::new(GivenOf::Law(defined), None, self.model).ending(ends);
         let callable = match opened_body(model.bodies().open(of), of.symbol()) {
             Ok(callable) => callable,
             Err(why) => return self.law_unread(defined, why, met, given, w),
@@ -2337,47 +2354,53 @@ fn bodied(layer: &Modelled) -> Vec<Callable> {
     functions.chain(methods).chain(answers).collect()
 }
 
-/// Each function of `layer` with a body and no type parameter whose value
-/// rests on the design's declarations alone: neither it nor a callable it
-/// reaches reads a place, a step or a run, calls an op on a value, reaches
-/// itself, or is one whose value the world or the run gives.
+/// Each callable of `layer` with a body that leads to one that comes back to itself.
+fn unending(layer: &Modelled) -> BTreeSet<Callable> {
+    let bodied = bodied(layer);
+    let back: BTreeSet<Callable> = (bodied.iter().copied())
+        .filter(|of| layer.comes_back(*of))
+        .collect();
+    (bodied.into_iter())
+        .filter(|of| layer.bodies_reached(*of).any(|one| back.contains(&one)))
+        .collect()
+}
+
+/// Each function of `layer`, and each op of a type, with a body and no type
+/// parameter whose value rests on the design's declarations alone: neither it nor a
+/// callable it reaches reads a place, a step or a run, calls an op of an
+/// interface, reaches itself, or is one whose value the world or the run gives.
 fn declarative(
     layer: &Modelled,
-    recursive: &[Callable],
     reading: &BTreeSet<Callable>,
     observed: &[Callable],
-) -> BTreeSet<FnId> {
+) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let symbols = layer.signed().names().symbols();
     let reads_declared = |of: Callable| {
-        let Callable::Fn(fn_id) = of else {
-            return false;
+        let given = match of {
+            Callable::Fn(of) => layer.vocab().given_fn(of),
+            Callable::Method(_) => None,
+            Callable::Answer(_) => return false,
         };
-        let given = layer.vocab().given_fn(fn_id);
-        let body_declared = bodies.sound(fn_id).is_none_or(|opened| {
+        let body_declared = bodies.sound(of).is_none_or(|opened| {
             opened.roots().into_iter().all(|root| {
                 root.reads_one_state()
                     && root
                         .calls()
-                        .all(|call| matches!(call.callee, Callee::Fn(_)))
+                        .all(|call| matches!(call.callee, Callee::Fn(_) | Callee::Method(_)))
             })
         });
         !reading.contains(&of)
             && !observed.contains(&of)
-            && !recursive.contains(&of)
+            && !layer.comes_back(of)
             && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))
             && body_declared
     };
-    (layer.every::<kind::Fn>())
-        .map(|of| of.id())
+    (bodied(layer).into_iter())
         .filter(|of| {
             bodies.sound(*of).is_some()
-                && symbols
-                    .under::<TypeParamId>(Generic::from(Callable::Fn(*of)))
-                    .is_empty()
-                && layer
-                    .callables_reached(Callable::Fn(*of))
-                    .all(reads_declared)
+                && symbols.type_params_of(Generic::from(*of)).is_empty()
+                && layer.bodies_reached(*of).all(reads_declared)
         })
         .collect()
 }

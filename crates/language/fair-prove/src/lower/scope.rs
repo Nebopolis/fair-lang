@@ -17,7 +17,7 @@ use fair_solve::{
 use super::natives::ModelNatives;
 use super::{
     Asking, Concluding, KeepsCalls, Lowered, ModelRead, Native, NoTerm, SolverKey, SolverModel,
-    Solving, Texts, Truth, Value,
+    Solving, Tells, Texts, Truth, Value,
 };
 use crate::verdict::{Blocker, Concluded, Evidence, SolverTrace, Unmet, Witness};
 
@@ -1101,11 +1101,17 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             } else {
                 step_cap
             };
-            let leads = |from: &Source<'m>| matches!(from, Source::Given(from) if from.leads());
-            let leading = (state.used_of.iter().enumerate())
-                .filter(|(_, of)| of.as_ref().is_some_and(leads))
-                .map(|(at, _)| at);
-            q.lead_with(leading);
+            let places_of = |is_one: fn(&Given<'m>) -> bool| {
+                let given = state.used_of.iter().enumerate();
+                given.filter_map(move |(at, of)| {
+                    matches!(of, Some(Source::Given(from)) if is_one(from)).then_some(at)
+                })
+            };
+            q.lead_with(places_of(Given::leads));
+            // The rules a goal names say what it rests on, and no type is named among them.
+            if self.domain.share.tells == Tells::Fitting {
+                q.trail_with(places_of(Given::asked));
+            }
             let answer =
                 check_question(&mut self.domain, q, step_cap, state.active_all_givens.len())?;
             let model = match answer {

@@ -581,6 +581,36 @@ fn told_and_open(text: &str) -> (Vec<(String, String)>, Vec<LeftOpen>) {
     (each.collect(), open.collect())
 }
 
+/// Only the comparison shows the case of `ty.open`, and only the solver the other.
+#[test]
+fn a_rule_holds_by_cases_that_are_each_shown_in_another_way() {
+    let settled = "use std.sets\n\
+        enum ty = open { id: int } | many { inner: list[ty] } | plain\n\
+        fn vars_in(t: ty) → set[int]\n  | ty.open { @id } → { id }\n  \
+          | ty.many { @inner } → sets.union_all(each one ∈ sets.set_of(inner) · vars_in(one))\n  \
+          | _ → {}\n\
+        type solved = map[int, ty] where ∀ to ∈ sets.values(self) · ∀ id ∈ vars_in(to) · lookup(self, id) = none\n\
+        fn settled(s: solved, t: ty, n: int, m: int) → ty\n  \
+          | _, ty.open { @id }, _, _ → (match lookup(s, id) | none → t | @to → to)\n  \
+          | _, _, _, _ → (match n + m > 4 ∧ n < 2 ∧ m < 2 | true → t | false → ty.plain)\n  \
+          rule holds_none must then ∀ id ∈ vars_in(result) · lookup(s, id) = none\n";
+    assert_eq!(told(settled), []);
+}
+
+/// What an induction assumes is said of each list there is, the lists it makes among them.
+#[test]
+fn an_induction_says_what_a_function_gives_of_a_list_parted_at_a_separator() {
+    let parted = "fn split_at(all: list[text], sep: text, held: text) → list[text]\n  \
+          | [], _, _ → [held]\n  \
+          | [@one, ...@rest], _, _ when one = sep → [held] ++ split_at(rest, sep, \"\")\n  \
+          | [@one, ...@rest], _, _ → split_at(rest, sep, held ++ one)\n  \
+          rule parts_two must then (\n    \
+            ∀ more ∈ list[text]\n    \
+            · split_at(all ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n  \
+          )\n";
+    assert_eq!(told(parted), []);
+}
+
 /// What is stated of a function speaks of the values its parameters take. A call
 /// that stands beside a condition may name another, of which nothing is said.
 #[test]

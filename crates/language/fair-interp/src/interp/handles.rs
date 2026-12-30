@@ -699,6 +699,8 @@ pub struct Given<'m> {
     of: GivenOf,
     /// The value it is of, where it is of one.
     about: Option<Atom>,
+    /// Whether it is the law of a body that no call it makes comes back to.
+    ends: bool,
     model: &'m Modelled,
 }
 
@@ -761,7 +763,17 @@ impl<'m> Given<'m> {
 
     /// The given `of`, about `about` where it is of one value, of `model`.
     pub(super) const fn new(of: GivenOf, about: Option<Atom>, model: &'m Modelled) -> Given<'m> {
-        Given { of, about, model }
+        Given {
+            of,
+            about,
+            ends: false,
+            model,
+        }
+    }
+
+    /// It as the law of a body that no call it makes comes back to, where `ends`.
+    pub(super) fn ending(self, ends: bool) -> Given<'m> {
+        Given { ends, ..self }
     }
 
     /// The function of std or the design whose law it is.
@@ -802,7 +814,8 @@ impl<'m> Given<'m> {
 
     /// Whether it is what a type asks of the value it is of: an input's
     /// refinement or its record's invariant, and not what a call states.
-    pub(crate) const fn asked(&self) -> bool {
+    #[must_use]
+    pub const fn asked(&self) -> bool {
         matches!(
             self.of,
             GivenOf::Asks(..) | GivenOf::Held(_) | GivenOf::Typed
@@ -1000,6 +1013,13 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn defines(&self) -> bool {
         matches!(self.of, GivenOf::Law(of) if of.is_body())
+    }
+
+    /// Whether it is the law of a body that no call it makes comes back to, so that
+    /// telling it of each call it leads to comes to an end.
+    #[must_use]
+    pub const fn ends(&self) -> bool {
+        self.ends
     }
 
     /// Whether it is the law of the test that a value is of a type.

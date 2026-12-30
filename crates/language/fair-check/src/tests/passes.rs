@@ -236,7 +236,7 @@ fn a_run_goes_by_no_step_that_can_never_be_taken() {
 fn a_law_a_callee_rests_on_is_named_by_its_callers_proof() {
     let text = "fn base(n: int) → int\n\
          rule base_is_up must then ∀ n ∈ int · base(n) > 0\n\
-         fn middle(n: int) → (int where self > 0) = base(n)\n\
+         fn middle(n: int) → int = base(n)\n\
          fn top(n: int) → int = middle(n) + 1\n  rule top_is_up must then result > 1\n";
     let design = Design::load(text);
     let checked = design.checked();

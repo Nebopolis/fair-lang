@@ -13,6 +13,7 @@ use crate::laws::{Binding, Instance, Over, Quantified};
 use crate::model::{Eval, Model, Reader, Wrong};
 use crate::store::head::{Moving, SeqOp, Symbol};
 use crate::store::node::Unfolds;
+use crate::store::node::forms::App;
 use crate::store::sort::TermId;
 use crate::store::sort::held::Sort;
 use crate::store::term::Store;
@@ -77,6 +78,85 @@ impl<'a, K: Clone + Eq + Hash> AtValues<'a, K> {
             }
         }
         None
+    }
+
+    /// The instances of `stated` whose triggers match calls of the tree by the values
+    /// their arguments have, not one of those `is_done` holds of, that fail in the model
+    /// or come to a call it has no value for. The calls a pattern may match are those
+    /// `calls` gives of it.
+    pub(crate) fn unmet<'c>(
+        &self,
+        stated: &Quantified,
+        calls: impl Fn(TermId) -> &'c [(usize, TermId)],
+        is_done: impl Fn(&Instance) -> bool,
+    ) -> Vec<Instance> {
+        let over = Over {
+            params: stated.law.params(),
+            vars: stated.law.vars(),
+        };
+        let mut eval = self.held.computing(self.model, None);
+        let mut out = Vec::new();
+        for trigger in stated.law.triggers() {
+            let mut bound = vec![over.unbound()];
+            for &pattern in trigger {
+                let Some(patterns) = self.store.app(pattern).map(App::args) else {
+                    bound.clear();
+                    break;
+                };
+                bound = (calls(pattern).iter())
+                    .filter(|(_, call)| self.held.reads().term(*call))
+                    .filter_map(|&(_, call)| self.store.app(call))
+                    .flat_map(|call| {
+                        self.at_call(&over, &mut eval, (patterns, call.args()), bound.clone())
+                    })
+                    .collect();
+            }
+            for one in bound {
+                let Some(instance) = one.instance(stated.leaf, over.params) else {
+                    continue;
+                };
+                if !is_done(&instance)
+                    && !out.contains(&instance)
+                    && self.is_unmet(stated, &instance)
+                {
+                    out.push(instance);
+                }
+            }
+        }
+        out
+    }
+
+    /// What each of `bound` grows to where the arguments `patterns` have the values that
+    /// `parts` have in the model.
+    fn at_call(
+        &self,
+        over: &Over<'_>,
+        eval: &mut Eval<'_, K>,
+        (patterns, parts): (&[TermId], &[TermId]),
+        bound: Vec<Binding>,
+    ) -> Vec<Binding> {
+        let mut bound = bound;
+        for (&pattern, &part) in patterns.iter().zip(parts) {
+            let Ok(value) = self.held.held(part).or_else(|_| eval.value(part)) else {
+                return Vec::new();
+            };
+            bound = (bound.into_iter())
+                .flat_map(|one| self.matched(over, eval, (pattern, &value), Some(part), one))
+                .collect();
+        }
+        bound
+    }
+
+    /// Whether what `instance` says fails in the model, or comes to a call it has no
+    /// value for.
+    fn is_unmet(&self, stated: &Quantified, instance: &Instance) -> bool {
+        let mut eval = self.held.computing(self.model, None);
+        let at: Option<Vec<(TermId, Value)>> = (stated.law.vars().iter())
+            .zip(instance.values())
+            .map(|(&var, &with)| Some((var, self.held.held(with).ok()?)))
+            .collect();
+        at.is_some_and(|at| eval.holds_where(&at, stated.law.body()) != Ok(true))
+            || eval.reads_untold_call()
     }
 
     /// Whether what `instance` says fails of the value of the call `wrong`. A

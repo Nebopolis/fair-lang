@@ -22,8 +22,8 @@ use super::machine::opened_rule;
 use super::readback::Clash;
 use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
 use super::step::{Argued, Parts, bind_result};
-use super::theory::{Readout, Theory, World};
-use super::truths::{self, both, then};
+use super::theory::{Theory, World};
+use super::truths::{self, both, is_known, then};
 
 /// The stretch of a step that a call of the `do` list of a call a rule names
 /// takes.
@@ -68,11 +68,6 @@ impl<'m, W: World<'m>> Unordered<'m, W> {
 pub(super) struct Done {
     pub(super) last: Moment,
     pub(super) writes: Reach,
-}
-
-/// Whether `w` knows `truth` to be `known`.
-fn is_known<'m, W: World<'m>>(truth: &W::Truth, known: bool, w: &W) -> bool {
-    matches!(w.answered_truth(truth), Readout::Known(is) if is == known)
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
