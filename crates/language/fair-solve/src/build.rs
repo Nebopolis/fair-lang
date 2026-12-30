@@ -405,6 +405,18 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Ok(AnySort::new(self.store.data_family(key, &params)?.0))
     }
 
+    /// Sets `sort` apart from each parameter that [`Engine::keep_apart`] names:
+    /// where it is a family's at its parameters, every sort of the family.
+    pub fn set_apart(&mut self, sort: AnySort<'s>) {
+        self.store.set_apart(sort.held());
+    }
+
+    /// Has the parameter `param` of a law stand for no sort set apart: what the
+    /// law says of it may be false there.
+    pub fn keep_apart(&mut self, param: AnySort<'s>) {
+        self.store.keep_apart(param.held());
+    }
+
     /// The sort of the family whose sort at its parameters is `family`, at
     /// `parts` put for them, declared as the family is at those sorts.
     ///

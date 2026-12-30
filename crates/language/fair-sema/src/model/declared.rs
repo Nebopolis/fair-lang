@@ -2182,6 +2182,23 @@ impl std::fmt::Debug for ObligationRef<'_> {
 }
 
 impl<'m> ObligationRef<'m> {
+    /// The obligation `owed` of a body of `model`, none where the check of the callee whose
+    /// call gives the value shows it.
+    fn asked(model: &'m Modelled, owed: Owed<'m>) -> Option<ObligationRef<'m>> {
+        if let Arose::Again(callee) = owed.arose
+            && let Form::Call(_, types, _) = owed.value.form()
+        {
+            let symbols = model.signed().names().symbols();
+            let of = callee.generic(symbols)?;
+            let given = symbols.type_params_of(of).into_iter().zip(types.iter());
+            model.unshown(
+                of,
+                given.filter_map(|(param, arg)| Some((param, arg.ty()?))),
+            )?;
+        }
+        Some(ObligationRef { model, owed })
+    }
+
     /// The underlying elaborated obligation.
     #[must_use]
     pub const fn owed(&self) -> Owed<'m> {
@@ -2250,7 +2267,7 @@ impl Modelled {
         self.bodies().each::<BodyKey>().flat_map(move |(_, body)| {
             body.built()
                 .owed()
-                .map(move |owed| ObligationRef { model: self, owed })
+                .filter_map(move |owed| ObligationRef::asked(self, owed))
         })
     }
 
@@ -2262,7 +2279,7 @@ impl Modelled {
             opened
                 .terms
                 .owed()
-                .map(|owed| ObligationRef { model: self, owed })
+                .filter_map(|owed| ObligationRef::asked(self, owed))
                 .collect(),
         )
     }

@@ -856,6 +856,8 @@ impl<'m, W: Theory<'m>> StepGiven<'m, W> {
 pub(super) struct Layer<'m, W: Theory<'m>> {
     /// What each atom stands for, by the atom.
     pub(super) atoms: Vec<(Atom, W::Value, TyId)>,
+    /// Each value of an atom that was given to be of this type, read at this node.
+    pub(super) typed: Vec<(W::Value, TyId, NodeRef)>,
     /// Each call read by its body.
     pub(super) inlined: Vec<Inlined<'m, W>>,
     /// Each call read by its contract alone, which a readback reads.
@@ -878,6 +880,7 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
     pub(super) const fn new(inside: bool) -> Self {
         Layer {
             atoms: Vec::new(),
+            typed: Vec::new(),
             inlined: Vec::new(),
             applied: Vec::new(),
             made: Vec::new(),
@@ -1741,17 +1744,38 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What `with` gives in a frame of a rule that says something of the call `t`, as
-    /// [`Self::call_frame`] opens one of a body.
+    /// [`Self::call_frame`] opens one of a body. The rule says nothing of a call that
+    /// gives a type parameter a type `none` is a value of.
     pub(super) fn said_frame<T>(
         &mut self,
         (of, t): (Generic, TermRef<'_>),
         gives: Option<ReadBy>,
         bound: BoundLocals<'m, W>,
-        with: impl FnOnce(&mut Self) -> T,
-    ) -> T {
+        with: impl FnOnce(&mut Self) -> Result<T, Why>,
+    ) -> Result<T, Why> {
+        self.is_stated_of(of, t)?;
         let mut head = self.head_of_call((of, t), gives);
         head.mentions = true;
         self.framed(head, bound, with)
+    }
+
+    /// That what is stated of `of` is so of the call `t`, as [`Self::is_stated_at`] says of
+    /// the types it gives.
+    pub(super) fn is_stated_of(&self, of: Generic, t: TermRef<'_>) -> Result<(), Why> {
+        self.is_stated_at(of, &self.type_args(of, t))
+    }
+
+    /// That what is stated of `of` is so where its type parameters are `types`.
+    ///
+    /// # Errors
+    /// The type parameter by which it may be false.
+    pub(super) fn is_stated_at(&self, of: Generic, types: &TypesAre<'m, W>) -> Result<(), Why> {
+        let given = types.iter().filter_map(|(param, is)| match is {
+            TypeIs::Ty(ty) => Some((*param, *ty)),
+            TypeIs::Sort(_) => None,
+        });
+        let unshown = self.model.unshown(of, given);
+        unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
     }
 
     fn head_of_call(
