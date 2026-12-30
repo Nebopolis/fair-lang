@@ -463,7 +463,8 @@ pub enum Unfolds {
     /// left out would say.
     Tested,
     /// The instances the search reached, those of a call that a definition makes among
-    /// them: the law is what is said of each value of a type.
+    /// them, each true in the model: the law is what is said of each value of a type,
+    /// and nothing else tests that.
     Said,
 }
 
@@ -480,8 +481,8 @@ impl Unfolds {
     /// Whether each instance stated has to be true in a model.
     pub(crate) const fn keeps(self) -> bool {
         match self {
-            Unfolds::Kept | Unfolds::Tested => true,
-            Unfolds::Every | Unfolds::Reached | Unfolds::Ending | Unfolds::Said => false,
+            Unfolds::Kept | Unfolds::Tested | Unfolds::Said => true,
+            Unfolds::Every | Unfolds::Reached | Unfolds::Ending => false,
         }
     }
 
