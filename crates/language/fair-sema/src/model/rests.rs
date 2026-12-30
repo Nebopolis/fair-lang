@@ -207,7 +207,8 @@ impl Edges {
         }
     }
 
-    /// What is stated of what no body gives, which a goal that reads it is given.
+    /// What is stated of what no body gives, which a goal that reads it is given. What an op
+    /// with no body promises is given at the calls of the op alone.
     fn stated(&mut self, model: &Modelled) {
         for rule in model.every::<kind::Rule>() {
             if rule.given_law().is_some() {
@@ -218,7 +219,7 @@ impl Edges {
         }
         let callables = model.signed().names().symbols().every_id();
         for by in callables.filter_map(Callable::of) {
-            if !model.is_left_open(by.symbol()) {
+            if matches!(by, Callable::Method(_)) || !model.is_left_open(by.symbol()) {
                 continue;
             }
             let rules = (model.promised(ReadBy::from(by))).map(|(rule, _)| rule);
