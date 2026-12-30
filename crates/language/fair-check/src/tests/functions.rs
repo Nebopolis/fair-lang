@@ -581,6 +581,22 @@ fn told_and_open(text: &str) -> (Vec<(String, String)>, Vec<LeftOpen>) {
     (each.collect(), open.collect())
 }
 
+/// Only the comparison shows the case of `ty.open`, and only the solver the other.
+#[test]
+fn a_rule_holds_by_cases_that_are_each_shown_in_another_way() {
+    let settled = "use std.sets\n\
+        enum ty = open { id: int } | many { inner: list[ty] } | plain\n\
+        fn vars_in(t: ty) → set[int]\n  | ty.open { @id } → { id }\n  \
+          | ty.many { @inner } → sets.union_all(each one ∈ sets.set_of(inner) · vars_in(one))\n  \
+          | _ → {}\n\
+        type solved = map[int, ty] where ∀ to ∈ sets.values(self) · ∀ id ∈ vars_in(to) · lookup(self, id) = none\n\
+        fn settled(s: solved, t: ty, n: int, m: int) → ty\n  \
+          | _, ty.open { @id }, _, _ → (match lookup(s, id) | none → t | @to → to)\n  \
+          | _, _, _, _ → (match n + m > 4 ∧ n < 2 ∧ m < 2 | true → t | false → ty.plain)\n  \
+          rule holds_none must then ∀ id ∈ vars_in(result) · lookup(s, id) = none\n";
+    assert_eq!(told(settled), []);
+}
+
 #[test]
 fn a_contract_no_value_meets_breaks_though_nothing_reads_it() {
     for (contract, input) in [

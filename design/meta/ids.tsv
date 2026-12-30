@@ -313,7 +313,7 @@
 11nrjpxr	const	language/syntax		RULE_DEPTH	3a79a83b
 11nzrgfe	fn	language/lang_derive		field_map	c3311db4
 11prccnc	transition	language/edits	hm7gk0kh		9021b752
-11rfm83r	fn	language/prove		by_each_body	d996beea
+11rfm83r	fn	language/prove		by_each_body	0698d309
 121frect	op	language/deliverables	gtd400e9	holds	b487a96c
 124vdph3	const			fair_names_test	7f63c83e
 128rms8q	case	language/check	h3t6t26j		09c4ccb6
@@ -973,7 +973,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	f26224cc
+3aw606qh	enum	language/prove		GoalForm	1c2fd123
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
@@ -1093,7 +1093,7 @@
 3t1evm7j	rule	language/derive	w4545698	an_untagged_text_reads_as_a_variant_that_takes_it	5513c416
 3t2dbvnv	rule	foundation/os		r_a_run_whose_stop_has_stopped_starts_nothing	fa0e688a
 3t4qarzd	transition	foundation/os	n7tnjkkw		0a515d37
-3t7qfp67	fn	language/prove		by_parts	1bab708d
+3t7qfp67	fn	language/prove		by_parts	b18747cd
 3tcgcehx	case	language/solve	x6zkx9gn		42eddfe1
 3tfhv31v	fn	language/terms		left_known	9b777bc9
 3tgmyz5x	fn	language/check		is_shown_only_if_true	cb17ebd1
@@ -4950,7 +4950,6 @@ hrdj3hmv	fn	language/std_lib		with_field	d4fea1d2
 hrg86xvf	case	language/solve	b28s52zp		7da8b1f3
 hrmkyzvv	rule	language/edits	pzzwfsjc	keys_of_the_nodes_are_missing_only_beside_a_row	1f6d759b
 hrsfdh8p	fn	language/base		zeros	7c56833b
-hrtfn6hg	fn	language/prove		by_parts_or_whole	da1abba4
 hrw08j1s	fn	language/derive		receiver_of	e68fdde9
 hrxx20bk	rule	language/interp/stepping	4ta4ddqn	a_model_that_breaks_a_pending_rule_never_settles	16b2b263
 hrygwq4g	op	language/check	6h9jdgpy	costliness	bf58e4eb
@@ -4959,7 +4958,7 @@ hsaa84p2	section	language/edits		one_reading_of_a_design	a2facb69
 hsacd4c1	op	language/solve	9wkfe3dh	withholds	9189cd0a
 hscz5388	record	language/check		Draft	f91c455f
 hsmnb02w	record	language		HeldTable	d38545cb
-hsw27atd	fn	language/prove		in_turn	4102925d
+hsw27atd	fn	language/prove		in_turn	0dcde2ec
 ht18s5m4	fn	language/lang_derive		unless_refused	a5913cd8
 ht26z5ga	record	model		TraceReport	8a8e6021
 ht2gsd0j	section	foundation/os		processes_of_this_machine	a2facb69
@@ -5641,6 +5640,7 @@ m8svv4pn	case	language/std_lib	90c2br0q		67fb58d8
 m8wzhbce	op	language/interp	cs2k1rzg	known_before	14a9aeda
 m903tgp4	fn	model		within	54d50c45
 m92h1q3e	record	language/base		Blob	20b56a7a
+m9etmwck	fn	language/prove		short_turn	cfbf47b6
 m9ff2zfk	enum	language/deliverables		KindsFault	afab880f
 m9r95sgg	provision	language/base	tc81438j		1ef73a03
 m9tpf0vw	record	language/derive		Bound	b249ffe2
@@ -6081,6 +6081,7 @@ ns3vbryy	op	language/base	07tdg1js	text	57d7989b
 ns52ck3t	fn	language/names		on_a_cycle_of	59d9f7cd
 nsbvsr95	case	language/elab	ezbq4w15		26ffdbd8
 nsde42g1	op	language/interp	tstv075m	opened	a245f11a
+nsdxcy5f	fn	language/prove		by_long_turns	a072f9a5
 nsfcvz22	case	language/types	nq64zspb		5508a756
 nshk6nmr	case	language/types	54s19yaq		6a8b328e
 nsny7k30	section	language/syntax		lines_of_a_file	a2facb69
@@ -8582,6 +8583,7 @@ yq484f08	record	language/terms		Taken	b2e4d788
 yq5939sr	fn	language/base		is_name	2fe967a1
 yqa58ytk	case	language/solve	d0dr67gp		9f7d9066
 yqdj2v8c	fn	language/check		command_faults	f57500bf
+yqfef0ma	fn	language/prove		by_fewer_bodies_or_parts	5042a63f
 yqwdbsye	case	language/check	1mjjbjpt		d79d2891
 yqx07zx8	rule	language/sema	69bxr4y7	the_rule_asked_comes_last	09e52155
 yqxa3t18	enum	language/syntax		PartIs	7eaa9595
@@ -8671,6 +8673,7 @@ z1djah6p	fn	foundation/os		kind_words	c27dbc67
 z20ethnx	section	language/sema		who_calls_whom	a2facb69
 z21rdw47	case	language/terms	5edqyetc		8cfe998d
 z21shzzv	op	language/base	n90vk8hk	value	60f54a7d
+z21th1bj	fn	language/prove		by_named_rules	755f5222
 z269v3cj	fn	language/syntax		lines_text	522f56b4
 z2grephv	case	language/types	kmzkndpf		d0303576
 z2jfmg1y	rule	language/sema	0gs7shzm	the_first_is_the_state_a_run_starts_in	8de14961

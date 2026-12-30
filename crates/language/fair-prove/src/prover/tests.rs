@@ -1904,6 +1904,75 @@ fn an_element_put_at_the_end_is_followed_through_a_function_that_calls_itself() 
     assert_each_holds(text);
 }
 
+/// Whether the rule `named` of `text`, which stands under a function, holds as its
+/// parts tell in short turns. None where they do not.
+fn told_by_parts(text: &str, named: &str) -> Option<bool> {
+    use super::{Turns, Way};
+    use crate::verdict::Concluded;
+
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let mut rules = design.model().declared_by_design::<kind::Rule>();
+    let rule = rules.find(|rule| rule.name().as_str() == named);
+    let under = rule.and_then(|rule| rule.for_inputs()).expect("one rule");
+    let goal = Goal::from(ForInputs::from(under));
+    let work = prover.limits.work_budget();
+    let mut parts = prover.parts(&goal);
+    let said = prover.by_parts((&goal, work), &mut parts, Way::Read(Turns::Short));
+    let said = said.expect("the goal rests on no error")?;
+    Some(matches!(said, Concluded::Holds(_)))
+}
+
+#[test]
+fn a_rule_holds_by_parts_only_where_no_case_and_no_input_beside_them_breaks_it() {
+    // What the last case gives is no 0 only because the first case is not taken there.
+    let marked = |given: [&str; 4]| {
+        let [none, up, large, down] = given;
+        let text = format!(
+            "# fair\n\
+            fn mark(n: int, up: bool) → int\n\
+            \x20\x20| 0, _ → {none}\n\
+            \x20\x20| _, true → {up}\n\
+            \x20\x20| _, _ when n > 9 → {large}\n\
+            \x20\x20| _, false → {down}\n\
+            \x20\x20rule r_some must then result ≠ 0\n"
+        );
+        told_by_parts(&text, "r_some")
+    };
+    let each = ["1", "2", "3", "n"];
+    assert_eq!(marked(each), Some(true));
+    for breaks in 0..4 {
+        let mut given = each;
+        given[breaks] = "0";
+        assert_eq!(marked(given), Some(false), "the case at {breaks}");
+    }
+    // No case takes a full box of green, so what it gives is any value.
+    let text = "# fair\n\
+        enum hue = red | green | blue\n\
+        \x20\x20subset warm = red | blue\n\
+        enum box[T] = empty | full { v: T }\n\
+        fn f(x: box[hue]) → int = (match x | ∈ box[hue.warm] → 1 | empty → 2)\n\
+        \x20\x20rule r_above must then result > 0\n";
+    assert_eq!(told_by_parts(text, "r_above"), None);
+}
+
+#[test]
+fn a_part_is_asked_by_the_rules_the_rule_names_and_by_induction() {
+    let text = "# fair\n\
+        fn tally(xs: list[int]) → int\n\
+        \x20\x20| [] → 0\n\
+        \x20\x20| [_, ...@rest] → tally(rest) + 1\n\
+        \x20\x20rule never_below must then result ≥ 0\n\
+        fn tallied(xs: list[int], all: bool) → int\n\
+        \x20\x20| _, true → tally(xs)\n\
+        \x20\x20| _, false → 1\n\
+        \x20\x20rule still_never_below must then result ≥ 0\n";
+    let named = format!("{text}    via holds_by {{ rules = {{ tally.never_below }} }}\n");
+    assert_eq!(told_by_parts(text, "never_below"), Some(true));
+    assert_eq!(told_by_parts(text, "still_never_below"), None);
+    assert_eq!(told_by_parts(&named, "still_never_below"), Some(true));
+}
+
 /// That each rule of the design `text`, all of which stand under functions, holds.
 fn assert_each_holds(text: &str) {
     let design = fixture::design(&[("a/x.fair", text)]);

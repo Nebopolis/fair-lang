@@ -105,6 +105,7 @@ fn ruled_in(goal: Goal, work: NonNeg) → Ruled = (
 )
 
 fn first_share(whole: (int where self ≥ 1)) → NonNeg ∈ NonNeg where 1 ≤ self ∧ self ≤ whole
+fn short_turn(whole: NonNeg) → NonNeg ∈ NonNeg where self ≤ whole
 fn shown_steps(whole: NonNeg) → NonNeg ∈ NonNeg where self ≤ whole
 
 fn compared(prover: Prover, goal: Goal) → set[Law]? = (
@@ -159,12 +160,7 @@ fn parts_of(goal: Goal) → set[Goal] ∈ set[Goal] where (
 fn by_parts(goal: Goal, work: NonNeg) → Verdict? ∈ Verdict? where (
   match self
   | none → true
-  | @verdict → (
-    parts_of(goal) ≠ {}
-    ∧ ¬ is_open(verdict)
-    ∧ ¬ is_stated(verdict)
-    ∧ (verdict = Verdict.breaks ⇒ goal.form = GoalForm.can_give)
-  )
+  | @verdict → parts_of(goal) ≠ {} ∧ ¬ is_open(verdict) ∧ ¬ is_stated(verdict)
 )
 
 rule what_each_part_shows_is_so must then (
@@ -179,13 +175,23 @@ rule what_each_part_shows_is_so must then (
   )
 )
 
+fn by_fewer_bodies_or_parts(goal: Goal, work: NonNeg, `reads`: BodiesRead) → Verdict? = (
+  match by_fewer_bodies(goal, work, `reads`)
+  | none → by_parts(goal, work)
+  | @evidence → Verdict.holds { evidence }
+)
+
 fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   match by_fewer_bodies(
     goal,
-    prover.limits.work_budget,
+    first_share(prover.limits.work_budget),
     BodiesRead.but_those_a_named_rule_stands_for
   )
-  | none → by_each_body(prover, goal)
+  | none → (
+    match by_parts(goal, short_turn(prover.limits.work_budget))
+    | none → by_named_rules(prover, goal)
+    | @value → Result.ok { value }
+  )
   | @evidence → Result.ok { value = Verdict.holds { evidence } }
 )
   rule a_turn_says_only_what_is_so must then (
@@ -198,9 +204,27 @@ fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
     match result | Result.ok { etc } → true | Result.err { @error } → goal.rests_on = error
   )
 
+fn by_named_rules(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
+  match by_fewer_bodies(
+    goal,
+    short_turn(prover.limits.work_budget),
+    BodiesRead.but_those_a_named_rule_stands_for
+  )
+  | none → by_each_body(prover, goal)
+  | @evidence → Result.ok { value = Verdict.holds { evidence } }
+)
+
 fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   match (prover.shower, ruled_in(goal, first_share(prover.limits.work_budget)))
-  | (none, _) → ruled_in(goal, prover.limits.work_budget).said
+  | (none, _) → (
+    match by_fewer_bodies(
+      goal,
+      prover.limits.work_budget,
+      BodiesRead.but_those_a_named_rule_stands_for
+    )
+    | none → ruled_in(goal, prover.limits.work_budget).said
+    | @evidence → Result.ok { value = Verdict.holds { evidence } }
+  )
   | (_, @first) when first.names_unmet_calls ∧ first.left = 0 → ruled_in(
     goal,
     prover.limits.work_budget
@@ -209,9 +233,13 @@ fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   | (_, _) → (
     match compared(prover, goal)
     | none → (
-      match by_fewer_bodies(goal, prover.limits.work_budget, BodiesRead.its_own_alone)
-      | none → by_parts_or_whole(goal, prover.limits.work_budget)
-      | @evidence → Result.ok { value = Verdict.holds { evidence } }
+      match by_fewer_bodies_or_parts(
+        goal,
+        short_turn(prover.limits.work_budget),
+        BodiesRead.its_own_alone
+      )
+      | none → by_long_turns(goal, prover.limits.work_budget)
+      | @value → Result.ok { value }
     )
     | @laws → Result.ok {
       value = Verdict.holds { evidence = Evidence { kind = EvidenceKind.proved, laws } }
@@ -219,8 +247,14 @@ fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   )
 )
 
-fn by_parts_or_whole(goal: Goal, work: NonNeg) → Result[Verdict, DesignError] = (
-  match by_parts(goal, work) | none → ruled_in(goal, work).said | @value → Result.ok { value }
+fn by_long_turns(goal: Goal, work: NonNeg) → Result[Verdict, DesignError] = (
+  match by_fewer_bodies(goal, work, BodiesRead.but_those_a_named_rule_stands_for)
+  | none → (
+    match by_fewer_bodies_or_parts(goal, work, BodiesRead.its_own_alone)
+    | none → ruled_in(goal, work).said
+    | @value → Result.ok { value }
+  )
+  | @evidence → Result.ok { value = Verdict.holds { evidence } }
 )
 
 fn is_unmet(verdict: Verdict) → bool = (
