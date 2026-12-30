@@ -172,6 +172,8 @@ record Follow {
 
 fn ids_of(rows: set[IdsRow]) → set[NodeKey] = each r ∈ rows · r.id
 
+fn has_each_id_once(rows: set[IdsRow]) → bool = ∀ a, b ∈ rows · a.id = b.id ⇒ a = b
+
 fn is_as_written(row: RowMeta, node: RowMeta) → bool = (
   row.kind = node.kind
   ∧ row.folder = node.folder
@@ -191,6 +193,74 @@ fn is_taken_elsewhere(row: IdsRow, at: NodeAt, nodes: set[NodeAt]) → bool = (
   ∃ twin ∈ nodes · twin ≠ at ∧ (∃ pass ∈ Pass.to_another_place · fits(pass, twin.meta, row.meta))
 )
 
+fn is_untouched(node: RowMeta, row: RowMeta) → bool = (
+  stands_under(node) = stands_under(row) ∧ is_of_one_text(node, row)
+)
+
+enum Ground = untouched | in_its_place | renamed_alone | last_unnamed | moved_alone
+
+fn is_its_own(
+  ground: Ground,
+  at: NodeAt,
+  row: IdsRow,
+  nodes: set[NodeAt],
+  rows: set[IdsRow]
+) → bool = (
+  match ground
+  | Ground.untouched → (
+    is_untouched(at.meta, row.meta)
+    ∧ (∀ other ∈ rows · is_untouched(at.meta, other.meta) ⇒ other = row)
+    ∧ (∀ twin ∈ nodes · is_untouched(twin.meta, row.meta) ⇒ twin = at)
+  )
+  | Ground.in_its_place → (
+    is_sole(Pass.in_place, at, row, nodes, rows) ∧ ¬ is_taken_elsewhere(row, at, nodes)
+  )
+  | Ground.renamed_alone → (
+    is_sole(Pass.same_text, at, row, nodes, rows)
+    ∧ (∀ other ∈ rows · ¬ fits(Pass.in_place, at.meta, other.meta))
+    ∧ (∀ twin ∈ nodes · ¬ fits(Pass.in_place, twin.meta, row.meta))
+    ∧ ¬ is_taken_elsewhere(row, at, nodes)
+  )
+  | Ground.last_unnamed → (
+    is_sole(Pass.unnamed, at, row, nodes, rows)
+    ∧ ¬ is_taken_elsewhere(row, at, nodes)
+    ∧ (∀ other ∈ rows · fits(Pass.moved_as_it_was, at.meta, other.meta) ⇒ other = row)
+  )
+  | Ground.moved_alone → (
+    fits(Pass.moved_as_it_was, at.meta, row.meta)
+    ∧ (∀ other ∈ rows · ∀ pass ∈ Pass · fits(pass, at.meta, other.meta) ⇒ other = row)
+    ∧ (∀ twin ∈ nodes · ∀ pass ∈ Pass · fits(pass, twin.meta, row.meta) ⇒ twin = at)
+  )
+)
+  rule a_node_has_one_row_of_its_own must when result ∧ row ∈ rows then (
+    ∀ other ∈ rows · ∀ also ∈ Ground · is_its_own(also, at, other, nodes, rows) ⇒ other = row
+  )
+  rule a_row_is_the_own_of_one_node must when result ∧ at ∈ nodes then (
+    ∀ twin ∈ nodes · ∀ also ∈ Ground · is_its_own(also, twin, row, nodes, rows) ⇒ twin = at
+  )
+  rule its_own_row_is_taken_fairly must when result then takes_fairly(at, row, nodes)
+
+fn gives_each_a_new_key(
+  fresh: map[NodeAt, NodeKey],
+  nodes: set[NodeAt],
+  rows: set[IdsRow]
+) → bool = (
+  sets.keys(fresh) = nodes
+  ∧ (
+    ∀ a, b ∈ nodes · lookup(fresh, a) ∉ ids_of(rows) ∧ (lookup(fresh, a) = lookup(fresh, b) ⇒ a = b)
+  )
+)
+
+fn new_keys(nodes: set[NodeAt], rows: set[IdsRow]) → map[NodeAt, NodeKey]? = sets.one_of(
+  each fresh ∈ map[NodeAt, NodeKey] where gives_each_a_new_key(fresh, nodes, rows) · fresh
+)
+  rule new_keys_give_each_node_its_own must when result ≠ none then gives_each_a_new_key(
+    result,
+    nodes,
+    rows
+  )
+    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
+
 fn follow(
   rows: set[IdsRow],
   nodes: set[NodeAt],
@@ -198,16 +268,23 @@ fn follow(
   seed: DesignFiles?,
   named: set[NodeKey]?
 ) → Follow
-  rule follow_settles_every_node must when seed ≠ none then (
+  rule follow_settles_every_node must when seed ≠ none ∧ new_keys(nodes, rows) ≠ none then (
     sets.keys(result.keys) = nodes ∖ (result.doubted ∪ result.below_doubt)
   )
+    via holds_by { rules = { keys_of.keys_of_the_nodes_are_missing_only_beside_a_row } }
   rule follow_keys_only_the_designs_nodes must then (
     sets.keys(result.keys) ⊆ nodes ∖ (result.doubted ∪ result.below_doubt)
   )
+    via holds_by { rules = { keys_of.keys_of_the_nodes_are_missing_only_beside_a_row } }
+  rule follow_doubts_only_nodes_of_the_design must then (
+    result.doubted ⊆ nodes ∧ result.below_doubt ⊆ nodes
+  )
+    via holds_by { rules = { keys_of.keys_of_the_nodes_are_missing_only_beside_a_row } }
   rule follow_writes_a_row_for_each_key must then (
     ∀ at ∈ sets.keys(result.keys)
     · ∃ r ∈ result.rows · lookup(result.keys, at) = r.id ∧ is_as_written(r.meta, at.meta)
   )
+    via holds_by { rules = { rows_of.rows_of_keys_have_each_node_as_it_is_written } }
   rule follow_takes_no_row_that_does_not_fit must then (
     ∀ at ∈ sets.keys(result.keys)
     · (
@@ -217,17 +294,28 @@ fn follow(
       )
     )
   )
+    via holds_by { rules = { keys_of.keys_of_the_table_are_of_rows_taken_fairly } }
   rule follow_keeps_the_key_of_a_node_in_its_place must then (
     ∀ at ∈ nodes ∖ result.below_doubt
     · (
       ∀ r ∈ rows
+      · is_its_own(Ground.in_its_place, at, r, nodes, rows) ⇒ lookup(result.keys, at) = r.id
+    )
+  )
+    via holds_by { rules = { keys_of.keys_of_nodes_are_the_ids_of_their_own_rows } }
+  rule follow_gives_a_row_to_the_node_of_its_exact_text must when has_each_id_once(rows) then (
+    ∀ at ∈ nodes ∖ result.below_doubt
+    · (
+      ∀ r ∈ rows
       · (
-        is_sole(Pass.in_place, at, r, nodes, rows) ∧ ¬ is_taken_elsewhere(r, at, nodes)
+        is_its_own(Ground.untouched, at, r, nodes, rows)
+        ∧ (named = none ∨ r.id ∈ named ∨ ¬ is_taken_elsewhere(r, at, nodes))
         ⇒ lookup(result.keys, at) = r.id
       )
     )
   )
-  rule follow_gives_a_row_of_two_takers_to_neither must then (
+    via holds_by { rules = { keys_of.keys_of_nodes_are_the_ids_of_their_own_rows } }
+  rule follow_gives_a_row_of_two_takers_to_neither must when has_each_id_once(rows) then (
     ∀ at ∈ sets.keys(result.keys)
     · (
       ∀ r ∈ rows
@@ -243,7 +331,10 @@ fn follow(
       )
     )
   )
-  rule follow_gives_a_row_beside_its_namesake_to_the_node_of_its_text must then (
+    via holds_by { rules = { keys_of.keys_of_the_table_are_of_rows_taken_fairly } }
+  rule follow_gives_a_row_beside_its_namesake_to_the_node_of_its_text must when has_each_id_once(
+    rows
+  ) then (
     ∀ at ∈ sets.keys(result.keys)
     · (
       ∀ r ∈ rows
@@ -261,30 +352,29 @@ fn follow(
       )
     )
   )
+    via holds_by { rules = { keys_of.keys_of_the_table_are_of_rows_taken_fairly } }
   rule follow_keeps_the_key_of_a_node_renamed_alone must then (
     ∀ at ∈ nodes ∖ result.below_doubt
     · (
       ∀ r ∈ rows
-      · (
-        is_sole(Pass.same_text, at, r, nodes, rows)
-        ∧ (∀ other ∈ rows · ¬ fits(Pass.in_place, at.meta, other.meta))
-        ∧ (∀ twin ∈ nodes · ¬ fits(Pass.in_place, twin.meta, r.meta))
-        ∧ ¬ is_taken_elsewhere(r, at, nodes)
-        ⇒ lookup(result.keys, at) = r.id
-      )
+      · is_its_own(Ground.renamed_alone, at, r, nodes, rows) ⇒ lookup(result.keys, at) = r.id
     )
   )
+    via holds_by { rules = { keys_of.keys_of_nodes_are_the_ids_of_their_own_rows } }
   rule follow_makes_no_key_of_its_own must when seed = none then ids_of(result.rows) ⊆ ids_of(rows)
-  rule follow_gives_a_key_to_one_node must when length(ids_of(rows)) = length(rows) then (
+    via holds_by { rules = { keys_of.keys_of_the_table_are_of_rows_taken_fairly } }
+  rule follow_gives_a_key_to_one_node must when has_each_id_once(rows) then (
     ∀ a, b ∈ sets.keys(result.keys) · lookup(result.keys, a) = lookup(result.keys, b) ⇒ a = b
   )
+    via holds_by { rules = { keys_of.keys_of_two_nodes_differ } }
   rule follow_drops_no_row_in_doubt must when result.doubted ≠ {} then (
     ∀ r ∈ rows · r.id ∈ ids_of(result.rows) ∨ (named ≠ none ∧ r.id ∉ named)
   )
-
+    via holds_by { rules = { keys_of.keys_of_the_nodes_are_missing_only_beside_a_row } }
   rule follow_doubts_only_beside_a_row must then (
     ∀ at ∈ result.doubted · ∃ r ∈ rows · ∃ pass ∈ Pass · fits(pass, at.meta, r.meta)
   )
+    via holds_by { rules = { keys_of.keys_of_the_nodes_are_missing_only_beside_a_row } }
   rule follow_writes_no_row_of_its_own must then (
     ∀ r ∈ result.rows
     · (
@@ -295,30 +385,24 @@ fn follow(
       ∨ (result.doubted ≠ {} ∧ r ∈ rows)
     )
   )
+    via holds_by { rules = { keys_of.keys_of_the_nodes_are_missing_only_beside_a_row } }
   rule follow_keeps_the_key_of_the_one_unnamed_node_left must then (
     ∀ at ∈ nodes ∖ result.below_doubt
     · (
       ∀ r ∈ rows
-      · (
-        is_sole(Pass.unnamed, at, r, nodes, rows)
-        ∧ ¬ is_taken_elsewhere(r, at, nodes)
-        ∧ (∀ other ∈ rows · fits(Pass.moved_as_it_was, at.meta, other.meta) ⇒ other = r)
-        ⇒ lookup(result.keys, at) = r.id
-      )
+      · is_its_own(Ground.last_unnamed, at, r, nodes, rows) ⇒ lookup(result.keys, at) = r.id
     )
   )
+    via holds_by { rules = { keys_of.keys_of_nodes_are_the_ids_of_their_own_rows } }
   rule follow_keeps_the_key_of_a_node_moved_as_it_was must when seed ≠ none then (
     ∀ at ∈ nodes ∖ result.below_doubt
     · (
       ∀ r ∈ rows
-      · (
-        fits(Pass.moved_as_it_was, at.meta, r.meta)
-        ∧ (∀ other ∈ rows · ∀ pass ∈ Pass · fits(pass, at.meta, other.meta) ⇒ other = r)
-        ∧ (∀ twin ∈ nodes · ∀ pass ∈ Pass · fits(pass, twin.meta, r.meta) ⇒ twin = at)
-        ⇒ lookup(result.keys, at) = r.id
-      )
+      · is_its_own(Ground.moved_alone, at, r, nodes, rows) ⇒ lookup(result.keys, at) = r.id
     )
   )
+    via holds_by { rules = { keys_of.keys_of_nodes_are_the_ids_of_their_own_rows } }
+  via met_by { answer = followed(keys_of(nodes, rows, seed ≠ none), nodes, rows) }
 
 fn follow_table(rows: set[IdsRow], nodes: set[NodeAt]) → Follow = follow(
   rows,
@@ -333,6 +417,127 @@ fn follow_table(rows: set[IdsRow], nodes: set[NodeAt]) → Follow = follow(
     via holds_by {
       rules = { follow.follow_makes_no_key_of_its_own, follow.follow_writes_a_row_for_each_key }
     }
+
+section one_way_to_follow
+
+fn is_beside_a_row(at: NodeAt, rows: set[IdsRow]) → bool = (
+  ∃ row ∈ rows · ∃ pass ∈ Pass · fits(pass, at.meta, row.meta)
+)
+
+fn takes_fairly(at: NodeAt, row: IdsRow, nodes: set[NodeAt]) → bool = (
+  (∃ pass ∈ Pass · fits(pass, at.meta, row.meta))
+  ∧ (
+    stands_under(at.meta) ≠ stands_under(row.meta)
+    ⇒ (∀ twin ∈ nodes · fits(Pass.moved_as_it_was, twin.meta, row.meta) ⇒ twin = at)
+  )
+  ∧ (
+    fits(Pass.in_place, at.meta, row.meta) ∧ ¬ is_of_one_text(at.meta, row.meta)
+    ⇒ (∀ twin ∈ nodes · ¬ is_untouched(twin.meta, row.meta))
+  )
+)
+
+fn own_row(at: NodeAt, nodes: set[NodeAt], rows: set[IdsRow]) → IdsRow? = sets.one_of(
+  each row ∈ rows where (∃ ground ∈ Ground · is_its_own(ground, at, row, nodes, rows)) · row
+)
+  rule own_row_is_the_one_row_of_its_own must then (
+    ∀ row ∈ rows · ∀ ground ∈ Ground · is_its_own(ground, at, row, nodes, rows) ⇒ result = row
+  )
+    via holds_by {
+      rules = {
+        sets.one_of.is_a_member_where_there_is_one,
+        is_its_own.a_node_has_one_row_of_its_own
+      }
+    }
+  rule own_row_is_taken_fairly must then (
+    match result | none → true | @row → row ∈ rows ∧ takes_fairly(at, row, nodes)
+  )
+    via holds_by {
+      rules = { sets.one_of.is_a_member_where_there_is_one, is_its_own.its_own_row_is_taken_fairly }
+    }
+  rule own_row_is_no_other_nodes must when at ∈ nodes ∧ result ≠ none then (
+    ∀ other ∈ nodes · own_row(other, nodes, rows) = result ⇒ other = at
+  )
+    via holds_by {
+      rules = {
+        is_its_own.a_row_is_the_own_of_one_node,
+        sets.one_of.is_a_member_where_there_is_one
+      }
+    }
+
+fn key_of(at: NodeAt, nodes: set[NodeAt], rows: set[IdsRow], mints: bool) → NodeKey? = (
+  match own_row(at, nodes, rows)
+  | none when mints ∧ ¬ is_beside_a_row(at, rows) → (
+    match new_keys(nodes, rows) | none → none | @fresh → lookup(fresh, at)
+  )
+  | none → none
+  | @row → row.id
+)
+
+fn keys_of(nodes: set[NodeAt], rows: set[IdsRow], mints: bool) → map[NodeAt, NodeKey] = (
+  each at ∈ nodes where key_of(at, nodes, rows, mints) ≠ none · (at, key_of(at, nodes, rows, mints))
+)
+  rule keys_of_nodes_are_the_ids_of_their_own_rows must then (
+    ∀ at ∈ nodes
+    · (
+      ∀ row ∈ rows
+      · ∀ ground ∈ Ground · is_its_own(ground, at, row, nodes, rows) ⇒ lookup(result, at) = row.id
+    )
+  )
+    via holds_by {
+      rules = {
+        own_row.own_row_is_the_one_row_of_its_own,
+        new_keys.new_keys_give_each_node_its_own
+      }
+    }
+  rule keys_of_the_table_are_of_rows_taken_fairly must then (
+    ∀ at ∈ sets.keys(result)
+    · (
+      ¬ mints ∨ lookup(result, at) ∈ ids_of(rows)
+      ⇒ (∃ row ∈ rows · row.id = lookup(result, at) ∧ takes_fairly(at, row, nodes))
+    )
+  )
+    via holds_by {
+      rules = { own_row.own_row_is_taken_fairly, new_keys.new_keys_give_each_node_its_own }
+    }
+  rule keys_of_the_nodes_are_missing_only_beside_a_row must then (
+    sets.keys(result) ⊆ nodes
+    ∧ (
+      mints ∧ new_keys(nodes, rows) ≠ none
+      ⇒ (∀ at ∈ nodes ∖ sets.keys(result) · is_beside_a_row(at, rows))
+    )
+  )
+    via holds_by {
+      rules = { own_row.own_row_is_taken_fairly, new_keys.new_keys_give_each_node_its_own }
+    }
+  rule keys_of_two_nodes_differ must when has_each_id_once(rows) then (
+    ∀ a, b ∈ sets.keys(result) · lookup(result, a) = lookup(result, b) ⇒ a = b
+  )
+    via holds_by {
+      rules = {
+        own_row.own_row_is_taken_fairly,
+        own_row.own_row_is_no_other_nodes,
+        new_keys.new_keys_give_each_node_its_own
+      }
+    }
+
+fn rows_of(keys: map[NodeAt, NodeKey]) → set[IdsRow] = sets.union_all(
+  each at ∈ sets.keys(keys)
+  · match lookup(keys, at) | none → {} | @key → { IdsRow { id = key, meta = at.meta } }
+)
+  rule rows_of_keys_have_each_node_as_it_is_written must then (
+    ∀ at ∈ sets.keys(keys)
+    · ∃ row ∈ result · row.id = lookup(keys, at) ∧ is_as_written(row.meta, at.meta)
+  )
+
+fn followed(keys: map[NodeAt, NodeKey], nodes: set[NodeAt], rows: set[IdsRow]) → Follow = (
+  match (each at ∈ nodes where is_beside_a_row(at, rows) ∧ lookup(keys, at) = none · at)
+  | @doubted → Follow {
+    rows = rows_of(keys) ∪ (match doubted = {} | true → {} | false → rows),
+    keys,
+    doubted,
+    below_doubt = {}
+  }
+)
 
 section what_following_finds
 
