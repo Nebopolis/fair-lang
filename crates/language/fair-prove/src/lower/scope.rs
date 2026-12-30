@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
-use fair_interp::interp::readback::{ReadBack, Unstated};
+use fair_interp::interp::readback::{Allowed, ReadBack, Unstated};
 use fair_interp::interp::session::{Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_solve::{
@@ -1233,8 +1233,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let witness = confirm(read, model)?;
             // A law is given at the terms the goal has, and may rule the model
             // out at a value none of them is, such as one a contract calls itself at.
-            if refuting != Refuting::Stated && !read.calls_are_allowed()? {
-                return Err(Blocker::Unshown(Box::new(witness)).into());
+            if refuting != Refuting::Stated
+                && let Allowed::Unfound(gave) = read.calls_are_allowed()?
+            {
+                return Err(Blocker::Unshown(Box::new(witness), gave).into());
             }
             if let Some(why) = read.held_back() {
                 return Err(why.into());

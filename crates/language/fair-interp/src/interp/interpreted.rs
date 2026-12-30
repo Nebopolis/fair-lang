@@ -359,6 +359,25 @@ impl Interpreted {
             .collect()
     }
 
+    /// The design's rules that state something of what `gave` holds to a value, and of what
+    /// those do in turn. None where the contract of another function states something of it
+    /// too, and is not known to be met whatever that gives.
+    #[must_use]
+    pub fn facts_of(&self, gave: &OpenValues) -> Option<Vec<Declared<'_, kind::Rule>>> {
+        let of: Vec<Sym> = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
+        let is_apart = |by| self.is_apart(by);
+        let beside = Beside {
+            but: None,
+            is_apart: &is_apart,
+        };
+        let linked = self.laws().linked(&of, beside)?;
+        let facts = linked.into_iter().map(|one| match one {
+            Linked::Law(law) => Some(self.model.handle(law.rule)),
+            Linked::Promise(_) => None,
+        });
+        facts.collect()
+    }
+
     /// What a search for values under which `facts` hold starts from, most likely first:
     /// one answer for each function they state something of that says whether something
     /// holds, and no value or an empty collection for each that may give one. What

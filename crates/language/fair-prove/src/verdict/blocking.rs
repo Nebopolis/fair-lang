@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use fair_base::{Cited, CitedText};
-use fair_interp::interp::readback::{TakingParts, Unconfirmed};
+use fair_interp::interp::readback::{OpenValues, TakingParts, Unconfirmed};
 use fair_interp::interp::session::Condition;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::State;
@@ -115,8 +115,9 @@ pub(crate) enum Blocker<'m> {
     /// the solver: the solver reads this part more loosely.
     Unconfirmed(Loosely<'m>),
     /// This breaks it, if functions that meet all that the design states may give the
-    /// calls no body gives what they give there, and none are found that do.
-    Unshown(Box<Witness<'m>>),
+    /// calls no body gives what they give there, and none are found that do. With what
+    /// each gave there, where each gave one value alone.
+    Unshown(Box<Witness<'m>>, Option<OpenValues>),
     /// No answer that was tried is shown to meet a contract, or each fails at these
     /// inputs.
     NoAnswer(Option<Box<Witness<'m>>>),
@@ -255,7 +256,7 @@ impl<'m> Blocker<'m> {
             Blocker::NoTactic => BlockerKind::NoTactic,
             Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
-            Blocker::Unshown(_) => BlockerKind::Unshown,
+            Blocker::Unshown(..) => BlockerKind::Unshown,
             Blocker::NoAnswer(_) => BlockerKind::NoAnswer,
             Blocker::NotMet(_, why, _) => why.kind(),
             Blocker::Refinements(_) => BlockerKind::Refinements,
@@ -323,7 +324,7 @@ impl<'m> Blocker<'m> {
             | Blocker::LeftOut(..)
             | Blocker::NoTactic
             | Blocker::Unconfirmed(Loosely::Goal(..) | Loosely::Asked | Loosely::EveryValue)
-            | Blocker::Unshown(_)
+            | Blocker::Unshown(..)
             | Blocker::NoAnswer(_)
             | Blocker::NotMet(..)
             | Blocker::Refinements(_)
@@ -410,7 +411,7 @@ impl<'m> Blocker<'m> {
                 .text(": ")
                 .then(&why.said()),
             Blocker::Unconfirmed(of) => of.said(),
-            Blocker::Unshown(witness) => (CitedText::new().text("the solver found that it breaks"))
+            Blocker::Unshown(witness, _) => (CitedText::new().text("the solver found that it breaks"))
                 .then(&witness.told())
                 .text(", and whether functions that meet all that is stated of them can give what that takes is not found: where they cannot, state it in a contract or in a rule"),
             Blocker::NoAnswer(at) => no_answer(at.as_deref()),

@@ -329,7 +329,7 @@ impl<'m> Decided<'m> {
     /// states no answer.
     #[must_use]
     pub fn leaves_a_contract_open(&self) -> bool {
-        let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(_)));
+        let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(..)));
         let states_an_answer = match &self.goal.0 {
             GoalForms::CanGive(asked) => asked.states_an_answer(),
             _ => false,
