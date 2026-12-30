@@ -122,7 +122,7 @@ fn each_question_a_case_asks_is_written_whole() {
         // Two questions that read one name as two things cannot share a prover's table.
         wrong.extend(questions.clashes.iter().map(|one| format!("clash: {one}")));
         for one in asked(&questions) {
-            for aim in [Aim::Fails, Aim::Holds, Aim::Given, Aim::GivenBare] {
+            for aim in [Aim::Fails, Aim::Holds, Aim::Given, Aim::HoldsBare] {
                 if let Err(why) = smt::script(&questions, one, aim) {
                     wrong.insert(why);
                 }
