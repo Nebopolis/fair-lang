@@ -657,35 +657,43 @@ impl<'p, 'a> BySolver<'p, 'a> {
             s.give_laws(w.domain());
             Ok(Some(s.courses()))
         });
-        let mut courses = Vec::new();
+        let named = named.ok().flatten()?;
+        let mut courses: Vec<Course> = Vec::new();
         let mut shown = Vec::new();
-        for each in named.ok().flatten()? {
-            let mut each = each.into_iter();
-            let found = each.find_map(|one| Some((one, self.steps_go(one, unsaid)?)));
-            if let Some((course, by)) = found {
-                courses.push(course);
-                shown.push(by);
+        // The parts are asked of only where what goes over all ints leaves it open.
+        for ways in [named.whole, named.parts] {
+            let known = courses.len();
+            for each in ways {
+                let is_known = |one: &Course| courses.iter().any(|had| had.covers(*one));
+                let mut each = each.into_iter().filter(|one| !is_known(one));
+                let found = each.find_map(|one| Some((one, self.steps_go(one, unsaid)?)));
+                if let Some((course, by)) = found {
+                    courses.push(course);
+                    shown.push(by);
+                }
+            }
+            if courses.len() == known {
+                continue;
+            }
+            let courses = Course::joined(&courses);
+            let asking = BySolver {
+                courses: &courses,
+                ..*self
+            };
+            match asking.is_answered(of, Trusted::Promises, unsaid) {
+                Ok(Concluded::Holds(by)) => {
+                    shown.push(by);
+                    return Some(Ok(Concluded::Holds(Evidence::all(&shown))));
+                }
+                Err(NoTerm::Undecided(Blocker::Unmet(mut unmet))) => {
+                    unmet.rests_on(&Evidence::all(&shown));
+                    return Some(Err(Blocker::Unmet(unmet).into()));
+                }
+                breaks @ Ok(Concluded::Breaks(_)) => return Some(breaks),
+                Err(_) => {}
             }
         }
-        if courses.is_empty() {
-            return None;
-        }
-        let asking = BySolver {
-            courses: &courses,
-            ..*self
-        };
-        match asking.is_answered(of, Trusted::Promises, unsaid) {
-            Ok(Concluded::Holds(by)) => {
-                shown.push(by);
-                Some(Ok(Concluded::Holds(Evidence::all(&shown))))
-            }
-            Err(NoTerm::Undecided(Blocker::Unmet(mut unmet))) => {
-                unmet.rests_on(&Evidence::all(&shown));
-                Some(Err(Blocker::Unmet(unmet).into()))
-            }
-            breaks @ Ok(Concluded::Breaks(_)) => Some(breaks),
-            Err(_) => None,
-        }
+        None
     }
 
     /// What shows that each step goes as `course` says, resting on no contract of `unsaid`:

@@ -9,6 +9,7 @@
 mod atom;
 mod atoms;
 mod binders;
+mod bounds;
 mod calls;
 pub mod case;
 mod compared;

@@ -1,17 +1,19 @@
 //! What a function that no body gives gives over any distance. A search meets a few calls,
 //! so a rule of one step says nothing of two calls that lie many steps apart. Where each
-//! step is shown to go one way, so does what lies between any two calls, by induction.
+//! step is shown to go one way, so does what lies between any two calls, by induction. That
+//! holds as much within a part of the ints, where not every step goes so.
 
 use fair_names::symbols::{Callable, Group as _};
 use fair_syntax::NodeRef;
 use fair_terms::{LawHead as Head, ReadBy};
 use fair_types::kind::TyId;
 
+use super::bounds::{Part, Places};
 use super::handles::{Given, GivenOf, Why};
 use super::laws::{Defined, LawRead, PromisedCall, gives_value};
 use super::session::{Keeps, Meaning, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
-use super::suits::{UNREAD, marks};
+use super::suits::UNREAD;
 use super::theory::World;
 use super::truths;
 
@@ -23,19 +25,75 @@ enum Goes {
     Down,
 }
 
-/// That what calls of one function give goes one way as the int at one of its places grows,
-/// all else they take the same.
+/// That what calls of one function give goes one way as the int at one of its places grows
+/// within a part of the ints, all else they take the same.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Course {
     of: Callable,
     nth: usize,
     goes: Goes,
+    part: Part,
+}
+
+/// The courses that calls may take, for each int one takes and each part of the ints: those
+/// that say most first.
+#[derive(Default)]
+pub struct Courses {
+    /// Over all ints.
+    pub whole: Vec<Vec<Course>>,
+    /// Within the parts that what is stated of the calls sets apart.
+    pub parts: Vec<Vec<Course>>,
+}
+
+/// A course, a call of its function where that is declared, and the places that part the ints.
+struct Followed<'c, 'm> {
+    course: Course,
+    call: &'c PromisedCall,
+    places: &'c Places<'m>,
+    at: NodeRef,
 }
 
 impl Course {
     /// The function it is of.
     pub(super) const fn of(self) -> Callable {
         self.of
+    }
+
+    /// Whether it says all that `other` does.
+    #[must_use]
+    pub fn covers(self, other: Course) -> bool {
+        (self.of, self.nth, self.part) == (other.of, other.nth, Part::default())
+            && (self.goes == Goes::Level || self.goes == other.goes)
+    }
+
+    /// `found` with parts that follow each other as one: what goes up in some of them and
+    /// stays level in the others goes up from the first to the last.
+    #[must_use]
+    pub fn joined(found: &[Course]) -> Vec<Course> {
+        let mut joined = Vec::new();
+        for goes in [Goes::Level, Goes::Up, Goes::Down] {
+            let is_so = |one: &&Course| one.goes == goes || one.goes == Goes::Level;
+            let follows = |had: &Course, next: &Course| {
+                let same = (had.of, had.nth) == (next.of, next.nth);
+                same && had.part.to.is_some() && had.part.to == next.part.from
+            };
+            let so: Vec<Course> = found.iter().filter(is_so).copied().collect();
+            for run in so.chunk_by(follows) {
+                let [first, ..] = run else { continue };
+                let part = Part {
+                    from: first.part.from,
+                    to: run.last().and_then(|last| last.part.to),
+                };
+                if run.iter().any(|one| one.goes == goes) {
+                    joined.push(Course {
+                        goes,
+                        part,
+                        ..*first
+                    });
+                }
+            }
+        }
+        joined
     }
 }
 
@@ -44,12 +102,12 @@ type Said<T, V> = Result<(T, Vec<Vec<V>>), Why>;
 
 impl<'m, W: World<'m>> Session<'m, W> {
     /// The courses that the functions with no body may take which the goal, or a law it is
-    /// given, applies: for each int one takes, those that say most first. None where nothing
-    /// ties two calls of one function.
-    pub fn courses(&mut self) -> Vec<Vec<Course>> {
+    /// given, applies: none where nothing ties two calls of one function.
+    pub fn courses(&mut self) -> Courses {
+        let mut courses = Courses::default();
         let (model, laws) = (self.model, self.within.laws());
         if !laws.ties(&self.memo.applied) {
-            return Vec::new();
+            return courses;
         }
         let applied = self.memo.applied.iter().filter_map(|of| Callable::of(*of));
         let is_open = |of: &Callable| {
@@ -63,7 +121,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let mut open: Vec<Callable> = applied.filter(is_open).collect();
         open.sort_unstable_by_key(|of| of.symbol());
-        let mut courses = Vec::new();
         for of in open {
             let Some(call) = self.promised_call(of) else {
                 continue;
@@ -78,16 +135,30 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             for (nth, ty) in call.takes.iter().enumerate() {
                 if self.shape(*ty).is_ok_and(|of| matches!(*of, Shape::Int)) {
-                    let each = goes.iter().map(|goes| Course {
-                        of,
-                        nth,
-                        goes: *goes,
-                    });
-                    courses.push(each.collect());
+                    let within = |part: Part| {
+                        let each = goes.iter().map(|goes| Course {
+                            of,
+                            nth,
+                            goes: *goes,
+                            part,
+                        });
+                        each.collect()
+                    };
+                    courses.whole.push(within(Part::default()));
+                    let parts = self.places(of, nth).parts();
+                    courses.parts.extend(parts.into_iter().map(within));
                 }
             }
         }
         courses
+    }
+
+    /// The places where what is stated of a call of `of` starts or stops to hold as its input
+    /// `nth` grows.
+    fn places(&self, of: Callable, nth: usize) -> Places<'m> {
+        let rules = self.within.laws();
+        let named = [of.symbol()];
+        Places::of(self.within, (of, nth), rules.stating(&named))
     }
 
     /// From now on, the goal is given what each of `courses` says, once [`Self::steps_go`]
@@ -96,10 +167,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.courses = courses.to_vec();
     }
 
-    /// That each step goes as `course` says: from any input to the next one up, where one
-    /// further up is an input too, which the next one is then as well.
+    /// That each step goes as `course` says: from any input of its part to the next one up,
+    /// where one further up is an input there too, which the next one is then as well. Where
+    /// the next part may go on, the end is an input, or no step would lead over it.
     pub fn steps_go(&mut self, course: Course, w: &mut W) -> W::Truth {
+        let places = self.places(course.of, course.nth);
         self.at_any_input(course.of, w, |s, (call, args, at), w| {
+            let by = Followed {
+                course,
+                call,
+                places: &places,
+                at,
+            };
             let ty = *call.takes.get(course.nth).ok_or(UNREAD)?;
             let mut values = Vec::with_capacity(args.len());
             for arg in args {
@@ -114,12 +193,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     let sort = s.sort_of(ty, w)?;
                     let one = w.number(1.into(), &sort);
                     let next = w.add(from.clone(), one, &sort);
-                    let is_below = w.less(from, further, &sort);
+                    let is_below = w.less(from.clone(), further.clone(), &sort);
+                    let is_in_part = s.lies_in_part(&by, &values, (from, further), w)?;
+                    let applies = w.and(is_below, is_in_part);
                     let input = Meant::answer(next.clone(), ty, w)?;
                     let is_input = s.of_type(&input, ty, at, w)?.into_truth(w)?;
-                    let goes = s.goes(course, call, (&values, next), at, w)?;
+                    let goes = s.goes(&by, (&values, next), w)?;
                     let holds = w.and(is_input, goes);
-                    Ok(w.implies(is_below, holds))
+                    let mut all = vec![w.implies(applies, holds)];
+                    for end in places.joints(course.part) {
+                        let end = s.placed((&places, end), (call, course.nth), &values, w)?;
+                        let end = Meant::answer(end, ty, w)?;
+                        all.push(s.of_type(&end, ty, at, w)?.into_truth(w)?);
+                    }
+                    Ok(truths::all(all, w))
                 })
             };
             Ok(w.every(over, 1, &mut holds))
@@ -127,7 +214,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Gives the domain what `course` says of any two calls, and of each call and those at
-    /// the numbers where what is stated of it changes, which a search would not name.
+    /// the places where what is stated of it starts or stops to hold. A search would not name
+    /// those, and what is stated at any int reaches the call where what one of them meets does.
     pub(super) fn course_given(&mut self, course: Course, w: &mut W) {
         if !self.memo.laws.insert(Defined::Course(course)) {
             return;
@@ -140,27 +228,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(ty) = call.takes.get(course.nth).copied() else {
             return;
         };
+        let places = self.places(course.of, course.nth);
+        let by = Followed {
+            course,
+            call: &call,
+            places: &places,
+            at,
+        };
         let both: Vec<TyId> = call.takes.iter().copied().chain([ty]).collect();
         self.course_law((course, &both, at), w, |s, vars, w| {
             let (further, from) = vars.split_last().ok_or(UNREAD)?;
-            let goes = s.goes_to(course, &call, (from, further.clone()), at, w)?;
+            let goes = s.goes_to(&by, (from, further.clone()), w)?;
             let then = at_place(course, from, further);
             Ok((goes, vec![from.to_vec(), then]))
         });
-        let named = [course.of.symbol()];
-        let rules = self.within.laws().stating(&named);
-        let marks = marks(self.model, (course.of, course.nth), rules);
         self.course_law((course, &call.takes, at), w, |s, values, w| {
             let own = values.get(course.nth).ok_or(UNREAD)?;
-            let mut all = Vec::with_capacity(2 * marks.len());
-            for mark in &marks {
-                let Some(mark) = s.beside_at(mark, &[], ty, w)? else {
-                    continue;
-                };
-                let mark = s.value(mark, w)?;
-                let from = at_place(course, values, &mark);
-                all.push(s.goes_to(course, &call, (values, mark), at, w)?);
-                all.push(s.goes_to(course, &call, (&from, own.clone()), at, w)?);
+            let mut all = Vec::new();
+            for place in places.of_part(course.part) {
+                let other = s.placed((&places, place), (&call, course.nth), values, w)?;
+                let from = at_place(course, values, &other);
+                all.push(s.goes_to(&by, (values, other), w)?);
+                all.push(s.goes_to(&by, (&from, own.clone()), w)?);
             }
             Ok((truths::all(all, w), vec![values.to_vec()]))
         });
@@ -201,37 +290,58 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w.law(&[], &sorts, &mut law, false, given);
     }
 
-    /// That what `call` gives at `from` and with `to` in the place `course` names goes as
-    /// it says, where `to` is an input no lower.
-    fn goes_to(
+    /// Whether the ints from `low` to `high` lie in the part that the course `by` names, for
+    /// a call at `args`.
+    fn lies_in_part(
         &mut self,
-        course: Course,
-        call: &PromisedCall,
-        (from, to): (&[W::Value], W::Value),
-        at: NodeRef,
+        by: &Followed<'_, 'm>,
+        args: &[W::Value],
+        (low, high): (W::Value, W::Value),
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let ty = *call.takes.get(course.nth).ok_or(UNREAD)?;
-        let own = from.get(course.nth).ok_or(UNREAD)?.clone();
+        let (sort, asked) = (w.int_sort(), (by.call, by.course.nth));
+        let mut all = Vec::new();
+        if let Some(from) = by.course.part.from {
+            let from = self.placed((by.places, from), asked, args, w)?;
+            all.push(w.at_most(from, low, &sort));
+        }
+        if let Some(to) = by.course.part.to {
+            let to = self.placed((by.places, to), asked, args, w)?;
+            all.push(w.at_most(high, to, &sort));
+        }
+        Ok(truths::all(all, w))
+    }
+
+    /// That what the call gives at `from` and with `to` in the place the course `by` names
+    /// goes as it says, where both are inputs in its part and `to` is no lower.
+    fn goes_to(
+        &mut self,
+        by: &Followed<'_, 'm>,
+        (from, to): (&[W::Value], W::Value),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let ty = *by.call.takes.get(by.course.nth).ok_or(UNREAD)?;
+        let own = from.get(by.course.nth).ok_or(UNREAD)?.clone();
         let sort = self.sort_of(ty, w)?;
-        let is_above = w.at_most(own, to.clone(), &sort);
-        let input = Meant::answer(to.clone(), ty, w)?;
-        let is_input = self.of_type(&input, ty, at, w)?.into_truth(w)?;
-        let applies = w.and(is_above, is_input);
-        let goes = self.goes(course, call, (from, to), at, w)?;
+        let is_above = w.at_most(own.clone(), to.clone(), &sort);
+        let is_in_part = self.lies_in_part(by, from, (own.clone(), to.clone()), w)?;
+        let are_inputs = self.each_of_its_type(&[own, to.clone()], &[ty, ty], by.at, w)?;
+        let applies = truths::all(vec![is_above, is_in_part, are_inputs], w);
+        let goes = self.goes(by, (from, to), w)?;
         Ok(w.implies(applies, goes))
     }
 
-    /// That what `call` gives at `from` and with `to` in the place `course` names goes as
-    /// it says.
+    /// That what the call gives at `from` and with `to` in the place the course `by` names
+    /// goes as it says.
     fn goes(
         &mut self,
-        course: Course,
-        call: &PromisedCall,
+        by: &Followed<'_, 'm>,
         (from, to): (&[W::Value], W::Value),
-        at: NodeRef,
         w: &mut W,
     ) -> Truthful<'m, W> {
+        let Followed {
+            course, call, at, ..
+        } = *by;
         let first = self.called_at(call, from, at, w)?;
         let then = self.called_at(call, &at_place(course, from, &to), at, w)?;
         if course.goes == Goes::Level {
