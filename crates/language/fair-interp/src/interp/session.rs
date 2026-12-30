@@ -287,6 +287,11 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
     /// Whether it reads what a law or a rule states, so no body makes a call in it.
     pub(super) mentions: bool,
+    /// The number of each truth that reaches it and shows that the values it binds are of
+    /// their types.
+    pub(super) rests: Vec<usize>,
+    /// The number of the first truth that may reach a part inside it.
+    pub(super) entered: usize,
 }
 
 impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
@@ -302,6 +307,8 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             gives: self.gives,
             sorts_by: self.sorts_by,
             mentions: self.mentions,
+            rests: self.rests.clone(),
+            entered: self.entered,
         }
     }
 }
@@ -320,6 +327,8 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             gives: None,
             sorts_by: None,
             mentions: false,
+            rests: Vec::new(),
+            entered: 0,
         }
     }
 
@@ -337,6 +346,8 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             gives: None,
             sorts_by: None,
             mentions: self.mentions || opens == Opens::Law,
+            rests: self.rests.clone(),
+            entered: self.entered,
         }
     }
 
@@ -357,6 +368,16 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
     pub(super) fn of_call(self, site: Site) -> Self {
         Opening {
             run: Run::Of(Rc::new(site)),
+            ..self
+        }
+    }
+
+    /// The frame, where the truths numbered `rests` show its values to be of their types
+    /// and `entered` is the number of the first that may reach a part inside it.
+    pub(super) fn resting(self, (rests, entered): (Vec<usize>, usize)) -> Self {
+        Opening {
+            rests,
+            entered,
             ..self
         }
     }
@@ -740,6 +761,37 @@ pub(super) struct Inlined<'m, W: Theory<'m>> {
     pub(super) args: Vec<ReadAt<'m, W>>,
     pub(super) moments: (Moment, Option<Moment>),
     pub(super) gives: Meant<'m, W>,
+    /// What is stated of the calls that its body makes, where that rests on what reaches
+    /// them.
+    pub(super) stated: std::rc::Rc<[StatedOf<'m, W>]>,
+    /// The number of the innermost reach that `stated` was given under: it holds while
+    /// that lasts. None where it holds wherever the goal reads it.
+    pub(super) under: Option<usize>,
+}
+
+/// What the design states of a call that a body makes, whose arguments are of their types
+/// by what reaches it.
+pub(super) struct StatedOf<'m, W: Theory<'m>> {
+    pub(super) holds: W::Truth,
+    pub(super) given: Given<'m>,
+    /// What reaches the call in the body, the outermost first: none where it rests only on
+    /// what the arguments of the body's own call rest on.
+    pub(super) reach: Vec<W::Truth>,
+    /// Whether it is of a member that a binder in the body binds, and so says nothing
+    /// outside that binder.
+    pub(super) of_member: bool,
+}
+
+/// A body read now, whose call is kept for the next read of it.
+pub(super) struct Inlining<'m, W: Theory<'m>> {
+    /// How many scopes were open where it was entered.
+    pub(super) scopes: usize,
+    /// The number of the first truth that may reach a part of it.
+    pub(super) entered: usize,
+    /// The innermost truth around it that `stated` was given under.
+    pub(super) under: Option<usize>,
+    /// What is stated of the calls it made so far, where that rests on what reaches them.
+    pub(super) stated: Vec<StatedOf<'m, W>>,
 }
 
 /// A term of a form some law has a trigger of: its head, its operands,
@@ -1150,6 +1202,9 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) unfolding_recursive: Vec<Callable>,
     /// How many reads of whether the step makes a call the goal has read.
     pub(super) call_reads: usize,
+    /// Each body read now whose call is kept for the next read of it, the innermost
+    /// last.
+    pub(super) inlining: Vec<Inlining<'m, W>>,
     /// How far the step is given to the domain.
     pub(super) given: StepGiven<'m, W>,
     /// Each call of the `do` list of a call a rule names, in the order read.
@@ -1162,8 +1217,11 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) unordered: Vec<Unordered<'m, W>>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
-    /// that leaves the other unsettled. A call is made only where reached.
-    pub(super) reach: Vec<W::Truth>,
+    /// that leaves the other unsettled. A call is made only where reached. Each
+    /// has the number it was entered as.
+    pub(super) reach: Vec<(usize, super::truths::Reach<W::Truth>)>,
+    /// How many of them the goal entered so far.
+    pub(super) reaches: usize,
     /// State rules of the step's machine not yet assumed in this session,
     /// ordered by canonical path so declaration order does not perturb search.
     pub(super) pending_held: Vec<HeldRule<'m>>,
@@ -1266,11 +1324,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             widening: Vec::new(),
             unfolding_recursive: Vec::new(),
             call_reads: 0,
+            inlining: Vec::new(),
             given: StepGiven::Before,
             turns: Vec::new(),
             stayed: Vec::new(),
             unordered: Vec::new(),
             reach: Vec::new(),
+            reaches: 0,
             pending_held: Vec::new(),
             pending_replaced: false,
             recording: false,
@@ -1781,13 +1841,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
     }
 
+    /// The number of each truth that reaches the part read now and shows that the arguments
+    /// of the call `t` are of their types: each that shows it of the values the frame
+    /// binds, and each inside the frame where an argument rests on what holds there.
+    pub(super) fn rests_of(&self, t: TermRef<'_>) -> Vec<usize> {
+        let rests = match t.form() {
+            Form::Call(_, _, args) => args.iter().any(|arg| arg.rests_on_facts()),
+            _ => t.rests_on_facts(),
+        };
+        self.rests_here(rests)
+    }
+
+    /// The number of each truth that shows that the values the frame binds are of their
+    /// types, with each `inside` it that reaches the part read now.
+    pub(super) fn rests_here(&self, inside: bool) -> Vec<usize> {
+        let head = self.head();
+        let around = self.reach.iter().map(|(nth, _)| *nth);
+        let rests = |nth: &usize| head.rests.contains(nth) || (inside && *nth >= head.entered);
+        around.filter(rests).collect()
+    }
+
     fn head_of_call(
         &mut self,
         (of, t): (Generic, TermRef<'_>),
         gives: Option<ReadBy>,
     ) -> Opening<'m, W> {
         let site = self.head().site(t.at());
-        let mut head = self.env.head().under(Opens::Callee).of_call(site);
+        let rests = (self.rests_of(t), self.reaches);
+        let head = self.env.head().under(Opens::Callee);
+        let mut head = head.of_call(site).resting(rests);
         head.gives = gives;
         head.types = if let Form::Call(callee, ..) = t.form() {
             self.call_types(callee, t)
