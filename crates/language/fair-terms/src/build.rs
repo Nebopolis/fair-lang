@@ -89,6 +89,8 @@ pub struct Build {
     pub(crate) terms: Arena<TermSlot>,
     pub(crate) pats: Arena<PatSlot>,
     pub(crate) locals: Arena<LocalSlot>,
+    /// The local each of these is carried as.
+    same: BTreeMap<BuiltLocal, BuiltLocal>,
     always_kept_locals: Vec<BuiltLocal>,
     names: BTreeMap<Built, Vec<(NodeRef, Named)>>,
     loose: Vec<(NodeRef, Named)>,
@@ -106,6 +108,7 @@ impl Build {
             terms: Arena::new(),
             pats: Arena::new(),
             locals: Arena::new(),
+            same: BTreeMap::new(),
             always_kept_locals: Vec::new(),
             names: BTreeMap::new(),
             loose: Vec::new(),
@@ -197,6 +200,13 @@ impl Build {
         if !self.always_kept_locals.contains(&local) {
             self.always_kept_locals.push(local);
         }
+    }
+
+    /// Makes `other` one local with `local`, of type `ty`: the name that two
+    /// patterns bind, of which one matches.
+    pub fn same_local(&mut self, local: BuiltLocal, other: BuiltLocal, ty: OpenTy) {
+        self.locals.get_mut(local.0).ty = ty;
+        self.same.insert(other, local);
     }
 
     /// Open type of `local`.
@@ -363,6 +373,7 @@ impl Build {
             from: &self.terms,
             from_pats: &self.pats,
             from_locals: &self.locals,
+            same: &self.same,
             settled_on: self.names,
             closing,
             terms: Arena::new(),
@@ -736,7 +747,7 @@ impl Roots<'_, '_, '_> {
     /// carried it.
     #[must_use]
     pub(crate) fn kept_local(&self, of: BuiltLocal) -> Option<LocalId> {
-        self.0.done_locals.get(&of).copied()
+        self.0.done_locals.get(&self.0.carried_as(of)).copied()
     }
 }
 
@@ -760,6 +771,7 @@ struct Finish<'f, 't> {
     from: &'f Arena<TermSlot>,
     from_pats: &'f Arena<PatSlot>,
     from_locals: &'f Arena<LocalSlot>,
+    same: &'f BTreeMap<BuiltLocal, BuiltLocal>,
     settled_on: BTreeMap<Built, Vec<(NodeRef, Named)>>,
     closing: &'f mut Closing<'t>,
     terms: Arena<KeptTerm>,
@@ -844,7 +856,12 @@ impl Finish<'_, '_> {
         made
     }
 
+    fn carried_as(&self, id: BuiltLocal) -> BuiltLocal {
+        self.same.get(&id).copied().unwrap_or(id)
+    }
+
     fn carry_local(&mut self, id: BuiltLocal) -> LocalId {
+        let id = self.carried_as(id);
         if let Some(done) = self.done_locals.get(&id) {
             return *done;
         }

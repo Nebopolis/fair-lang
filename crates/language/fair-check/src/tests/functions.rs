@@ -1265,6 +1265,23 @@ fn a_generic_function_that_calls_itself_in_its_contract_is_asked() {
 }
 
 #[test]
+fn a_contract_no_value_of_a_generic_record_with_a_condition_meets_breaks() {
+    let (found, open) = told_and_open(
+        "fn kept[T](l: list[T]) → list[T]\n  | [] → []\n  | [@one, ...@rest] → [one] ++ kept(rest)\n\
+         record pile[T] { all: list[T] } where kept(all) = all\n  \
+         op beside(self) → pile[T]\n    \
+         rule r_more must then length(result.all) > length(self.all)\n    \
+         rule r_less must then length(result.all) < length(self.all)\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(
+        (codes, open),
+        (vec!["steps.breaks"], Vec::new()),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn a_type_that_grows_each_time_it_holds_itself_ends_the_check() {
     let (found, open) = told_and_open(
         "record grows[T] { v: T, more: grows[list[T]]? }\n\
