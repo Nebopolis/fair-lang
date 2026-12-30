@@ -1,0 +1,9 @@
+name = "git_two_way_checkout_keeps_edits"
+node = "std.git.two_way_checkout_keeps_edits"
+source = "git-read-tree(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "two_way_checkout_keeps_edits"]
+expect_equals = "holds"
+timeout_secs = 30

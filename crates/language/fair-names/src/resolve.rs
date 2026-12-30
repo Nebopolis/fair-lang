@@ -36,8 +36,8 @@ use crate::standard::{StdError, StdFiles, StdModules};
 use crate::symbols::forms::{FormLocal, TypeForm};
 use crate::symbols::reach::Vis;
 use crate::symbols::{
-    AliasId, ComponentId, EnumId, Generic, Group, ModuleId, ModuleOwner, Realm, RecordId, SubsetId,
-    Sym, SymView, SymbolKind, Symbols, TypeParamId,
+    ComponentId, EnumId, Generic, Group, ModuleId, ModuleOwner, Realm, RecordId, SubsetId, Sym,
+    SymView, SymbolKind, Symbols, TypeParamId,
 };
 use fair_core_ids::{Settled, TableBase};
 
@@ -288,37 +288,21 @@ impl NameTables {
                 self.type_path(files, path, true, items, &mut Vec::new());
             }
         }
-        // What the type of each alias and the default of each type parameter names.
-        let mut stands_for: BTreeMap<Sym, Vec<Sym>> = BTreeMap::new();
-        for (param, paths) in std::mem::take(&mut work.defaults) {
-            let mut named = Vec::new();
-            for path in paths.each() {
-                self.type_path(files, path, true, items, &mut named);
-            }
-            stands_for.insert(param.symbol(), named);
-        }
-        let mut bodies = Vec::new();
         for alias in std::mem::take(&mut work.aliases) {
             let mut named = Vec::new();
             let exact = self.type_paths(files, &alias.paths, items, &mut named);
-            let aliases = named.iter().copied().filter_map(AliasId::of).collect();
-            stands_for.insert(alias.alias.symbol(), named);
-            bodies.push((alias, exact, aliases));
+            self.layouts.set_alias(alias.alias, exact, named, alias.at);
         }
+        self.layouts.alias_cycles(&self.symbols);
         let mut head = |path: TypePath| {
             let mut named = Vec::new();
             let head = self.type_head(files, &path, items, &mut named)?;
-            let within = named_through(named, &stands_for);
+            let within = self.layouts.named_through(named);
             Ok(TakenType { head, within })
         };
         let records = written(std::mem::take(&mut work.records), &mut head);
         let variants = written(std::mem::take(&mut work.variants), &mut head);
         let interfaces = written(std::mem::take(&mut work.interfaces), &mut head);
-        for (alias, exact, aliases) in bodies {
-            self.layouts
-                .set_alias(alias.alias, exact, aliases, alias.at);
-        }
-        self.layouts.alias_cycles(&self.symbols);
         self.layouts.lay(&records, &interfaces, &self.symbols);
         (self.layouts).lay_variants(&variants, &records, &self.symbols);
         self.enums(files, &work);
@@ -824,21 +808,6 @@ impl NameTables {
             self.put(files, node.file, node.slot, is);
         }
     }
-}
-
-/// `named`, and what each alias and each default among them names in turn,
-/// as `stands_for` gives it.
-fn named_through(mut named: Vec<Sym>, stands_for: &BTreeMap<Sym, Vec<Sym>>) -> Vec<Sym> {
-    let mut at = 0;
-    while let Some(one) = named.get(at).copied() {
-        at += 1;
-        for next in stands_for.get(&one).into_iter().flatten() {
-            if !named.contains(next) {
-                named.push(*next);
-            }
-        }
-    }
-    named
 }
 
 /// The type parameters that the arguments given `head` stand for: a

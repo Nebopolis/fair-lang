@@ -93,8 +93,9 @@ enum Below<T> {
     /// The table of another value, read and never copied: std's, under a
     /// design. Its diagnostics are folded where it is held.
     Read(Arc<dyn SharedTable<T>>),
-    /// The table of the stage before, which this one took and keeps.
-    Kept(Box<Layered<T>>),
+    /// The table of the stage before, which this one took and keeps. A
+    /// clone shares it.
+    Kept(Arc<Layered<T>>),
 }
 
 impl<T: fmt::Debug> fmt::Debug for Below<T> {
@@ -161,7 +162,7 @@ impl<T: LayerEntries> Layered<T> {
     pub fn on(self) -> Layered<T> {
         Layered {
             own: T::after(&self.own),
-            below: Below::Kept(Box::new(self)),
+            below: Below::Kept(Arc::new(self)),
         }
     }
 }

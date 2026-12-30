@@ -1,0 +1,10 @@
+name = "git_dashed_it_is_taken_where_both_are"
+node = "std.git.dashed"
+rule = "std.git.dashed.it_is_taken_where_both_are"
+source = "git-check-ref-format(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "dashed.it_is_taken_where_both_are"]
+expect_equals = "holds"
+timeout_secs = 30

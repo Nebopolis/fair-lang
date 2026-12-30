@@ -4,12 +4,12 @@
 
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
+mod computed;
+
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use fair_interp::eval::Eval;
-use fair_sema::model::declared::kind;
-use fair_value::EvalValue;
+use computed::{truths, words};
 
 /// The names each design gives the inputs it is computed at.
 const AMONG: &str = "\
@@ -57,13 +57,6 @@ const INPUTS: [(&str, &[(&str, &str)]); 20] = [
         ],
     ),
 ];
-
-/// The words of `text`, each with what stands after it up to the next.
-fn words(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    let apart = |c: char| !c.is_alphanumeric() && c != '_';
-    text.split_inclusive(apart)
-        .map(move |part| part.split_at(part.trim_end_matches(apart).len()))
-}
 
 /// What std states of what a function gives, as its module writes it.
 struct Stated<'t> {
@@ -191,18 +184,8 @@ fn graphs() -> String {
 
 /// Whether the const `holds` of the design `text` is true.
 fn holds(text: &str) -> Result<bool, String> {
-    let within = fair_deliver::fixture::design(&[("a/x.fair", text)]).interpreted;
-    let holds = (within.model().declared_by_design::<kind::Const>())
-        .find(|declared| declared.name().as_str() == "holds")
-        .and_then(|holds| holds.sound())
-        .ok_or("the design does not read")?;
-    match Eval::over(&within).value(holds.root()) {
-        Ok(value) => match value.into_raw() {
-            EvalValue::Truth(holds) => Ok(holds),
-            other => Err(format!("{other:?}")),
-        },
-        Err(why) => Err(format!("{:?}", why.into_raw())),
-    }
+    let mut found = truths(text, "holds");
+    found.pop().ok_or("the design does not read")?.1
 }
 
 #[test]

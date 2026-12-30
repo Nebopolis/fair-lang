@@ -129,7 +129,7 @@ jobs:
       - name: Check the design of the crates
         run: |
           ./target/debug/fair fmt --check design
-          ./target/debug/fair check design
+          ./target/debug/fair check design --probes
       - name: Check the example design
         run: |
           ./target/debug/fair fmt --check examples/todo/design

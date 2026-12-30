@@ -1,0 +1,10 @@
+name = "git_merge_base_no_shared_one_is_nearer"
+node = "std.git.merge_base"
+rule = "std.git.merge_base.no_shared_one_is_nearer"
+source = "git-merge-base(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "merge_base.no_shared_one_is_nearer"]
+expect_equals = "holds"
+timeout_secs = 30

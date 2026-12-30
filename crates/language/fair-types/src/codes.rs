@@ -50,8 +50,9 @@ pub enum TypesCode {
     /// A rule stated in prose and shown by check.
     #[codes(code = "discharge", severity = Error)]
     Discharge,
-    /// A function or an effect that comes back to itself with no parameter less, or a const, a
-    /// declared value or a default that comes back to itself.
+    /// A function or an effect that comes back to itself with no parameter less, a const, a
+    /// declared value or a default that comes back to itself, or a record or an enum whose every
+    /// value needs another one first.
     #[codes(code = "recursion", severity = Error)]
     Recursion,
     /// An op that several machines of one home could serve.

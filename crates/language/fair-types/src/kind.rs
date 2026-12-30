@@ -21,8 +21,8 @@ use fair_names::language::{NodeKind, OwnEnum as _};
 use fair_names::layout::{LaidOut, LayoutMember, Layouts};
 use fair_names::marks::{NameRole, Role as _};
 use fair_names::symbols::{
-    AliasId, EnumId, FieldId, Group, InterfaceId, ProvisionId, RecordId, SubsetId, Sym, Symbols,
-    TypeParamId, UnitId, VariantId,
+    AliasId, EnumId, FieldId, Generic, Group, InterfaceId, ProvisionId, RecordId, SubsetId, Sym,
+    Symbols, TypeParamId, UnitId, VariantId,
 };
 
 pub mod kinds;
@@ -517,17 +517,6 @@ impl<V: TyVar> Types<V> {
         layers.flat_map(|layer| StageId::arena_ids(TypeMint::TOKEN, &layer.kinds))
     }
 
-    /// Every type of the layers this table keeps, in the order interned.
-    /// A design's table gives the design's types, and not std's.
-    pub(crate) fn ids(&self) -> impl Iterator<Item = TyId<V>> + use<V> {
-        let kept: Vec<_> = self
-            .0
-            .kept()
-            .map(|layer| StageId::arena_ids(TypeMint::TOKEN, &layer.kinds))
-            .collect();
-        kept.into_iter().rev().flatten()
-    }
-
     /// The type under the refinements of `ty`.
     #[must_use]
     pub fn unrefined(&self, ty: TyId<V>) -> TyId<V> {
@@ -630,6 +619,16 @@ impl<V: TyVar> Types<V> {
     fn held(&mut self, of: EnumId, args: Vec<TyId<V>>, held: EnumHeld) -> TyId<V> {
         let args = args.into();
         self.built(TyForm::Enum(kinds::Enum { of, args, held }))
+    }
+
+    /// The record or enum `ty` is, with `args` in place of its own type
+    /// arguments, and any other type as it is.
+    pub(crate) fn at_args(&mut self, ty: TyId<V>, args: Vec<TyId<V>>) -> TyId<V> {
+        match self.kind(ty).clone() {
+            TyForm::Record(kinds::RecordOf { of, .. }) => self.record(of, args),
+            TyForm::Enum(kinds::Enum { of, held, .. }) => self.held(of, args, held),
+            _ => ty,
+        }
     }
 
     /// The variants `only` of the enum `of`, whose variants are `all`.
@@ -1388,6 +1387,18 @@ impl<'t, V: TyVar> Ty<'t, V> {
         Some(of)
     }
 
+    /// The record or enum it is, with its type arguments, none for any
+    /// other form.
+    #[must_use]
+    pub(crate) fn declared_at(self) -> Option<(Generic, &'t [TyId<V>])> {
+        let record = self.as_record();
+        let record = record.map(|record| (Generic::Record(record.of), &*record.args));
+        record.or_else(|| {
+            let of = self.as_enum()?;
+            Some((Generic::Enum(of.of), &of.args))
+        })
+    }
+
     /// What the optional holds, none for any other form.
     #[must_use]
     pub(crate) fn as_optional(self) -> Option<Ty<'t, V>> {
@@ -1638,14 +1649,6 @@ impl<'t, V: TyVar> Ty<'t, V> {
         });
         let one = of.next()?;
         of.next().is_none().then_some(one)
-    }
-
-    /// The refinement, none for any other form.
-    pub(crate) fn as_refined(self) -> Option<&'t kinds::Refined<V>> {
-        let TyForm::Refined(refined) = self.types.kind(self.id) else {
-            return None;
-        };
-        Some(refined)
     }
 }
 

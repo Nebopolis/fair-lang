@@ -9,6 +9,7 @@ use fair_names::layout::LaidOut;
 use fair_names::symbols::{EnumId, FieldId, RecordId, TypeParamId, VariantId};
 
 pub mod built_by;
+pub(crate) mod valued;
 
 use built_by::Way;
 

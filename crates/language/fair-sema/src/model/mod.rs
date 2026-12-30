@@ -159,6 +159,9 @@ pub struct Modelled {
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
     promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
+    /// What the conditions of the types that a callable's body names call, built on the
+    /// first ask.
+    called_by_conditions: OnceLock<BTreeMap<Callable, Vec<Callable>>>,
     /// Semantic impact graph for incremental design comparisons, built once.
     impact_graph: OnceLock<impact::ImpactGraph>,
     /// Declarations that directly or transitively reflect on the design, built once.
@@ -234,6 +237,7 @@ impl Modelled {
             reasons: OnceLock::new(),
             circles: OnceLock::new(),
             promises: OnceLock::new(),
+            called_by_conditions: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
             beside_steps: OnceLock::new(),
@@ -715,9 +719,54 @@ impl Modelled {
         self.model.elaborated.calls().functions_reached(of)
     }
 
-    /// Every callable (`fn`, inherent `op`, or `provides` answer) reachable from `of` through calls.
-    pub fn callables_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + '_ {
-        self.model.elaborated.calls().callables_reached(of)
+    /// Every callable (`fn`, inherent `op`, or `provides` answer) reachable from `of` through
+    /// calls, those in the conditions of the types that a body names included.
+    pub fn callables_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + use<> {
+        let by_conditions = self.called_by_conditions();
+        let mut reached = BTreeSet::new();
+        let mut from = vec![of];
+        while let Some(of) = from.pop() {
+            if reached.contains(&of) {
+                continue;
+            }
+            for one in self.model.elaborated.calls().callables_reached(of) {
+                if reached.insert(one) {
+                    from.extend(by_conditions.get(&one).into_iter().flatten());
+                }
+            }
+        }
+        reached.into_iter()
+    }
+
+    /// The callables that the conditions of the types each callable's body names call,
+    /// where they call one.
+    fn called_by_conditions(&self) -> &BTreeMap<Callable, Vec<Callable>> {
+        self.called_by_conditions.get_or_init(|| {
+            let each = self.bodies().every::<Callable>().filter_map(|(of, body)| {
+                let mut read = BTreeSet::new();
+                let conditions = (body.opened().ok()?.roots())
+                    .flat_map(|root| self.conditions_named(root, &mut read));
+                let calls = conditions.flat_map(fair_terms::TermRef::calls);
+                let called: Vec<Callable> =
+                    calls.filter_map(|call| call.callee.callable()).collect();
+                (!called.is_empty()).then_some((of, called))
+            });
+            each.collect()
+        })
+    }
+
+    /// `said`, and the condition of each type that they and those conditions name.
+    #[must_use]
+    pub fn with_conditions<'m>(
+        &'m self,
+        said: impl IntoIterator<Item = fair_terms::TermRef<'m>>,
+    ) -> Vec<fair_terms::TermRef<'m>> {
+        let mut read = BTreeSet::new();
+        let mut said: Vec<fair_terms::TermRef<'m>> = said.into_iter().collect();
+        for nth in 0..said.len() {
+            said.extend(self.conditions_named(said[nth], &mut read));
+        }
+        said
     }
 
     /// Each callable whose body the value of `of` rests on, `of` first: what its body calls

@@ -1,0 +1,10 @@
+name = "git_commits_past_they_are_what_only_to_comes_from"
+node = "std.git.commits_past"
+rule = "std.git.commits_past.they_are_what_only_to_comes_from"
+source = "git-rev-list(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "commits_past.they_are_what_only_to_comes_from"]
+expect_equals = "holds"
+timeout_secs = 30

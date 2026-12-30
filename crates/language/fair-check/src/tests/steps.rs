@@ -148,6 +148,65 @@ fn a_rule_a_step_keeps_holds() {
 }
 
 #[test]
+fn a_rule_that_names_a_type_is_asked_of_each_step_that_writes_what_its_condition_reads() {
+    let design = |then: &str| {
+        Design::load(&format!(
+            "enum state = idle | busy\nenum event = go\nrecord task {{ state: state, note: text }}\n\
+             machine m over task.state on event initial idle otherwise stay\n  \
+             idle on go → busy do swap\nvar known: set[text]\n\
+             effect swap writes known\n  rule r_swap must then known' = {{ \"z\" }}\n\
+             fn held(t: text) → bool = t ∈ known\nfn is_known(t: text) → bool = t ∈ Known\n\
+             type Known = text where self ∈ known\ntype Held = text where held(self)\n\
+             type Named = text where self ∈ Known\nrule r_known for m must then {then}\n"
+        ))
+    };
+    for (then, decision) in [
+        ("note ∈ Known", Decision::Breaks),
+        ("note ∈ Held", Decision::Breaks),
+        ("note ∈ Named", Decision::Breaks),
+        ("is_known(note)", Decision::Breaks),
+        ("match note | ∈ Known → true | _ → false", Decision::Breaks),
+        // What a type's condition says of every value is asked at a few alone.
+        ("∀ t ∈ Named · t ≠ \"z\"", Decision::Undecided),
+    ] {
+        let design = design(then);
+        let keeps = kept(&design);
+        let said: Vec<Decision> = keeps.iter().map(|(_, one)| one.decision()).collect();
+        assert_eq!(said, [decision], "{then}: {keeps:?}");
+    }
+}
+
+#[test]
+fn a_rule_that_names_a_file_and_not_what_it_holds_leaves_no_step_undecided() {
+    for (name, declares) in [
+        ("store.path_of(claim_file)", ""),
+        (
+            "name(claim_file)",
+            "fn name(f: store.file[text]) → path = (\n  match f.tolerant | true → \"old\" | false → store.path_of(f)\n)\n",
+        ),
+        (
+            "name(claim_file)",
+            "fn name(f: store.file[text]) → path\n  rule r_name must then result = \"claim\"\n",
+        ),
+    ] {
+        let undecided = undecided_words_and_nodes(&format!(
+            "use std.store\nenum step = moving_refs | landed | restoring\n\
+             enum event = refs_answered {{ moved: bool }}\nrecord land {{ step: step, refs: bool }}\n\
+             machine land_steps over land.step on event initial moving_refs terminal landed, restoring\n  \
+             moving_refs on refs_answered {{ @moved }}\n    | moved → landed do write_refs\n    \
+             | else → restoring\neffect write_refs writes refs\n  rule r_moves must then refs'\n\
+             rule r_only_in_a_land for land_steps must when refs_answered {{ @moved }} then (\n  \
+             write_refs ⇒ moved\n)\n\
+             store.file claim_file {{ path = \"claim\", holds = text }}\n{declares}\
+             record claim {{ root: path, lock: path }} where lock = join_path(root, {name})\n\
+             rule r_one_lock must then (\n  \
+             ∀ one, other ∈ claim · one.root = other.root ⇒ one.lock = other.lock\n)\n"
+        ));
+        assert_eq!(undecided, [], "{declares}{name}");
+    }
+}
+
+#[test]
 fn a_rule_one_machine_keeps_is_not_proved_of_another_machine() {
     let text = "enum state = idle | busy\nenum event = go\n\
         record ta { state: state, m: int }\nrecord tb { state: state, m: int }\n\

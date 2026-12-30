@@ -1,0 +1,9 @@
+name = "git_commit_at"
+node = "std.git.commit_at"
+source = "git-rev-list(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "commit_at"]
+expect_equals = "holds"
+timeout_secs = 30
