@@ -1795,7 +1795,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let ty = self.resolved(t.ty());
         let meaning = match target {
             CallTarget::Computed(op) => self.computed_known(op, &known, ty, t.at()),
-            CallTarget::Callable(of) if self.in_place_of(of).is_some() => return Fold::Unfolded,
+            // What stands in place of a body leaves what it computes of known values as it is.
+            CallTarget::Callable(of) if self.in_place_of(of).is_some() => {
+                let bound = self.model.bodies().sound(of).map(|body| bound_to(&body.params(), args, w));
+                match bound.and_then(|bound| self.declarative_call(of, &bound, t.at())) {
+                    Some(meaning) => meaning,
+                    None => return Fold::Unfolded,
+                }
+            }
             CallTarget::Callable(of) => {
                 match self.known_callable_target(of, Some(&known), Some(ty), t.at(), w) {
                     Some(KnownTarget::Direct(meaning)) => meaning,
@@ -1871,9 +1878,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         bound: &BoundLocals<'m, W>,
         at: NodeRef,
     ) -> Option<Meaning<'m, W>> {
-        let Callable::Fn(of) = of else {
-            return None;
-        };
         if !self.within.laws().declarative(of) {
             return None;
         }
@@ -1954,8 +1958,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What a call of `of` at `args` is known whole as.
-    fn declarative_body(&mut self, of: FnId, args: &[KnownAs], w: &mut W) -> Option<KnownAs> {
-        let body = self.model.bodies().sound(Callable::Fn(of))?;
+    fn declarative_body(&mut self, of: Callable, args: &[KnownAs], w: &mut W) -> Option<KnownAs> {
+        let body = self.model.bodies().sound(of)?;
         let bound = (body.params().into_iter().zip(args))
             .map(|(local, arg)| (local, LocalBound::Value(Meant::of_known(arg))))
             .collect();

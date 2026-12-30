@@ -834,7 +834,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             Interpreting::over(self.within, trusted).at_case(Some(self.case.clone()));
         let holds = match self.asked {
             Asked::Meets(owed) => s.meets(owed, None, &mut w),
-            Asked::Inputs(trial, _) => s.inputs(trial, &mut w),
+            Asked::Inputs(trial, _) => s.inputs(trial, None, &mut w),
             // Each variable the rule leads with is an input of it.
             Asked::Rule(rule, _) => match skolem_plan(rule) {
                 Some(plan) => s.rule_truth_skolem(&plan, &mut w),
@@ -1255,7 +1255,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let model = self.within.model();
         let mut session =
             (Interpreting::evaluating(self.within).of_a_goal()).at_case(Some(self.case.clone()));
-        let (_, result) = session.trial_outcome(trial, &mut Evaluator::new(DesignStated));
+        let (_, result) = session.trial_outcome(trial, None, &mut Evaluator::new(DesignStated));
         let result = Session::whole_of(result).ok()?;
         let symbols = model.signed().names().symbols();
         let values = self.values.borrow();

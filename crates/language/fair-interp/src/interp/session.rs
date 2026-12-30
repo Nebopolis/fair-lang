@@ -2104,7 +2104,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// over. None where it is one goal.
     #[must_use]
     pub fn part_plans(rule: Contract<'m>) -> Vec<SkolemPlan<'m>> {
-        super::forms::part_plans(rule)
+        super::forms::part_plans(rule, Vec::new())
     }
 
     /// That a skolemized pure rule holds, lowering peeled variables as
@@ -2192,14 +2192,20 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         self.truth_or_failed(holds, w)
     }
 
-    /// That the rule of `trial` holds of each input its function takes,
-    /// with what the type of each input asks given, and, for a rule under
-    /// the function, the rule given at each call its body makes of itself.
-    pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
+    /// That the rule of `trial`, or `part` of it where that is some, holds of
+    /// each input its function takes, with what the type of each input asks
+    /// given, and, for a rule under the function, the rule given at each call
+    /// its body makes of itself.
+    pub fn inputs(
+        &mut self,
+        trial: &Trial<'m>,
+        part: Option<&SkolemPlan<'m>>,
+        w: &mut W,
+    ) -> W::Truth {
         self.shows = trial.shows();
-        match self.trial_apart(trial, w) {
+        match self.trial_apart((trial, part), w) {
             Some(truth) => truth,
-            None => self.trial_outcome(trial, w).0,
+            None => self.trial_outcome(trial, part, w).0,
         }
     }
 }

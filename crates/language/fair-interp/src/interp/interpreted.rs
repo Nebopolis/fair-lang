@@ -11,7 +11,7 @@ use crate::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
 use crate::range::RangeValue;
 use fair_names::marks::Given;
 use fair_names::standard::StdError;
-use fair_names::symbols::{Callable, ConstId, FnId, Group as _, RecordId, RuleId, Sym, ValueId};
+use fair_names::symbols::{Callable, ConstId, Group as _, RecordId, RuleId, Sym, ValueId};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelPartial};
 use fair_sema::model::{Modelled, StdModel};
@@ -65,8 +65,8 @@ pub(super) enum Kept {
 /// What an interpretation computes once for every session over it.
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub(super) enum Once {
-    /// A call of a declarative function at arguments each known whole.
-    Call(FnId, Box<[KnownAs]>),
+    /// A call of a declarative function or op at arguments each known whole.
+    Call(Callable, Box<[KnownAs]>),
     Kept(Kept),
 }
 

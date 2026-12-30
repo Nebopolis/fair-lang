@@ -2,7 +2,7 @@
 //! first where it computes the goal, and the solver after it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -27,7 +27,8 @@ use fair_value::EvalValue;
 
 use crate::goal::{
     self, CanGive, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds,
-    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
+    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Posed, ReachGoal, Starts,
+    StepGoal,
 };
 use crate::lower::{
     self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
@@ -240,16 +241,52 @@ const IN_FULL: [(lower::Tells, u64); 4] = [
     (lower::Tells::Statements, 1),
 ];
 
-/// The turn that a goal asked with the rules `via holds_by` names has before those
-/// of [`BY_BODIES`].
-const BY_NAMES: (lower::Tells, u64) = (lower::Tells::Fitting, 4);
+/// One in this many of the solver's work is the short turn of [`Turns::Short`].
+const SHORT_SHARE: u64 = 8;
 
-/// The turns of a goal asked with few bodies.
-const BY_BODIES: [(lower::Tells, u64); 3] = [
-    (lower::Tells::Statements, 8),
-    (lower::Tells::Lists, 1),
-    (lower::Tells::Values, 1),
+/// One in this many of the solver's work is what a goal asked with the rules `via
+/// holds_by` names has before the turns of [`Turns`].
+const NAMED_SHARE: u64 = 4;
+
+/// How a goal, or a part of its rule, is asked with some bodies read or with every one.
+/// What settles it mostly settles soon, so it has its short turn by each choice of
+/// bodies before a long one by any.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Turns {
+    /// The short turn of the solver.
+    Short,
+    /// What else shows a goal. It can take as long as a long turn.
+    Compared,
+    /// The long turns of the solver.
+    Long,
+}
+
+/// A way to ask a part of a rule.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Way {
+    /// By the rules `via holds_by` names alone.
+    Named,
+    /// With the bodies read that a goal is asked with, in the same order.
+    Read(Turns),
+}
+
+/// Each way to ask a part of a rule, in turn.
+const WAYS: [Way; 4] = [
+    Way::Named,
+    Way::Read(Turns::Short),
+    Way::Read(Turns::Compared),
+    Way::Read(Turns::Long),
 ];
+
+/// The parts of the rule a goal asks, which holds where each of them does.
+struct Parts<'a> {
+    /// Those not shown yet, the next one first.
+    left: VecDeque<SkolemPlan<'a>>,
+    /// How many of [`WAYS`] the next one was asked in, none of which settled it.
+    asked: usize,
+    /// What shows each of the others.
+    shown: Vec<Evidence<'a>>,
+}
 
 /// One in this many of the solver's work is what it is given to find whether
 /// what else is stated beside a law rules anything out.
@@ -1061,7 +1098,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
-    fn for_inputs(&self, goal: &ForInputs<'a>) -> Concluding<'a> {
+    /// Whether what `goal` asks holds of every input, or `part` of it where that is some.
+    fn for_inputs(&self, goal: &ForInputs<'a>, part: Option<&SkolemPlan<'a>>) -> Concluding<'a> {
         // A writing definition is asked across a call of it, as a step.
         if let Some(promised) = goal.promised() {
             let within = self.within;
@@ -1085,7 +1123,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
             };
             let mut s = Interpreting::over(self.within, trusted);
             s.read_by(self.bodies);
-            let asked = s.inputs(&trial, w.domain());
+            let asked = s.inputs(&trial, part, w.domain());
+            // An input that breaks a part breaks the rule, which is what is evaluated there.
             w.decide(&mut s, asked, |read, _| match read.tried(&trial)? {
                 Some(inputs) => Ok(Witness::Inputs(inputs, read.named_calls())),
                 None => Err(NoTerm::UNCONFIRMED),
@@ -1114,15 +1153,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
         (runs.decide(goal.rule, &contract)).unwrap_or(Err(NoTerm::NO_TACTIC))
     }
 
-    /// The rule no step is held to, in any state.
-    fn holds(&self, goal: Holds<'a>) -> Concluding<'a> {
+    /// The rule no step is held to, in any state, or `part` of it where that is some.
+    fn holds(&self, goal: Holds<'a>, part: Option<&SkolemPlan<'a>>) -> Concluding<'a> {
         let contract = contract(goal.rule)?;
         // A rule that reads no state reads holes and contracts alone, and
         // holds for every value they admit.
         let reads_state = reads_state(contract);
-        let skolem = (!reads_state)
-            .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
-            .flatten();
+        let skolem = part.cloned().or_else(|| {
+            (!reads_state)
+                .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
+                .flatten()
+        });
         if self.bodies.is_some() {
             // Nothing shows what is given, and what it conflicts with may be in a body left unread.
             if goal.rule.given_law().is_some() {
@@ -1732,11 +1773,11 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
 /// What shows that a goal holds where the solver does not decide it.
 pub trait Shows<'m> {
-    /// What of all `goal` is given shows it in at most `steps` steps, its calls
+    /// What of all `posed` is given shows it in at most `steps` steps, its calls
     /// read by `bodies` alone where it is some; none where nothing does.
     fn shows(
         &self,
-        goal: &Goal<'m>,
+        posed: Posed<'_, 'm>,
         bodies: Option<&Bodies<'m>>,
         steps: u64,
     ) -> Option<Vec<Given<'m>>>;
@@ -2061,9 +2102,9 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// What shows `goal` in `work` by the rules `via holds_by` names, where it names some:
-    /// each stands in for the body of the function it is under.
-    fn by_named(&self, goal: &Goal<'a>, work: u64) -> Result<Option<Evidence<'a>>, Reported> {
+    /// The rules `via holds_by` names to show `goal`: none where one may rest on what
+    /// `goal` asks.
+    fn named(goal: &Goal<'a>) -> Rc<[Declared<'a, kind::Rule>]> {
         let rules = small::named_on(goal).map_or_default(|of| of.holds_by());
         // What is shown of a function that a given rule speaks of may rest on that rule.
         let given = match &goal.0 {
@@ -2075,55 +2116,28 @@ impl<'a> Prover<'a> {
             let reads = rule.reads_open();
             reads.iter().any(|of| given.contains(of))
         });
-        if rules.is_empty() || may_rest_on_it {
+        if may_rest_on_it {
+            Rc::from([])
+        } else {
+            rules.into()
+        }
+    }
+
+    /// What shows `posed` by the rules `via holds_by` names alone, where it names some: each
+    /// stands in for the body of the function it is under. It takes one in `share` of `work`.
+    fn by_names(
+        &self,
+        (posed, work): (Posed<'_, 'a>, u64),
+        share: u64,
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        let rules = Self::named(posed.goal);
+        if rules.is_empty() {
             return Ok(None);
         }
-        let rules: Rc<[_]> = rules.into();
         crate::profile::set_tactic("named");
+        let turn = (lower::Tells::Fitting, share);
         for named in [Bodies::Named, Bodies::NamedInTypes] {
-            let shown = self.by_turn((goal, work), &named(Rc::clone(&rules)), BY_NAMES)?;
-            if shown.is_some() {
-                return Ok(shown);
-            }
-        }
-        self.by_bodies((goal, work), &Bodies::But(rules), "named")
-    }
-
-    /// What shows `goal`, which is of what one function gives, in `work` by the body of
-    /// that function alone.
-    fn by_its_own(&self, goal: &Goal<'a>, work: u64) -> Result<Option<Evidence<'a>>, Reported> {
-        let function = match &goal.0 {
-            GoalForms::ForInputs(goal) => Some(goal.function()),
-            GoalForms::Meets(goal) => goal.obligation.owner_callable(),
-            _ => None,
-        };
-        if let Some(function) = function
-            && let Some(shown) = self.by_bodies((goal, work), &Bodies::Of(function), "own")?
-        {
-            return Ok(Some(shown));
-        }
-        match small::named_on(goal) {
-            Some(_) => self.by_bodies((goal, work), &Bodies::But(Rc::from([])), "closed"),
-            None => Ok(None),
-        }
-    }
-
-    /// What shows `goal` in `work` with its calls read by `bodies`, by the tactic `tactic`.
-    /// A call of a definition left unread gives any value the rest allows, in what the
-    /// goal is given too, so a value that breaks the goal there may be one the
-    /// design rules out, and says nothing.
-    fn by_bodies(
-        &self,
-        (goal, work): (&Goal<'a>, u64),
-        bodies: &Bodies<'a>,
-        tactic: &'static str,
-    ) -> Result<Option<Evidence<'a>>, Reported> {
-        if let Some(shown) = self.compared(goal, Some(bodies)) {
-            return Ok(Some(shown));
-        }
-        crate::profile::set_tactic(tactic);
-        for turn in BY_BODIES {
-            let shown = self.by_turn((goal, work), bodies, turn)?;
+            let shown = self.by_turn((posed, work), Some(&named(Rc::clone(&rules))), turn)?;
             if shown.is_some() {
                 return Ok(shown);
             }
@@ -2131,98 +2145,211 @@ impl<'a> Prover<'a> {
         Ok(None)
     }
 
-    /// What shows `goal` with its calls read by `bodies`, in one turn of the solver, which
-    /// has its part of `work`.
+    /// What shows `posed` in `work` by each body but those that the rules `via holds_by`
+    /// names, where it names some, stand in for.
+    fn by_named(
+        &self,
+        (posed, work): (Posed<'_, 'a>, u64),
+        turns: Turns,
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        let rules = Self::named(posed.goal);
+        if rules.is_empty() {
+            return Ok(None);
+        }
+        self.by_bodies((posed, work), Some(&Bodies::But(rules)), "named", turns)
+    }
+
+    /// What shows `posed`, which is of what one function gives, in `work` by the body of
+    /// that function alone.
+    fn by_its_own(
+        &self,
+        (posed, work): (Posed<'_, 'a>, u64),
+        turns: Turns,
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        let function = match &posed.goal.0 {
+            GoalForms::ForInputs(goal) => Some(goal.function()),
+            GoalForms::Meets(goal) => goal.obligation.owner_callable(),
+            _ => None,
+        };
+        if let Some(function) = function {
+            let own = Bodies::Of(function);
+            let shown = self.by_bodies((posed, work), Some(&own), "own", turns)?;
+            if shown.is_some() {
+                return Ok(shown);
+            }
+        }
+        if small::named_on(posed.goal).is_none() {
+            return Ok(None);
+        }
+        let closed = Bodies::But(Rc::from([]));
+        self.by_bodies((posed, work), Some(&closed), "closed", turns)
+    }
+
+    /// What `posed` comes to in the turns `turns` with its calls read by `bodies`, or by
+    /// every one where that is none. The turns of the solver are of the tactic `tactic`.
+    fn by_bodies(
+        &self,
+        (posed, work): (Posed<'_, 'a>, u64),
+        bodies: Option<&Bodies<'a>>,
+        tactic: &'static str,
+        turns: Turns,
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        let turns: &[_] = match turns {
+            Turns::Short => &[(lower::Tells::Statements, SHORT_SHARE)],
+            Turns::Compared => return Ok(self.compared(posed, bodies).map(Concluded::Holds)),
+            Turns::Long => &[(lower::Tells::Lists, 1), (lower::Tells::Values, 1)],
+        };
+        crate::profile::set_tactic(tactic);
+        for turn in turns {
+            let said = self.by_turn((posed, work), bodies, *turn)?;
+            if said.is_some() {
+                return Ok(said);
+            }
+        }
+        Ok(None)
+    }
+
+    /// What `posed` comes to with its calls read by `bodies`, or by every one where that is
+    /// none, in one turn of the solver, which has its share of `work`. A call of a
+    /// definition left unread gives any value the rest allows, in what the goal is given
+    /// too, so a value that breaks the goal there may be one the design rules out, and says
+    /// nothing.
     fn by_turn(
         &self,
-        (goal, work): (&Goal<'a>, u64),
-        bodies: &Bodies<'a>,
-        (tells, part): (lower::Tells, u64),
-    ) -> Result<Option<Evidence<'a>>, Reported> {
-        let work = (work / part).max(1);
+        (posed, work): (Posed<'_, 'a>, u64),
+        bodies: Option<&Bodies<'a>>,
+        (tells, share): (lower::Tells, u64),
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        let work = (work / share).max(1);
+        let Posed { goal, part } = posed;
         let (verdict, _) = self.ruled(work, |budget, trusted| {
             let by = BySolver {
-                bodies: Some(bodies),
+                bodies,
                 tells,
                 ..BySolver::over(self, budget, trusted)
             };
             match &goal.0 {
                 GoalForms::Meets(goal) => by.meets(goal),
-                GoalForms::Holds(goal) => by.holds(*goal),
-                GoalForms::ForInputs(goal) => by.for_inputs(goal),
+                GoalForms::Holds(goal) => by.holds(*goal, part),
+                GoalForms::ForInputs(goal) => by.for_inputs(goal, part),
                 GoalForms::Step(goal) => by.step(goal),
                 GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal),
                 _ => Err(NoTerm::NO_TACTIC),
             }
         })?;
         Ok(match verdict {
-            Verdict::Concluded(Concluded::Holds(evidence)) => Some(evidence),
+            Verdict::Concluded(said @ Concluded::Holds(_)) => Some(said),
+            Verdict::Concluded(broken) if bodies.is_none() => Some(broken),
             _ => None,
         })
     }
 
-    /// What shows each part of `goal`, asked one at a time: of a rule that reads no
-    /// state, each conjunct at each member of a written set it ranges over. Each is
-    /// asked with every body left unread, then with each read. None where it is
-    /// one goal, or a part is not shown.
-    fn by_parts(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
-        let GoalForms::Holds(of) = &goal.0 else {
-            return Ok(None);
-        };
-        let is_free = of.rule.given_law().is_none() && of.beside(self.within.model()).is_none();
-        let Some(contract) = contract(of.rule)
-            .ok()
-            .filter(|contract| is_free && !reads_state(*contract))
-        else {
-            return Ok(None);
-        };
-        let parts = Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans(contract);
-        if parts.is_empty() {
+    /// What `goal` comes to in `work` by those of `parts` that are left, each asked in each
+    /// of [`WAYS`] up to `last`, and in none twice. The rule holds once each part does, and
+    /// an input that breaks a part breaks it. None where a part is left, or it is one goal.
+    fn by_parts(
+        &self,
+        (goal, work): (&Goal<'a>, u64),
+        parts: &mut Parts<'a>,
+        last: Way,
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        if parts.left.is_empty() {
             return Ok(None);
         }
-        crate::profile::set_tactic("parts");
-        let closed = Bodies::But(Rc::from([]));
-        let mut shown = Vec::with_capacity(parts.len());
-        for part in &parts {
-            let mut by = None;
-            for bodies in [Some(&closed), None] {
-                let (verdict, _) = self.ruled(self.limits.work_budget(), |budget, trusted| {
-                    let solver = BySolver {
-                        bodies,
-                        ..BySolver::over(self, budget, trusted)
-                    };
-                    solver.implied(contract, Some(part), false, trusted)
-                })?;
-                if let Verdict::Concluded(Concluded::Holds(evidence)) = verdict {
-                    by = Some(evidence);
-                    break;
-                }
-            }
-            let Some(by) = by else {
+        while let Some(part) = parts.left.front() {
+            let Some(way) = WAYS.get(parts.asked).filter(|way| **way <= last) else {
                 return Ok(None);
             };
-            shown.push(by);
+            let part = Some(part);
+            match self.by_way((Posed { goal, part }, work), *way)? {
+                Some(Concluded::Holds(by)) => {
+                    parts.shown.push(by);
+                    parts.left.pop_front();
+                    parts.asked = 0;
+                }
+                None => parts.asked += 1,
+                broken => return Ok(broken),
+            }
         }
-        Ok(Some(Evidence::all(&shown)))
+        crate::profile::set_tactic("parts");
+        Ok(Some(Concluded::Holds(Evidence::all(&parts.shown))))
     }
 
-    /// What else shows `goal`, its calls read by `bodies` alone where it is some.
-    fn compared(&self, goal: &Goal<'a>, bodies: Option<&Bodies<'a>>) -> Option<Evidence<'a>> {
+    /// What `asked`, a part of a rule, comes to in the way `way`.
+    fn by_way(
+        &self,
+        asked: (Posed<'_, 'a>, u64),
+        way: Way,
+    ) -> Result<Option<Concluded<'a>>, Reported> {
+        let turns = match way {
+            Way::Named => return self.by_names(asked, SHORT_SHARE),
+            Way::Read(turns) => turns,
+        };
+        let said = self.by_named(asked, turns)?;
+        if said.is_some() {
+            return Ok(said);
+        }
+        let said = self.by_bodies(asked, None, "parts", turns)?;
+        said.map_or_else(|| self.by_its_own(asked, turns), |said| Ok(Some(said)))
+    }
+
+    /// Each part of the rule that `goal` asks, where it is of a rule that reads no
+    /// state, alone or under a function. None where it is one goal.
+    fn parts(&self, goal: &Goal<'a>) -> Parts<'a> {
+        let plans = match &goal.0 {
+            GoalForms::Holds(of)
+                if of.rule.given_law().is_none() && of.beside(self.within.model()).is_none() =>
+            {
+                let contract = contract(of.rule)
+                    .ok()
+                    .filter(|contract| !reads_state(*contract));
+                contract.map_or_default(Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans)
+            }
+            GoalForms::ForInputs(of) if !of.across() => {
+                of.trial().map_or_default(|trial| trial.part_plans())
+            }
+            _ => Vec::new(),
+        };
+        Parts {
+            left: plans.into(),
+            asked: 0,
+            shown: Vec::new(),
+        }
+    }
+
+    /// What else shows `posed`, its calls read by `bodies` alone where it is some.
+    fn compared(&self, posed: Posed<'_, 'a>, bodies: Option<&Bodies<'a>>) -> Option<Evidence<'a>> {
         let steps = self.limits.shown_steps();
-        let used = self.shown_by.as_ref()?.shows(goal, bodies, steps)?;
+        let used = self.shown_by.as_ref()?.shows(posed, bodies, steps)?;
         crate::profile::set_tactic("compared");
         let used: Vec<Source<'a>> = used.into_iter().map(Source::Given).collect();
         Some(Evidence::proved(&used))
     }
 
     /// What the tactics say of `goal`, each solver's turn a part of `whole`, which is its
-    /// work: the solver by the definitions `via holds_by` names, then in a share of its
-    /// work by every one, then what else shows a goal, then the solver by each part of a
-    /// rule, then by the whole of it, asked in each way of [`IN_FULL`] in turn.
+    /// work: the solver by the rules `via holds_by` names, whole and by each part of a rule,
+    /// then in a share of its work by every body, then what else shows a goal, then the
+    /// solver by few bodies, then each part in the other ways. What that leaves open has
+    /// the long turns of these, then is asked whole in each way of [`IN_FULL`] in turn.
     fn in_turn(&self, goal: &Goal<'a>, whole: u64) -> Result<Verdict<'a>, Reported> {
-        let holds = |shown| Ok(Verdict::Concluded(Concluded::Holds(shown)));
-        if let Some(shown) = self.by_named(goal, whole)? {
-            return holds(shown);
+        let asked = (Posed::from(goal), whole);
+        let mut parts = self.parts(goal);
+        let has_parts = !parts.left.is_empty();
+        let mut in_parts = |last| self.by_parts((goal, whole), &mut parts, last);
+        // Most rules hold as one goal in less work than their parts do.
+        if has_parts && let Some(said) = self.by_names(asked, FIRST_SHARE)? {
+            return Ok(Verdict::Concluded(said));
+        }
+        if let Some(said) = in_parts(Way::Named)? {
+            return Ok(Verdict::Concluded(said));
+        }
+        if let Some(said) = self.by_names(asked, NAMED_SHARE)? {
+            return Ok(Verdict::Concluded(said));
+        }
+        for turns in [Turns::Compared, Turns::Short] {
+            if let Some(said) = self.by_named(asked, turns)? {
+                return Ok(Verdict::Concluded(said));
+            }
         }
         let told_by = |tells, work: u64| {
             self.ruled(work, |by, trusted| self.rule(goal, (by, trusted, tells)))
@@ -2249,7 +2376,10 @@ impl<'a> Prover<'a> {
             return Ok(ruled((whole / ANSWER_SHARE).max(1))?.0);
         }
         if self.shown_by.is_none() {
-            return in_full(whole);
+            return match self.by_named(asked, Turns::Long)? {
+                Some(said) => Ok(Verdict::Concluded(said)),
+                None => in_full(whole),
+            };
         }
         let share = (whole / FIRST_SHARE).max(1);
         let (first, left) = ruled(share)?;
@@ -2271,17 +2401,28 @@ impl<'a> Prover<'a> {
         if (!first.is_open() && !is_short) || is_unmet {
             return Ok(first);
         }
-        if let Some(shown) = self.compared(goal, None) {
-            return holds(shown);
+        if let Some(shown) = self.compared(asked.0, None) {
+            return Ok(Verdict::Concluded(Concluded::Holds(shown)));
         }
-        if let Some(shown) = self.by_its_own(goal, whole)? {
-            return holds(shown);
+        for turns in [Turns::Compared, Turns::Short] {
+            if let Some(said) = self.by_its_own(asked, turns)? {
+                return Ok(Verdict::Concluded(said));
+            }
+        }
+        if is_solved && let Some(said) = in_parts(Way::Read(Turns::Compared))? {
+            return Ok(Verdict::Concluded(said));
+        }
+        if let Some(said) = self.by_named(asked, Turns::Long)? {
+            return Ok(Verdict::Concluded(said));
+        }
+        if let Some(said) = self.by_its_own(asked, Turns::Long)? {
+            return Ok(Verdict::Concluded(said));
         }
         if is_solved {
-            if let Some(shown) = self.by_parts(goal)? {
-                return holds(shown);
-            }
-            return in_full(whole);
+            return match in_parts(Way::Read(Turns::Long))? {
+                Some(said) => Ok(Verdict::Concluded(said)),
+                None => in_full(whole),
+            };
         }
         Ok(first)
     }
@@ -2381,7 +2522,7 @@ impl<'a> Prover<'a> {
                 } else {
                     match eval.holds(*goal) {
                         Some(decided) => eval_hit(decided),
-                        None => solver().holds(*goal),
+                        None => solver().holds(*goal, None),
                     }
                 }
             }
@@ -2413,7 +2554,7 @@ impl<'a> Prover<'a> {
                 Some(decided) => eval_hit(decided),
                 None => solver().case_taken(goal),
             },
-            GoalForms::ForInputs(goal) => solver().for_inputs(goal),
+            GoalForms::ForInputs(goal) => solver().for_inputs(goal, None),
             GoalForms::Starts(goal) => solver().starts(goal),
             GoalForms::CanGive(goal) if goal.states_an_answer() => solver().answer_meets(goal),
             GoalForms::CanGive(goal) => solver().can_give(goal),

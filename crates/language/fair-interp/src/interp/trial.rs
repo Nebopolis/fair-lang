@@ -18,6 +18,7 @@ use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
+use super::forms::{InCase, SkolemPlan, cases_of, part_plans, skolem_plan};
 use super::handles::{Given, GivenOf, Unmeant, Why};
 use super::machine::opened_body;
 use super::session::{BoundLocals, LocalBound, Meaning, Session, Shows, Truthful};
@@ -289,6 +290,21 @@ impl<'m> Trial<'m> {
     }
 }
 
+impl<'m> Trial<'m> {
+    /// A plan for each part of its rule: in each case of the function's
+    /// definition, where the rule reads what the function gives, each part of
+    /// the rule. It holds of every input where each part does. None where it is
+    /// one goal, or a law, which states its own body.
+    #[must_use]
+    pub fn part_plans(&self) -> Vec<SkolemPlan<'m>> {
+        let ClaimRule::Contract(rule) = self.rule else {
+            return Vec::new();
+        };
+        let body = self.gives.as_body().filter(|_| self.result.is_some());
+        part_plans(rule, body.map_or_default(cases_of))
+    }
+}
+
 impl Trial<'_> {
     /// Each input, by the symbol the domain's value of it is read by, with
     /// its type.
@@ -316,52 +332,76 @@ impl Trial<'_> {
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
-    /// That the rule of `trial` holds at its inputs, and the function's
-    /// value there, as the rule reads it as `result`.
+    /// That the rule of `trial` holds at its inputs, or `part` of it where
+    /// that is some, and the function's value there, as the rule reads it as
+    /// `result`.
     pub(super) fn trial_outcome(
         &mut self,
         trial: &Trial<'m>,
+        part: Option<&SkolemPlan<'m>>,
         w: &mut W,
     ) -> (W::Truth, Meaning<'m, W>) {
         let at = trial.at();
         // Only the body's own calls read a shorter value.
         self.inducting.clone_from(&trial.inducting);
-        let result = match &trial.gives {
-            Gives::Body(root) => self.meant(*root, w),
-            Gives::Unbodied(contract) => self.contracted(contract, at, w),
+        let result = match (&trial.gives, part.and_then(|part| part.case.as_ref())) {
+            (Gives::Body(root), Some(case)) => self.given_in(case, root.ty(), w),
+            (Gives::Body(root), None) => self.meant(*root, w),
+            (Gives::Unbodied(contract), _) => self.contracted(contract, at, w),
         };
         self.inducting = None;
         let truth = match &result {
-            Ok(result) => self.rule_at(trial, LocalBound::Value(result.clone()), w),
+            Ok(result) => self.rule_at((trial, part), LocalBound::Value(result.clone()), w),
             // At a case with no value of the function, the rule may hold whatever it is.
             Err(_) if self.case.is_some() => {
                 let none = LocalBound::Place(Atom::of(AtomOf::Undecided(at)));
-                self.rule_at(trial, none, w)
+                self.rule_at((trial, part), none, w)
             }
             Err(why) => Err(why.clone()),
         };
         (self.truth_or_failed(truth, w), result)
     }
 
-    /// That the rule of `trial` holds at its inputs, where that turns on nothing that the
-    /// function gives for them: the rule reads no such value, and assumes nothing of the
-    /// calls the body makes. None where it does.
-    pub(super) fn trial_apart(&mut self, trial: &Trial<'m>, w: &mut W) -> Option<W::Truth> {
+    /// That the rule of `trial`, or the part of it beside it, holds at its inputs, where
+    /// that turns on nothing that the function gives for them: the rule reads no such
+    /// value, and assumes nothing of the calls the body makes. None where it does.
+    pub(super) fn trial_apart(
+        &mut self,
+        asked @ (trial, _): (&Trial<'m>, Option<&SkolemPlan<'m>>),
+        w: &mut W,
+    ) -> Option<W::Truth> {
         let is_read = trial.result.is_some() || trial.inducting.is_some();
         if is_read || !matches!(trial.gives, Gives::Body(_)) {
             return None;
         }
         let none = LocalBound::Place(Atom::of(AtomOf::Undecided(trial.at())));
-        let truth = self.rule_at(trial, none, w);
+        let truth = self.rule_at(asked, none, w);
         Some(self.truth_or_failed(truth, w))
     }
 
-    /// That the rule of `trial` holds, with `result` the function's value
-    /// read in the goal's own frame, so an input both read is one value,
-    /// and each input a value of its own of what its type asks.
+    /// What a body of the type `ty` gives in `case`, with that the inputs take that
+    /// case given.
+    fn given_in(&mut self, case: &InCase<'m>, ty: TyId, w: &mut W) -> Meaning<'m, W> {
+        let ty = self.resolved(ty);
+        self.scoped([], |session| {
+            session.give_facts(case.facts.iter().cloned(), w);
+            match case.gives {
+                Some(gives) => {
+                    let value = session.meant(gives, w)?;
+                    session.fitted_to(value, ty, w)
+                }
+                None => session.first_holding(ty, false, |_, _| None, w),
+            }
+        })
+    }
+
+    /// That the rule of `trial` holds, or the part of it beside it, with
+    /// `result` the function's value read in the goal's own frame, so an input
+    /// both read is one value, and each input a value of its own of what its
+    /// type asks.
     fn rule_at(
         &mut self,
-        trial: &Trial<'m>,
+        (trial, part): (&Trial<'m>, Option<&SkolemPlan<'m>>),
         result: LocalBound<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
@@ -371,12 +411,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             // The definition has to show what the rule on its op says.
             head.mentions = true;
         }
-        self.reheaded(head, |session| session.rule_read_at(trial, result, w))
+        self.reheaded(head, |session| {
+            session.rule_read_at((trial, part), result, w)
+        })
     }
 
     fn rule_read_at(
         &mut self,
-        trial: &Trial<'m>,
+        (trial, part): (&Trial<'m>, Option<&SkolemPlan<'m>>),
         result: LocalBound<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
@@ -402,12 +444,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             bound.push((in_rule, LocalBound::Value(value)));
         }
-        self.scoped(bound, |session| match trial.rule {
-            ClaimRule::Contract(contract) => match super::forms::skolem_plan(contract) {
+        self.scoped(bound, |session| match (part, trial.rule) {
+            (Some(part), _) => session.skolem_rule_truth(part, w),
+            (None, ClaimRule::Contract(contract)) => match skolem_plan(contract) {
                 Some(plan) if session.is_by_named() => session.implied_of_one(&plan, w),
                 _ => session.implied(contract, w),
             },
-            ClaimRule::Body(body) => session.truth_term(body, w),
+            (None, ClaimRule::Body(body)) => session.truth_term(body, w),
         })
     }
 

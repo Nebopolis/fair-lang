@@ -759,8 +759,8 @@ pub(crate) struct LawTable {
     /// Each callable whose value rests on what its type parameters stand for,
     /// and not on its arguments alone.
     typed: BTreeSet<Callable>,
-    /// Each function whose value rests on the design's declarations alone.
-    declarative: BTreeSet<FnId>,
+    /// Each function and pure op whose value rests on the design's declarations alone.
+    declarative: BTreeSet<Callable>,
     /// Each callable of the layer the world gives a value of: `via observed`.
     observed: Vec<Callable>,
     /// Each op of an interface that a provider of the design defines.
@@ -846,7 +846,7 @@ impl LawTable {
     /// Whether `of`'s value at given arguments rests on the design's
     /// declarations alone, so one call at those arguments is every call's
     /// value, in every goal.
-    pub(super) fn declarative(&self, of: FnId) -> bool {
+    pub(super) fn declarative(&self, of: Callable) -> bool {
         self.declarative.contains(&of)
     }
 
@@ -2302,29 +2302,30 @@ fn bodied(layer: &Modelled) -> Vec<Callable> {
     functions.chain(methods).chain(answers).collect()
 }
 
-/// Each function of `layer` with a body and no type parameter whose value
-/// rests on the design's declarations alone: neither it nor a callable it
-/// reaches reads a place, a step or a run, calls an op on a value, reaches
-/// itself, or is one whose value the world or the run gives.
+/// Each function and pure op of `layer` with a body and no type parameter
+/// whose value rests on the design's declarations alone: neither it nor a
+/// callable it reaches reads a place, a step or a run, calls an op of an
+/// interface, reaches itself, or is one whose value the world or the run gives.
 fn declarative(
     layer: &Modelled,
     recursive: &[Callable],
     reading: &BTreeSet<Callable>,
     observed: &[Callable],
-) -> BTreeSet<FnId> {
+) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let symbols = layer.signed().names().symbols();
     let reads_declared = |of: Callable| {
-        let Callable::Fn(fn_id) = of else {
-            return false;
+        let given = match of {
+            Callable::Fn(of) => layer.vocab().given_fn(of),
+            Callable::Method(_) => None,
+            Callable::Answer(_) => return false,
         };
-        let given = layer.vocab().given_fn(fn_id);
-        let body_declared = bodies.sound(fn_id).is_none_or(|opened| {
+        let body_declared = bodies.sound(of).is_none_or(|opened| {
             opened.roots().into_iter().all(|root| {
                 root.reads_one_state()
                     && root
                         .calls()
-                        .all(|call| matches!(call.callee, Callee::Fn(_)))
+                        .all(|call| matches!(call.callee, Callee::Fn(_) | Callee::Method(_)))
             })
         });
         !reading.contains(&of)
@@ -2333,16 +2334,11 @@ fn declarative(
             && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))
             && body_declared
     };
-    (layer.every::<kind::Fn>())
-        .map(|of| of.id())
+    (bodied(layer).into_iter())
         .filter(|of| {
             bodies.sound(*of).is_some()
-                && symbols
-                    .under::<TypeParamId>(Generic::from(Callable::Fn(*of)))
-                    .is_empty()
-                && layer
-                    .callables_reached(Callable::Fn(*of))
-                    .all(reads_declared)
+                && symbols.type_params_of(Generic::from(*of)).is_empty()
+                && layer.callables_reached(*of).all(reads_declared)
         })
         .collect()
 }
