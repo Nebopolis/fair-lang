@@ -2280,6 +2280,24 @@ impl<'b> TermRef<'b> {
         types.push(self.ty());
         types
     }
+
+    /// Each type that a term or a pattern at or under it names: one it tests a
+    /// value against, ranges over or gives a call.
+    #[must_use]
+    pub fn types_named(self) -> Vec<TyId> {
+        let mut types = Vec::new();
+        for term in self.descendants() {
+            let form = term.raw_kind();
+            types.extend(Parts::<TyId>::all_parts(form));
+            let mut pats = Parts::<PatId>::all_parts(form);
+            while let Some(pat) = pats.pop() {
+                let pat = self.body.pat(pat).raw();
+                types.extend(Parts::<TyId>::all_parts(pat));
+                pats.extend(Parts::<PatId>::all_parts(pat));
+            }
+        }
+        types
+    }
 }
 
 enum LawOperands<'b> {

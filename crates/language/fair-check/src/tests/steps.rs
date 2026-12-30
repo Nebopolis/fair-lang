@@ -148,6 +148,32 @@ fn a_rule_a_step_keeps_holds() {
 }
 
 #[test]
+fn a_rule_that_names_a_type_is_asked_of_each_step_that_writes_what_its_condition_reads() {
+    let design = |then: &str| {
+        Design::load(&format!(
+            "{MACHINE}  idle on go → busy do forget\nvar known: set[int]\n\
+             effect forget writes known\n  rule r_forget must then known' = {{}}\n\
+             fn held(n: int) → bool = n ∈ known\nfn is_known(n: int) → bool = n ∈ Known\n\
+             type Known = int where self ∈ known\ntype Held = int where held(self)\n\
+             type Small = Known where self ≤ 3\nrule r_known for m must then {then}\n"
+        ))
+    };
+    for then in [
+        "m ∈ known",
+        "m ∈ Known",
+        "m ∈ Held",
+        "m ∈ Small",
+        "is_known(m)",
+        "match m | ∈ Known → true | _ → false",
+    ] {
+        let design = design(then);
+        let keeps = kept(&design);
+        let said: Vec<Decision> = keeps.iter().map(|(_, one)| one.decision()).collect();
+        assert_eq!(said, [Decision::Breaks], "{then}: {keeps:?}");
+    }
+}
+
+#[test]
 fn a_rule_one_machine_keeps_is_not_proved_of_another_machine() {
     let text = "enum state = idle | busy\nenum event = go\n\
         record ta { state: state, m: int }\nrecord tb { state: state, m: int }\n\

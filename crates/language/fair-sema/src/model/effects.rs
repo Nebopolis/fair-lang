@@ -5,7 +5,7 @@
 //! the caller's arguments put in for the callee's parameters. What the
 //! design does not describe reads every place.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elaborated::HasTerms;
 use crate::form::{BodyKey, Does, EffectParts};
@@ -20,6 +20,7 @@ use fair_names::symbols::{
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Passed, Provided, ReadsAll, StepMade, TermId, TermRef, Terms};
 use fair_types::OpPlace;
+use fair_types::kind::TyId;
 
 use super::applied::Applied;
 use super::place::{Place, Reach, ReachesAll, Root};
@@ -778,6 +779,8 @@ struct Walker<'l, L: ?Sized> {
     /// Whether a call that a step makes is read as one that names what it is
     /// given, and not as one that may read every place.
     by_name: bool,
+    /// Each type whose conditions it read.
+    types: BTreeSet<TyId>,
     out: Drafted,
 }
 
@@ -788,6 +791,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             owner,
             doer: doer.clone(),
             by_name: false,
+            types: BTreeSet::new(),
             out: Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
         }
     }
@@ -895,8 +899,19 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         });
     }
 
-    /// Reads a term that gives a value.
+    /// Reads a term that gives a value, and the conditions of each type it names.
     fn value(&mut self, term: TermRef<'_>) {
+        let layer = self.layer;
+        for ty in term.types_named() {
+            if !self.types.insert(ty) {
+                continue;
+            }
+            for asked in layer.signed().asks(ty) {
+                if let Some(condition) = layer.bodies().sound(asked.refine) {
+                    self.value(condition.root());
+                }
+            }
+        }
         let reads = term.reads();
         for place in &reads.places {
             if let Some(place) = Place::of(place, &self.doer) {
