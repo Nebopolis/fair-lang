@@ -1211,7 +1211,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((body_val, structured)) if body_val == value => structured.retyped(ty),
             _ => Meant::answer(value, ty, w)?,
         };
-        self.give_type_beside((of, t), args, &value, w);
         Ok(value)
     }
 
