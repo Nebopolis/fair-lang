@@ -13,10 +13,6 @@ use fair_sema::model::declared::{Declared, kind};
 /// The functions of std with no body of which it is not shown yet that some
 /// value meets all that is stated. A design takes what they state as settled.
 const UNSETTLED: &[&str] = &[
-    "std.digest.prefix",
-    "std.digest.short",
-    "std.digest.spread",
-    "std.digest.strong",
     "std.formats.json_text",
     "std.formats.read_stored",
     "std.formats.stored",
@@ -25,14 +21,11 @@ const UNSETTLED: &[&str] = &[
     "std.git.branch_ref",
     "std.git.commit_on",
     "std.git.commits_past",
-    "std.git.is_patch_of",
     "std.git.merge_base",
     "std.git.object_id_of",
-    "std.git.object_id_text",
     "std.git.patch_of",
     "std.git.takes_branch",
     "std.git.takes_ref",
-    "std.git.takes_ref_step",
     "std.graph.cycles",
     "std.graph.most_without_a_cycle",
     "std.graph.reach",
@@ -40,11 +33,9 @@ const UNSETTLED: &[&str] = &[
     "std.graph.topo_order",
     "std.lock.held_path",
     "std.markdown.with_headings",
-    "std.num.ceil",
     "std.num.denominator",
     "std.num.floor",
     "std.num.percent_of",
-    "std.num.round",
     "std.process.shell_quote",
     "std.sets.dedupe",
     "std.sets.fresh",
@@ -52,20 +43,16 @@ const UNSETTLED: &[&str] = &[
     "std.sets.rank",
     "std.strings.chars",
     "std.strings.decimal",
-    "std.strings.hex",
     "std.strings.hex_of",
-    "std.strings.lower",
     "std.strings.split",
     "std.strings.split_last",
-    "std.strings.tail",
     "std.strings.without_end",
-    "std.strings.words",
-    "std.tables.cell_of",
     "std.tables.escaped",
     "std.uris.percent_encoded",
 ];
 
-/// The rules of std that are not shown yet. A design takes them as settled.
+/// The rules of std that are not shown yet. A design takes them as settled, and
+/// so does the proof of each other rule of std that names one of them.
 const UNSHOWN: &[&str] = &[
     "std.graph.heads.has_one steps.undecided",
     "std.graph.steady_order.puts_one_later_only_where_it_waits steps.undecided",
@@ -85,7 +72,6 @@ const UNSHOWN: &[&str] = &[
     "std.strings.joined.cuts_as_its_parts_do steps.undecided",
     "std.strings.joined.holds_no_letter_its_parts_do_not steps.undecided",
     "std.strings.lengthened.lies_in_the_same_folder steps.undecided",
-    "std.strings.listing.cuts_back_into_its_parts steps.undecided",
     "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
     "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
     "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word steps.undecided",
@@ -93,17 +79,10 @@ const UNSHOWN: &[&str] = &[
     "std.strings.numbered.holds_the_letters_of_its_parts steps.undecided",
     "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
     "std.strings.replaced.adds_only_what_it_puts_in steps.undecided",
-    "std.strings.replaced.leaves_none_of_it steps.undecided",
-    "std.strings.strung.holds_each_part steps.undecided",
-    "std.strings.told_apart.each_text_gives_its_own steps.undecided",
     "std.tables.cells.cut_back steps.undecided",
     "std.tables.cells_in.joins_back steps.undecided",
     "std.tables.is_whole.is_one_cell steps.undecided",
-    "std.tables.line_of.cuts_back_into_its_cells steps.undecided",
-    "std.tables.line_of.is_one_line steps.undecided",
     "std.tables.of_kind.of_more_lines_adds_theirs steps.undecided",
-    "std.tables.row.cuts_into_its_cells steps.undecided",
-    "std.tables.row.each_list_has_its_own steps.undecided",
     "std.tables.row.is_a_line_of_data steps.undecided",
     "std.tables.table.is_its_lines steps.undecided",
     "std.tables.table.opens_with_its_header steps.undecided",
@@ -135,12 +114,31 @@ fn every_goal_about_std_s_own_text_holds_but_for_the_rules_listed() {
     assert_eq!(failing, UNSHOWN);
 }
 
-/// `text`, a module of std, read as a design: the check compares what functions
-/// state of one another where a design declares them. What the check computes
-/// itself is there a function with a contract alone.
-fn as_a_design(text: &str) -> Design {
-    let lines = (text.lines().skip(1)).filter(|line| !line.trim_start().starts_with("given "));
-    Design::load(&lines.collect::<Vec<_>>().join("\n"))
+/// `text`, the module `module` of std, read as a design: the check compares what
+/// functions state of one another where a design declares them. What the check
+/// computes itself is there a function with a contract alone. One that states
+/// nothing is std's own, unless it is of a type that the module declares.
+fn as_a_design(module: &str, text: &str) -> Design {
+    let words = |line| str::split(line, |c: char| !c.is_alphanumeric() && c != '_');
+    let types =
+        (text.lines()).filter(|line| ["record ", "type "].iter().any(|k| line.starts_with(k)));
+    let types: Vec<&str> = types.filter_map(|line| words(line).nth(1)).collect();
+    let (mut computed, mut declared) = (Vec::new(), Vec::new());
+    let mut lines = text.lines().skip(1).peekable();
+    while let Some(line) = lines.next() {
+        let given = lines.next_if(|next| next.trim_start().starts_with("given "));
+        let states_nothing = line.starts_with("fn ") && !line.contains(" ∈ ");
+        if given.is_some() && states_nothing && !words(line).any(|word| types.contains(&word)) {
+            computed.extend(words(line).nth(1));
+        } else {
+            declared.push(line);
+        }
+    }
+    let uses = format!("use std.{module} {{ {} }}", computed.join(", "));
+    if !computed.is_empty() {
+        declared.insert(0, &uses);
+    }
+    Design::load(&declared.join("\n"))
 }
 
 /// Each function of `design` with no body, with what is found of whether some
@@ -165,7 +163,7 @@ fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are
     // Core declares the types that every design is read by.
     let modules = fair_deliver::fixture::std().modules();
     for (module, text) in modules.filter(|(module, _)| module.as_str() != "core") {
-        for (function, decision) in answered(&as_a_design(text)) {
+        for (function, decision) in answered(&as_a_design(module.as_str(), text)) {
             assert_ne!(decision, Decision::Breaks, "std.{module}.{function}");
             if decision != Decision::Holds {
                 unsettled.push(format!("std.{module}.{function}"));
@@ -184,7 +182,7 @@ fn a_fact_of_std_that_another_contradicts_is_found() {
         .map(|(_, text)| text);
     let planted = "  rule planted must then result = none";
     let text: String = text.chain([planted]).collect();
-    let found = answered(&as_a_design(&text));
+    let found = answered(&as_a_design("formats", &text));
     assert!(
         found.contains(&("utf8_text".to_owned(), Decision::Breaks)),
         "{found:?}"
