@@ -1855,6 +1855,12 @@ impl Closing<'_> {
         Ok(self.signed.asks(closed))
     }
 
+    /// The refinements the type `stated`, which a line writes, asks of a value.
+    #[must_use]
+    pub fn stated(&self, stated: TyId) -> Vec<Ask> {
+        self.signed.asks(stated)
+    }
+
     /// The fields the holes `holes_at` name, read of the type `closed` by the
     /// one member read, or none where it holds no fields for them to name.
     fn hole_members(
