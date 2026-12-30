@@ -1,0 +1,10 @@
+name = "git_merge_base_there_is_none_only_where_none_is_shared"
+node = "std.git.merge_base"
+rule = "std.git.merge_base.there_is_none_only_where_none_is_shared"
+source = "git-merge-base(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "merge_base.there_is_none_only_where_none_is_shared"]
+expect_equals = "holds"
+timeout_secs = 30

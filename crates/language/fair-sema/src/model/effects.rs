@@ -5,7 +5,7 @@
 //! the caller's arguments put in for the callee's parameters. What the
 //! design does not describe reads every place.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elaborated::HasTerms;
 use crate::form::{BodyKey, Does, EffectParts};
@@ -20,8 +20,10 @@ use fair_names::symbols::{
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Passed, Provided, ReadsAll, StepMade, TermId, TermRef, Terms};
 use fair_types::OpPlace;
+use fair_types::kind::TyId;
 
 use super::applied::Applied;
+use super::called_at::Called;
 use super::place::{Place, Reach, ReachesAll, Root};
 use crate::model::{Modelled, StageGround};
 use fair_core_ids::{Layered, NoIds, Owns};
@@ -467,11 +469,15 @@ impl Site {
         let Some(set) = callee.places() else {
             return vec![Touch::Somewhere];
         };
-        let each = set.iter().map(|place| {
-            let at_call = place.called(&self.doer, &self.args);
+        let each = set.iter().filter_map(|place| {
             let given = (self.args.iter()).position(|(of, _)| place.root().passed() == Some(*of));
-            let given = given.map_or(Touch::Somewhere, Touch::Given);
-            at_call.place().map_or(given, Touch::At)
+            match place.called(&self.doer, &self.args) {
+                Called::At(place) => Some(Touch::At(place)),
+                Called::Declared => None,
+                Called::NoPlace | Called::NoArg => {
+                    Some(given.map_or(Touch::Somewhere, Touch::Given))
+                }
+            }
         });
         each.collect()
     }
@@ -540,7 +546,7 @@ impl Drafted {
 
     /// What a callable whose body is `body` reads, and the calls it makes. A
     /// value the body leaves to choose is one for each set of arguments, so
-    /// such a body reads each of them whole, which `given` lists.
+    /// such a body reads the whole value of each, which `given` lists.
     fn of_body<L: HasTerms + ?Sized>(
         layer: &L,
         symbol: Sym,
@@ -579,12 +585,13 @@ impl Drafted {
             return None;
         }
         let sig = layer.signed().sigs().of(function).ok()?;
+        let is_design = layer.signed().names().symbols().is_design(function);
         let mut walker = Walker::new(layer, symbol, &Place::doer());
-        for param in &sig.params {
-            walker.out.reads.add(Place::param(*param));
-        }
+        // One of std's may say what the store holds, as `logged` does.
+        let given = if is_design { values } else { own };
+        walker.out.reads.join(given(&sig.params));
         // A function of std can name no place of the design.
-        let mut promised = !layer.signed().names().symbols().is_design(function);
+        let mut promised = !is_design;
         for rule in rules.into_iter().flatten() {
             let viewed = bodies.view(*rule)?;
             if bodies.route(viewed).promises().is_empty() {
@@ -617,7 +624,7 @@ impl Drafted {
                     }
                     Err(_) => return Drafted::leaf(own(&sig.params), Reach::NOTHING),
                 };
-                Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
+                Drafted::of_body(layer, symbol, callable.root(), || values(&sig.params))
             }
             Callee::Method(method) => {
                 let Ok(sig) = layer.signed().sigs().of(method) else {
@@ -626,7 +633,7 @@ impl Drafted {
                 let Ok(Some(callable)) = layer.bodies().open(Callable::Method(method)) else {
                     return Drafted::leaf(own(&sig.params), Reach::NOTHING);
                 };
-                Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
+                Drafted::of_body(layer, symbol, callable.root(), || values(&sig.params))
             }
             Callee::Made(made) => match made {
                 StepMade::Op(op) => Drafted::leaf(Reach::all(ReachesAll::op(op)), Reach::NOTHING),
@@ -728,8 +735,11 @@ pub(crate) fn named<L: HasTerms + ?Sized>(
             if let Some(of) = callee.fn_id().filter(|of| history(*of)) {
                 return (Reach::all(ReachesAll::history(of)), Vec::new());
             }
+            let is_computed = (callee.fn_id()).is_some_and(|of| layer.vocab().computes(of));
             for passed in callee.passes(layer.signed().sigs()).unwrap_or_default() {
-                walker.out.reads.add(Place::passed(passed));
+                let place = Place::passed(passed);
+                let read = if is_computed { place.by_value() } else { place };
+                walker.out.reads.add(read);
             }
         }
     }
@@ -741,15 +751,22 @@ fn own(params: &[ParamId]) -> Reach {
     Reach::of_places(params.iter().copied().map(Place::param).collect())
 }
 
+/// The value of each of the parameters `params`.
+fn values(params: &[ParamId]) -> Reach {
+    let each = params.iter().copied().map(Place::param);
+    Reach::of_places(each.map(Place::by_value).collect())
+}
+
 /// What a function with no body reads: what the checker gives says.
 fn leaf(vocab: &Vocab, function: FnId, params: &[ParamId]) -> Reach {
-    let own_params = || own(params);
     if vocab.ops.role(function.symbol()).is_some() {
-        return own_params();
+        return values(params);
     }
     match vocab.gives.function(function) {
-        // A function computed from its arguments, or giving them, reads its parameters.
-        Some(GivenFn::CoreNative(_) | GivenFn::Native { .. } | GivenFn::Arguments) => own_params(),
+        // The checker computes it from the values it is given.
+        Some(GivenFn::CoreNative(_) | GivenFn::Native { .. }) => values(params),
+        // The run gives it, and may give it of what the store holds.
+        Some(GivenFn::Arguments) => own(params),
         Some(GivenFn::Model(_)) => Reach::NOTHING,
         Some(GivenFn::History(_)) => Reach::all(ReachesAll::history(function)),
         None => Reach::all(ReachesAll::undescribed(function)),
@@ -780,6 +797,8 @@ struct Walker<'l, L: ?Sized> {
     /// Whether a call that a step makes is read as one that names what it is
     /// given, and not as one that may read every place.
     by_name: bool,
+    /// Each type whose conditions it read.
+    types: BTreeSet<TyId>,
     out: Drafted,
 }
 
@@ -790,6 +809,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             owner,
             doer: doer.clone(),
             by_name: false,
+            types: BTreeSet::new(),
             out: Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
         }
     }
@@ -897,10 +917,20 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         });
     }
 
-    /// Reads a term that gives a value.
+    /// Reads a term that gives a value, and the conditions of each type it names.
     fn value(&mut self, term: TermRef<'_>) {
+        let layer = self.layer;
+        for condition in layer.conditions_named(term, &mut self.types) {
+            self.value(condition);
+        }
         let reads = term.reads();
         for place in &reads.places {
+            if let Some(place) = Place::of(place, &self.doer) {
+                self.out.reads.add(place.by_value());
+            }
+        }
+        // `f'` is what the store holds under `f` after the step.
+        for place in &reads.after {
             if let Some(place) = Place::of(place, &self.doer) {
                 self.out.reads.add(place);
             }

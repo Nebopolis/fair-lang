@@ -1,0 +1,9 @@
+name = "git_common_root"
+node = "std.git.common_root"
+source = "gitrepository-layout(5)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "common_root"]
+expect_equals = "holds"
+timeout_secs = 30

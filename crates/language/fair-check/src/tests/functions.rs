@@ -534,6 +534,74 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
     );
 }
 
+/// A record or an enum whose every value needs another one first has none, so it is an
+/// error where it is declared, and nothing is asked of it.
+#[test]
+fn a_type_whose_every_value_needs_another_first_is_an_error_that_names_the_fields() {
+    let first_of = "fn first_of(k: int) → node ∈ node where self.n = k\n";
+    let refused = [
+        (
+            "`a.node.next`",
+            "record node { n: int, next: node }\nfn depth(at: node) → int = 1 + depth(at.next)\n",
+        ),
+        (
+            "`a.node.next`",
+            &format!("record node {{ n: int, next: node }}\n{first_of}"),
+        ),
+        (
+            "`a.left.r` → `a.right.l`",
+            "record left { r: right }\nrecord right { l: left }\nfn f(a: left) → right = a.r\n",
+        ),
+        (
+            "`a.node.w` → `a.wrap.v`",
+            "record wrap[T] { v: T }\nrecord node { w: wrap[node] }\n",
+        ),
+        // The rest of this chain is each time a type not met before.
+        (
+            "`a.node.c` → `a.chain.stop.v`",
+            "enum chain[T] = stop { v: T } | more { rest: chain[box[T]] }\n\
+             record box[T] { b: T }\nrecord node { c: chain[node] }\n",
+        ),
+        (
+            "`a.node.next` → `a.link.more.rest`",
+            "enum link = stop | more { rest: node }\n  subset going = more\n\
+             record node { next: link.going }\n",
+        ),
+        (
+            "`a.node.next`",
+            "record node { n: int, next: (node where n > 0) }\n",
+        ),
+    ];
+    for (through, text) in refused {
+        let found = told(text);
+        let [(code, words)] = &found[..] else {
+            panic!("one error of {text}, not {found:?}");
+        };
+        assert_eq!(code, "types.recursion", "{text}{words}");
+        assert!(
+            words.contains(&format!("through {through}: ")),
+            "{text}{words}"
+        );
+    }
+    let ruled = "record node { n: int, next: node }\n\
+        rule both must then (∀ x ∈ node · x.n = 1 ∧ x.n = 2)\n";
+    let found = told(ruled);
+    let each: Vec<&str> = found.iter().map(|(code, _)| &**code).collect();
+    assert_eq!(each, ["steps.undecided", "types.recursion"], "{found:?}");
+    let rests = format!("not asked, as it rests on an error: {}", found[1].1);
+    assert_eq!(found[0].1, rests);
+    let ends = [
+        "record node { n: int, next: node? }\n",
+        "record node { n: int, below: list[node] }\n",
+        "enum link = stop | more { rest: node }\nrecord node { n: int, next: link }\n",
+        "record wrap[T] { v: list[T] }\nrecord node { n: int, w: wrap[node] }\n",
+    ];
+    for text in ends {
+        let found = told(&format!("{text}{first_of}"));
+        assert!(found.is_empty(), "{text}{found:?}");
+    }
+}
+
 #[test]
 fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
     let text = "use std.graph\nuse std.sets\n\
@@ -1118,6 +1186,27 @@ fn a_contract_that_a_rule_reads_does_not_rule_out_the_input_at_which_it_fails() 
     );
     let named = |(_, words): &(String, String)| words.contains("`a.kept.n` = ");
     assert!(found.iter().any(named), "{found:?}");
+}
+
+#[test]
+fn a_rule_says_nothing_of_a_call_at_a_value_the_function_does_not_take() {
+    // What `g` states fails at 11, which it does not take and a step from 10 reads.
+    let stated = "type few = int where self ≤ 10\n\
+                  fn g(n: few) → int ∈ int where n ≤ 10 ∧ self ≥ 0\n";
+    for step in [
+        "rule r_up must then ∀ n ∈ (int where self < 10) · g(n + 1) ≥ g(n)",
+        "rule r_up must then ∀ n ∈ few · n < 10 ⇒ g(n + 1) ≥ g(n)",
+    ] {
+        for asked in [
+            "fn is_low(n: few) → bool = g(n) ≥ 0 ∧ n < 10\n\
+             rule r_low must then ∀ n ∈ few · is_low(n)",
+            "fn kept(n: (few where g(self) = 4)) → bool ∈ bool where n < 10",
+        ] {
+            let found = told(&format!("{stated}{step}\n{asked}\n"));
+            let breaks = found.iter().any(|(code, _)| code == "steps.breaks");
+            assert!(breaks, "{step}\n{asked}: {found:?}");
+        }
+    }
 }
 
 /// Whether a number is even, by whether the one before it is.

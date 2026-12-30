@@ -1,0 +1,9 @@
+name = "git_first_parents"
+node = "std.git.first_parents"
+source = "git-rev-list(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "first_parents"]
+expect_equals = "holds"
+timeout_secs = 30

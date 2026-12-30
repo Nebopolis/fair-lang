@@ -132,9 +132,10 @@ fn merge_base[C](a: C, b: C) → C?
   )
     via fact { of = git, source = "git-merge-base(1)" }
 fn commit_on[C, H](parents: list[C], held: H) → C
-  rule each_has_its_own must then (
+  rule each_has_its_own must when sets.distinct(parents) then (
     ∀ others ∈ list[C]
-    · ∀ other ∈ H · commit_on(others, other) = result ⇒ others = parents ∧ other = held
+    · ∀ other ∈ H
+    · sets.distinct(others) ∧ commit_on(others, other) = result ⇒ others = parents ∧ other = held
   )
     via fact { of = git, source = "gitdatamodel(7)" }
   rule comes_from_each_parent must then ∀ p ∈ parents · ancestor(p, result)

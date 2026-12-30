@@ -1,0 +1,10 @@
+name = "git_commit_on_comes_from_each_parent"
+node = "std.git.commit_on"
+rule = "std.git.commit_on.comes_from_each_parent"
+source = "git-commit-tree(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "commit_on.comes_from_each_parent"]
+expect_equals = "holds"
+timeout_secs = 30

@@ -1,0 +1,9 @@
+name = "git_trailers"
+node = "std.git.trailers"
+source = "git-interpret-trailers(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "trailers"]
+expect_equals = "holds"
+timeout_secs = 30

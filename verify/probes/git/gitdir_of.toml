@@ -1,0 +1,9 @@
+name = "git_gitdir_of"
+node = "std.git.gitdir_of"
+source = "gitrepository-layout(5)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "gitdir_of"]
+expect_equals = "holds"
+timeout_secs = 30

@@ -1,0 +1,10 @@
+name = "git_merge_base_both_come_from_it"
+node = "std.git.merge_base"
+rule = "std.git.merge_base.both_come_from_it"
+source = "git-merge-base(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "merge_base.both_come_from_it"]
+expect_equals = "holds"
+timeout_secs = 30

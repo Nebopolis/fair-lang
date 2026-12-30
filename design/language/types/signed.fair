@@ -1,7 +1,7 @@
 # fair
 use std.graph
 use std.sets
-use language.names { DeclaredFiles, Name, NodeKind, Reported, Sym }
+use language.names { DeclaredFiles, Name, NodeKind, Reported, Sym, cycles }
 
 section what_each_declaration_states
 
@@ -327,6 +327,83 @@ pub fn names_things(files: SignedFiles, ty: Ty) → bool
   | _, Ty.optional { @inner } → names_things(files, inner)
   | _, Ty.sum { @arms } → (∃ one ∈ arms · names_things(files, one))
   | _, _ → false
+
+section types_that_have_a_value
+
+fn is_found(found: set[Ty], ty: Ty) → bool
+  | _, Ty.refined { @inner } → is_found(found, inner)
+  | _, Ty.tuple { @elements } → (∀ one ∈ elements · is_found(found, one))
+  | _, Ty.sum { @arms } → (∃ one ∈ arms · is_found(found, one))
+  | _, @one when one is holder ∨ one is variants ∨ one is arm → one ∈ found
+  | _, _ → true
+
+fn is_filled(files: SignedFiles, found: set[Ty], whole: Ty, holder: Sym) → bool = (
+  ∀ part ∈ fields_at(files, whole, holder) · is_found(found, part.1)
+)
+
+fn is_built(files: SignedFiles, found: set[Ty], ty: Ty) → bool
+  | _, _, Ty.holder { @of_sym } → is_filled(files, found, ty, of_sym)
+  | _, _, Ty.arm { @variant } → is_filled(files, found, ty, variant)
+  | _, _, Ty.variants { @held } → (∃ v ∈ held · is_filled(files, found, ty, v))
+  | _, _, _ → true
+
+pub fn has_value(files: SignedFiles, ty: Ty) → bool = (
+  ∀ found ∈ set[Ty] · (∀ one ∈ Ty · is_built(files, found, one) ⇒ one ∈ found) ⇒ is_found(found, ty)
+)
+
+fn lacking_in(lacking: set[Ty], ty: Ty) → set[Ty]
+  | _, Ty.refined { @inner } → lacking_in(lacking, inner)
+  | _, Ty.tuple { @elements } → sets.union_all(
+    sets.set_of(each one ∈ elements · lacking_in(lacking, one))
+  )
+  | _, Ty.sum { @arms } → sets.union_all(sets.set_of(each one ∈ arms · lacking_in(lacking, one)))
+  | _, _ → { ty } ∩ lacking
+
+fn needed_first(files: SignedFiles, lacking: set[Ty]) → set[graph.edge[Ty]] = sets.union_all(
+  each from ∈ lacking
+  · sets.union_all(
+    sets.set_of(
+      each part ∈ parts_at(files, from)
+      where ¬ has_value(files, part.1)
+      · each to ∈ lacking_in(lacking, part.1) · graph.edge { from, to }
+    )
+  )
+)
+
+pub fn circles_with_no_value(files: SignedFiles, asked: set[Ty]) → list[list[Ty]] = (
+  match (each ty ∈ asked where ¬ has_value(files, ty) · ty)
+  | @lacking → cycles(needed_first(files, lacking), in_id_order(lacking))
+)
+
+pub rule r_a_type_that_needs_a_value_of_its_own_first_is_never_built must then (
+  ∀ files ∈ SignedFiles
+  · (
+    ∀ of_sym ∈ Sym
+    · (
+      ∀ found ∈ set[Ty]
+      · (
+        match Ty.holder { of_sym, args = [] }
+        | @own → (
+          own ∉ found ∧ (∃ part ∈ fields_at(files, own, of_sym) · part.1 = own)
+          ⇒ ¬ is_built(files, found, own)
+        )
+      )
+    )
+  )
+)
+
+pub rule r_an_optional_and_a_collection_always_have_a_value must then (
+  ∀ found ∈ set[Ty]
+  · (
+    ∀ ty ∈ Ty
+    · (
+      is_found(found, Ty.optional { inner = ty })
+      ∧ is_found(found, Ty.list_of { element = ty })
+      ∧ is_found(found, Ty.set_of { element = ty })
+      ∧ is_found(found, Ty.map_of { key = ty, value = ty })
+    )
+  )
+)
 
 section the_one_provision_a_value_reads
 
