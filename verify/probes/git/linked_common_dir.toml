@@ -1,0 +1,9 @@
+name = "git_linked_common_dir"
+node = "std.git.linked_common_dir"
+source = "git-worktree(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "linked_common_dir"]
+expect_equals = "holds"
+timeout_secs = 30

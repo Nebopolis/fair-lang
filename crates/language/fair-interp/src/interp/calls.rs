@@ -1908,13 +1908,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = defines.gives.at();
         let head = self.head().under(Opens::Law);
         self.within((head, bound), Keeps::Reads, at, w, |s, w| {
-            let mut says = vec![s.each_of_its_type(&vars, &tys, at, w)?];
-            for guard in &plan.guards {
-                says.push(s.truth_term(*guard, w)?);
-            }
-            let gives = s.meant(defines.gives, w)?;
-            let same = s.equal(applied.clone(), gives, at, w)?;
-            let says = truths::all(says, w);
+            let (says, same) = s.where_stated((&vars, &tys), &plan.guards, at, w, |s, w| {
+                let gives = s.meant(defines.gives, w)?;
+                s.equal(applied.clone(), gives, at, w)
+            })?;
             Ok(Some(Held { says, same }))
         })
     }

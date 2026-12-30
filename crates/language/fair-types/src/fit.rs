@@ -353,6 +353,8 @@ impl<'e, V> TypeIn<'e, V> {
 pub struct Relation<'a, V: TyVar = NoVar> {
     types: &'a Types<V>,
     records: Records<'a>,
+    /// Whether a value of a type stands where an interface the type provides is asked.
+    by_provision: bool,
 }
 
 #[expect(
@@ -372,7 +374,11 @@ impl<'a, V: TyVar> Relation<'a, V> {
     /// record takes its fields from.
     #[must_use]
     pub(crate) const fn new(types: &'a Types<V>, records: Records<'a>) -> Relation<'a, V> {
-        Relation { types, records }
+        Relation {
+            types,
+            records,
+            by_provision: true,
+        }
     }
 
     /// Whether a value of `have` stands where `want` is asked, and how
@@ -640,6 +646,9 @@ impl<'a, V: TyVar> Relation<'a, V> {
             }
             return Answer::Yes(Coercion::SAME);
         }
+        if !self.by_provision {
+            return Self::no(have, want, Why::NotProvided);
+        }
         let mut each = Vec::new();
         for arm in &wanted {
             match self.provision(have, want.part(*arm)) {
@@ -658,10 +667,16 @@ impl<'a, V: TyVar> Relation<'a, V> {
             return no();
         };
         let had = self.types.kind(have.ty);
+        // An interface's value is read as itself, so its arguments are one type each. A
+        // type is never one with an interface it provides, and a provision may name in its
+        // own arguments the type that states it.
+        let alike = Relation {
+            by_provision: false,
+            ..self
+        };
         if let Some((had, args)) = had.as_interface() {
             if had == asked {
-                // An interface's value is read as itself, so its arguments are one type each.
-                return match self.args(have, args, want, as_args) {
+                return match alike.args(have, args, want, as_args) {
                     Answer::Yes(how) if how.is_same() => Answer::Yes(()),
                     Answer::Yes(_) => no(),
                     other => other.then(|_| ()),
@@ -669,7 +684,7 @@ impl<'a, V: TyVar> Relation<'a, V> {
             }
             // An include names its interface at the wider one's arguments.
             let through = self.supers(have.env, had, args, asked, &mut |taken, given| {
-                self.args(taken, given, want, as_args)
+                alike.args(taken, given, want, as_args)
             });
             return match through {
                 Some(Answer::Yes(how)) if how.is_same() => Answer::Yes(()),

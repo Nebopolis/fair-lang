@@ -163,9 +163,7 @@ pub(crate) struct Work<'p> {
     pub(crate) imports: BTreeMap<FileId, Unlinked<FileImports>>,
     /// The paths of each type no holder takes.
     pub(crate) types: Vec<TypePaths>,
-    /// Each type parameter with a default, with the default's paths.
-    pub(crate) defaults: Vec<(TypeParamId, TypePaths)>,
-    /// Each alias, with the paths of its type.
+    /// Each alias, and each type parameter with a default, which it is an alias of.
     pub(crate) aliases: Vec<AliasWork>,
     pub(crate) records: BTreeMap<RecordId, WalkFound<FieldId>>,
     pub(crate) variants: BTreeMap<VariantId, WalkFound<FieldId>>,
@@ -200,7 +198,6 @@ impl Work<'_> {
             uses_in: BTreeMap::new(),
             imports: BTreeMap::new(),
             types: Vec::new(),
-            defaults: Vec::new(),
             aliases: Vec::new(),
             records: BTreeMap::new(),
             variants: BTreeMap::new(),
@@ -227,10 +224,11 @@ pub(crate) struct TypePath {
     pub(crate) args: Vec<Vec<TypePath>>,
 }
 
-/// An alias, the paths of its type, and where the alias is declared.
+/// An alias or a type parameter with a default, the paths of the type it stands for, and
+/// where it is declared.
 #[derive(Debug)]
 pub(crate) struct AliasWork {
-    pub(crate) alias: AliasId,
+    pub(crate) alias: Sym,
     pub(crate) paths: TypePaths,
     pub(crate) at: Span,
 }
@@ -717,8 +715,12 @@ impl<'p> FileWalk<'_, 'p> {
                 ty: param.default().map(|default| default.place().slot),
             };
             let declared: TypeParamId = self.declare(name, named, at, of);
-            let default = default.map(|paths| (declared, paths));
-            self.work.defaults.extend(default);
+            let default = default.map(|paths| AliasWork {
+                alias: declared.symbol(),
+                paths,
+                at: self.span(named),
+            });
+            self.work.aliases.extend(default);
             bound.insert(name.clone(), Import::Name(declared.symbol()));
         }
         self.scopes.alloc(Some(scope), Names::bound(bound))
@@ -2113,7 +2115,11 @@ impl DeclForm for AliasDecl {
         if let (Some(name), Some(of)) = (node.name(), of) {
             let at = walk.span(name);
             let paths = walk.type_of(of.ty(), types);
-            walk.work.aliases.push(AliasWork { alias, paths, at });
+            walk.work.aliases.push(AliasWork {
+                alias: symbol,
+                paths,
+                at,
+            });
         }
         walk.type_lines(node.under(), Provider::Alias(alias), types, types);
     }

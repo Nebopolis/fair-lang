@@ -364,10 +364,66 @@ fn a_type_argument_that_does_not_lead_back_to_the_record_is_taken() {
         record node { ...held[leaf] }\n\
         record deep[T = filled] { ...held[T] }\n\
         record filled { ...deep[int] }\n\
+        type early = loose\n\
+        record loose[T = late] { v: T }\n\
+        type late = list[loose[int]]\n\
+        fn counted(one: early) → int = length(one.v)\n\
         fn grown(one: w[w[int]]) → held[list[w[int]]] = one\n\
         fn above(one: node) → held[leaf] = one\n\
         fn written(one: filled) → held[int] = one\n";
     assert_eq!(errors(text), Vec::new());
+}
+
+#[test]
+fn a_default_that_leads_back_to_its_type_parameter_is_one_error() {
+    let circles = [
+        (
+            "record round[T = list[round]] { n: int }\n",
+            "a.round.T → a.round.T",
+        ),
+        (
+            "record round[T = other] { n: int }\nrecord other[T = round] { n: int }\n",
+            "a.round.T → a.other.T → a.round.T",
+        ),
+        (
+            "record round[T = back] { n: int }\ntype back = list[round]\n",
+            "a.round.T → a.back → a.round.T",
+        ),
+    ];
+    for (text, circle) in circles {
+        let said = errors(&format!("{text}fn read(one: round) → int = one.n\n"));
+        assert!(
+            matches!(&said[..], [(code, what)] if code == "names.cycle"
+                && what.replace('`', "").ends_with(&format!(": {circle}"))),
+            "{text}: {said:?}"
+        );
+    }
+}
+
+/// The type that states a provision may stand in the arguments it gives the interface.
+#[test]
+fn a_provision_that_names_its_own_type_is_compared_and_ends() {
+    for (stated, asked, codes) in [
+        ("TYPE[small]", "TYPE[small]", &[][..]),
+        ("TYPE[inc[TYPE[small]]]", "TYPE[small]", &["types.mismatch"]),
+        (
+            "TYPE[held[inc[TYPE[held[small]]]]]",
+            "TYPE[held[small]]",
+            &["types.mismatch"],
+        ),
+        (
+            "template[held[inc[template[held[small]]]]]",
+            "template[held[small]]",
+            &["types.mismatch"],
+        ),
+    ] {
+        let said = errors(&format!(
+            "record small {{ n: int }}\n  provides inc[{stated}]\n    op size = 0\n\
+             fn taken(one: small) → inc[{asked}] = one\n"
+        ));
+        let said: Vec<&str> = said.iter().map(|(code, _)| code.as_str()).collect();
+        assert_eq!(said, codes, "{stated}");
+    }
 }
 
 #[test]

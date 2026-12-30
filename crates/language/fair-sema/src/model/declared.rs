@@ -748,13 +748,14 @@ impl<'m> Declared<'m, kind::Answer> {
 }
 
 impl Declared<'_, kind::Interface> {
-    /// Whether this interface declares or includes at least one op.
+    /// Whether this interface declares or includes at least one op, or may: what it
+    /// states or includes did not read.
     #[must_use]
     pub fn has_ops(&self) -> bool {
         let layout = LaidOut::found(self.model.signed().names().layouts(), self.id());
         layout
             .and_then(|res| res.as_ref().ok())
-            .is_some_and(|ops| !ops.members().is_empty())
+            .is_none_or(fair_names::layout::Layout::may_have_member)
     }
 }
 

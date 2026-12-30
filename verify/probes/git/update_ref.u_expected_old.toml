@@ -1,0 +1,10 @@
+name = "git_update_ref_u_expected_old"
+node = "std.git.update_ref"
+rule = "std.git.update_ref.u_expected_old"
+source = "git-update-ref(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "update_ref.u_expected_old"]
+expect_equals = "holds"
+timeout_secs = 30
