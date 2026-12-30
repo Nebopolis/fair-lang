@@ -2362,21 +2362,22 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 }
 
 /// Each callable of `layer` with a type parameter whose body, or that of a
-/// callable it calls, ranges over every value of a type that reads one.
+/// callable it calls, ranges over every value of a type that reads one or
+/// gives such a type to a call.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
-    let ranges = |of: Callable| {
+    let writes_one = |of: Callable| {
         let body = bodies.sound(of).filter(|_| gives_value(bodies, of));
         body.is_some_and(|body| {
-            let mut over = body.root().body().domain_types();
-            over.any(|ty| types.ty(ty).reads_param())
+            let mut written = body.root().body().types_written();
+            written.any(|ty| types.ty(ty).reads_param())
         })
     };
     (bodied(layer).into_iter())
         .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
-        .filter(|of| layer.callables_reached(*of).any(ranges))
+        .filter(|of| layer.callables_reached(*of).any(writes_one))
         .collect()
 }
 

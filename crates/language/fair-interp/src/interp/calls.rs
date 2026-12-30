@@ -2434,7 +2434,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             GivenFn::Native { .. } => self.native_call(of, known, at, w),
             GivenFn::Model(read) if matches!(model.bodies().open(function), Ok(None)) => {
                 let args: Vec<Interim> = known.iter().cloned().map(Interim::from).collect();
-                return Some(self.model_call(of, read, &args, at, w));
+                return Some(self.model_call((of, read), &args, (ty, at), w));
             }
             GivenFn::Model(_) | GivenFn::Arguments | GivenFn::History(_) => return None,
         };

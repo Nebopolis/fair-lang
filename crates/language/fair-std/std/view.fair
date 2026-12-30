@@ -1,5 +1,6 @@
 # fair
 use std.sets
+use std.world { declared }
 enum surface =
   | `op` { op: KIND[`op`] }
   | command { program: text, words: list[text], layout: line_layout? = none given view_layout }
@@ -18,8 +19,8 @@ record view[T] {
   given view
 record shown { at: set[NAME[view]] }
   via attr { on = { field, `fn` } }
-rule v_paged_is_ordered must then ∀ v ∈ view · v.page ≠ none ⇒ v.by ≠ {}
-rule v_shows_each_once must then ∀ v ∈ view · sets.distinct(v.shows)
+rule v_paged_is_ordered must then ∀ v ∈ declared(view) · v.page ≠ none ⇒ v.by ≠ {}
+rule v_shows_each_once must then ∀ v ∈ declared(view) · sets.distinct(v.shows)
 fn lines[T](v: view[T], a: list[T]) → list[text]
   given view_lines
 fn layout_of[T](v: view[T]) → line_layout? = match v.at | command { @layout, etc } → layout | _ → none
