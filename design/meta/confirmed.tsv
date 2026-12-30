@@ -4574,7 +4574,7 @@
 
 4fw9yzjy	szc3skfa:src/fit.rs	ProvidedBy	d67ff0d7
 
-4fw9yzjy	szc3skfa:src/fit.rs	Relation::bind	886dc0ec
+4fw9yzjy	szc3skfa:src/fit.rs	Relation::bind	b5fbb094
 
 4fw9yzjy	szc3skfa:src/fit.rs	Relation::provided_in	d3e16b48
 
@@ -7872,7 +7872,7 @@
 
 8jrdw1dx	szc3skfa:src/asks.rs	Asking::said	ff053b5e
 
-8jrdw1dx	szc3skfa:src/asks.rs	Asking::ty	c01832b0
+8jrdw1dx	szc3skfa:src/asks.rs	Asking::ty	d6c2a44b
 
 8jt9pq1k	brwbsx4t:src/run.rs	findings_selected	e8298b39
 
@@ -11954,7 +11954,7 @@ dghx5ss0	szc3skfa:src/ways.rs	Plain	b6c7be0e
 
 dghx5ss0	szc3skfa:src/ways.rs	Records::may_be	46187cb1
 
-dghx5ss0	szc3skfa:src/ways.rs	Records::ways	559797b6
+dghx5ss0	szc3skfa:src/ways.rs	Records::ways	667d8511
 
 dghx5ss0	szc3skfa:src/ways.rs	Unlisted	1a792e45
 
@@ -17168,6 +17168,8 @@ hq491kds	s8an18b8:src/model/start.rs	Modelled::every_at_start	a64e2dc6
 
 hq491kds	s8an18b8:src/model/start.rs	Modelled::starts	8fe691c5
 
+hq6x7tp3	n7ntmxj9:src/eval/mod.rs	Eval::meets	38a80081
+
 hrdj3hmv	tsvfx1ns:src/deliver.rs	KindRecord	c453004d
 
 hrdj3hmv	tsvfx1ns:src/deliver.rs	KindRecord::checks	7860b658
@@ -18210,7 +18212,7 @@ jzpmd5ff	har4b06b:src/prover.rs	ProverLimits::defaults	94366fae
 
 jzpmd5ff	har4b06b:src/prover.rs	ProverLimits::is_default	165a173b
 
-jzq64ee1	szc3skfa:src/provide.rs	overlap	91711386
+jzq64ee1	szc3skfa:src/provide.rs	overlap	f42ea46d
 
 jzwnphjm	s8an18b8:src/model/declared.rs	<Any as Kind>::Id	8d386b14
 
@@ -18936,7 +18938,7 @@ kt5prxa5	szc3skfa:src/member.rs	MemberRead	1a82c152
 
 kt5prxa5	szc3skfa:src/member.rs	MemberRead::joined	b5679252
 
-kt5prxa5	szc3skfa:src/member.rs	Records::member	44a62ea2
+kt5prxa5	szc3skfa:src/member.rs	Records::member	54c87c1c
 
 kt5prxa5	szc3skfa:src/member/read_of.rs	ReadOf	b564a6b9
 
@@ -19928,7 +19930,7 @@ mv5fn3qj	szc3skfa:src/provide/heads.rs	ProviderHead::declared	108d8558
 
 mv5fn3qj	szc3skfa:src/provide/heads.rs	ProviderHead::field_named	f70b3b8a
 
-mv5fn3qj	szc3skfa:src/provide/heads.rs	ProviderHead::of	00aaa46e
+mv5fn3qj	szc3skfa:src/provide/heads.rs	ProviderHead::of	40dbb525
 
 mva9cz32	z0ys07xq:src/tree.rs	<WorkingTree as Files>::changes	7f910cc0
 
@@ -23144,7 +23146,7 @@ rhdsr162	szc3skfa:src/kind.rs	Types::rebuild_leaves	dee78906
 
 rhrc1csg	kz9hhsqm:src/base.rs	is_text	b4c4ca45
 
-rj09xteg	szc3skfa:src/fit/compare.rs	Relation::unequal_key	0a8fb1d2
+rj09xteg	szc3skfa:src/fit/compare.rs	Relation::unequal_key	083207bd
 
 rj09xteg	szc3skfa:src/read.rs	unequal_key	cd3dfba1
 
@@ -25358,7 +25360,7 @@ v81y5rh7	fyszkwej:src/parts.rs	Carried	68d02bc6
 
 v81y5rh7	fyszkwej:src/parts.rs	Fixed	c547cade
 
-v8c0vjrx	szc3skfa:src/fit.rs	Relation::refs_apart	d656dc27
+v8c0vjrx	szc3skfa:src/fit.rs	Relation::refs_apart	d6a7d3a6
 
 v8d2d7f1	har4b06b:src/prover.rs	ProverLimits::stated_steps	84ebcce1
 
@@ -33808,7 +33810,7 @@ rh2j8cfm	177b58c2
 
 rh7vnsw4	fa7ab6d7
 
-rj09xteg	3eea869d
+rj09xteg	cb10d992
 
 rj5xwqtq	5e554823
 
