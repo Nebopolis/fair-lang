@@ -1068,9 +1068,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let applied = self.call_contract((t, of, args), &values, root, bound, limits, w)?;
             return Ok((applied.clone(), applied));
         }
-        if in_place.is_some() {
-            // What a rule says in place of a body leaves what that computes of known values.
-            if let Some(known) = self.declarative_call(of, &bound, at) {
+        if let Some(rules) = &in_place {
+            // What a rule says in place of a body leaves what that computes of known values. A
+            // rule of a function that takes none stands in for its one value.
+            let known = (!args.is_empty()).then(|| self.declarative_call(of, &bound, at));
+            if let Some(known) = known.flatten() {
                 let (value, made) = (known?, self.application(t, callee, args, &values, w)?);
                 let made = Meant::answer(made, ty, w)?;
                 let same = self.equal(made.clone(), value.clone(), at, w)?;
@@ -1078,7 +1080,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 return Ok((value, made));
             }
             let value = self.applied(t, callee, args, &values, w)?;
-            self.give_type_beside((of, t), args, &value, w);
+            // Of a call whose body is left closed, nothing is said.
+            if !rules.is_empty() {
+                self.give_type_beside((of, t), args, &value, w);
+            }
             return Ok((value.clone(), value));
         }
         if self.reads_by_law(of, w) && is_stated.is_ok() {
