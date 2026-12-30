@@ -746,6 +746,19 @@ fn contracts_that_turn_on_each_other_are_open_until_they_are_shown_to_be_met_tog
     assert_eq!(open.len(), 2, "`h` can be met whatever `f` gives: {open:?}");
 }
 
+#[test]
+fn a_contract_over_a_type_that_asks_the_same_contract_does_not_pass_where_an_input_breaks_it() {
+    let evens = "type evens = int where self ≥ 0 ∧ even(self)\n";
+    for contract in [
+        "∃ m ∈ evens · m = n - 1",
+        "(n = 0 ⇒ self) ∧ (n > 0 ⇒ (self ⇔ ¬ even(n - 1))) ∧ (n = 2 ⇒ (∃ m ∈ evens · m = n - 1))",
+    ] {
+        let contract = format!("fn even(n: int) → bool ∈ bool where ({contract})\n");
+        let (found, open) = told_and_open(&format!("{contract}{evens}"));
+        assert!(!found.is_empty() || !open.is_empty(), "{contract}");
+    }
+}
+
 /// Rows with a name, and what a contract may give of them.
 const ROWS: &str = "enum mode = off | slow | fast\n\
     record row { id: text, print: text, at: int }\n";
