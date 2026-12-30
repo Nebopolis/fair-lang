@@ -37,9 +37,10 @@ pub record ProvidedValue[T] { through: Provisions, value: ValueOf[T] }
 
 section readers_of_a_value
 
-pub type EvalValue = ValueOf[text]
 pub type Value = ValueOf[HeldText]
+pub type EvalValue = ValueOf[WholeText]
 pub opaque record HeldText { repr: TextRepr }
+pub type WholeText = HeldText where self.repr is whole
 pub type Evaluated = Result[EvalValue, NoValue]
 
 section missing_values

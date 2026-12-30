@@ -1688,6 +1688,8 @@
 
 16vp5qm5	46e774mr:src/repo.rs	Steps::lies_in	1db1fdff
 
+16vp5qm5	46e774mr:src/repo.rs	Steps::strip_from	7ee6df87
+
 17cwsacf	e1xj4csb:src/search.rs	TOKENS_A_STEP	837f3264
 
 17nt2ygt	a4v9xr0s:tests/form.rs	read_by_absent_unfed_and_present_map_file_of_variants	d7852b99
@@ -3509,8 +3511,6 @@
 352qssbt	brwbsx4t:src/machines.rs	ask	d8f1b70d
 
 352qssbt	brwbsx4t:src/machines.rs	reach	509bef97
-
-3577gczc	har4b06b:src/prover.rs	Sought::unsettled	5779cfdb
 
 36wze6m5	k9fnwmfc:src/ops.rs	Elab::compare	f89bd660
 
@@ -7972,8 +7972,6 @@
 
 8r2ekfxk	tyxavpnq:src/variants.rs	VariantsEnum::tagged	3b8d4f83
 
-8s7effzc	brwbsx4t:src/routines.rs	assign_params	ed14f56b
-
 8tbfpr78	tyxavpnq:src/lib.rs	is	0880a556
 
 8td0ey0p	ym64b9sr:src/scope.rs	resolve	ff41c4cd
@@ -10068,8 +10066,6 @@ bcz0tj5r	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::sent	fb32c75
 
 bd3649bf	brwbsx4t:src/ledger.rs	RowOutcome::is_shown	5273a601
 
-be068cqd	nx80506c:src/handles.rs	TermRef::unshortened_recursions	fc3030b4
-
 be1f83r6	k9fnwmfc:src/elab.rs	ElabJobs::job	3c7e44a1
 
 bex6pf1g	fyszkwej:src/error_code.rs	ErrorCode	b86bed90
@@ -10219,8 +10215,6 @@ bjzv7y5f	tg5w6s9t:src/sorted.rs	<Class as fmt::Display>::fmt	b1a24de1
 bjzv7y5f	tg5w6s9t:src/sorted.rs	Class	6aaa0147
 
 bjzv7y5f	tg5w6s9t:src/sorted.rs	Class::sorted	d3ba60eb
-
-bk31m5fr	46e774mr:src/repo.rs	Steps::strip_from	7ee6df87
 
 bkdqes9g	ym64b9sr:src/scope.rs	Deliverable::rank	3cdccd4a
 
@@ -11682,10 +11676,6 @@ d8h94b3z	ym64b9sr:src/scope.rs	<Deliverables as Delivered>::public_of	860fa104
 
 d8n2413q	tsvfx1ns:src/natives.rs	DeliverCall::set	5f80abcf
 
-d961kawq	vmsscg2n:src/lib.rs	<Value as From<EvalValue>>::from	3d05defa
-
-d961kawq	vmsscg2n:src/lib.rs	ValueOf::texts	7932fc1c
-
 d9dkewqr	nx80506c:src/handles/lookup.rs	Payload::compared	7a6bc084
 
 d9dkewqr	nx80506c:src/handles/lookup.rs	field	f29d9ccb
@@ -12389,8 +12379,6 @@ dxs962vy	4wycjk5d:src/keyed.rs	Keyed::has_doubt	87421285
 dxxy68c4	har4b06b:src/lower/scope.rs	MOST_NUMBERED	99aca7e8
 
 dyb7m4rs	tsvfx1ns:src/read.rs	Std::modules	d948ce8a
-
-dypnw26m	ym64b9sr:src/kinds.rs	Kinds::new	93281408
 
 dywedhbg	m18fgyva:src/probes/runner.rs	ProbeStatus	4a4aca0d
 
@@ -14074,7 +14062,11 @@ frpn23pe	szc3skfa:src/kind.rs	Ty::holds_none	120234c7
 
 frpn23pe	szc3skfa:src/kind.rs	Ty::without_none	8698b0c0
 
+fsacjhch	vmsscg2n:src/lib.rs	<Value as From<EvalValue>>::from	3d05defa
+
 fsacjhch	vmsscg2n:src/lib.rs	EvalValue	42574f03
+
+fsacjhch	vmsscg2n:src/lib.rs	ValueOf::texts	7932fc1c
 
 fsn6mh20	s8an18b8:src/route.rs	Promise	30a767a6
 
@@ -15081,8 +15073,6 @@ g5k5psk8	z0ys07xq:src/file.rs	<Path as WholeFile>::touch	b94822a5
 g5k5psk8	z0ys07xq:src/file.rs	WholeFile	cc74adc4
 
 g5k5psk8	z0ys07xq:src/file.rs	WholeFile::touch	dfe09ee7
-
-g5nnqt3e	46e774mr:src/branch.rs	is_branch	134443d1
 
 g64mpjrh	kz9hhsqm:src/sema.rs	group::of	ebf53345
 
@@ -20116,8 +20106,6 @@ mzc5zqnw	46e774mr:src/repo.rs	Steps::last	eab0a200
 
 mzya46s0	n7ntmxj9:src/interp/trial.rs	Inducting	e4a81ffe
 
-n0mj1wj3	nx80506c:src/handles.rs	SubtermParents	8b5bacb2
-
 n0pkryk2	tsvfx1ns:src/natives.rs	DeliverCall::one	36eff942
 
 n0qpgtbj	z0ys07xq:src/socket.rs	UserSocket::accept	45799a95
@@ -20435,8 +20423,6 @@ nfh093y6	46e774mr:src/repo/write.rs	FileChanges::changed	c2807deb
 nfh093y6	46e774mr:src/repo/write.rs	FileChanges::removed	b24b24ea
 
 ng4rx19p	46e774mr:src/stated.rs	StatedAt	03215602
-
-ng4wccm7	brwbsx4t:src/routines.rs	assign_params	ed14f56b
 
 ngnkxbys	har4b06b:src/verdict.rs	Concluded	6f17ac18
 
@@ -20975,8 +20961,6 @@ p8gds04t	3w7e0emq:src/answer.rs	<Unanswered as From<OutOfRange>>::from	832270cc
 p8gds04t	3w7e0emq:src/answer.rs	<Unanswered as From<Unknown>>::from	c8b95628
 
 p8gds04t	3w7e0emq:src/answer.rs	Unanswered	8afbdc50
-
-p8tkdar2	brwbsx4t:src/routines.rs	SccEdge::relation	52fea7bc
 
 p91gbwct	s8an18b8:src/model/handles.rs	MachineRef::comes	2b00143b
 
@@ -23213,6 +23197,8 @@ rj5xwqtq	46e774mr:src/branch.rs	<BranchName as crate::Word>::word	40ba421c
 rj5xwqtq	46e774mr:src/branch.rs	BranchName	a3d1e98b
 
 rj5xwqtq	46e774mr:src/branch.rs	BranchName::as_str	08819176
+
+rj5xwqtq	46e774mr:src/branch.rs	is_branch	134443d1
 
 rj82gpxg	vmsscg2n:src/lib.rs	PartialOf::into_whole	d3b14bd6
 
@@ -27500,10 +27486,6 @@ xn67hvct	vmsscg2n:src/lib.rs	Value::text	28fd0a20
 
 xnmnybty	46e774mr:src/stated.rs	RowKey::of	6b2f3abe
 
-xpb4n5vf	nx80506c:src/handles.rs	collect_param_flows	30076ccc
-
-xpb4n5vf	nx80506c:src/handles.rs	rooted_local	7346bbde
-
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum	faf4d635
 
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum::NAME	51d6a6d6
@@ -28185,10 +28167,6 @@ ym7mfxj1	qg8jwzjv:src/word.rs	Kw::is_operand	2804e97a
 ym7mfxj1	qg8jwzjv:src/word.rs	keywords::into_str	e6ff81c5
 
 ymfw6v6r	nx80506c:src/ops.rs	Logic::settled_left	bff57bdf
-
-ymkpr4j2	brwbsx4t:src/routines.rs	equal_edges_acyclic	88d7febd
-
-ymkpr4j2	brwbsx4t:src/routines.rs	has_cycle	864509a3
 
 ynep7t9n	s8an18b8:src/model/start.rs	Modelled::start_of	18966fa9
 
@@ -31917,8 +31895,6 @@ d7t1z8c0	f7a235af
 d8h94b3z	14add3d4
 
 d8n2413q	5678250e
-
-d961kawq	d325c2c9
 
 d9dkewqr	4a537a52
 

@@ -1,7 +1,17 @@
 # fair
 use language.names { Sym }
 use language.syntax { NodeRef }
-use language.value { Bound, CheckerFault, EvalValue, Evaluated, NoValue, NodeOf, ValueOf, most }
+use language.value {
+  text_value,
+  Bound,
+  CheckerFault,
+  EvalValue,
+  Evaluated,
+  NoValue,
+  NodeOf,
+  ValueOf,
+  most
+}
 use std.graph
 use std.sets
 
@@ -10,7 +20,7 @@ section a_path_in_the_store
 pub record StoreEntry { own: path?, under_dir: StoreEntry? }
 pub fn path_of(entry: StoreEntry, at: NodeRef) → Evaluated = (
   match whole_path(entry, most(Bound.depth), at)
-  | ok { value = @found } → Result.ok { value = ValueOf.text { t = path_text(found) } }
+  | ok { value = @found } → Result.ok { value = text_value(path_text(found)) }
   | err { error = @why } → Result.err { error = why }
 )
 fn whole_path(entry: StoreEntry, steps_left: int, at: NodeRef) → Result[path, NoValue] = (
