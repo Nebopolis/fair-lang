@@ -382,7 +382,7 @@ impl Interpreted {
         let laws = self.laws();
         let signed = self.model.signed();
         let (types, sigs) = (signed.types(), signed.sigs());
-        let mut truths: Vec<(ReadBy, fn(bool) -> Pin)> = Vec::new();
+        let mut truths: Vec<(ReadBy, bool)> = Vec::new();
         let mut empty: Vec<(ReadBy, Pin)> = Vec::new();
         for of in facts.iter().flat_map(|fact| laws.stated_of(fact.id())) {
             let Some(callable) = Callable::of(*of) else {
@@ -394,15 +394,7 @@ impl Interpreted {
             let by = ReadBy::from(callable);
             let gives = sig.gives().map(|ty| types.unrefined(ty));
             if gives.is_none_or(|ty| Some(ty) == types.truth_ty()) {
-                // What its contract allows is no answer where that turns on what it gives.
-                truths.push((
-                    by,
-                    if self.is_in_a_round(self.model.handle(callable)) {
-                        |answer| Pin::Value(EvalValue::Truth(answer))
-                    } else {
-                        Pin::Allowed
-                    },
-                ));
+                truths.push((by, self.is_in_a_round(self.model.handle(callable))));
             } else if gives.is_some_and(|ty| {
                 matches!(
                     types.kind(ty),
@@ -423,9 +415,17 @@ impl Interpreted {
         ];
         let start = |(answer, is_empty): (Option<bool>, bool)| {
             let mut each = OpenValues::default();
-            let answers = answer
-                .into_iter()
-                .flat_map(|answer| (truths.iter()).map(move |(by, pin)| (*by, pin(answer))));
+            // What its contract allows is no answer where that turns on what it gives.
+            let held = |answer, is_in_a_round| {
+                if is_in_a_round {
+                    Pin::Value(EvalValue::Truth(answer))
+                } else {
+                    Pin::Allowed(answer)
+                }
+            };
+            let answers = answer.into_iter().flat_map(|answer| {
+                (truths.iter()).map(move |(by, is_in_a_round)| (*by, held(answer, *is_in_a_round)))
+            });
             each.complete(OpenValues(answers.collect()));
             if is_empty {
                 each.complete(OpenValues(empty.clone()));
