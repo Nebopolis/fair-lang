@@ -265,6 +265,17 @@ impl Interpreted {
         beside
     }
 
+    /// The functions that promise something of their own calls, of those that state something
+    /// of what the design's rule `rule` states something of, or of what one of them does.
+    pub fn of_themselves_beside<'m>(
+        &'m self,
+        rule: Declared<'m, kind::Rule>,
+    ) -> impl Iterator<Item = Declared<'m, kind::CallableDecl>> {
+        let laws = self.laws();
+        let of_themselves = laws.of_themselves(laws.stated_of(rule.id()));
+        of_themselves.map(|by| self.model.handle(by))
+    }
+
     /// What each call of the functions and ops no body gives that `rule`
     /// states something of may give, most likely first: one of a few values
     /// made of what is stated of it, where the design's rules do not define it.

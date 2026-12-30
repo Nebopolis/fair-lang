@@ -2121,8 +2121,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The picks of `field` over `members`, each read as the binder's
     /// variable `var` is and its field read at the type of `of`, as the
-    /// binder's own read `var.field` reads it. Whichever goal made them, the
-    /// case notes that the field is read.
+    /// binder's own read `var.field` reads it. A member is known whole, so its
+    /// field is read in no frame and for no work, and every goal makes the
+    /// same picks. Whichever goal made them, the case notes that the field is
+    /// read.
     fn picks_of(
         &mut self,
         members: &Arc<[Value]>,

@@ -1032,6 +1032,13 @@ impl LawTable {
         promises.iter().find(asks).map(|promise| promise.by)
     }
 
+    /// Each function that promises something of its own calls, among those linked to `of`.
+    pub(super) fn of_themselves(&self, of: &[Sym]) -> impl Iterator<Item = Callable> {
+        let (_, promises) = self.bound(of, Beside::rule(None));
+        let of_themselves = promises.into_iter().filter(|promise| promise.is_of_itself);
+        of_themselves.map(|promise| promise.by)
+    }
+
     /// Whether anything is stated of `of`, but for what `beside` leaves out and what each
     /// promises of its call alone.
     pub(super) fn are_stated(&self, of: &[Sym], beside: Beside<'_>) -> bool {

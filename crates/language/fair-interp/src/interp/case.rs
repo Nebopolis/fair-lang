@@ -319,7 +319,9 @@ impl Case<'_> {
         self.values.as_ref()?.borrow_mut().first_of(ty, every)
     }
 
-    /// What `compute` finds of the call `once`, computed once at a case.
+    /// What `compute` finds of the call `once`, computed once at a case of one
+    /// question. Where frames ran out under a deep caller it has no value, and
+    /// each caller then reads the body itself.
     pub(super) fn call(&self, once: Once, compute: impl FnOnce(&Once) -> Computed) -> Computed {
         /// The most calls held at once.
         const HELD: usize = 4096;
@@ -615,10 +617,11 @@ pub enum Asked<'q, 'm> {
     Rule(Contract<'m>, Trusted),
     /// Whether what the rule states of calls no body gives, and all else that
     /// is stated of those, holds of what the case gives them, at the first
-    /// values of its variables.
-    Table(RuleId),
+    /// values of its variables. What a function promises of its own calls is
+    /// followed from one to the next where this tells that each can meet it.
+    Table(RuleId, &'q Told),
     /// Whether all else that is stated of them does.
-    TableBesides(RuleId),
+    TableBesides(RuleId, &'q Told),
     /// Whether all that is stated of these calls no body gives does, each with
     /// what it gave, but for this rule and what these promise, as far as this
     /// does not tell that a promise rules nothing out.
@@ -761,7 +764,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let reads = Rc::new(RefCell::new(Reads::default()));
         let mut values = values_of(within, size, left);
         values.seeks = match asked {
-            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => Seeks::Table,
+            Asked::Table(..) | Asked::TableBesides(..) | Asked::Calls(..) => Seeks::Table,
             Asked::Run(OfRuns::Takes(..), _) => Seeks::Holding,
             Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
         };
@@ -830,8 +833,8 @@ impl<'q, 'm> Cases<'q, 'm> {
         let trusted = match self.asked {
             Asked::Inputs(_, trusted) | Asked::Rule(_, trusted) => trusted,
             Asked::Meets(_)
-            | Asked::Table(_)
-            | Asked::TableBesides(_)
+            | Asked::Table(..)
+            | Asked::TableBesides(..)
             | Asked::Calls(..)
             | Asked::Run(..) => Trusted::All,
         };
@@ -845,9 +848,9 @@ impl<'q, 'm> Cases<'q, 'm> {
                 Some(plan) => s.rule_truth_skolem(&plan, &mut w),
                 None => s.rule_truth(rule, &mut w),
             },
-            Asked::Table(rule) | Asked::TableBesides(rule) => {
+            Asked::Table(rule, _) | Asked::TableBesides(rule, _) => {
                 let laws = self.within.laws();
-                let but = matches!(self.asked, Asked::TableBesides(_)).then_some(rule);
+                let but = matches!(self.asked, Asked::TableBesides(..)).then_some(rule);
                 let linked = laws.linked(laws.stated_of(rule), Beside::rule(but));
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
@@ -1060,8 +1063,10 @@ impl<'q, 'm> Cases<'q, 'm> {
             told = calls.len();
             for (of, one) in linked.iter().enumerate() {
                 let apart = |of| match self.asked {
-                    Asked::Calls(.., told_of) => told_of.of(of),
-                    _ => None,
+                    Asked::Calls(.., told_of)
+                    | Asked::Table(_, told_of)
+                    | Asked::TableBesides(_, told_of) => told_of.of(of),
+                    Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => None,
                 };
                 let Some(each) = self.within.laws().values_read(*one, &calls, &apart, MOST) else {
                     return Said::Unread;
@@ -1116,7 +1121,7 @@ impl<'q, 'm> Cases<'q, 'm> {
     pub fn complete(&self) -> bool {
         let values = self.values.borrow();
         match self.asked {
-            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => {
+            Asked::Table(..) | Asked::TableBesides(..) | Asked::Calls(..) => {
                 !values.leaves_some && values.stood().is_none()
             }
             Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => {

@@ -591,9 +591,7 @@ impl<'a> BySolver<'_, 'a> {
         if told.has(of.sym()) {
             return false;
         }
-        let prover = self.prover;
-        let meets = |of| prover.is_met_alone(of);
-        (self.within).tells(&mut told, of, &meets, &|rule| prover.is_shown(rule));
+        self.prover.tells(&mut told, of);
         known.replace(told);
         true
     }
@@ -2010,6 +2008,23 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// Tells `told` whether some value always meets what `of` promises, whatever the other
+    /// functions give.
+    fn tells(&self, told: &mut Told, of: Declared<'a, kind::CallableDecl>) {
+        let meets = |of| self.is_met_alone(of);
+        (self.within).tells(told, of, &meets, &|rule| self.is_shown(rule));
+    }
+
+    /// What a search for results that meet `rule` and what else is stated of them is told:
+    /// of each function there that promises something of its own calls.
+    fn told_beside(&self, rule: Declared<'a, kind::Rule>) -> Told {
+        let mut told = Told::default();
+        for of in self.within.of_themselves_beside(rule) {
+            self.tells(&mut told, of);
+        }
+        told
+    }
+
     /// Whether the contract of `one` fails at some input where nothing rules that out, or is
     /// met only by one that does. `asked` holds those asked on the way here: contracts that
     /// turn on each other are told of where each is asked itself, as is one left open.
@@ -2166,7 +2181,9 @@ impl<'a> Prover<'a> {
         }
         if let Verdict::Concluded(Concluded::Holds(Evidence::Stated { fits, .. })) = &mut verdict
             && let Fits::Undecided(why) = fits
-            && let Some(found) = small::fits(&goal, self.within, self.limits, why)
+            && let Some(found) = small::fits(&goal, self.within, self.limits, why, |rule| {
+                self.told_beside(rule)
+            })
         {
             match found {
                 Tabled::Fits(found) => *fits = found,
