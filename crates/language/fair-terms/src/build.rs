@@ -19,7 +19,9 @@ use crate::forms::{
     LocalBinding, LocalId, LocalRoot, MemberIn, Moment, Operation, Pat, PatId, Place, PlaceRoot,
     TermId, TypeArg, Written, conjuncts_of, equated_of, refers_of,
 };
-use crate::handles::{BodyState, KeptLocal, KeptPat, KeptTerm, Obligation, Terms, place_of};
+use crate::handles::{
+    BodyState, KeptLocal, KeptPat, KeptTerm, Obligation, Terms, place_of, resting,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct TermSlot {
@@ -438,6 +440,7 @@ impl Build {
             }
         }
         let state = BodyState::of(errors);
+        let resting = resting(&finish.terms, &finish.pats, &meets);
         let terms = Terms {
             owner: self.owner,
             arena: finish.terms,
@@ -445,6 +448,7 @@ impl Build {
             locals: finish.locals,
             roots: kept_roots,
             meets,
+            resting,
             state,
         };
         BuiltBody {

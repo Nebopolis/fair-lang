@@ -611,6 +611,87 @@ fn an_induction_says_what_a_function_gives_of_a_list_parted_at_a_separator() {
     assert_eq!(told(parted), []);
 }
 
+/// What is stated of a function speaks of the values its parameters take. A call
+/// that stands beside a condition may name another, of which nothing is said.
+#[test]
+fn what_is_stated_of_a_function_says_nothing_of_a_value_it_does_not_take() {
+    let same = "fn f(n: Count) → int\n  rule same must then result = n ∧ result ≥ 0\n";
+    let at_n = "fn uses(n: int) → bool = n ≥ 0 ∧ f(n) ≥ 1\n";
+    let counts = "interface Counts\n  op at(n: Count) → int\n";
+    let of_n = "n ≥ 0";
+    let stated = [
+        (format!("{same}{at_n}"), of_n),
+        (
+            format!("fn f(n: Count) → int ∈ int where self = n ∧ self ≥ 0\n{at_n}"),
+            of_n,
+        ),
+        (
+            "record box { n: Count }\nfn f(b: box) → int\n  \
+             rule same must then result = b.n ∧ result ≥ 0\n\
+             fn uses(n: int) → bool = n ≥ 0 ∧ f(box { n = n }) ≥ 1\n"
+                .to_owned(),
+            of_n,
+        ),
+        (
+            format!(
+                "{counts}rule same must when Counts.at then answer = n ∧ answer ≥ 0\n\
+                 fn uses(c: Counts, n: int) → bool = n ≥ 0 ∧ c.at(n) ≥ 1\n"
+            ),
+            of_n,
+        ),
+        (
+            format!(
+                "{counts}record one {{ k: int }}\n  provides Counts\n    op at\n      \
+                 rule same must then answer = n ∧ answer ≥ 0\n\
+                 fn uses(c: one, n: int) → bool = n ≥ 0 ∧ c.at(n) ≥ 1\n"
+            ),
+            of_n,
+        ),
+        (
+            format!("{same}fn uses(l: list[int]) → bool = ∀ n ∈ l where n ≥ 0 · f(n) ≥ 0\n"),
+            "∀ n ∈ l · n ≥ 0",
+        ),
+        (
+            format!("{same}type Big = Count where f(self) ≥ 1\nfn uses(n: int) → bool = n ∈ Big\n"),
+            of_n,
+        ),
+        // The body of `h` is read once, and tells the same on the other path to it.
+        (
+            format!(
+                "{same}fn h(n: Count) → int = f(n) + 1\nfn uses(n: int, b: bool) → bool = \
+                 (b ∧ n ≥ 0 ∧ h(n) ≥ 1) ∨ (¬b ∧ n ≥ 0 ∧ h(n) ≥ 1)\n  \
+                 rule r_true must then result = (n ≥ 0)\n"
+            ),
+            of_n,
+        ),
+    ];
+    let steps = |text: &str| -> Vec<String> {
+        let found = codes(text).into_iter();
+        found.filter(|one| one.starts_with("steps.")).collect()
+    };
+    for (text, claim) in stated {
+        let text =
+            format!("type Count = int where self ≥ 0\n{text}  rule r_false must then {claim}\n");
+        assert_eq!(steps(&text), ["steps.breaks"], "{text}");
+    }
+    let machine = format!(
+        "use std.observed\ntype Count = int where self ≥ 0\n{same}\
+         enum phase = idle | done\nenum ev = go {{ n: int }} via observed.observed\n\
+         record task {{ state: phase }}\n\
+         machine m over task.state on ev initial idle terminal done\n  \
+         idle on go {{ @n }} when n ≥ 0 ∧ f(n) ≥ 0 → done\n"
+    );
+    let found = codes(&machine);
+    assert!(
+        found.iter().any(|one| one == "machines.unhandled"),
+        "{found:?}"
+    );
+    let by_itself = "type Count = int where self ≥ 5\nfn g(n: int) → int\n\
+        fn f(n: Count) → bool = (n ≤ 5 ∧ g(n) > 0) ∨ (n > 5 ∧ f(n - 1))\n  \
+        rule r_false must then result = true ∧ n ≥ 5\n";
+    assert_eq!(steps(by_itself), ["steps.undecided"]);
+}
+
 #[test]
 fn a_contract_no_value_meets_breaks_though_nothing_reads_it() {
     for (contract, input) in [
@@ -693,6 +774,19 @@ fn contracts_that_turn_on_each_other_are_open_until_they_are_shown_to_be_met_tog
     );
     assert_eq!(found, []);
     assert_eq!(open.len(), 2, "`h` can be met whatever `f` gives: {open:?}");
+}
+
+#[test]
+fn a_contract_over_a_type_that_asks_the_same_contract_does_not_pass_where_an_input_breaks_it() {
+    let evens = "type evens = int where self ≥ 0 ∧ even(self)\n";
+    for contract in [
+        "∃ m ∈ evens · m = n - 1",
+        "(n = 0 ⇒ self) ∧ (n > 0 ⇒ (self ⇔ ¬ even(n - 1))) ∧ (n = 2 ⇒ (∃ m ∈ evens · m = n - 1))",
+    ] {
+        let contract = format!("fn even(n: int) → bool ∈ bool where ({contract})\n");
+        let (found, open) = told_and_open(&format!("{contract}{evens}"));
+        assert!(!found.is_empty() || !open.is_empty(), "{contract}");
+    }
 }
 
 /// Rows with a name, and what a contract may give of them.

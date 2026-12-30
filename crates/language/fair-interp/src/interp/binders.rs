@@ -45,7 +45,7 @@ use super::session::{
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
-use super::truths::{self, join_truths};
+use super::truths::{self, Reach, join_truths};
 use super::tuples::{By, Narrow, Tuples};
 
 /// Whether a member is taken, and the value of each key of the order of
@@ -471,14 +471,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
             let holds = self.in_member_read(&scope, members, w, |s, w| {
                 s.diverted = Some(Vec::new());
-                let taken = filter.map(|filter| {
-                    let taken = s.truth_term(filter, w);
-                    s.truth_or_failed(taken, w)
+                let (taken, of_filter) = s.of_taken(filter, w, |s, w| {
+                    let of_filter = s.diverted.replace(Vec::new()).unwrap_or_default();
+                    for body in bodies.iter().copied() {
+                        let _ = s.meant(body, w);
+                    }
+                    of_filter
                 });
-                let of_filter = s.diverted.replace(Vec::new()).unwrap_or_default();
-                for body in bodies.iter().copied() {
-                    let _ = s.meant(body, w);
-                }
                 let of_body = truths::all(s.diverted.take().unwrap_or_default(), w);
                 let of_body = Self::vacuously(true, taken, of_body, w);
                 truths::all(of_filter.into_iter().chain([of_body]).collect(), w)
@@ -963,13 +962,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         every: bool,
         w: &mut W,
     ) -> W::Truth {
-        let holds = self.truth_term(body, w);
-        let holds = self.truth_or_failed(holds, w);
-        let taken = filter.map(|filter| {
-            let taken = self.truth_term(filter, w);
-            self.truth_or_failed(taken, w)
+        let (taken, holds) = self.of_taken(filter, w, |s, w| {
+            let holds = s.truth_term(body, w);
+            s.truth_or_failed(holds, w)
         });
         Self::vacuously(every, taken, holds, w)
+    }
+
+    /// Whether `filter` takes the member bound, and what `read` gives of the member,
+    /// which is reached where it does.
+    fn of_taken<T>(
+        &mut self,
+        filter: Option<TermRef<'m>>,
+        w: &mut W,
+        read: impl FnOnce(&mut Self, &mut W) -> T,
+    ) -> (Option<W::Truth>, T) {
+        let Some(filter) = filter else {
+            return (None, read(self, w));
+        };
+        let taken = self.truth_term(filter, w);
+        let taken = self.truth_or_failed(taken, w);
+        let read = self.reached_by(Reach::Opening(taken.clone()), w, read);
+        (Some(taken), read)
     }
 
     /// What a quantifier's body says of one member where a filter reads
@@ -1126,9 +1140,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let scope = self.member_scope(t, vars).knowing(known);
         let mut entry = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
             self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
-                let taken = s.entry_taken((filter, body), w);
-                let pair = s.meant(body, w);
-                (taken, s.value_or_failed(pair, body.ty(), w))
+                let (taken, (is_there, pair)) = s.of_taken(filter, w, |s, w| {
+                    let is_there = s.entry_holds(body, w);
+                    let pair = s.meant(body, w);
+                    (is_there, s.value_or_failed(pair, body.ty(), w))
+                });
+                (Self::entry_taken(taken, is_there, w), pair)
             })
             .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), body.ty(), w)))
         };
@@ -1136,9 +1153,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (made_keys, keys_sort) = self.map_keys(made.clone(), key_ty, w)?;
         let mut taken = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
             self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
-                let taken = s.entry_taken((filter, body), w);
-                let key = s.entry_part(body, 0, w);
-                (taken, s.value_or_failed(key, key_ty, w))
+                let (taken, (is_there, key)) = s.of_taken(filter, w, |s, w| {
+                    let is_there = s.entry_holds(body, w);
+                    let key = s.entry_part(body, 0, w);
+                    (is_there, s.value_or_failed(key, key_ty, w))
+                });
+                (Self::entry_taken(taken, is_there, w), key)
             })
             .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), key_ty, w)))
         };
@@ -1146,18 +1166,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let same_keys = w.equal(made_keys, keys, &keys_sort);
         let mut each = |w: &mut W, member: &[W::Value]| -> W::Truth {
             self.in_member_truth(&scope, member, w, |s, w| {
-                let key = s.entry_part(body, 0, w)?;
-                let key = s.value(key, w)?;
-                let there = s.map_get(made.clone(), key, held_ty, w)?;
-                let there = Meant::answer(there, s.resolved(held_ty), w)?;
-                let held = s.entry_part(body, 1, w)?;
-                let of = held.ty;
-                let held = match s.shape(of)?.held() {
-                    Some(_) => s.optional_part(held, of, w)?,
-                    None => held,
-                };
-                let holds = s.equal(there, held, t.at(), w)?;
-                let taken = s.entry_taken((filter, body), w);
+                let (taken, read) = s.of_taken(filter, w, |s, w| {
+                    let key = s.entry_part(body, 0, w)?;
+                    let key = s.value(key, w)?;
+                    let there = s.map_get(made.clone(), key, held_ty, w)?;
+                    let there = Meant::answer(there, s.resolved(held_ty), w)?;
+                    let held = s.entry_part(body, 1, w)?;
+                    let of = held.ty;
+                    let held = match s.shape(of)?.held() {
+                        Some(_) => s.optional_part(held, of, w)?,
+                        None => held,
+                    };
+                    let holds = s.equal(there, held, t.at(), w)?;
+                    Ok::<_, Why>((s.entry_holds(body, w), holds))
+                });
+                let (is_there, holds) = read?;
+                let taken = Self::entry_taken(taken, is_there, w);
                 Ok(Self::vacuously(true, taken, holds, w))
             })
         };
@@ -1173,17 +1197,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.read_tuple_index(pair, nth, entry.ty(), w)
     }
 
-    /// Whether the member bound is taken and the pair `entry` holds a value there: none
-    /// where each is, whatever the member.
+    /// Whether the member bound is one that `taken` takes and that has an entry, where
+    /// `is_there`: none where each is, whatever the member.
     fn entry_taken(
-        &mut self,
-        (filter, entry): (Option<TermRef<'m>>, TermRef<'m>),
+        taken: Option<W::Truth>,
+        is_there: Option<W::Truth>,
         w: &mut W,
     ) -> Option<W::Truth> {
-        let taken = filter.map(|filter| {
-            let taken = self.truth_term(filter, w);
-            self.truth_or_failed(taken, w)
-        });
+        let tests: Vec<W::Truth> = taken.into_iter().chain(is_there).collect();
+        (!tests.is_empty()).then(|| truths::all(tests, w))
+    }
+
+    /// Whether the pair `entry` holds a value at the member bound: none where it does
+    /// whatever the member.
+    fn entry_holds(&mut self, entry: TermRef<'m>, w: &mut W) -> Option<W::Truth> {
         let is_there = self.entry_part(entry, 1, w).and_then(|held| {
             let of = held.ty;
             if self.shape(of)?.held().is_none() {
@@ -1191,15 +1218,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             self.optional_is(held, of, w)?.into_truth(w).map(Some)
         });
-        let is_there = match is_there {
-            Ok(None) => return taken,
-            Ok(Some(is_there)) => is_there,
-            Err(why) => self.truth_or_failed(Err(why), w),
-        };
-        Some(match taken {
-            Some(taken) => truths::both(taken, &is_there, w),
-            None => is_there,
-        })
+        match is_there {
+            Ok(is_there) => is_there,
+            Err(why) => Some(self.truth_or_failed(Err(why), w)),
+        }
     }
 
     /// Unrolls `each var ∈ listed where filter · body` into a finite list
@@ -1281,13 +1303,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (filter, body): (Option<TermRef<'m>>, TermRef<'m>),
         w: &mut W,
     ) -> (Option<W::Truth>, W::Value) {
-        let taken = filter.map(|filter| {
-            let taken = self.truth_term(filter, w);
-            self.truth_or_failed(taken, w)
-        });
-        let value = self.meant(body, w);
-        let value = self.value_or_failed(value, body.ty(), w);
-        (taken, value)
+        self.of_taken(filter, w, |s, w| {
+            let value = s.meant(body, w);
+            s.value_or_failed(value, body.ty(), w)
+        })
     }
 
     /// `min` or `max`: the least or greatest value of the body over the
@@ -1367,16 +1386,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (filter, keys): (Option<TermRef<'m>>, &[(TermRef<'m>, bool)]),
         w: &mut W,
     ) -> KeyedMember<W::Truth, W::Value> {
-        let taken = filter.map(|filter| {
-            let taken = self.truth_term(filter, w);
-            self.truth_or_failed(taken, w)
-        });
-        let mut each = Vec::with_capacity(keys.len());
-        for (of, desc) in keys {
-            let value = self.meant(*of, w);
-            each.push((self.value_or_failed(value, of.ty(), w), *desc));
-        }
-        (taken, each)
+        self.of_taken(filter, w, |s, w| {
+            let mut each = Vec::with_capacity(keys.len());
+            for (of, desc) in keys {
+                let value = s.meant(*of, w);
+                each.push((s.value_or_failed(value, of.ty(), w), *desc));
+            }
+            each
+        })
     }
 
     /// `each … by keys`: a list of its own that holds the members the filter
@@ -3798,18 +3815,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
         value: Meant<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let meant = self.refined(refine, value, w)?;
-        meant.into_truth(w)
+        let meant = self.in_refinement(refine, value, |s, says| s.meant(says, w))?;
+        meant?.into_truth(w)
     }
 
-    /// What the refinement `refine` says of `value`, as the design states it.
+    /// What the refinement `refine` says of `value`, which is asked whether it is of the
+    /// type refined.
     pub(super) fn refined(
         &mut self,
         refine: RefineId,
         value: Meant<'m, W>,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        self.in_refinement(refine, value, |s, says| s.meant(says, w))?
+        self.asking(|s| s.in_refinement(refine, value, |s, says| s.meant(says, w))?)
+    }
+
+    /// What `read` gives, which asks a value whether it is of a type: only what reaches
+    /// the part read here shows of it what the type's conditions rest on.
+    pub(super) fn asking<R>(&mut self, read: impl FnOnce(&mut Self) -> R) -> R {
+        let rests = (self.rests_here(true), self.reaches);
+        self.reheaded(self.head().clone().resting(rests), read)
     }
 
     /// What `with` gives of what the refinement `refine` says, in a frame where its own
@@ -3830,7 +3855,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(None) => return Err(Why::NoBody(stated_by)),
             Err(why) => return Err(Why::Error(why.clone())),
         };
-        let mut head = self.head().under(Opens::Callee);
+        let rests = (self.rests_here(false), self.reaches);
+        let mut head = self.head().under(Opens::Callee).resting(rests);
         let itself = condition.itself();
         if let Some(itself) = itself {
             // The type whose line states it may name type parameters, which its value's type fills.

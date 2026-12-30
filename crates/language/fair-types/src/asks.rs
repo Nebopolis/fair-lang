@@ -492,6 +492,21 @@ impl<'a> Asking<'a> {
         walk.found.each_once()
     }
 
+    /// Every refinement `ty` asks of a value, each once and after those that its own
+    /// condition rests on: what the type it refines asks, and what the parts are asked.
+    pub(crate) fn in_turn(records: Records<'a>, types: &'a Types, ty: TyId) -> Vec<Ask> {
+        let mut walk = Asking::over(records, types);
+        walk.ty(ty, None);
+        // The walk comes to a refinement before what it rests on.
+        let mut asks: Vec<Ask> = Vec::with_capacity(walk.found.refines.len());
+        for ask in walk.found.refines.into_iter().rev() {
+            if !asks.contains(&ask) {
+                asks.push(ask);
+            }
+        }
+        asks
+    }
+
     /// What `ty` says of a value of it up to each part that `tested` takes, and those
     /// parts.
     pub(crate) fn said_up_to(

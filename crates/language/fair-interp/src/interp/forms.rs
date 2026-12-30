@@ -436,7 +436,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let mut bound: BoundLocals<'m, W> = Vec::with_capacity(plan.vars.len());
-        let mut premises = Vec::new();
+        let mut premise: Option<W::Truth> = None;
+        let join = |premise: &mut Option<W::Truth>, holds: W::Truth, w: &mut W| {
+            *premise = Some(match premise.take() {
+                Some(premise) => truths::both(premise, &holds, w),
+                None => holds,
+            });
+        };
         for (place, &(var, ty, at)) in plan.vars.iter().enumerate() {
             let resolved = self.resolved(ty);
             let atom = Atom::of(AtomOf::Local(var.symbol()));
@@ -446,7 +452,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.memo.fresh.insert(atom.clone(), written.clone());
                 self.keep(&atom, written.clone(), resolved, at, w);
                 let written = Meant::answer(written, resolved, w)?;
-                premises.push(self.of_type(&written, resolved, at, w)?.into_truth(w)?);
+                let typed = self.of_type(&written, resolved, at, w)?.into_truth(w)?;
+                join(&mut premise, typed, w);
                 written
             } else {
                 self.atom(&atom, resolved, at, w)?
@@ -455,21 +462,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         self.scoped(bound, |session| {
             for (place, &guard) in (0u32..).zip(&plan.guards) {
-                let holds = session.truth_term(guard, w);
+                let holds = session.truth_where(premise.as_ref(), guard, w);
                 if session.model.open_reads([guard]).is_empty() {
                     let given = Given::new(GivenOf::Fact(place), None, session.model);
                     session.assume(holds, given, w);
                 } else {
-                    premises.push(holds?);
+                    join(&mut premise, holds?, w);
                 }
             }
-            let body = session.truth_term(plan.body, w)?;
-            if premises.is_empty() {
-                return Ok(body);
-            }
-            let premise = super::truths::all(premises, w);
-            Ok(w.implies(premise, body))
+            let body = session.truth_where(premise.as_ref(), plan.body, w)?;
+            Ok(match premise {
+                Some(premise) => w.implies(premise, body),
+                None => body,
+            })
         })
+    }
+
+    /// The truth of `term`, which reads values that are of their types where `premise`
+    /// holds, or wherever it is read where that is none.
+    fn truth_where(
+        &mut self,
+        premise: Option<&W::Truth>,
+        term: TermRef<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let Some(premise) = premise else {
+            return self.truth_term(term, w);
+        };
+        let reach = truths::Reach::Opening(premise.clone());
+        self.reached_by(reach, w, |s, w| s.asking(|s| s.truth_term(term, w)))
     }
 
     /// What the term `t` means in the frame on top: the one entry for a

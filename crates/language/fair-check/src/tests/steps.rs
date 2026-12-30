@@ -875,6 +875,54 @@ effect span writes lo, hi
     );
 }
 
+/// What is stated of a function that a call's rules read under a condition is no reason for
+/// the condition to hold where the call is made.
+#[test]
+fn a_calls_precondition_is_not_shown_by_what_its_rules_read_under_it() {
+    let (breaks, undecided) = ("steps.breaks", "steps.undecided");
+    for (rules, code) in [
+        ("r_put must then n ≥ 0 ∧ j' = f(n)", breaks),
+        ("r_put must then k' = n ∧ k' ≥ 0 ∧ j' = f(n)", breaks),
+        (
+            "r_put must then (n ≥ 0 ⇒ j' = f(n)) ∧ (n < 0 ⇒ k > 0)",
+            breaks,
+        ),
+        (
+            "r_put must then (n ≥ 0 ∧ j' = f(n)) ∨ (n < 0 ∧ k > 0)",
+            breaks,
+        ),
+        (
+            "r_put must when n ≥ 0 then j' = f(n)\n  rule r_low must when n < 0 then k > 0",
+            breaks,
+        ),
+        (
+            "r_put must then k' = n ∧ k' ∈ 0..10 ∧ j' = f(n) ∧ n ≥ 0",
+            undecided,
+        ),
+    ] {
+        let text = format!(
+            "\
+type Count = int where self ≥ 0
+fn f(n: Count) → int
+  rule same must then result = n ∧ result ≥ 0
+enum stage = idle | done
+enum signal = go
+record task {{ stage: stage, n: int, k: int, j: int }}
+machine m over task.stage on signal initial idle terminal done otherwise stay
+  idle on go → done do put
+effect put writes k, j
+  rule {rules}
+"
+        );
+        let design = Design::load(&text);
+        let checked = design.checked();
+        let errors = (checked.findings())
+            .filter(|found| found.severity().is_error())
+            .map(|found| found.code().to_string());
+        assert_eq!(errors.collect::<Vec<_>>(), [code], "{rules}");
+    }
+}
+
 #[test]
 fn a_chained_second_call_sees_the_state_left_by_the_first_call() {
     let text = "\

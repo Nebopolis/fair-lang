@@ -833,6 +833,13 @@ impl SignedFiles {
         self.said_of(ty).refines
     }
 
+    /// Every refinement `ty` asks of a value, each once and after those that its own
+    /// condition rests on.
+    #[must_use]
+    pub fn asks_in_turn(&self, ty: TyId) -> Vec<Ask> {
+        asks::Asking::in_turn(self.records(), self.types(), ty)
+    }
+
     /// What `ty` says of each value of it that the value's form does not:
     /// the refinements it asks and the variants its parts are among.
     #[must_use]
