@@ -1937,7 +1937,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         let model = self.model;
-        let given = Given::new(GivenOf::Law(defined), None, self.model);
+        let ends = matches!(defined, Defined::Call(of, _) if !self.within.laws().recursive(of));
+        let given = Given::new(GivenOf::Law(defined), None, self.model).ending(ends);
         let callable = match opened_body(model.bodies().open(of), of.symbol()) {
             Ok(callable) => callable,
             Err(why) => return self.law_unread(defined, why, met, given, w),

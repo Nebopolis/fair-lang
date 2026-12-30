@@ -1680,12 +1680,11 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         !self.inside()
     }
 
-    fn keeps_call(&mut self, f: &Func<'m, 's>, sort: &Sort<'m, 's>) -> bool {
+    fn keeps_call(&mut self, f: &Func<'m, 's>, _: &Sort<'m, 's>) -> bool {
         let keeps = self.pass == Pass::Held
             && self.inside()
             && !self.in_law
-            && matches!(f, Ok(function) if function.of.evaluates_body())
-            && sort.solver(self.engine).ok() != Some(SolverSort::BOOL);
+            && matches!(f, Ok(function) if function.of.evaluates_body());
         if keeps {
             self.holding = super::Holding::Held;
             self.inside_held = true;
@@ -2300,6 +2299,8 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     ) -> bool {
         let unfolds = if from.tests() {
             Unfolds::Tested
+        } else if from.ends() {
+            Unfolds::Ending
         } else if from.defines() {
             Unfolds::Reached
         } else if from.assumes() {

@@ -455,6 +455,9 @@ pub enum Unfolds {
     /// function a value its definition does not there, which whoever asked
     /// confirms by computing the function.
     Reached,
+    /// The instances the search reached, as far as calls lead: the law defines a
+    /// function whose body does not come back to it.
+    Ending,
     /// The instances the search reached, each true in the model: the law defines a
     /// function that nothing computes in a model, and whoever asked confirms what one
     /// left out would say.
@@ -468,7 +471,7 @@ impl Unfolds {
     /// The most generations of the law's instances one question states.
     pub(crate) const fn generations(self) -> usize {
         match self {
-            Unfolds::Kept | Unfolds::Every => 8,
+            Unfolds::Kept | Unfolds::Every | Unfolds::Ending => 8,
             Unfolds::Reached | Unfolds::Tested => 1,
             Unfolds::Said => 2,
         }
@@ -478,7 +481,7 @@ impl Unfolds {
     pub(crate) const fn keeps(self) -> bool {
         match self {
             Unfolds::Kept | Unfolds::Tested => true,
-            Unfolds::Every | Unfolds::Reached | Unfolds::Said => false,
+            Unfolds::Every | Unfolds::Reached | Unfolds::Ending | Unfolds::Said => false,
         }
     }
 
@@ -487,7 +490,7 @@ impl Unfolds {
     pub(crate) fn withholds(self) -> bool {
         match self {
             Unfolds::Kept | Unfolds::Every => true,
-            Unfolds::Reached | Unfolds::Tested | Unfolds::Said => false,
+            Unfolds::Reached | Unfolds::Ending | Unfolds::Tested | Unfolds::Said => false,
         }
     }
 }
