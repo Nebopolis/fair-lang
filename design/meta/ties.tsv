@@ -177,9 +177,9 @@
 0b1bbd52	ym64b9sr:src/kinds/sealed.rs	Ships::place	carries	worker	8a8ddc7d.47904175
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted	carries	worker	530752af.530b6c8a	a model ready to interpret
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::folders	carries	worker	530752af.21ddffc6	a model ready to interpret
-0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::is_promised	carries	worker	530752af.ffff2dc8	a model ready to interpret
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::laws	carries	worker	530752af.2f3626bc	a model ready to interpret
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::model	carries	worker	530752af.35e4bb81	a model ready to interpret
+0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::promising	carries	worker
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::stated_beside	carries	worker	530752af.0fb0f91e	a model ready to interpret
 0bb2f6y7	s8an18b8:src/model/fixed.rs	Fixed::covered	carries	worker	accc868b.529cc165
 0bete6fr	fyszkwej:src/diag.rs	<Message as From<T>>::from	carries	worker	5cbca219.8b797a51
@@ -8155,6 +8155,7 @@ fgtmfyja	46e774mr:src/codes.rs	Weight	carries	worker	e15f344a.0b1749b1
 fgwqj548	3w7e0emq:src/search.rs	<Search as batsat::Theory>::final_check	carries	worker	31065df4.b62de14c
 fgwqj548	3w7e0emq:src/search.rs	<Search as batsat::Theory>::partial_check	carries	worker	31065df4.ab4e0b72
 fgwqj548	3w7e0emq:src/search.rs	Search::act	carries	worker	31065df4.aec5dc83
+fhbq7afz	n7ntmxj9:src/interp/interpreted.rs	Computed	carries	worker
 fhrd7psh	tyxavpnq:src/shared.rs	run	carries	worker	a5913cd8.79f6f597
 fhsbdrkd	4wycjk5d:src/ids.rs	<Ambiguous as FollowedFacts>::code	carries	worker	b74efdfd.d945e5a6
 fhsbdrkd	4wycjk5d:src/ids.rs	<NoRow as FollowedFacts>::code	carries	worker	b74efdfd.d0a773d9
@@ -10025,8 +10026,8 @@ hwh4cq0v	nx80506c:src/handles.rs	Rooted	carries	worker	69a32401.6aa83dca
 hwp4ggky	46e774mr:src/read.rs	Numbered::PREFIX	carries	worker	7ea9f341.1d88b35d
 hxb26v8j	har4b06b:src/lower/steps.rs	Machine::guard_holds	carries	worker	d6fe1d05.646e8d8c
 hxb26v8j	har4b06b:src/lower/steps.rs	Taken	carries	worker	d6fe1d05.6a13971c
-hxb26v8j	har4b06b:src/prover.rs	BySolver::guard	carries	worker	d6fe1d05.3771a4d2
-hxb26v8j	har4b06b:src/prover.rs	GuardsTaken	carries	worker	d6fe1d05.8f1cc62f
+hxb26v8j	har4b06b:src/prover.rs	AskedOnce	carries	worker
+hxb26v8j	har4b06b:src/prover.rs	Prover::guard	carries	worker
 hxb26v8j	har4b06b:src/prover.rs	Prover::step_guard	carries	worker	d6fe1d05.f5ab28fd
 hxhq6nky	tg5w6s9t:src/edit.rs	Edit::checked	carries	worker	bb75e7ab.b3868eee
 hxz42w08	tsvfx1ns:src/fixture.rs	read_with_module_edit	carries	worker	109e81c9.67977b3d
@@ -11635,6 +11636,7 @@ mjdaywk7	z0ys07xq:src/edge.rs	Env::read	carries	worker	f3bb6a3d.32852e27
 mka7srb2	46e774mr:src/repo/write.rs	Unwritten::commit	carries	worker	6de80971.ecbfce7d
 mkatbfky	s8an18b8:src/model/machine.rs	CaseAsks	carries	worker	95c1d7b2.74f1d4b0
 mkccjfrv	brwbsx4t:src/levels.rs	check	carries	worker	f9d1f9e6.fd678c50
+mkz696es	n7ntmxj9:src/interp/interpreted.rs	Interpreted::computed_once	carries	worker
 mm2pmfw0	s8an18b8:src/model/flow.rs	DoEntry	carries	worker	91f427f5.32ec03d1
 mm5f0p7h	46e774mr:src/repo.rs	PlainPath	carries	worker	6b31c404.1d593c81
 mm5f0p7h	46e774mr:src/repo.rs	PlainPath::path	carries	worker	6b31c404.04659ef8
@@ -12384,6 +12386,7 @@ pnamv5pg	tg5w6s9t:src/same.rs	Sameness	carries	worker	02f1c8c0.8d717b9d
 pnkmx474	szc3skfa:src/asks.rs	closed	carries	worker	3d6f39df.cd69fe57
 pnkz9ety	6x2qb4ms:src/standard.rs	StdFiles::module	carries	worker	619bc639.b131b68c
 pp39yk4j	ym64b9sr:src/scope.rs	Deliverables::ephemeral_folders	carries	worker	880654e1.69fa8fd9
+ppq8ntpw	n7ntmxj9:src/interp/interpreted.rs	Interpreted::computed_once	carries	worker
 pr48baak	46e774mr:src/again.rs	CallAgain	carries	worker	d3c2575d.4f4c5e38
 ps40ssk6	brwbsx4t:src/ledger.rs	Row	carries	worker	045e32b8.0686642c
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	CallCheck	carries	worker	418ac3f7.147dc5f4	what a call needs of the state it is made in
@@ -12474,11 +12477,11 @@ pst1ff3c	har4b06b:src/prover.rs	BySolver::for_inputs	carries	worker	7502412d.bc8
 pst1ff3c	har4b06b:src/prover.rs	BySolver::left_within	carries	worker	7502412d.62557171
 pst1ff3c	har4b06b:src/prover.rs	BySolver::meets	carries	worker	7502412d.1bdc6789
 pst1ff3c	har4b06b:src/prover.rs	BySolver::on_machine	carries	worker	7502412d.7ba76de3
-pst1ff3c	har4b06b:src/prover.rs	BySolver::over	carries	worker	7502412d.06a5f3d1
 pst1ff3c	har4b06b:src/prover.rs	BySolver::solve	carries	worker	7502412d.a7823de8
 pst1ff3c	har4b06b:src/prover.rs	BySolver::step	carries	worker	7502412d.1da1e7e2
 pst1ff3c	har4b06b:src/prover.rs	BySolver::with_capped_budget	carries	worker	7502412d.07d16ead
 pst1ff3c	har4b06b:src/prover.rs	Prover::rule	carries	worker	7502412d.7e883b47
+pst1ff3c	har4b06b:src/prover.rs	Prover::with_work	carries	worker
 pst1ff3c	har4b06b:src/prover.rs	contract	carries	worker	7502412d.96035b75
 pst1ff3c	har4b06b:src/prover.rs	rule_shown	carries	worker	7502412d.ebc7f398
 pst1ff3c	har4b06b:src/prover/tests.rs	holds_inside_does_not_falsely_prove_broken_stated_refinement	tests	worker	7502412d.69dba249	decision: a body left out never makes a broken goal hold
@@ -16370,7 +16373,7 @@ yj80fmnd	z0ys07xq:src/end.rs	PrintedExcerpt	carries	worker	48352ff4.688a6e71
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::call_contract	carries	worker	190f9b1e.5ecf468c	a call read by its contract
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::contract_applied	carries	worker	190f9b1e.ef0b3952	a call read by its contract
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::reads_by_law	carries	worker	190f9b1e.340a18c5	a call read by its contract
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	LawTable::is_promised	carries	worker	190f9b1e.39f05f7f	which laws a goal is given
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	LawTable::promising	carries	worker
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::law_given	carries	worker	190f9b1e.e45a5a3b	which laws a goal is given
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::laws_defined	carries	worker	190f9b1e.60f0cab1	which laws a goal is given
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::laws_given	carries	worker	190f9b1e.35672ca0	which laws a goal is given

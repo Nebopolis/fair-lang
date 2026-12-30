@@ -12,7 +12,7 @@ use fair_lang_base::Reported;
 use fair_interp::eval::{Eval, Met};
 use fair_interp::interp::courses::Course;
 use fair_interp::interp::handles::Given;
-use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::interpreted::{Interpreted, Told};
 use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
 use fair_interp::interp::session::{
     Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
@@ -387,12 +387,13 @@ impl Default for ProverLimits {
 #[derive(Clone, Copy)]
 struct BySolver<'p, 'a> {
     within: &'a Interpreted,
-    guards: &'p GuardsTaken<'a>,
-    asked: &'p AskedOnce<'a>,
+    /// Asks, once, each question whose answer goals share.
+    prover: &'p Prover<'a>,
     /// Shared remaining work budget for the current goal across all sub-solves.
     budget: &'p Cell<u64>,
-    /// The work limit of each goal, for what is asked once for every goal that reads it.
-    limit: u64,
+    /// What the goal was told of the functions whose promises may keep it from an answer.
+    /// None where what is asked is itself what others are told, which waits on nothing.
+    told: Option<&'p RefCell<Told>>,
     /// The laws the goal rests on.
     trusted: Trusted,
     /// The rules known to follow from bodies and contracts, so that one the
@@ -406,31 +407,52 @@ struct BySolver<'p, 'a> {
     tells: lower::Tells,
 }
 
-/// How the guard of each case asked so far lets it be taken.
-struct GuardsTaken<'a> {
-    held: Mutex<BTreeMap<StepRef<'a>, Taken<'a>>>,
-    /// How many guards were asked of the solver.
-    #[cfg(test)]
-    asked: std::sync::atomic::AtomicUsize,
+/// The answer to each question of one kind that was asked so far, which goals on several
+/// threads share. What asks one is given nothing of the goal that asks it first, so the
+/// answer is the same whichever does.
+struct Once<K, V>(Mutex<BTreeMap<K, V>>);
+
+impl<K: Ord, V: Clone> Once<K, V> {
+    const fn new() -> Self {
+        Once(Mutex::new(BTreeMap::new()))
+    }
+
+    /// The answer to `of`, which `ask` gives the first time.
+    fn get(&self, of: K, ask: impl FnOnce() -> V) -> V {
+        let known = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = known().get(&of) {
+            return known.clone();
+        }
+        // The lock is not held while asking, so no thread waits for what another asks.
+        let said = ask();
+        known().entry(of).or_insert(said).clone()
+    }
 }
 
 /// What is asked once for every goal that reads it.
 struct AskedOnce<'a> {
-    /// Whether bodies and contracts show each rule asked so far of what no body gives.
-    rules: Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>,
-    /// What meets the contract of each function asked so far.
-    met: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, MetBy<'a>>>,
+    /// How the guard of each case lets it be taken.
+    guards: Once<StepRef<'a>, Taken<'a>>,
+    /// How many guards were asked of the solver.
+    #[cfg(test)]
+    guards_asked: std::sync::atomic::AtomicUsize,
+    /// Whether bodies and contracts show each rule of what no body gives.
+    rules: Once<Declared<'a, kind::Rule>, bool>,
+    /// What is said of whether some value always meets the contract of each function.
+    met: Once<Declared<'a, kind::CallableDecl>, Concluding<'a>>,
+    /// Whether that is shown of each with nothing told of the others.
+    met_alone: Once<Declared<'a, kind::CallableDecl>, bool>,
 }
-
-/// The contracts by which some value meets that of a function where nothing rules an input
-/// out, as far as that is found: none where it fails at some.
-type MetBy<'a> = Option<Vec<Declared<'a, Any>>>;
 
 impl AskedOnce<'_> {
     const fn new() -> Self {
         AskedOnce {
-            rules: Mutex::new(BTreeMap::new()),
-            met: Mutex::new(BTreeMap::new()),
+            guards: Once::new(),
+            #[cfg(test)]
+            guards_asked: std::sync::atomic::AtomicUsize::new(0),
+            rules: Once::new(),
+            met: Once::new(),
+            met_alone: Once::new(),
         }
     }
 }
@@ -503,22 +525,7 @@ fn rule_shown<'m, W: World<'m>>(
     ))
 }
 
-impl<'p, 'a> BySolver<'p, 'a> {
-    fn over(prover: &'p Prover<'a>, budget: &'p Cell<u64>, trusted: Trusted) -> BySolver<'p, 'a> {
-        BySolver {
-            within: prover.within,
-            guards: &prover.guards,
-            asked: &prover.asked,
-            budget,
-            limit: prover.limits.work_budget(),
-            trusted,
-            shown: &[],
-            bodies: None,
-            courses: &[],
-            tells: lower::Tells::Values,
-        }
-    }
-
+impl<'a> BySolver<'_, 'a> {
     /// Runs `f` with a sub-budget capped at `cap` (bounded by the remaining
     /// shared goal budget), deducting only what `f` actually spent.
     fn with_capped_budget<T>(&self, cap: u64, f: impl FnOnce(BySolver<'_, 'a>) -> T) -> T {
@@ -537,7 +544,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// Runs `ask` in a fresh solver pass, drawing from and deducting against this
     /// goal's shared budget.
-    fn solve<T: lower::Settles>(
+    fn solve<T: lower::Settles<'a>>(
         &self,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
     ) -> T {
@@ -550,8 +557,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
         )
     }
 
-    /// The same, as what it `seeks` spends the work.
-    fn solve_for<T: lower::Settles>(
+    /// The same, as what it `seeks` spends the work. Where it waits on what a function
+    /// promises, the goal is told of that function and `ask` is asked again in the work
+    /// left.
+    fn solve_for<T: lower::Settles<'a>>(
         &self,
         seeks: lower::Seeks,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
@@ -561,35 +570,55 @@ impl<'p, 'a> BySolver<'p, 'a> {
             lower::Seeks::Answers => lower::Tells::Statements,
             lower::Seeks::Verdict | lower::Seeks::Proof => self.tells,
         };
-        lower::solving(self.within, self.budget, (seeks, tells), ask)
+        loop {
+            let told = self.told.map_or_default(|told| told.borrow().clone());
+            let said = lower::solving((self.within, &told), self.budget, (seeks, tells), &ask);
+            match said.unanswered() {
+                Some(NoTerm::Undecided(Blocker::LeftOut(by, _))) if self.tells(*by) => {}
+                _ => return said,
+            }
+        }
     }
 
-    /// Whether no goal has to wait on what `of` promises, since some value
-    /// always meets it, whatever the other functions give. Found once.
-    fn finds_apart(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
-        let meets = |of: Declared<'a, kind::CallableDecl>| self.can_be_met(of);
-        (self.within).finds_apart(of, &meets, &|rule| self.is_shown(rule))
-    }
-
-    /// Whether some value always meets what `of` promises.
-    fn can_be_met(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
-        let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
-        let asking = BySolver {
-            budget: &budget,
-            ..*self
+    /// Tells the goal whether some value always meets what `of` promises, whatever the
+    /// other functions give, so nothing has to wait on it: false where it was told that
+    /// before, or is told nothing.
+    fn tells(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
+        let Some(known) = self.told else {
+            return false;
         };
-        matches!(
-            asking.is_answered(of, Trusted::Shown, &[]),
-            Ok(Concluded::Holds(_))
-        )
+        let mut told = known.borrow().clone();
+        if told.has(of.sym()) {
+            return false;
+        }
+        self.prover.tells(&mut told, of);
+        known.replace(told);
+        true
+    }
+
+    /// Whether some value always meets what `of` promises, whatever the other functions
+    /// give, which the goal is told.
+    fn is_apart(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
+        self.tells(of);
+        (self.told).is_some_and(|told| told.borrow().is_apart(of.sym()))
+    }
+
+    /// What `ask` says resting on what the design states, then, where a promise that is
+    /// left out may rule that out, on what functions promise of each other too.
+    fn rested<T>(
+        &self,
+        ask: impl Fn(BySolver<'_, 'a>) -> Result<T, NoTerm<'a>>,
+    ) -> Result<T, NoTerm<'a>> {
+        let resting = |trusted| ask(BySolver { trusted, ..*self });
+        match resting(Trusted::All) {
+            Err(NoTerm::Undecided(Blocker::LeftOut(..))) => resting(Trusted::Promises),
+            said => said,
+        }
     }
 
     /// Whether at each input some value meets what a function with no body promises.
     fn can_give(&self, goal: &CanGive<'a>) -> Concluding<'a> {
-        if self.within.is_apart(goal.of.sym()) {
-            return Ok(Concluded::Holds(Evidence::proved(&[])));
-        }
-        let mut said = self.is_answered(goal.of, Trusted::Shown, &[]);
+        let mut said = self.prover.can_be_met(goal.of);
         let is_in_a_round = self.within.is_in_a_round(goal.of);
         if is_in_a_round && let Some(conflict) = self.conflict(goal.of)? {
             return Ok(Concluded::Breaks(conflict));
@@ -617,14 +646,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Ok(Concluded::Holds(by)) => by.contracts(),
                 // They leave it no input at all.
                 Err(NoTerm::Undecided(Blocker::Unmet(unmet))) => &unmet.contracts,
-                Err(NoTerm::Undecided(Blocker::LeftOut(by, _)))
-                    if self.within.is_asked_apart(by.sym()) =>
-                {
-                    return None;
-                }
                 Ok(Concluded::Breaks(_))
                 | Err(
-                    NoTerm::Undecided(Blocker::LeftOut(..) | Blocker::Unshown(..))
+                    NoTerm::Undecided(Blocker::Unshown(..))
                     | NoTerm::Failed(_)
                     | NoTerm::Faulted(_),
                 ) => &[],
@@ -632,7 +656,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             };
             let known = unsaid.len();
             for by in used {
-                if !unsaid.contains(by) && self.fails(*by, &mut Vec::new()) {
+                if !unsaid.contains(by) && self.prover.fails(*by, &mut Vec::new()) {
                     unsaid.push(*by);
                 }
             }
@@ -691,7 +715,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// What shows that each step goes as `course` says, resting on no contract of `unsaid`:
     /// none where the solver does not find so.
     fn steps_go(&self, course: Course, unsaid: &[Declared<'a, Any>]) -> Option<Evidence<'a>> {
-        let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
+        let budget = Cell::new((self.prover.limits.work_budget() / BESIDE_SHARE).max(1));
         let asking = BySolver {
             budget: &budget,
             ..*self
@@ -706,48 +730,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
         match steps {
             Ok(Concluded::Holds(by)) => Some(by),
             Ok(Concluded::Breaks(_)) | Err(_) => None,
-        }
-    }
-
-    /// Whether the contract of `one` fails at some input where nothing rules that out, or is
-    /// met only by one that does. `asked` holds those asked on the way here: contracts that
-    /// turn on each other are told of where each is asked itself, as is one left open.
-    fn fails(&self, one: Declared<'a, Any>, asked: &mut Vec<Declared<'a, Any>>) -> bool {
-        let stated = one.as_kind::<kind::CallableDecl>();
-        let Some(of) = stated.filter(|of| of.is_stated_alone() && !asked.contains(&one)) else {
-            return false;
-        };
-        asked.push(one);
-        let known = || (self.asked.met.lock()).unwrap_or_else(PoisonError::into_inner);
-        let by = known().get(&of).cloned();
-        let by = by.unwrap_or_else(|| {
-            let by = self.met_by(of);
-            known().insert(of, by.clone());
-            by
-        });
-        by.is_none_or(|by| by.into_iter().any(|by| self.fails(by, asked)))
-    }
-
-    /// What meets the contract of `of`.
-    fn met_by(&self, of: Declared<'a, kind::CallableDecl>) -> MetBy<'a> {
-        // As much work as where it is asked itself, so both find the same.
-        let budget = Cell::new((self.limit / ANSWER_SHARE).max(1));
-        let asking = BySolver {
-            budget: &budget,
-            ..*self
-        };
-        let mut said = asking.is_answered(of, Trusted::Shown, &[]);
-        while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
-            && !self.within.is_asked_apart(by.sym())
-        {
-            self.finds_apart(*by);
-            said = asking.is_answered(of, Trusted::Shown, &[]);
-        }
-        match said {
-            Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
-            Ok(Concluded::Breaks(_))
-            | Err(NoTerm::Undecided(Blocker::Unshown(..) | Blocker::Unmet(_))) => None,
-            Err(_) => Some(Vec::new()),
         }
     }
 
@@ -925,65 +907,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
-    /// Whether bodies and contracts show `rule`, which states something of what
-    /// no body gives, so it rules nothing out. Asked once.
-    fn is_shown(&self, rule: Declared<'a, kind::Rule>) -> bool {
-        let known = || (self.asked.rules.lock()).unwrap_or_else(PoisonError::into_inner);
-        if let Some(known) = known().get(&rule) {
-            return *known;
-        }
-        let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
-        let asking = BySolver {
-            budget: &budget,
-            shown: &[],
-            bodies: None,
-            ..*self
-        };
-        let is_shown = rule.given_law().is_some_and(|contract| {
-            let skolem = Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract);
-            let implied = asking.implied(contract, skolem.as_ref(), false, Trusted::Shown);
-            matches!(implied, Ok(Concluded::Holds(_)))
-        });
-        known().insert(rule, is_shown);
-        is_shown
-    }
-
-    /// How the guard of the case `step` of `m` lets it be taken, asked in
-    /// an engine of its own the first time a goal reads it.
-    fn guard<'b>(&self, m: Branded<'a, 'b>, step: Own<'b, StepRef<'a>>) -> Taken<'a> {
-        let held = || (self.guards.held.lock()).unwrap_or_else(PoisonError::into_inner);
-        if let Some(taken) = held().get(&*step) {
-            return taken.clone();
-        }
-        #[cfg(test)]
-        (self.guards.asked).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let within = self.within;
-        let guard_budget = Cell::new(self.limit);
-        let guard_solver = BySolver {
-            budget: &guard_budget,
-            ..*self
-        };
-        let asked = |trusted| {
-            guard_solver.solve(|w| match Interpreting::over_machine(within, m, trusted) {
-                Ok(mut s) => Machine::new(w, &mut s, m).guard_holds(step),
-                Err(why) => Taken::Maybe(why.into()),
-            })
-        };
-        let mut taken = asked(Trusted::All);
-        if let Taken::Maybe(NoTerm::Undecided(Blocker::LeftOut(..))) = taken {
-            taken = asked(Trusted::Promises);
-        }
-        held().insert(*step, taken.clone());
-        taken
-    }
-
     /// Whether the case is taken on some pair, as its guard's answer says.
     fn case_taken(&self, goal: &CaseTaken<'a>) -> Concluding<'a> {
-        goal.step.branded(|m, step| match self.guard(m, step) {
-            Taken::Always | Taken::Can => Ok(Concluded::Holds(Evidence::Satisfied)),
-            Taken::Never => Ok(Concluded::Breaks(Witness::Contradicts(Vec::new()))),
-            Taken::Maybe(why) => Err(why),
-        })
+        goal.step
+            .branded(|m, step| match self.prover.guard(m, step) {
+                Taken::Always | Taken::Can => Ok(Concluded::Holds(Evidence::Satisfied)),
+                Taken::Never => Ok(Concluded::Breaks(Witness::Contradicts(Vec::new()))),
+                Taken::Maybe(why) => Err(why),
+            })
     }
 
     /// Whether the rule holds in some state its machine starts in, with the
@@ -1073,7 +1004,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn reach(&self, goal: ReachGoal<'a>) -> Concluding<'a> {
         let within = self.within;
         goal.branded(|m, asked| {
-            let guards = Guards::of(m, |step| self.guard(m, step));
+            let guards = Guards::of(m, |step| self.prover.guard(m, step));
             self.solve(|w| {
                 let mut s = Interpreting::over_machine(within, m, self.trusted)?;
                 Machine::new(w, &mut s, m).reach(&guards, asked)
@@ -1086,7 +1017,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// states they do not tell it of.
     fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
         machine.branded(|m| {
-            let guards = Guards::of(m, |step| self.guard(m, step));
+            let guards = Guards::of(m, |step| self.prover.guard(m, step));
             let mut used = Vec::new();
             let ways = lower::ways_on(m, &guards, |state, takers| {
                 let whatever_comes = || {
@@ -1561,7 +1492,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
             return Ok(sought);
         }
         // One asked in a first share of the work is asked again with more of it.
-        let has_more_than_a_share = self.budget.get() > self.limit / FIRST_SHARE;
+        let limit = self.prover.limits.work_budget();
+        let has_more_than_a_share = self.budget.get() > limit / FIRST_SHARE;
         let sought = self.search_values(law, plan, trusted)?;
         if has_more_than_a_share && matches!(sought, Sought::Unsettled(_)) {
             for tried in self.within.tried_for(law) {
@@ -1631,9 +1563,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
     }
 
     /// What [`Self::search`] finds of `law` beside every other law of what it
-    /// reads. Where it stops, it is asked again without those that rule nothing
-    /// out: a function whose contract some value always meets, and each rule
-    /// that bodies and contracts show.
+    /// reads. Where it stops, it is asked again without each rule that bodies
+    /// and contracts show, which rules nothing out.
     fn search_beside(
         &self,
         law: Declared<'a, kind::Rule>,
@@ -1647,16 +1578,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 ..*self
             };
             let sought = asking.search(law, plan, Trusted::Besides(law.id()))?;
-            let Sought::Unsettled(why) = &sought else {
-                return Ok(sought);
-            };
-            if let Blocker::LeftOut(by, _) = why
-                && !self.within.is_apart(by.sym())
-                && self.finds_apart(*by)
-            {
-                continue;
-            }
-            if std::mem::replace(&mut is_asked, true) {
+            if !matches!(sought, Sought::Unsettled(_)) || std::mem::replace(&mut is_asked, true) {
                 return Ok(sought);
             }
             shown = self.shown_beside(law);
@@ -1670,7 +1592,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// bodies and contracts show. They rule nothing out.
     fn shown_beside(&self, law: Declared<'a, kind::Rule>) -> Vec<Declared<'a, kind::Rule>> {
         let mut beside = self.within.rules_beside(law);
-        beside.retain(|other| self.is_shown(*other));
+        beside.retain(|other| self.prover.is_shown(*other));
         beside
     }
 
@@ -1773,13 +1695,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
         };
         if shown && let Trusted::Besides(_) = trusted {
             let open = law.reads_open();
-            shown = !open.iter().any(|of| self.within.is_promised(of.sym()));
+            let mut promising = open.iter().flat_map(|of| self.within.promising(of.sym()));
+            shown = promising.all(|by| self.is_apart(by));
             let others = (self.within.model().declared_by_design::<kind::Rule>())
                 .filter(|other| *other != law)
                 .filter(|other| other.reads_open().iter().any(|of| open.contains(of)))
                 .filter(|other| {
                     let under = other.callable();
-                    !under.is_some_and(|under| self.within.is_apart(under.sym()))
+                    !under.is_some_and(|under| self.is_apart(under))
                 });
             for other in others {
                 let Some(contract) = other.given_law() else {
@@ -1984,9 +1907,6 @@ pub trait Shows<'m> {
 /// its own tactics, each goal in engines of its own.
 pub struct Prover<'a> {
     within: &'a Interpreted,
-    /// A guard's answer reads its case alone, so each is asked once for
-    /// every goal that reads it.
-    guards: GuardsTaken<'a>,
     asked: AskedOnce<'a>,
     /// Whether per-goal solver profiling and trace data is recorded.
     profiling: bool,
@@ -2004,11 +1924,6 @@ impl<'a> Prover<'a> {
     pub const fn over(within: &'a Interpreted) -> Prover<'a> {
         Prover {
             within,
-            guards: GuardsTaken {
-                held: Mutex::new(BTreeMap::new()),
-                #[cfg(test)]
-                asked: std::sync::atomic::AtomicUsize::new(0),
-            },
             asked: AskedOnce::new(),
             profiling: false,
             limits: ProverLimits::defaults(),
@@ -2021,11 +1936,6 @@ impl<'a> Prover<'a> {
     pub const fn profiling(within: &'a Interpreted) -> Prover<'a> {
         Prover {
             within,
-            guards: GuardsTaken {
-                held: Mutex::new(BTreeMap::new()),
-                #[cfg(test)]
-                asked: std::sync::atomic::AtomicUsize::new(0),
-            },
             asked: AskedOnce::new(),
             profiling: true,
             limits: ProverLimits::defaults(),
@@ -2057,13 +1967,122 @@ impl<'a> Prover<'a> {
         self.limits
     }
 
-    /// Runs `f` with a solver wired to a fresh single goal budget.
-    fn with_solver<T>(&self, f: impl FnOnce(BySolver<'_, 'a>) -> T) -> T {
-        let budget = Cell::new(self.limits.work_budget());
-        f(BySolver::over(self, &budget, Trusted::Promises))
+    /// Runs `f` with the solver of a question of its own, which has one in `share` of the
+    /// work of a goal and was told nothing yet.
+    fn with_solver<T>(&self, share: u64, f: impl FnOnce(BySolver<'_, 'a>) -> T) -> T {
+        self.with_work((self.limits.work_budget() / share).max(1), f)
     }
 
-    /// How the guard of `step` lets it be taken, cached across goals.
+    /// The same, with `work`.
+    fn with_work<T>(&self, work: u64, f: impl FnOnce(BySolver<'_, 'a>) -> T) -> T {
+        let (budget, told) = (Cell::new(work), RefCell::default());
+        f(BySolver {
+            within: self.within,
+            prover: self,
+            budget: &budget,
+            told: Some(&told),
+            trusted: Trusted::Promises,
+            shown: &[],
+            bodies: None,
+            courses: &[],
+            tells: lower::Tells::Values,
+        })
+    }
+
+    /// Whether at each input some value meets what `of` promises, whatever the other
+    /// functions give. Asked once.
+    fn can_be_met(&self, of: Declared<'a, kind::CallableDecl>) -> Concluding<'a> {
+        self.asked.met.get(of, || {
+            self.with_solver(ANSWER_SHARE, |by| by.is_answered(of, Trusted::Shown, &[]))
+        })
+    }
+
+    /// Whether that is shown with nothing told of the other functions, which is what others
+    /// are told of `of`: functions whose types read each other are each asked so. Asked once.
+    fn is_met_alone(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
+        self.asked.met_alone.get(of, || {
+            let said = self.with_solver(BESIDE_SHARE, |by| {
+                BySolver { told: None, ..by }.is_answered(of, Trusted::Shown, &[])
+            });
+            matches!(said, Ok(Concluded::Holds(_)))
+        })
+    }
+
+    /// Tells `told` whether some value always meets what `of` promises, whatever the other
+    /// functions give.
+    fn tells(&self, told: &mut Told, of: Declared<'a, kind::CallableDecl>) {
+        let meets = |of| self.is_met_alone(of);
+        (self.within).tells(told, of, &meets, &|rule| self.is_shown(rule));
+    }
+
+    /// What a search for results that meet `rule` and what else is stated of them is told:
+    /// of each function there that promises something of its own calls.
+    fn told_beside(&self, rule: Declared<'a, kind::Rule>) -> Told {
+        let mut told = Told::default();
+        for of in self.within.of_themselves_beside(rule) {
+            self.tells(&mut told, of);
+        }
+        told
+    }
+
+    /// Whether the contract of `one` fails at some input where nothing rules that out, or is
+    /// met only by one that does. `asked` holds those asked on the way here: contracts that
+    /// turn on each other are told of where each is asked itself, as is one left open.
+    fn fails(&self, one: Declared<'a, Any>, asked: &mut Vec<Declared<'a, Any>>) -> bool {
+        let stated = one.as_kind::<kind::CallableDecl>();
+        let Some(of) = stated.filter(|of| of.is_stated_alone() && !asked.contains(&one)) else {
+            return false;
+        };
+        asked.push(one);
+        match self.can_be_met(of) {
+            Ok(Concluded::Holds(by)) => by.contracts().iter().any(|by| self.fails(*by, asked)),
+            Ok(Concluded::Breaks(_))
+            | Err(NoTerm::Undecided(Blocker::Unshown(..) | Blocker::Unmet(_))) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// Whether bodies and contracts show `rule`, which states something of what
+    /// no body gives, so it rules nothing out. Asked once.
+    fn is_shown(&self, rule: Declared<'a, kind::Rule>) -> bool {
+        self.asked.rules.get(rule, || {
+            rule.given_law().is_some_and(|contract| {
+                let skolem = Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract);
+                let implied = self.with_solver(BESIDE_SHARE, |by| {
+                    let by = BySolver { told: None, ..by };
+                    by.implied(contract, skolem.as_ref(), false, Trusted::Shown)
+                });
+                matches!(implied, Ok(Concluded::Holds(_)))
+            })
+        })
+    }
+
+    /// How the guard of the case `step` of `m` lets it be taken. Asked once.
+    fn guard<'b>(&self, m: Branded<'a, 'b>, step: Own<'b, StepRef<'a>>) -> Taken<'a> {
+        self.asked.guards.get(*step, || {
+            #[cfg(test)]
+            (self.asked.guards_asked).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let within = self.within;
+            let taken = self.with_solver(1, |by| {
+                by.rested(|by| {
+                    let taken =
+                        by.solve(
+                            |w| match Interpreting::over_machine(within, m, by.trusted) {
+                                Ok(mut s) => Machine::new(w, &mut s, m).guard_holds(step),
+                                Err(why) => Taken::Maybe(why.into()),
+                            },
+                        );
+                    match taken {
+                        Taken::Maybe(why) => Err(why),
+                        taken => Ok(taken),
+                    }
+                })
+            });
+            taken.unwrap_or_else(Taken::Maybe)
+        })
+    }
+
+    /// How the guard of `step` lets it be taken.
     pub(crate) fn step_guard(&self, step: StepRef<'a>) -> Taken<'a> {
         if !step.is_case() {
             return match step.taking() {
@@ -2074,9 +2093,7 @@ impl<'a> Prover<'a> {
         match step.taking() {
             StepTaking::Always => Taken::Always,
             StepTaking::Failed(why) => Taken::Maybe(NoTerm::Failed(why.clone())),
-            StepTaking::Guarded => {
-                step.branded(|m, owned| self.with_solver(|solver| solver.guard(m, owned)))
-            }
+            StepTaking::Guarded => step.branded(|m, owned| self.guard(m, owned)),
         }
     }
 
@@ -2088,7 +2105,7 @@ impl<'a> Prover<'a> {
         event: Declared<'a, kind::Event>,
     ) -> Concluding<'a> {
         state.branded(|m, owned| {
-            self.with_solver(|solver| {
+            self.with_solver(1, |solver| {
                 solver.on_machine(m, |w, mut s| {
                     Machine::new(w, &mut s, m).leaves_on(owned, event)
                 })
@@ -2099,7 +2116,7 @@ impl<'a> Prover<'a> {
     /// Whether `step` is taken on some pair where `when` holds before the step.
     pub(crate) fn step_taken_where(&self, step: StepRef<'a>, when: TermRef<'a>) -> Concluding<'a> {
         step.branded(|m, owned| {
-            self.with_solver(|solver| {
+            self.with_solver(1, |solver| {
                 solver.on_machine(m, |w, mut s| {
                     Machine::new(w, &mut s, m).taken_where(owned, when)
                 })
@@ -2158,15 +2175,15 @@ impl<'a> Prover<'a> {
         {
             let by_runs = small::taken_on(step, self.within, self.limits.taken_steps());
             if !by_runs.is_empty() {
-                let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
-                    BySolver::over(self, budget, trusted).can_take(asked, &by_runs)
-                });
-                verdict = ruled?.0;
+                let work = self.limits.work_budget();
+                verdict = self.ruled(work, |by| by.can_take(asked, &by_runs))?.0;
             }
         }
         if let Verdict::Concluded(Concluded::Holds(Evidence::Stated { fits, .. })) = &mut verdict
             && let Fits::Undecided(why) = fits
-            && let Some(found) = small::fits(&goal, self.within, self.limits, why)
+            && let Some(found) = small::fits(&goal, self.within, self.limits, why, |rule| {
+                self.told_beside(rule)
+            })
         {
             match found {
                 Tabled::Fits(found) => *fits = found,
@@ -2215,27 +2232,17 @@ impl<'a> Prover<'a> {
         Ok(said)
     }
 
-    /// What `ask` decides in `work`, and the work left: resting on what the
-    /// design states, then on what functions promise of each other too, and
-    /// then without the promise it waits on, where some value always meets it.
+    /// What `ask` decides in `work`, and the work left.
     fn ruled(
         &self,
         work: u64,
-        ask: impl Fn(&Cell<u64>, Trusted) -> Concluding<'a>,
+        ask: impl Fn(BySolver<'_, 'a>) -> Concluding<'a>,
     ) -> Result<(Verdict<'a>, u64), Reported> {
-        let budget = Cell::new(work);
-        let mut said = ask(&budget, Trusted::All);
-        if let Err(NoTerm::Undecided(Blocker::LeftOut(..))) = said {
-            said = ask(&budget, Trusted::Promises);
-        }
-        while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
-            && !self.within.is_asked_apart(by.sym())
-        {
-            self.with_solver(|solver| solver.finds_apart(*by));
-            said = ask(&budget, Trusted::Promises);
-        }
-        let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
-        verdict.map(|verdict| (verdict, budget.get()))
+        self.with_work(work, |by| {
+            let said = by.rested(ask);
+            let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
+            verdict.map(|verdict| (verdict, by.budget.get()))
+        })
     }
 
     /// Whether each run of `machine` can go on to its end: what its tables show,
@@ -2243,8 +2250,8 @@ impl<'a> Prover<'a> {
     fn ends(&self, machine: MachineRef<'a>) -> Result<Verdict<'a>, Reported> {
         let untold = RefCell::new(Vec::new());
         crate::profile::set_tactic("solver");
-        let (verdict, _) = self.ruled(self.limits.work_budget(), |budget, trusted| {
-            BySolver::over(self, budget, trusted).ends(machine, &mut untold.borrow_mut())
+        let (verdict, _) = self.ruled(self.limits.work_budget(), |by| {
+            by.ends(machine, &mut untold.borrow_mut())
         })?;
         if !matches!(verdict, Verdict::Undecided(_)) {
             return Ok(verdict);
@@ -2419,11 +2426,11 @@ impl<'a> Prover<'a> {
     ) -> Result<Option<Concluded<'a>>, Reported> {
         let work = (work / share).max(1);
         let Posed { goal, part } = posed;
-        let (verdict, _) = self.ruled(work, |budget, trusted| {
+        let (verdict, _) = self.ruled(work, |by| {
             let by = BySolver {
                 bodies,
                 tells,
-                ..BySolver::over(self, budget, trusted)
+                ..by
             };
             match &goal.0 {
                 GoalForms::Meets(goal) => by.meets(goal),
@@ -2531,7 +2538,7 @@ impl<'a> Prover<'a> {
         let Verdict::Undecided(Blocker::Unshown(broken, Some(gave))) = &verdict else {
             return Ok(verdict);
         };
-        match self.with_solver(|solver| solver.can_all_give(gave)) {
+        match self.with_solver(1, |solver| solver.can_all_give(gave)) {
             Ok(true) => Ok(Verdict::Concluded(Concluded::Breaks((**broken).clone()))),
             Ok(false) => Ok(verdict),
             Err(why) => why.verdict(),
@@ -2563,9 +2570,8 @@ impl<'a> Prover<'a> {
                 return Ok(Verdict::Concluded(said));
             }
         }
-        let told_by = |tells, work: u64| {
-            self.ruled(work, |by, trusted| self.rule(goal, (by, trusted, tells)))
-        };
+        let told_by =
+            |tells, work: u64| self.ruled(work, |by| self.rule(goal, BySolver { tells, ..by }));
         let ruled = |work: u64| told_by(lower::Tells::Values, work);
         let in_full = |whole: u64| {
             let mut left_open = None;
@@ -2689,21 +2695,12 @@ impl<'a> Prover<'a> {
         }
     }
 
-    /// What `goal`'s own tactics say of it, the solver in the work `budget`
-    /// has, resting on the laws `trusted`, with a wrong call told as `tells`
-    /// says.
-    fn rule(
-        &self,
-        goal: &Goal<'a>,
-        (budget, trusted, tells): (&Cell<u64>, Trusted, lower::Tells),
-    ) -> Concluding<'a> {
+    /// What `goal`'s own tactics say of it, the solver as `by` asks it.
+    fn rule(&self, goal: &Goal<'a>, by: BySolver<'_, 'a>) -> Concluding<'a> {
         let mut eval = ByEval::over(self);
         let solver = || {
             crate::profile::set_tactic("solver");
-            BySolver {
-                tells,
-                ..BySolver::over(self, budget, trusted)
-            }
+            by
         };
         let eval_hit = |decided: Concluded<'a>| {
             crate::profile::set_tactic("eval");

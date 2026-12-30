@@ -2121,7 +2121,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The picks of `field` over `members`, each read as the binder's
     /// variable `var` is and its field read at the type of `of`, as the
-    /// binder's own read `var.field` reads it.
+    /// binder's own read `var.field` reads it. A member is known whole, so its
+    /// field is read in no frame and for no work, and every goal makes the
+    /// same picks. Whichever goal made them, the case notes that the field is
+    /// read.
     fn picks_of(
         &mut self,
         members: &Arc<[Value]>,
@@ -2135,13 +2138,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
             holder: self.resolved(of.ty()),
             field,
         };
+        if let Some(case) = self.case.as_ref().filter(|_| !members.is_empty()) {
+            case.read_field(field);
+        }
         let within = self.within;
         within.picks(of, |of| {
             let values = (of.members.iter())
                 .map(|member| {
                     let member = Meant::known(Interim::from(member.clone()), of.member);
                     let member = self.read_at(member, of.holder).ok()?;
-                    let read = self.read_field(member, of.field, of.holder, w).ok()?;
+                    let read = self.carried_field(member, of.field, of.holder, w).ok()?;
                     read.whole()?.clone().leave().ok()
                 })
                 .collect();

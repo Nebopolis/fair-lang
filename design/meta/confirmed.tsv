@@ -316,6 +316,8 @@
 
 0b1bbd52	ym64b9sr:src/kinds/sealed.rs	Ships::place	bed7b7b8
 
+0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::promising	65a675f8
+
 0bb2f6y7	s8an18b8:src/model/fixed.rs	Fixed::covered	03743012
 
 0bete6fr	fyszkwej:src/diag.rs	<Message as From<T>>::from	4e2facd6
@@ -13700,6 +13702,8 @@ fgwqj548	3w7e0emq:src/search.rs	<Search as batsat::Theory>::partial_check	a199f7
 
 fgwqj548	3w7e0emq:src/search.rs	Search::act	223f03f5
 
+fhbq7afz	n7ntmxj9:src/interp/interpreted.rs	Computed	96c61d07
+
 fhrd7psh	tyxavpnq:src/shared.rs	run	ae764a08
 
 fhsbdrkd	4wycjk5d:src/ids.rs	<Ambiguous as FollowedFacts>::code	7b1b52f9
@@ -17250,9 +17254,9 @@ hxb26v8j	har4b06b:src/lower/steps.rs	Machine::guard_holds	74a2f8d5
 
 hxb26v8j	har4b06b:src/lower/steps.rs	Taken	28e7232c
 
-hxb26v8j	har4b06b:src/prover.rs	BySolver::guard	1443e9e5
+hxb26v8j	har4b06b:src/prover.rs	AskedOnce	3fd1a0b4
 
-hxb26v8j	har4b06b:src/prover.rs	GuardsTaken	a73921f2
+hxb26v8j	har4b06b:src/prover.rs	Prover::guard	88b51394
 
 hxb26v8j	har4b06b:src/prover.rs	Prover::step_guard	3f048a5c
 
@@ -19806,6 +19810,8 @@ mkatbfky	s8an18b8:src/model/machine.rs	CaseAsks	e5ec3204
 
 mkccjfrv	brwbsx4t:src/levels.rs	check	6bba26dd
 
+mkz696es	n7ntmxj9:src/interp/interpreted.rs	Interpreted::computed_once	260641a2
+
 mm2pmfw0	s8an18b8:src/model/flow.rs	DoEntry	15ebf6d8
 
 mm5f0p7h	46e774mr:src/repo.rs	PlainPath	79ce5929
@@ -21108,6 +21114,8 @@ pnkz9ety	6x2qb4ms:src/standard.rs	StdFiles::module	1f43e520
 
 pp39yk4j	ym64b9sr:src/scope.rs	Deliverables::ephemeral_folders	3a30f343
 
+ppq8ntpw	n7ntmxj9:src/interp/interpreted.rs	Interpreted::computed_once	260641a2
+
 pr48baak	46e774mr:src/again.rs	CallAgain	606bcc70
 
 ps40ssk6	brwbsx4t:src/ledger.rs	Row	b77b88c2
@@ -21286,8 +21294,6 @@ pst1ff3c	har4b06b:src/prover.rs	BySolver::meets	60c49524
 
 pst1ff3c	har4b06b:src/prover.rs	BySolver::on_machine	30c46a26
 
-pst1ff3c	har4b06b:src/prover.rs	BySolver::over	8a57372c
-
 pst1ff3c	har4b06b:src/prover.rs	BySolver::solve	48d3badc
 
 pst1ff3c	har4b06b:src/prover.rs	BySolver::step	b4d05b79
@@ -21295,6 +21301,8 @@ pst1ff3c	har4b06b:src/prover.rs	BySolver::step	b4d05b79
 pst1ff3c	har4b06b:src/prover.rs	BySolver::with_capped_budget	d2ad3e78
 
 pst1ff3c	har4b06b:src/prover.rs	Prover::rule	f6028adc
+
+pst1ff3c	har4b06b:src/prover.rs	Prover::with_work	4fad7950
 
 pst1ff3c	har4b06b:src/prover.rs	contract	b9beb167
 
@@ -28020,7 +28028,7 @@ yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::contract_applied	d55ab5cb
 
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::reads_by_law	6049450c
 
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	LawTable::is_promised	fcba7588
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	LawTable::promising	c65dbf06
 
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::law_given	a1ac9877
 
