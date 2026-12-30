@@ -1327,6 +1327,18 @@ fn steps_rule_out_no_input_that_they_do_not_reach() {
              rule r_g must then ∀ n ∈ int · n ≤ 9 ∨ n ≥ 20 ⇒ g(n + 1) = g(n)",
             "fn kept(n: (int where self ≥ 20 ∧ g(self) = 4)) → bool ∈ bool where n < 20",
         ),
+        // What `g` states of an int that it does not take shows no step and says nothing of
+        // one that it takes.
+        (
+            "fn g(n: (int where self ≤ 10 ∨ self ≥ 20)) → int ∈ int where (n = 5 ⇒ self = 6) ∧ n ≠ 11\n\
+             rule r_g must then ∀ n ∈ (int where self ≤ 9 ∨ self ≥ 20) · g(n + 1) = g(n)",
+            "fn kept(n: (int where self ≥ 20 ∧ g(self) = 4)) → bool ∈ bool where n < 20",
+        ),
+        (
+            "fn g(n: (int where 39 ≤ self ∧ self ≤ 48)) → int ∈ int where n < 21 ⇒ self = 5\n\
+             rule r_g must then ∀ n ∈ (int where 39 ≤ self ∧ self ≤ 47) · g(n + 1) = g(n)",
+            "fn kept(n: (int where 39 ≤ self ∧ self ≤ 48 ∧ g(self) = 4)) → bool ∈ bool where n > 45",
+        ),
         // Each step passes over an int, or starts at none below 10.
         (
             "fn g(n: int) → int ∈ int where n = 0 ⇒ self = 6\n\
