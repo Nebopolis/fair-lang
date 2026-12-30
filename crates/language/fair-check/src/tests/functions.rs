@@ -888,6 +888,10 @@ fn a_contract_is_answered_by_what_it_says_of_the_value() {
         "one_held(a: text, n: int) → map[text, int] ∈ map[text, int] where lookup(self, a) = n",
         "two_held(a: text, b: text) → map[text, int] ∈ map[text, int] where (\n  \
          a ≠ b ⇒ lookup(self, a) = 1 ∧ lookup(self, b) = 2\n)",
+        // What another function gives at the type it is itself called at.
+        "written[T](x: T) → text? ∈ text? where (\n  \
+         match self | none → true | @b → read_from(b, x) = x\n)\n\
+         fn read_from[T](b: text, x: T) → T ∈ T where b ≠ \"\" ⇒ self = x",
     ] {
         let found = told_and_open(&format!("{ROWS}fn {contract}\n"));
         assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");

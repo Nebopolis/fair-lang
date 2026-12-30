@@ -2432,7 +2432,10 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
             Some(Domain::Type(ty)) => Some(ty),
             _ => None,
         };
-        asked.chain(gives.filter(|_| is_left)).chain(limit).collect()
+        asked
+            .chain(gives.filter(|_| is_left))
+            .chain(limit)
+            .collect()
     };
     let asks = |of: Callable| asked(of).into_iter().any(|ty| types.ty(ty).reads_param());
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));

@@ -390,10 +390,8 @@ impl Vocab {
     /// its type parameters stand for.
     #[must_use]
     pub fn gives_at_any_type(&self, function: FnId) -> bool {
-        self.fn_op(function).map_or_else(
-            || self.given_fn(function).is_some(),
-            |op| !op.reads_type(),
-        )
+        self.fn_op(function)
+            .map_or_else(|| self.given_fn(function).is_some(), |op| !op.reads_type())
     }
 
     /// Whether `function` reads the design being evaluated: a computed
