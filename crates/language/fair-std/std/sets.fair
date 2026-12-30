@@ -63,14 +63,14 @@ fn ascending(ns: set[int]) → list[int] = each n ∈ ns by n · n
   )
   rule each_start_holds_each_once must then ∀ most ∈ int · distinct(take(result, most))
     via holds_by { rules = { ascending.goes_up, distinct.is_so_where_no_two_places_are_alike } }
-fn lesser(ns: set[int], n: int) → set[int] = each other ∈ ns where other < n · other
+fn those_below(ns: set[int], n: int) → set[int] = each other ∈ ns where other < n · other
   rule come_first_where_they_ascend must when n ∈ ns then (
     match index(ascending(ns), n) | none → false | @at → set_of(take(ascending(ns), at)) = result
   )
     via holds_by { rules = { ascending.holds_them, ascending.goes_up } }
   rule are_as_many_as_come_first must when n ∈ ns then nth(ascending(ns), length(result)) = n
     via holds_by {
-      rules = { lesser.come_first_where_they_ascend, ascending.each_start_holds_each_once }
+      rules = { those_below.come_first_where_they_ascend, ascending.each_start_holds_each_once }
     }
 fn at_each[T](l: list[T], places: list[int]) → list[T]
   | _, [] → []
@@ -87,14 +87,14 @@ fn at_each[T](l: list[T], places: list[int]) → list[T]
 fn at_places[T](l: list[T], places: set[int]) → list[T] = at_each(l, ascending(places))
   rule holds_each_in_its_turn must when places ⊆ 0 .. length(l) - 1 then (
     length(result) = length(places)
-    ∧ (∀ at ∈ places · nth(result, length(lesser(places, at))) = nth(l, at))
+    ∧ (∀ at ∈ places · nth(result, length(those_below(places, at))) = nth(l, at))
   )
     via holds_by {
       rules = {
         at_each.holds_one_for_each,
         ascending.holds_them,
         ascending.is_as_long,
-        lesser.are_as_many_as_come_first
+        those_below.are_as_many_as_come_first
       }
     }
 fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
@@ -205,14 +205,14 @@ fn stands_before[T](a: T, b: T) → bool = rank(a) < rank(b)
   rule goes_one_way must when result then ¬ stands_before(b, a)
   rule parts_any_two must when a ≠ b then result ∨ stands_before(b, a)
   rule runs_on must when result then ∀ c ∈ T · stands_before(b, c) ⇒ stands_before(a, c)
-fn member_of[T](held: (set[T] where self ≠ {})) → T ∈ held
+fn any_of[T](held: (set[T] where self ≠ {})) → T ∈ held
 fn left_out[T](s: set[T]) → T? = min one ∈ T where one ∉ s by 0
   rule is_none_only_where_none_is must then (
     match result | none → (∀ one ∈ T · one ∈ s) | @one → one ∉ s
   )
 fn fresh[T](s: set[T]) → T ∈ T where self ∉ s ∨ (∀ one ∈ T · one ∈ s)
   given fresh
-  via met_by { answer = match left_out(s) | none → member_of(s) | @one → one }
+  via met_by { answer = match left_out(s) | none → any_of(s) | @one → one }
   via holds_by { rules = { left_out.is_none_only_where_none_is } }
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
   rule is_free must then result ∉ s
