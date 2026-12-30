@@ -2444,8 +2444,8 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
 /// says calls again at a type that is more than the one it is called at, as `deep[T]` does
 /// that calls `deep[list[T]]`.
 fn growing(layer: &Modelled, typed: &BTreeSet<Callable>) -> BTreeSet<Callable> {
-    let (bodies, types) = (layer.bodies(), layer.signed().types());
-    let symbols = layer.signed().names().symbols();
+    let (bodies, signed) = (layer.bodies(), layer.signed());
+    let symbols = signed.names().symbols();
     let mut given = ParamsGiven::default();
     for of in typed {
         let body = bodies.sound(*of).into_iter().flat_map(|body| body.roots());
@@ -2461,7 +2461,7 @@ fn growing(layer: &Modelled, typed: &BTreeSet<Callable>) -> BTreeSet<Callable> {
             let params = symbols.type_params_of(Generic::from(callee));
             for (param, arg) in params.into_iter().zip(args.iter()) {
                 if let Some(ty) = arg.ty() {
-                    given.give(types, param, ty);
+                    given.give(signed.types(), param, ty);
                 }
             }
         }
