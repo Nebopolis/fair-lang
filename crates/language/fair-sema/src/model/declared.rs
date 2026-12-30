@@ -2241,6 +2241,16 @@ impl<'m> ObligationRef<'m> {
         Declared::of(self.model, self.owed.value.body().owner())
     }
 
+    /// Whether it is in the text of a contract, which `via holds_by` beside that says nothing
+    /// of: the rules it names show the answer stated there.
+    #[must_use]
+    pub fn is_in_a_contract(&self) -> bool {
+        let text = self.owed.value.body();
+        let of = Callable::of(text.owner()).filter(|of| self.model.is_left_open(of.symbol()));
+        let contract = of.and_then(|of| self.model.bodies().view(of));
+        contract.is_some_and(|contract| std::ptr::eq(contract.built(), text))
+    }
+
     /// The callable whose body owns this obligation, if any.
     #[must_use]
     pub fn owner_callable(&self) -> Option<Declared<'m, kind::CallableDecl>> {

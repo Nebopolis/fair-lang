@@ -911,6 +911,11 @@ impl LawTable {
         !matches!(of, Callable::Answer(_)) && !self.reads_state(of) && !self.observed(of)
     }
 
+    /// Whether some field is `via unique`.
+    pub(super) fn asks_unique(&self) -> bool {
+        !self.unique.is_empty()
+    }
+
     /// Whether no two elements of a collection of `field`'s record share
     /// its value: it is `via unique`.
     pub(super) fn unique(&self, field: FieldId) -> bool {
@@ -1199,15 +1204,14 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
     /// Gives the domain each law not given yet that some cover of triggers is met of, and
     /// whether one was given, which may meet those of another.
     fn met_laws_given(&mut self, std_only: bool, w: &mut W) -> bool {
-        let shows = self.shows;
         let mut any = false;
         for law in self.within.laws().given(std_only) {
             let defined = Defined::Stated(law.of);
             let is_read = law.covers.is_empty()
                 || (law.covers.iter())
                     .any(|cover| (cover.iter()).all(|one| self.is_formed(one.head)));
-            if !is_read || !shows.takes(law.rests_on_a_promise) || self.memo.laws.contains(&defined)
-            {
+            let is_taken = self.takes_law(law.rests_on_a_promise);
+            if !is_read || !is_taken || self.memo.laws.contains(&defined) {
                 continue;
             }
             let met = law.covers.iter().any(|cover| {
@@ -1263,7 +1267,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             let mut any = false;
             for law in within.laws().stated.iter().filter(asked) {
                 if trusted.gives_stated(law)
-                    && self.shows.takes(law.rests_on_a_promise)
+                    && self.takes_law(law.rests_on_a_promise)
                     && !self.shown.contains(&law.rule)
                     && !self.memo.laws.contains(&Defined::Rule(law.rule))
                     && self.applies(&law.of)

@@ -37,7 +37,7 @@ use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
 use super::session::{
     BoundLocals, GaveRead, Inlined, Inlining, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc,
-    MadeRead, Meaning, Meant, Opens, ReadAt, Session, StatedOf, StepGiven, Truthful,
+    MadeRead, Meaning, Meant, Opens, ReadAt, Rests, Session, StatedOf, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
 use super::truths::{self, Reach, is_known, then};
@@ -579,6 +579,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for sibling in rules {
                 let holds =
                     self.call_rule(sibling, (Generic::from(of), t), &lowered, &value, None, w);
+                let call = (ReadBy::from(of), t, &lowered);
+                let Some((holds, _)) = self.where_taken(call, holds, w) else {
+                    continue;
+                };
                 if holds.is_ok() {
                     self.uses_induction = true;
                 }
@@ -721,9 +725,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Gives each rule that stands in place of what `of` is defined by, of the
-    /// call `t` at `args` whose value is `value`: false where none does. Its check
-    /// shows such a rule of the inputs `of` takes, so it is given of those alone.
-    /// Its own call of `of` is its application alone.
+    /// call `t` at `args` whose value is `value`: false where none does. Its own call of
+    /// `of` is its application alone.
     fn stands_in(
         &mut self,
         of: Callable,
@@ -738,14 +741,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let callee = ReadBy::from(of);
         if self.std_only().is_some() && !self.gives_contract(callee) {
             for rule in rules {
-                let Some(admits) = self.admits((rule, of, t), args, value, w) else {
-                    continue;
-                };
                 let holds =
                     self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
-                let holds = holds.map(|holds| w.implies(admits, holds));
                 let given = Given::new(GivenOf::Law(Defined::Rule(rule)), None, self.model);
-                self.assume(holds, given, w);
+                self.assume_of_call((callee, t, args), holds, given, w);
             }
         }
         true
@@ -782,20 +781,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.assume_of_call((callee, t, args), holds, given, w);
         }
         self.stated_at_case(callee, args);
-    }
-
-    /// That `of`, which `rule` is under, takes `args` at the call `t`: none where
-    /// what a parameter's type asks of one cannot be stated.
-    fn admits(
-        &mut self,
-        (rule, of, t): (RuleId, Callable, TermRef<'m>),
-        args: &Passed<'m, W>,
-        value: &Meant<'m, W>,
-        w: &mut W,
-    ) -> Option<W::Truth> {
-        let contract = opened_rule(self.model, rule).ok()?;
-        let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
-        self.takes_args((of, t), &contract.params(), args, &bound, w)
     }
 
     /// Notes for the case that its contract was given of the call of `of` at
@@ -1152,7 +1137,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             (self.inlining.pop()).map_or_else(Default::default, |body| (body.stated, body.under));
         let rests = self.rests_of(t);
         for one in &stated {
-            self.note_stated(one, &rests);
+            self.note_stated(one, &rests.reach);
         }
         let gives = gives?;
         if self.call_reads == call_reads {
@@ -1192,11 +1177,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (gives, stated) = (one.gives.clone(), Rc::clone(&one.stated));
         let is_given = known.is_some();
         for one in &*stated {
-            self.note_stated(one, &rests);
+            self.note_stated(one, &rests.reach);
         }
         if !is_given {
             for one in &*stated {
-                self.give_stated(one, &rests, w);
+                self.give_stated(one, &rests.reach, w);
             }
             self.innermost_mut().inlined.push(Inlined {
                 of,
@@ -1204,7 +1189,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 moments,
                 gives: gives.clone(),
                 stated,
-                under: rests.last().copied(),
+                under: rests.reach.last().copied(),
             });
         }
         Some(gives)
@@ -1256,9 +1241,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 if said.among.is_empty() && said.refines.is_empty() {
                     return true;
                 }
-                let takes = arg.whole().and_then(|_| s.fits((ty, arg), t.at(), w));
-                let takes = takes.map(|takes| takes.known_truth());
-                takes.is_some_and(|takes| takes.is_ok_and(|takes| takes == Some(true)))
+                if arg.whole().is_none() || !s.may_ask(ty) {
+                    return false;
+                }
+                let takes = s.of_type(arg, ty, t.at(), w);
+                let takes = takes.and_then(|takes| takes.known_truth());
+                takes.is_ok_and(|takes| takes == Some(true))
             })
         })
     }
@@ -1276,52 +1264,95 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let mut all = Vec::with_capacity(inputs.len());
             for (ty, arg) in inputs {
                 let ty = s.resolved(ty);
-                all.push(s.fits((ty, arg), t.at(), w)?.into_truth(w).ok()?);
+                if !s.may_ask(ty) {
+                    return None;
+                }
+                let typed = match s.says_by_name(ty) {
+                    Some(says) => s.says_of(arg, ty, &says, t.at(), w),
+                    None => (s.says_all(arg, ty, t.at(), w)).and_then(|typed| typed.into_truth(w)),
+                };
+                all.push(typed.ok()?);
             }
             Some(truths::all(all, w))
         })
     }
 
-    /// Whether an input of the type `ty` takes `arg`: none where what the type asks is
-    /// read now, or has no meaning.
-    fn fits(
-        &mut self,
-        (ty, arg): (TyId, &Meant<'m, W>),
-        at: NodeRef,
-        w: &mut W,
-    ) -> Option<Meant<'m, W>> {
-        let asks = self.model.signed().asks(ty);
-        if asks.iter().any(|ask| self.refining.contains(&ask.refine)) {
-            return None;
-        }
-        self.of_type(arg, ty, at, w).ok()
+    /// Whether what `ty` asks of a value may be stated here: it reads, and is not what is
+    /// read now.
+    fn may_ask(&self, ty: TyId) -> bool {
+        let signed = self.model.signed();
+        let asks = signed.asks(ty);
+        signed.types().ty(ty).rests_on().is_none()
+            && !asks.iter().any(|ask| self.refining.contains(&ask.refine))
     }
 
-    /// Gives `holds`, which the design states of the call `t` of `of` at `args`, of values
-    /// its line takes: where what shows that it takes these holds.
-    fn assume_of_call(
+    /// That no two members of an input of `of` at `args` share what their record says each
+    /// has alone, which no goal of a call shows: none where no input asks that.
+    fn has_unique_members(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Option<Truthful<'m, W>> {
+        if !self.within.laws().asks_unique() {
+            return None;
+        }
+        let (generic, inputs) = self.inputs_of(of, args)?;
+        let each: Vec<_> = self.call_frame((generic, t), None, Vec::new(), |s| {
+            let each = inputs.into_iter();
+            each.filter_map(|(ty, arg)| s.unique_in(arg.clone(), s.resolved(ty), t.at(), w))
+                .collect()
+        });
+        (!each.is_empty()).then(|| truths::all_truthful(each, w))
+    }
+
+    /// `holds`, which is so of the call `t` of `of` at values its line takes, where the goal
+    /// itself shows of `args` what it may not take as shown, with the number of each truth
+    /// that shows the rest: none where that cannot be stated here.
+    fn where_taken(
         &mut self,
         (of, t, args): (ReadBy, TermRef<'m>, &Passed<'m, W>),
+        holds: Truthful<'m, W>,
+        w: &mut W,
+    ) -> Option<(Truthful<'m, W>, Vec<usize>)> {
+        let holds = match self.has_unique_members((of, t), args, w) {
+            Some(unique) => unique.and_then(|unique| holds.map(|holds| w.implies(unique, holds))),
+            None => holds,
+        };
+        let rests = self.rests_of(t);
+        if rests.on_nothing() || self.is_told_to_take((of, t), args, w) {
+            return Some((holds, Vec::new()));
+        }
+        if self.show_types(&rests) {
+            return Some((holds, rests.reach));
+        }
+        let taken = self.is_taken((of, t), args, w)?;
+        Some((holds.map(|holds| w.implies(taken, holds)), Vec::new()))
+    }
+
+    /// Gives `holds`, which the design states or shows of the call `t` of `of` at `args`, of
+    /// values its line takes, as [`Self::where_taken`] says.
+    fn assume_of_call(
+        &mut self,
+        call: (ReadBy, TermRef<'m>, &Passed<'m, W>),
         holds: Truthful<'m, W>,
         given: Given<'m>,
         w: &mut W,
     ) {
-        let rests = self.rests_of(t);
-        if rests.is_empty() || self.is_told_to_take((of, t), args, w) {
-            self.assume(holds, given, w);
-        } else if self.show_types(&rests) {
-            self.assume_where_reached(&rests, holds, given, w);
-        } else if let Some(taken) = self.is_taken((of, t), args, w) {
-            let holds = holds.map(|holds| w.implies(taken, holds));
-            self.assume(holds, given, w);
+        match self.where_taken(call, holds, w) {
+            Some((holds, rests)) if rests.is_empty() => self.assume(holds, given, w),
+            Some((holds, rests)) => self.assume_where_reached(&rests, holds, given, w),
+            None => {}
         }
     }
 
-    /// Whether the truths numbered `rests`, which reach the part read now, are all that
-    /// shows a value to be of its type.
-    fn show_types(&self, rests: &[usize]) -> bool {
-        !(self.reach.iter())
-            .any(|(nth, reach)| matches!(reach, Reach::Asked(_)) && rests.contains(nth))
+    /// Whether the goal may take it as shown, where the truths of `rests` hold, that the
+    /// values which rest on these are of their types.
+    fn show_types(&self, rests: &Rests) -> bool {
+        let asked = |(nth, reach): &(usize, Reach<W::Truth>)| {
+            matches!(reach, Reach::Asked(_)) && rests.reach.contains(nth)
+        };
+        !rests.in_a_circle && !self.reach.iter().any(asked)
     }
 
     /// Gives `holds`, which is so of the call read now where each of `rests`, the numbers
@@ -1509,7 +1540,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Answer(_) => Ok(()),
         };
         if w.reads_by_law() {
-            let holds = self.where_taken(&taken, w, |s, w| {
+            let holds = self.where_so(&taken, w, |s, w| {
                 is_shown(s)?;
                 s.of_type(value, ty, at, w)?.into_truth(w)
             });
@@ -1519,7 +1550,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         for says in each {
-            let holds = self.where_taken(&taken, w, |s, w| {
+            let holds = self.where_so(&taken, w, |s, w| {
                 is_shown(s)?;
                 s.given_of(value, ty, &says, at, w)
             });
@@ -1531,7 +1562,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// What `read` gives of a value that is of its type where `taken` holds, which what its
     /// type asks of it rests on.
-    fn where_taken<T>(
+    fn where_so<T>(
         &mut self,
         taken: &W::Truth,
         w: &mut W,
@@ -1544,62 +1575,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.reached_by(reach, w, |s, w| s.asking(|s| read(s, w)))
     }
 
-    /// That the body of `of` takes `args` at the call `t`, as [`Self::takes_args`] says. True
-    /// where there is none: what gives the value then gives one of its type for any.
+    /// That the body of `of` takes `args` at the call `t`, and all that it asks of them: none
+    /// where that cannot be stated here. True where there is no body: what gives the value
+    /// then gives one of its type for any.
     fn takes_at_body(
         &mut self,
         (of, t): (ReadBy, TermRef<'m>),
         args: &Passed<'m, W>,
         w: &mut W,
     ) -> Option<W::Truth> {
-        let body = (of.callable())
-            .and_then(|of| Some((of, self.model.bodies().sound(of)?)))
-            .filter(|(_, body)| undecided_limits(body.root()).is_none());
-        let Some((of, body)) = body else {
+        let by_body = of.callable().filter(|of| {
+            let body = self.model.bodies().sound(*of);
+            body.is_some_and(|body| undecided_limits(body.root()).is_none())
+        });
+        let Some(body) = by_body else {
             return Some(w.truth_of(true));
         };
-        self.is_stated_of(Generic::from(of), t).ok()?;
-        let bound = bound_to(&body.params(), args, w);
-        self.takes_args((of, t), &body.params(), args, &bound, w)
-    }
-
-    /// That each of `args` is of the type of its parameter in `params`, which `bound` binds at
-    /// the call `t` of `of`: none where what a type asks of one cannot be stated, or is being
-    /// read.
-    fn takes_args(
-        &mut self,
-        (of, t): (Callable, TermRef<'m>),
-        params: &[LocalRef<'m>],
-        args: &Passed<'m, W>,
-        bound: &BoundLocals<'m, W>,
-        w: &mut W,
-    ) -> Option<W::Truth> {
-        if params.len() != args.len() {
-            return None;
+        self.is_stated_of(Generic::from(body), t).ok()?;
+        let taken = self.is_taken((of, t), args, w)?;
+        match self.has_unique_members((of, t), args, w) {
+            Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),
+            None => Some(taken),
         }
-        let at = t.at();
-        self.call_frame((Generic::from(of), t), None, bound.clone(), |s| {
-            let mut reqs = Vec::new();
-            for (param, (_, arg)) in params.iter().zip(args) {
-                let p_ty = s.resolved(param.ty());
-                if s.model.signed().types().ty(p_ty).rests_on().is_some() {
-                    return None;
-                }
-                let asks = s.model.signed().asks(p_ty);
-                if asks.iter().any(|ask| s.refining.contains(&ask.refine)) {
-                    return None;
-                }
-                if let Some(unique) = s.unique_in(arg.clone(), p_ty, at, w) {
-                    reqs.push(unique.ok()?);
-                }
-                let typed = match s.says_by_name(p_ty) {
-                    Some(says) => s.says_of(arg, p_ty, &says, at, w),
-                    None => (s.says_all(arg, p_ty, at, w)).and_then(|typed| typed.into_truth(w)),
-                };
-                reqs.push(typed.ok()?);
-            }
-            Some(truths::all(reqs, w))
-        })
     }
 
     /// A recursive call in the domain: unfolds one structural step when called on a

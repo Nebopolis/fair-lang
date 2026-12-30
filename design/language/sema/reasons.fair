@@ -45,7 +45,45 @@ fn is_an_induction_step(rule_at: Sym, of_the_recursion: set[Sym], names: set[edg
 
 section what_a_goal_may_take
 
-fn is_shown_apart(taken: Sym, shown: set[Sym], rests_on: set[edge[Sym]]) → bool = (
+enum Known = types { of: Sym } | says { of: Sym } | read { of: Sym }
+
+record Declares {
+  at: Sym,
+  reads: set[Sym],
+  named: set[Sym],
+  defined_by: set[Sym],
+  owes_a_type: bool,
+  is_only_stated: bool
+}
+  op types_rest_on(self) → set[Known] = (
+    match (self.owes_a_type, self.is_only_stated)
+    | (false, _) → (each one ∈ self.reads · Known.types { of = one })
+    | (true, true) → (
+      (each one ∈ self.reads · Known.types { of = one })
+      ∪ (each one ∈ self.reads · Known.read { of = one })
+    )
+    | (true, false) → (
+      (each one ∈ self.reads · Known.types { of = one })
+      ∪ (each one ∈ self.reads · Known.read { of = one })
+      ∪ (each one ∈ self.named · Known.says { of = one })
+    )
+  )
+    rule a_text_that_owes_nothing_rests_on_types_alone must when ¬ self.owes_a_type then (
+      ∀ one ∈ result · one is Known.types
+    )
+  op claim_rests_on(self) → set[Known] = (
+    { Known.read { of = self.at } } ∪ (each one ∈ self.named · Known.says { of = one })
+  )
+  op read_brings(self) → set[Known] = (
+    { Known.types { of = self.at } }
+    ∪ (each one ∈ self.reads · Known.read { of = one })
+    ∪ (each one ∈ self.defined_by · Known.says { of = one })
+  )
+    rule what_is_only_stated_brings_no_proof_of_it must when self.at ∉ self.defined_by then (
+      Known.says { of = self.at } ∉ result
+    )
+
+fn is_shown_apart(taken: Known, shown: set[Known], rests_on: set[edge[Known]]) → bool = (
   graph.reach(rests_on, { taken }) ∩ shown = {}
 )
   rule nothing_is_taken_that_rests_on_what_is_shown must then (
@@ -55,3 +93,13 @@ fn is_shown_apart(taken: Sym, shown: set[Sym], rests_on: set[edge[Sym]]) → boo
       ∧ (∀ one ∈ rests_on where one.from = taken · is_shown_apart(one.to, shown, rests_on))
     )
   )
+
+fn takes_the_arguments(
+  written_in: Sym,
+  shown: set[Known],
+  rests_on: set[edge[Known]],
+  reads_it_first: bool
+) → bool = (
+  (Known.types { of = written_in } ∈ shown ∧ reads_it_first)
+  ∨ is_shown_apart(Known.types { of = written_in }, shown, rests_on)
+)

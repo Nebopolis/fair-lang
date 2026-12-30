@@ -3836,7 +3836,7 @@
 
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::pairs_taken	2eded9e7
 
-3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_apart	47b86a2b
+3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_types_apart	320db073
 
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::add	62b34f63
 
@@ -19412,6 +19412,8 @@ m6ekmpw5	46e774mr:src/design.rs	<FolderPath as FromStr>::from_str	bf48aeb5
 
 m6tgdcwm	z0ys07xq:src/run.rs	Run::leaving	da4aa082
 
+m7az9d6m	n7ntmxj9:src/interp/session.rs	Session::takes_passed_in	496fe1cc
+
 m7h4tnzx	brwbsx4t:src/cost.rs	Judged::worst	46f28c80
 
 m7h4tnzx	brwbsx4t:src/cost.rs	Reading::breach	26e48924
@@ -27164,6 +27166,8 @@ xhbbg9gk	m18fgyva:src/probes/runner.rs	run_probe	32cdd4d0
 
 xhbbg9gk	m18fgyva:src/probes/runner.rs	run_probes_dir	480ed509
 
+xhk6vkn8	s8an18b8:src/model/rests.rs	Edges::reads	a83e4581
+
 xhqgvycj	brwbsx4t:src/refinement.rs	check	c774c94a
 
 xhs83ws2	s8an18b8:src/model/flow.rs	DataFlow::sent	baed3a82
@@ -27462,7 +27466,11 @@ xn67hvct	vmsscg2n:src/lib.rs	Value::templated	d8932810
 
 xn67hvct	vmsscg2n:src/lib.rs	Value::text	28fd0a20
 
+xnmkyy49	s8an18b8:src/model/rests.rs	Edges::promised	a2296aea
+
 xnmnybty	46e774mr:src/stated.rs	RowKey::of	6b2f3abe
+
+xp5687k7	s8an18b8:src/model/rests.rs	Edges::texts	5f66e75e
 
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum	faf4d635
 
@@ -27744,6 +27752,8 @@ y27f9bqn	har4b06b:src/timeline.rs	out_of_range	062ad865
 
 y2fvvvt3	a4v9xr0s:src/format.rs	Json::write_line	d302c527
 
+y2nmrqb6	s8an18b8:src/model/rests.rs	On	9e6c42b9
+
 y31ga74g	qg8jwzjv:src/handle.rs	<InStore as Clone>::clone	c59ad1d6
 
 y31ga74g	qg8jwzjv:src/handle.rs	<InStore as fmt::Debug>::fmt	a4faad67
@@ -27893,6 +27903,8 @@ y7v830na	fpyqczw9:src/write.rs	SortOf	46396d14
 y7v830na	fpyqczw9:src/write.rs	said_sort	e235e20d
 
 y7v830na	fpyqczw9:src/write.rs	sort_data	d55494f1
+
+y84t2bv0	s8an18b8:src/model/rests.rs	Edges	a425d6e0
 
 y8cb7ce9	z0ys07xq:src/beside.rs	on_each_core	8a6cabbc
 

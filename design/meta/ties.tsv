@@ -2213,7 +2213,7 @@
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::covered	carries	worker	7160e8e4.9db02ca1
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::disjoint	carries	worker	7160e8e4.d1ea0366
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::pairs_taken	carries	worker	7160e8e4.2513f331
-3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_apart	carries	worker
+3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_types_apart	carries	worker
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::add	carries	worker	3f9d78ae.985c38b1
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::everything	carries	worker	3f9d78ae.8c506046
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::join	carries	worker	3f9d78ae.675638bb
@@ -11435,6 +11435,7 @@ m5ryk899	ym64b9sr:src/scope.rs	resolve	carries	worker	7da40db5.383e8406
 m6ekmpw5	46e774mr:src/design.rs	<FolderPath as FromStr>::Err	carries	worker	92ca37d0.7ff05abc
 m6ekmpw5	46e774mr:src/design.rs	<FolderPath as FromStr>::from_str	carries	worker	92ca37d0.e54b9f6e
 m6tgdcwm	z0ys07xq:src/run.rs	Run::leaving	carries	worker	411ffbed.6cfe7ba0
+m7az9d6m	n7ntmxj9:src/interp/session.rs	Session::takes_passed_in	carries	worker
 m7h4tnzx	brwbsx4t:src/cost.rs	Judged::worst	carries	worker	c793fbfc.14ac2a0a
 m7h4tnzx	brwbsx4t:src/cost.rs	Reading::breach	carries	worker	c793fbfc.5b769839
 m7h4tnzx	brwbsx4t:src/cost.rs	Reading::order	carries	worker	c793fbfc.9b3b20d1
@@ -15918,6 +15919,7 @@ xhbbg9gk	m18fgyva:src/probes/runner.rs	make_observation	carries	worker	6174d885.
 xhbbg9gk	m18fgyva:src/probes/runner.rs	run_probe	carries	worker	6174d885.180ecae1
 xhbbg9gk	m18fgyva:src/probes/runner.rs	run_probes_dir	carries	worker	6174d885.b56a6694
 xhbbg9gk	fk2ds5t3:Probes		page	worker
+xhk6vkn8	s8an18b8:src/model/rests.rs	Edges::reads	carries	worker
 xhqgvycj	brwbsx4t:src/refinement.rs	check	carries	worker	978e6630.fbba8b51
 xhs83ws2	s8an18b8:src/model/flow.rs	DataFlow::sent	carries	worker	2956305d.cec2c6f1
 xhs83ws2	s8an18b8:src/model/flow.rs	DataFlow::sent_by	carries	worker	2956305d.c437cf79
@@ -16067,7 +16069,9 @@ xmv7tg4s	qg8jwzjv:src/code.rs	ParseCode	carries	worker	c57df1b1.a99d76db
 xn67hvct	vmsscg2n:src/lib.rs	HeldText::of	carries	worker	1d561d80.37d30ebb
 xn67hvct	vmsscg2n:src/lib.rs	Value::templated	carries	worker	1d561d80.7fbab753
 xn67hvct	vmsscg2n:src/lib.rs	Value::text	carries	worker	1d561d80.6f7496db
+xnmkyy49	s8an18b8:src/model/rests.rs	Edges::promised	carries	worker
 xnmnybty	46e774mr:src/stated.rs	RowKey::of	carries	worker	add4156b.629b671d
+xp5687k7	s8an18b8:src/model/rests.rs	Edges::texts	carries	worker
 xpz4jxh3	n7ntmxj9:src/interp/plan.rs	StepPlan::frame	carries	worker	abfc880e.1eb2bb70	whether a stretch changes a place
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum	carries	worker	2e4d07ff.72e4f5b8
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum::NAME	carries	worker	2e4d07ff.517dda80
@@ -16220,6 +16224,7 @@ y27f9bqn	har4b06b:src/timeline.rs	Ran	carries	worker	000bd881.ac1782be
 y27f9bqn	har4b06b:src/timeline.rs	Walk::run	carries	worker	000bd881.bc01bfd7
 y27f9bqn	har4b06b:src/timeline.rs	out_of_range	carries	worker	000bd881.883a798d
 y2fvvvt3	a4v9xr0s:src/format.rs	Json::write_line	carries	worker	b02ff9b0.027abdff
+y2nmrqb6	s8an18b8:src/model/rests.rs	On	carries	worker
 y31ga74g	qg8jwzjv:src/handle.rs	<InStore as Clone>::clone	carries	worker	8f903309.ddb2d57e
 y31ga74g	qg8jwzjv:src/handle.rs	<InStore as fmt::Debug>::fmt	carries	worker	8f903309.a805b885
 y31ga74g	qg8jwzjv:src/handle.rs	<Node as Clone>::clone	carries	worker	8f903309.ddb2d57e
@@ -16297,6 +16302,7 @@ y7v830na	fpyqczw9:src/write.rs	Showing::sorts_at	carries	worker	ec4b98e5.1771771
 y7v830na	fpyqczw9:src/write.rs	SortOf	carries	worker	ec4b98e5.dee76a18
 y7v830na	fpyqczw9:src/write.rs	said_sort	carries	worker	ec4b98e5.3705bb1d
 y7v830na	fpyqczw9:src/write.rs	sort_data	carries	worker	ec4b98e5.70894b35
+y84t2bv0	s8an18b8:src/model/rests.rs	Edges	carries	worker
 y8cb7ce9	z0ys07xq:src/beside.rs	on_each_core	carries	worker
 y8qmvz03	har4b06b:src/prover.rs	BySolver::starts_so	carries	worker	c0fbc030.82ffa2ab
 y8r213tv	e1xj4csb:src/equal.rs	Reader::tell_apart	carries	worker	472b600a.c8b34c14
