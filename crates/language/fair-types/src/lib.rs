@@ -848,13 +848,12 @@ impl SignedFiles {
         asks::Asking::again_of(self.records(), self.types(), ty)
     }
 
-    /// What `ty` says of a value of it up to each part of a type that holds itself and
-    /// says something, and those parts, asked of a finished design. Each such type then
-    /// has what it says to be stated once, where [`SignedFiles::said_of`] writes it at
-    /// every way into the type.
+    /// What `ty` says of a value of it up to each part that `tested` takes, and those
+    /// parts, asked of a finished design. Each such type then has what it says to be
+    /// stated once, where [`SignedFiles::said_of`] writes it at every way into the type.
     #[must_use]
-    pub fn said_first(&self, ty: TyId) -> (asks::Said, Vec<asks::Again>) {
-        asks::Asking::said_first(self.records(), self.types(), ty)
+    pub fn said_up_to(&self, ty: TyId, tested: asks::Tested) -> (asks::Said, Vec<asks::Again>) {
+        asks::Asking::said_up_to(self.records(), self.types(), ty, tested)
     }
 
     /// Whether the record or enum `of` holds itself, or another that does,
