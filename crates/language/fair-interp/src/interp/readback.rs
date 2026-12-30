@@ -3,7 +3,7 @@
 //! with them. A readback reads the finished session through a shared
 //! borrow, so it gives the domain nothing and cannot change the question.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use fair_base::{Cited, CitedText};
 
@@ -93,7 +93,40 @@ pub(super) enum Pin {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct OpenValues(pub(super) Vec<(ReadBy, Pin)>);
 
+/// Whether functions the design allows are found that give some calls what a model gave them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Allowed<'m> {
+    /// They are.
+    Found,
+    /// None are. With what each thing called gave, where each gave one value alone.
+    Unfound(Option<OneEach<'m>>),
+}
+
+/// The one value that each thing called gave in a model, and all else that a function which
+/// gives it everywhere has to hold with.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct OneEach<'m> {
+    /// What each gave.
+    pub gave: OpenValues,
+    /// Each rule that states something of those, or of what one of these reads in turn.
+    pub facts: Vec<Declared<'m, kind::Rule>>,
+}
+
 impl OpenValues {
+    /// What each thing called gave, none where one of them gave two values.
+    fn of_each(gave: &[Gave]) -> Option<OpenValues> {
+        let mut each = OpenValues::default();
+        for (by, _, value) in gave {
+            let pin = Pin::Value(value.clone());
+            match each.0.iter().find(|(known, _)| known == by) {
+                Some((_, known)) if *known != pin => return None,
+                Some(_) => {}
+                None => each.0.push((*by, pin)),
+            }
+        }
+        Some(each)
+    }
+
     /// Keeps the value of each thing called whose symbol `keep` keeps.
     pub fn retain(&mut self, mut keep: impl FnMut(Sym) -> bool) {
         self.0.retain(|(by, _)| keep(Sym::from(*by)));
@@ -181,24 +214,29 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         std::mem::take(&mut self.unstated)
     }
 
-    /// Whether functions the design allows are found that give the calls no body gives that
-    /// the reads so far evaluated what the model gives them. Where the goal is asked without
-    /// what is stated of those, that is not asked.
+    /// What the calls no body gives that the reads so far evaluated are allowed: whether
+    /// functions the design allows are found that give them what the model does. Where the
+    /// goal is asked without what is stated of those, that is not asked, and they are.
     ///
     /// # Errors
     /// What another function promises of them may rule that out, and it was not asked
     /// whether it can.
-    pub fn calls_are_allowed(&self) -> Result<bool, Unmeant<'m>> {
+    pub fn calls_are_allowed(&self) -> Result<Allowed<'m>, Unmeant<'m>> {
         let but = match self.session.trusted {
-            None | Some(Trusted::Shown) => return Ok(true),
+            None | Some(Trusted::Shown) => return Ok(Allowed::Found),
             Some(Trusted::Besides(rule)) => Some(rule),
             Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
-        self.are_allowed(but)
+        self.are_allowed(but, &self.session.unsaid)
     }
 
-    /// The same, by all that is stated of them but the rule `but`.
-    fn are_allowed(&self, but: Option<RuleId>) -> Result<bool, Unmeant<'m>> {
+    /// The same, by all that is stated of them but the rule `but` and what each of `unsaid`
+    /// promises.
+    fn are_allowed(
+        &self,
+        but: Option<RuleId>,
+        unsaid: &BTreeSet<Sym>,
+    ) -> Result<Allowed<'m>, Unmeant<'m>> {
         let within = self.session.within;
         let is_of_state = |(of, args, value): &Gave| {
             let reads_state = |of| within.laws().reads_state(of);
@@ -211,8 +249,16 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        let are_allowed = super::case::are_allowed(within, &gave, &of_state, but);
-        are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))
+        let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid));
+        if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
+            return Ok(Allowed::Found);
+        }
+        let is_of_all = but.is_none() && of_state.is_empty();
+        let gave = is_of_all.then(|| OpenValues::of_each(&gave)).flatten();
+        Ok(Allowed::Unfound(gave.and_then(|gave| {
+            let facts = within.facts_of(&gave, unsaid)?;
+            Some(OneEach { gave, facts })
+        })))
     }
 
     /// Why the values the reads so far evaluated break nothing, where one is what an op
@@ -485,19 +531,23 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
 
     /// The value the model gives each input of `of`, as a message names it, where it gives
     /// each one, and one of its type, and whether functions the design allows are found
-    /// that give the calls that its type makes what they give there.
+    /// that give the calls that its type makes what they give there. What `of` promises is
+    /// what is asked there, so it is no reason against that.
     ///
     /// # Errors
     /// As [`ReadBack::calls_are_allowed`] says.
     pub fn taken_by(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
-    ) -> Result<Option<(Taken<'m>, bool)>, Unmeant<'m>> {
+    ) -> Result<Option<(Taken<'m>, Allowed<'m>)>, Unmeant<'m>> {
         let gave = std::mem::take(&mut self.gave);
         let taken = self.inputs_of_type(of);
-        let is_allowed = taken.is_some() && self.are_allowed(None)?;
+        let mut unsaid = self.session.unsaid.clone();
+        unsaid.insert(of.sym());
+        let allowed = (taken.as_ref()).map(|_| self.are_allowed(None, &unsaid));
+        let allowed = allowed.transpose()?;
         self.gave.extend(gave);
-        Ok(taken.map(|taken| (taken, is_allowed)))
+        Ok(taken.zip(allowed))
     }
 
     /// The value the model gives each input of `of`, as a message names it, where
@@ -660,7 +710,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             given.push((param, ModelPartial::new(model, value)));
         }
         let (mut eval, mut w) = self.second();
-        let (truth, result) = eval.trial_outcome(trial, &mut w);
+        let (truth, result) = eval.trial_outcome(trial, None, &mut w);
         if eval
             .truth_read(truth, &w)
             .map_err(|why| ModelNoValue::new(model, why))?

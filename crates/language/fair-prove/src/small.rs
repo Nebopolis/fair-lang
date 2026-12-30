@@ -306,7 +306,9 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
 /// left unread shows.
 pub(crate) fn named_on<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
     match &goal.0 {
-        GoalForms::Meets(goal) => Some(goal.obligation.owner()),
+        GoalForms::Meets(goal) => {
+            (!goal.obligation.is_in_a_contract()).then(|| goal.obligation.owner())
+        }
         GoalForms::ForInputs(goal) if goal.promised().is_some() => Some(goal.function().any()),
         GoalForms::CanGive(goal) => goal.states_an_answer().then(|| goal.named_on()),
         GoalForms::Holds(goal) => {

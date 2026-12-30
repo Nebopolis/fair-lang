@@ -173,26 +173,6 @@ impl Reads {
     pub(crate) fn holds(&self) -> Result<bool, Unanswered> {
         self.holds
     }
-
-    /// The ties two applications at one row owe where the evaluation reads
-    /// both: of their arguments that differ, and of themselves.
-    fn owed<K: Clone + Eq + Hash>(
-        &self,
-        store: &Store<K>,
-        conflicts: Vec<Conflict>,
-    ) -> Vec<(TermId, TermId)> {
-        let mut out = Vec::new();
-        for Conflict { first, at } in conflicts {
-            let read = self.term(first) && self.term(at);
-            let (true, Some(one), Some(other)) = (read, store.app(first), store.app(at)) else {
-                continue;
-            };
-            let pairs = (one.args().iter().zip(other.args())).filter(|(x, y)| x != y);
-            out.extend(pairs.map(|(&x, &y)| (x, y)));
-            out.push((first, at));
-        }
-        out
-    }
 }
 
 /// The model of an engine's terms that a search found. It is of the
@@ -204,7 +184,7 @@ pub struct Model<'s> {
     /// The value of each head at argument values: a function's, a data
     /// value's made of its fields, and an element past a sequence's end or
     /// under no key of a map, which no fact names.
-    tables: HashMap<(Tabled, Box<[Value]>), Value>,
+    tables: Tables,
     of: PhantomData<&'s ()>,
 }
 
@@ -322,6 +302,9 @@ impl Valuation {
     }
 }
 
+/// The value of each head at the arguments of a row.
+type Tables = HashMap<(Tabled, Box<[Value]>), Value>;
+
 /// A model as the engine's own code holds it.
 pub(crate) type Valuation = Model<'static>;
 
@@ -432,6 +415,98 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
             }
         }
         applied
+    }
+
+    /// Fills the tables of `out` with the row of each application.
+    ///
+    /// A row's arguments may read a row made after it, as two data values
+    /// compared by their fields do, so the rows are read again over the
+    /// whole table until none moves. Each row holds its term's value
+    /// over arguments valued of those rows, so the tables a reading can
+    /// give are finitely many, and one that never settles meets a table
+    /// it gave before. The first reading takes each application at the
+    /// value its term is held at, so rows under rows settle at once where
+    /// no two conflict. Where they never settle, the conflicts of that
+    /// reading are what the search is to rule out.
+    fn settle(&self, out: &mut Valuation) -> Result<Settling, Unanswered> {
+        let applied = self.applied();
+        let mut at_first = None;
+        let mut before = Vec::new();
+        let mut held = HashMap::with_capacity(applied.len());
+        for &t in applied.keys() {
+            held.insert(t, Ok(self.held(t)?));
+        }
+        let mut first_values = Some(held);
+        loop {
+            let taken = first_values.take();
+            let settles = taken.is_none();
+            let mut eval = Eval::new(self.from.store, out);
+            eval.closed = taken.unwrap_or_default();
+            let (tables, computed, conflicts) = self.tables(&applied, &mut eval)?;
+            if settles && tables == out.tables {
+                return Ok(Settling {
+                    computed,
+                    conflicts,
+                    settled: true,
+                });
+            }
+            let at_first = at_first.get_or_insert(conflicts);
+            if before.contains(&tables) {
+                return Ok(Settling {
+                    computed,
+                    conflicts: std::mem::take(at_first),
+                    settled: false,
+                });
+            }
+            before.push(std::mem::replace(&mut out.tables, tables));
+        }
+    }
+
+    /// The row of each application over arguments valued by `eval`, those of
+    /// functions the caller computes, and the rows that two applications
+    /// give two values.
+    fn tables(
+        &self,
+        applied: &BTreeMap<TermId, (Tabled, &forms::App)>,
+        eval: &mut Eval<'_, K>,
+    ) -> Result<(Tables, Vec<Row>, Vec<Conflict>), Unanswered> {
+        let (mut computed, mut conflicts) = (Vec::new(), Vec::new());
+        let mut first: HashMap<(Tabled, Box<[Value]>), TermId> = HashMap::new();
+        let mut tables = Tables::with_capacity(applied.len());
+        for (&t, &(head, app)) in applied {
+            let args = app.args();
+            let row: Result<Box<[Value]>, Unanswered> =
+                args.iter().map(|&a| eval.value(a)).collect();
+            // A row that cannot be valued is left to the head's default.
+            let Ok(row) = row else {
+                continue;
+            };
+            row.iter().try_for_each(|value| self.from.count(value))?;
+            let held = self.held(t)?;
+            if let Symbol::Fn(f) = app.head()
+                && self.from.store.computes(f)
+            {
+                computed.push(Row {
+                    app: t,
+                    f,
+                    parts: args.into(),
+                    args: row.clone(),
+                    value: held.clone(),
+                });
+            }
+            let key = (head, row);
+            match first.get(&key) {
+                Some(&u) if tables.get(&key) != Some(&held) => {
+                    conflicts.push(Conflict { first: u, at: t });
+                }
+                Some(_) => {}
+                None => {
+                    tables.insert(key.clone(), held);
+                    first.insert(key, t);
+                }
+            }
+        }
+        Ok((tables, computed, conflicts))
     }
 
     /// What the search and the theories hold the term to be, where it is a
@@ -864,13 +939,38 @@ struct Conflict {
     at: TermId,
 }
 
+impl Conflict {
+    /// What the search is to tie: the arguments that differ, and the
+    /// applications themselves.
+    fn ties<K: Clone + Eq + Hash>(&self, store: &Store<K>) -> Vec<(TermId, TermId)> {
+        let (Some(one), Some(other)) = (store.app(self.first), store.app(self.at)) else {
+            return Vec::new();
+        };
+        let args = one.args().iter().copied().zip(other.args().iter().copied());
+        args.filter(|(x, y)| x != y)
+            .chain([(self.first, self.at)])
+            .collect()
+    }
+}
+
+/// What a reading of the tables came to.
+struct Settling {
+    /// Each application of a function the caller computes.
+    computed: Vec<Row>,
+    /// The rows given two values: those of the last reading where the tables
+    /// settled, and those of the first where they did not.
+    conflicts: Vec<Conflict>,
+    settled: bool,
+}
+
 /// The pairs of terms a model holds in two views.
 #[derive(Default)]
 pub(crate) struct Apart {
     /// Reads of a field or the variant of one data value that equality
     /// holds one value and their sort's theory two. The model's table holds
     /// one of them, so what the data theory states of the other may fail
-    /// in it, and the model is none.
+    /// in it, and the model is none. So it is with what keeps the rows of
+    /// the tables from settling.
     pub(crate) read: Vec<(TermId, TermId)>,
     /// Other shared terms equality holds one value and their sort's theory
     /// two, and the arguments and values of two applications of one head
@@ -935,78 +1035,26 @@ impl Valuation {
         for &t in &from.tree.atoms {
             out.atoms.insert(t, reader.held(t)?);
         }
-        let applied = reader.applied();
-        // A row's arguments may read a row made after it, as two data values
-        // compared by their fields do, so the rows are read again over the
-        // whole table until none moves. Each row holds its term's value
-        // over arguments valued of those rows, so the tables a reading can
-        // give are finitely many, and one that never settles meets a table
-        // it gave before. The first reading takes each application at the
-        // value its term is held at, so rows under rows settle at once where
-        // no two conflict.
-        let mut before = Vec::new();
-        let mut held = HashMap::with_capacity(applied.len());
-        for &t in applied.keys() {
-            held.insert(t, Ok(reader.held(t)?));
-        }
-        let mut first_values = Some(held);
-        let (mut computed, conflicts) = loop {
-            let taken = first_values.take();
-            let settles = taken.is_none();
-            let (mut computed, mut conflicts) = (Vec::new(), Vec::new());
-            let mut first: HashMap<(Tabled, Box<[Value]>), TermId> = HashMap::new();
-            let mut next_tables: HashMap<(Tabled, Box<[Value]>), Value> =
-                HashMap::with_capacity(out.tables.len());
-            {
-                let mut eval = Eval::new(from.store, &out);
-                eval.closed = taken.unwrap_or_default();
-                for (&t, &(head, app)) in &applied {
-                    let args = app.args();
-                    let row: Result<Box<[Value]>, Unanswered> =
-                        args.iter().map(|&a| eval.value(a)).collect();
-                    // A row that cannot be valued is left to the head's default.
-                    let Ok(row) = row else {
-                        continue;
-                    };
-                    row.iter().try_for_each(|value| from.count(value))?;
-                    let held = reader.held(t)?;
-                    if let Symbol::Fn(f) = app.head()
-                        && from.store.computes(f)
-                    {
-                        computed.push(Row {
-                            app: t,
-                            f,
-                            parts: args.into(),
-                            args: row.clone(),
-                            value: held.clone(),
-                        });
-                    }
-                    let key = (head, row);
-                    match first.get(&key) {
-                        Some(&u) if next_tables.get(&key) != Some(&held) => {
-                            conflicts.push(Conflict { first: u, at: t });
-                        }
-                        Some(_) => {}
-                        None => {
-                            next_tables.insert(key.clone(), held);
-                            first.insert(key, t);
-                        }
-                    }
-                }
-            }
-            if settles && next_tables == out.tables {
-                break (computed, conflicts);
-            }
-            if before.contains(&next_tables) {
-                return Err(Unknown::CIRCULAR.into());
-            }
-            let had = std::mem::replace(&mut out.tables, next_tables);
-            before.push(had);
-        };
+        let Settling {
+            mut computed,
+            conflicts,
+            settled,
+        } = reader.settle(&mut out)?;
         reader.reads = reader.read_by(&out, owing);
         let mut apart = reader.apart()?;
         let reads = &reader.reads;
-        apart.views.extend(reads.owed(from.store, conflicts));
+        if settled {
+            let of_read = |one: &Conflict| reads.term(one.first) && reads.term(one.at);
+            let read = conflicts.into_iter().filter(of_read);
+            apart
+                .views
+                .extend(read.flat_map(|one| one.ties(from.store)));
+        } else if conflicts.is_empty() {
+            return Err(Unknown::CIRCULAR.into());
+        } else {
+            let ties = conflicts.into_iter().flat_map(|one| one.ties(from.store));
+            apart.read.extend(ties);
+        }
         computed.retain(|row| reads.term(row.app));
         if from.store.telling >= Telling::ByStatement {
             reader.wrong = Wrong::among(&computed, from, &out);

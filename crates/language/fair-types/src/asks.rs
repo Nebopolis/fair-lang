@@ -384,9 +384,9 @@ impl<'a> Records<'a> {
         })
     }
 
-    /// Whether `ty` is a record or an enum whose values may hold others of it, and says
-    /// something of a value of it or of a part of one.
-    pub(crate) fn recurs(self, types: &Types, ty: TyId) -> bool {
+    /// Whether `ty` is a record or an enum that says something of a value of it or of a
+    /// part of one, and `of` takes it: each, or one whose values may hold others of it.
+    pub(crate) fn is_tested(self, types: &Types, ty: TyId, of: Tested) -> bool {
         let holder = |ty: TyId| {
             let ty = types.ty(ty);
             let record = ty.as_record().map(|held| Generic::Record(held.of));
@@ -417,8 +417,18 @@ impl<'a> Records<'a> {
                 open.extend(self.held_by(of).into_iter().map(|held| (held, true)));
             }
         }
-        is_held && says
+        says && (is_held || of == Tested::Named)
     }
+}
+
+/// The parts of a value where what a type says of it stops, each a value of a record or an
+/// enum that says something.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tested {
+    /// Each that may hold others of its own type.
+    Circular,
+    /// Each.
+    Named,
 }
 
 /// The walk of [`SignedFiles::said_of`](crate::SignedFiles::said_of).
@@ -434,9 +444,9 @@ pub(crate) struct Asking<'a> {
     /// Each part the walk stops at, where they are asked for. The type of one
     /// may be none the design writes, so it is asked of a finished design.
     again: Option<Vec<Again>>,
-    /// Whether it stops at each part of a type that holds itself, and not only
-    /// at one that stands inside another of its type.
-    at_first: bool,
+    /// The parts it stops at, where it stops at more than one that stands inside another
+    /// of its type.
+    tested: Option<Tested>,
 }
 
 /// Writes to `out` what `ty` is where `env` reads it: the type, and what each
@@ -471,7 +481,7 @@ impl<'a> Asking<'a> {
             within: Vec::new(),
             found: Said::default(),
             again: None,
-            at_first: false,
+            tested: None,
         }
     }
 
@@ -482,19 +492,35 @@ impl<'a> Asking<'a> {
         walk.found.each_once()
     }
 
-    /// What `ty` says of a value of it up to each part of a type that holds itself and
-    /// says something, and those parts.
-    pub(crate) fn said_first(
+    /// Every refinement `ty` asks of a value, each once and after those that its own
+    /// condition rests on: what the type it refines asks, and what the parts are asked.
+    pub(crate) fn in_turn(records: Records<'a>, types: &'a Types, ty: TyId) -> Vec<Ask> {
+        let mut walk = Asking::over(records, types);
+        walk.ty(ty, None);
+        // The walk comes to a refinement before what it rests on.
+        let mut asks: Vec<Ask> = Vec::with_capacity(walk.found.refines.len());
+        for ask in walk.found.refines.into_iter().rev() {
+            if !asks.contains(&ask) {
+                asks.push(ask);
+            }
+        }
+        asks
+    }
+
+    /// What `ty` says of a value of it up to each part that `tested` takes, and those
+    /// parts.
+    pub(crate) fn said_up_to(
         records: Records<'a>,
         types: &'a Types,
         ty: TyId,
+        tested: Tested,
     ) -> (Said, Vec<Again>) {
         let mut walk = Asking::over(records, types);
         walk.again = Some(Vec::new());
-        walk.at_first = true;
+        walk.tested = Some(tested);
         walk.ty(ty, None);
         let mut again = walk.again.unwrap_or_default();
-        again.retain(|part| records.recurs(types, part.ty));
+        again.retain(|part| records.is_tested(types, part.ty, tested));
         again.sort();
         again.dedup();
         (walk.found.each_once(), again)
@@ -522,7 +548,8 @@ impl Asking<'_> {
     }
 
     fn ty(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
-        if self.at_first && !self.path.is_empty() && self.records.recurs(self.types, ty) {
+        let is_tested = |tested| self.records.is_tested(self.types, ty, tested);
+        if !self.path.is_empty() && self.tested.is_some_and(is_tested) {
             return self.again(ty, env);
         }
         match self.types.kind(ty) {

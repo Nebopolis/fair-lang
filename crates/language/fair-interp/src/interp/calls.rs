@@ -5,6 +5,7 @@
 //! readback reads it.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use fair_syntax::NodeRef;
 
@@ -35,15 +36,14 @@ use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
 use super::session::{
-    BoundLocals, GaveRead, Inlined, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
-    Meaning, Meant, Opens, ReadAt, Session, StepGiven, Truthful,
+    BoundLocals, GaveRead, Inlined, Inlining, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc,
+    MadeRead, Meaning, Meant, Opens, ReadAt, Rests, Session, StatedOf, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
-use super::truths::{self, then};
+use super::truths::{self, Reach, is_known, then};
 
 /// Bound parameter/argument bundle passed into `call_body_or_contract`.
 struct CallBinding<'a, 'm, W: World<'m>> {
-    params: &'a [LocalRef<'m>],
     args: &'a Passed<'m, W>,
     values: &'a [W::Value],
     bound: &'a BoundLocals<'m, W>,
@@ -61,6 +61,9 @@ pub(super) struct Applied<'m, W: super::theory::Theory<'m>> {
 
 /// The arguments of a call, each with its term and what it means.
 type Passed<'m, W> = Vec<(TermRef<'m>, Meant<'m, W>)>;
+
+/// The type of each input a call's line states, with what the call passes for it.
+type Inputs<'a, 'm, W> = Vec<(TyId, &'a Meant<'m, W>)>;
 
 /// A value of the domain, with its sort.
 type Sorted<'m, W> = (<W as Theory<'m>>::Value, <W as Sorts<'m>>::Sort);
@@ -576,11 +579,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for sibling in rules {
                 let holds =
                     self.call_rule(sibling, (Generic::from(of), t), &lowered, &value, None, w);
+                let call = (ReadBy::from(of), t, &lowered);
+                let Some((holds, _)) = self.where_taken(call, holds, w) else {
+                    continue;
+                };
                 if holds.is_ok() {
                     self.uses_induction = true;
                 }
                 let given = Given::new(GivenOf::Inductive(sibling, t.at()), None, self.model);
-                self.assume(holds, given, w);
+                // The call is shown to be of a shorter input where it is reached.
+                let around: Vec<usize> = self.reach.iter().map(|(nth, _)| *nth).collect();
+                self.assume_where_reached(&around, holds, given, w);
             }
         }
         Ok(value)
@@ -716,9 +725,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Gives each rule that stands in place of what `of` is defined by, of the
-    /// call `t` at `args` whose value is `value`: false where none does. Its check
-    /// shows such a rule of the inputs `of` takes, so it is given of those alone.
-    /// Its own call of `of` is its application alone.
+    /// call `t` at `args` whose value is `value`: false where none does. Its own call of
+    /// `of` is its application alone.
     fn stands_in(
         &mut self,
         of: Callable,
@@ -733,14 +741,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let callee = ReadBy::from(of);
         if self.std_only().is_some() && !self.gives_contract(callee) {
             for rule in rules {
-                let Some(admits) = self.admits((rule, of, t), args, value, w) else {
-                    continue;
-                };
                 let holds =
                     self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
-                let holds = holds.map(|holds| w.implies(admits, holds));
                 let given = Given::new(GivenOf::Law(Defined::Rule(rule)), None, self.model);
-                self.assume(holds, given, w);
+                self.assume_of_call((callee, t, args), holds, given, w);
             }
         }
         true
@@ -774,23 +778,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             let holds = self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
             let given = Given::new(of_given, None, self.model);
-            self.assume(holds, given, w);
+            self.assume_of_call((callee, t, args), holds, given, w);
         }
         self.stated_at_case(callee, args);
-    }
-
-    /// That `of`, which `rule` is under, takes `args` at the call `t`: none where
-    /// what a parameter's type asks of one cannot be stated.
-    fn admits(
-        &mut self,
-        (rule, of, t): (RuleId, Callable, TermRef<'m>),
-        args: &Passed<'m, W>,
-        value: &Meant<'m, W>,
-        w: &mut W,
-    ) -> Option<W::Truth> {
-        let contract = opened_rule(self.model, rule).ok()?;
-        let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
-        self.verified_param_ok((of, t), &contract.params(), args, &bound, w)
     }
 
     /// Notes for the case that its contract was given of the call of `of` at
@@ -856,7 +846,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for (rule, _) in model.promised(callee) {
                 let holds = self.call_rule_op((op, rule), t, &lowered, &value, Some(callee), w);
                 let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
-                self.assume(holds, given, w);
+                self.assume_of_call((callee, t, &lowered), holds, given, w);
             }
             self.stated_at_case(callee, &lowered);
         }
@@ -1069,15 +1059,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let applied = self.call_contract((t, of, args), &values, root, bound, limits, w)?;
             return Ok((applied.clone(), applied));
         }
-        if in_place.is_some() {
-            let value = self.applied(t, callee, args, &values, w)?;
-            self.assume_verified_return_refinements(
-                (of, callee, t, ty),
-                (&callable.params(), args, &bound),
-                &value,
-                w,
-            );
-            return Ok((value.clone(), value));
+        let binding = CallBinding {
+            args,
+            values: &values,
+            bound: &bound,
+        };
+        if let Some(rules) = &in_place {
+            return self.called_by_rules((t, of, callee, ty), &binding, rules, w);
         }
         if self.reads_by_law(of, w) && is_stated.is_ok() {
             self.ask_law(Defined::Call(of, None));
@@ -1101,12 +1089,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // was read at is that call's value, so two reads of it are one.
         let moments = self.moments();
         let read_at = args_as_read(&values, args);
-        let found = self.layers().rev().find_map(|layer| {
-            let same = |one: &&Inlined<'m, W>| {
-                one.of == of && one.args == read_at && one.moments == moments
-            };
-            layer.inlined.iter().find(same).map(|one| one.gives.clone())
-        });
+        let found = self.inlined(t, (of, &read_at, moments), w);
         let made = if self.std_only().is_some() {
             let made = self.application(t, callee, args, &values, w)?;
             Some(Meant::answer(made, ty, w)?)
@@ -1117,40 +1100,352 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let made = made.unwrap_or_else(|| value.clone());
             return Ok((value, made));
         }
-        let call_reads = self.call_reads;
-        let value = self.call_body_or_contract(
-            (t, of, callee, ty),
-            &CallBinding {
-                params: &callable.params(),
-                args,
-                values: &values,
-                bound: &bound,
-            },
-            root,
-            w,
-        )?;
-        let inlined = Inlined {
-            of,
-            args: read_at,
-            moments,
-            gives: value.clone(),
-        };
-        self.keep_inlined(inlined, call_reads);
+        if let Some(made) = &made {
+            let (func, _) = self.call_func(t, callee, args, w)?;
+            let sort = self.sort_of(ty, w)?;
+            if w.keeps_call(&func, &sort) {
+                self.ask_law(Defined::Call(of, self.placed_at(of)));
+                return Ok((made.clone(), made.clone()));
+            }
+        }
+        let value = self.inline(t, (of, read_at, moments), w, |s, w| {
+            s.call_body_or_contract((t, of, callee, ty), &binding, root, w)
+        })?;
         let made = made.unwrap_or_else(|| value.clone());
         Ok((value, made))
     }
 
-    /// Keeps what a call read by its body gave, for the next read of it.
-    /// A body that read a call of the step since `call_reads` were read
-    /// names that call anew each time it is read, so it is not kept.
-    fn keep_inlined(&mut self, inlined: Inlined<'m, W>, call_reads: usize) {
-        let layer = self.innermost();
-        let known = |one: &Inlined<'m, W>| {
-            one.of == inlined.of && one.args == inlined.args && one.moments == inlined.moments
-        };
-        if self.call_reads == call_reads && !layer.inlined.iter().any(known) {
-            self.innermost_mut().inlined.push(inlined);
+    /// What `read` gives, which reads the body of the call `t` of `of` at `args`, kept for
+    /// the next read of such a call. A body that read a call of the step names that call
+    /// anew each time it is read, so it is not kept.
+    fn inline(
+        &mut self,
+        t: TermRef<'m>,
+        (of, args, moments): (Callable, Vec<ReadAt<'m, W>>, Moments),
+        w: &mut W,
+        read: impl FnOnce(&mut Self, &mut W) -> Meaning<'m, W>,
+    ) -> Meaning<'m, W> {
+        let call_reads = self.call_reads;
+        self.inlining.push(Inlining {
+            scopes: self.inner.len(),
+            entered: self.reaches,
+            under: None,
+            stated: Vec::new(),
+        });
+        let gives = read(self, w);
+        let (stated, under) =
+            (self.inlining.pop()).map_or_else(Default::default, |body| (body.stated, body.under));
+        let rests = self.rests_of(t);
+        for one in &stated {
+            self.note_stated(one, &rests.reach);
         }
+        let gives = gives?;
+        if self.call_reads == call_reads {
+            self.innermost_mut().inlined.push(Inlined {
+                of,
+                args,
+                moments,
+                gives: gives.clone(),
+                stated: stated.into(),
+                under,
+            });
+        }
+        Ok(gives)
+    }
+
+    /// What the call `t` of `of` at `args` gave where the goal read it by its body before,
+    /// with what is stated of the calls that body makes given here. A body that states
+    /// something of a member it binds is read again instead.
+    fn inlined(
+        &mut self,
+        t: TermRef<'m>,
+        (of, args, moments): (Callable, &[ReadAt<'m, W>], Moments),
+        w: &mut W,
+    ) -> Option<Meant<'m, W>> {
+        let layers = self.layers().rev();
+        let alike: Vec<&Inlined<'m, W>> = (layers.flat_map(|layer| layer.inlined.iter()))
+            .filter(|one| one.of == of && one.args == args && one.moments == moments)
+            .collect();
+        let rests = self.rests_of(t);
+        let lasts = |under| self.reach.iter().any(|(nth, _)| *nth == under);
+        let known = alike.iter().find(|one| one.under.is_none_or(lasts));
+        let again = || {
+            let mut alike = alike.iter().filter(|_| self.show_types(&rests));
+            alike.find(|one| one.stated.iter().all(|one| !one.of_member))
+        };
+        let one = known.or_else(again)?;
+        let (gives, stated) = (one.gives.clone(), Rc::clone(&one.stated));
+        let is_given = known.is_some();
+        for one in &*stated {
+            self.note_stated(one, &rests.reach);
+        }
+        if !is_given {
+            for one in &*stated {
+                self.give_stated(one, &rests.reach, w);
+            }
+            self.innermost_mut().inlined.push(Inlined {
+                of,
+                args: args.to_vec(),
+                moments,
+                gives: gives.clone(),
+                stated,
+                under: rests.reach.last().copied(),
+            });
+        }
+        Some(gives)
+    }
+
+    /// Each input that the line of `of` states, by its type and the one of `args` passed
+    /// for it, with what the type parameters they name are of: none where the line does
+    /// not take that many.
+    fn inputs_of<'a>(
+        &self,
+        of: ReadBy,
+        args: &'a Passed<'m, W>,
+    ) -> Option<(Generic, Inputs<'a, 'm, W>)> {
+        let signed = self.model.signed();
+        let (generic, takes, args) = if let ReadBy::Op(op) = of {
+            let interface = signed.names().symbols().owner(op);
+            let called = Callee::Provided(Provided::Contract(op)).sig(signed.sigs());
+            // The value the op is called on is one of the interface.
+            let inputs = args.get(1..)?;
+            let takes = called.ok()?.takes(signed.sigs());
+            (Generic::Interface(interface), takes, inputs)
+        } else {
+            let callable = of.callable()?;
+            let takes = self.promised_call(callable)?.takes;
+            (Generic::from(callable), takes, args.as_slice())
+        };
+        let each = takes.len() == args.len();
+        let inputs = takes.into_iter().zip(args.iter().map(|(_, arg)| arg));
+        each.then(|| (generic, inputs.collect()))
+    }
+
+    /// Whether the interpreter tells that the line of `of`, called at `t`, takes `args`:
+    /// the type of each input says nothing of its values, or takes the known value that
+    /// is passed.
+    fn is_told_to_take(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> bool {
+        let signed = self.model.signed();
+        let Some((generic, inputs)) = self.inputs_of(of, args) else {
+            return false;
+        };
+        self.call_frame((generic, t), None, Vec::new(), |s| {
+            inputs.into_iter().all(|(ty, arg)| {
+                let ty = s.resolved(ty);
+                let said = signed.said_of(ty);
+                if said.among.is_empty() && said.refines.is_empty() {
+                    return true;
+                }
+                if arg.whole().is_none() || !s.may_ask(ty) {
+                    return false;
+                }
+                let takes = s.of_type(arg, ty, t.at(), w);
+                let takes = takes.and_then(|takes| takes.known_truth());
+                takes.is_ok_and(|takes| takes == Some(true))
+            })
+        })
+    }
+
+    /// That the line of `of`, called at `t`, takes `args`: none where what the type of an
+    /// input asks cannot be stated here.
+    fn is_taken(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let (generic, inputs) = self.inputs_of(of, args)?;
+        self.call_frame((generic, t), None, Vec::new(), |s| {
+            let mut all = Vec::with_capacity(inputs.len());
+            for (ty, arg) in inputs {
+                let ty = s.resolved(ty);
+                if !s.may_ask(ty) {
+                    return None;
+                }
+                let typed = match s.says_by_name(ty) {
+                    Some(says) => s.says_of(arg, ty, &says, t.at(), w),
+                    None => (s.says_all(arg, ty, t.at(), w)).and_then(|typed| typed.into_truth(w)),
+                };
+                all.push(typed.ok()?);
+            }
+            Some(truths::all(all, w))
+        })
+    }
+
+    /// Whether what `ty` asks of a value may be stated here: it reads, and is not what is
+    /// read now.
+    fn may_ask(&self, ty: TyId) -> bool {
+        let signed = self.model.signed();
+        let asks = signed.asks(ty);
+        signed.types().ty(ty).rests_on().is_none()
+            && !asks.iter().any(|ask| self.refining.contains(&ask.refine))
+    }
+
+    /// That no two members of an input of `of` at `args` share what their record says each
+    /// has alone, which no goal of a call shows: none where no input asks that.
+    fn has_unique_members(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Option<Truthful<'m, W>> {
+        if !self.within.laws().asks_unique() {
+            return None;
+        }
+        let (generic, inputs) = self.inputs_of(of, args)?;
+        let each: Vec<_> = self.call_frame((generic, t), None, Vec::new(), |s| {
+            let each = inputs.into_iter();
+            each.filter_map(|(ty, arg)| s.unique_in(arg.clone(), s.resolved(ty), t.at(), w))
+                .collect()
+        });
+        (!each.is_empty()).then(|| truths::all_truthful(each, w))
+    }
+
+    /// `holds`, which is so of the call `t` of `of` at values its line takes, where the goal
+    /// itself shows of `args` what it may not take as shown, with the number of each truth
+    /// that shows the rest: none where that cannot be stated here.
+    fn where_taken(
+        &mut self,
+        (of, t, args): (ReadBy, TermRef<'m>, &Passed<'m, W>),
+        holds: Truthful<'m, W>,
+        w: &mut W,
+    ) -> Option<(Truthful<'m, W>, Vec<usize>)> {
+        let holds = match self.has_unique_members((of, t), args, w) {
+            Some(unique) => unique.and_then(|unique| holds.map(|holds| w.implies(unique, holds))),
+            None => holds,
+        };
+        let rests = self.rests_of(t);
+        if rests.on_nothing() || self.is_told_to_take((of, t), args, w) {
+            return Some((holds, Vec::new()));
+        }
+        if self.show_types(&rests) {
+            return Some((holds, rests.reach));
+        }
+        let taken = self.is_taken((of, t), args, w)?;
+        Some((holds.map(|holds| w.implies(taken, holds)), Vec::new()))
+    }
+
+    /// Gives `holds`, which the design states or shows of the call `t` of `of` at `args`, of
+    /// values its line takes, as [`Self::where_taken`] says.
+    fn assume_of_call(
+        &mut self,
+        call: (ReadBy, TermRef<'m>, &Passed<'m, W>),
+        holds: Truthful<'m, W>,
+        given: Given<'m>,
+        w: &mut W,
+    ) {
+        match self.where_taken(call, holds, w) {
+            Some((holds, rests)) if rests.is_empty() => self.assume(holds, given, w),
+            Some((holds, rests)) => self.assume_where_reached(&rests, holds, given, w),
+            None => {}
+        }
+    }
+
+    /// Whether the goal may take it as shown, where the truths of `rests` hold, that the
+    /// values which rest on these are of their types.
+    fn show_types(&self, rests: &Rests) -> bool {
+        let asked = |(nth, reach): &(usize, Reach<W::Truth>)| {
+            matches!(reach, Reach::Asked(_)) && rests.reach.contains(nth)
+        };
+        !rests.in_a_circle && !self.reach.iter().any(asked)
+    }
+
+    /// Gives `holds`, which is so of the call read now where each of `rests`, the numbers
+    /// of truths that reach it, holds.
+    fn assume_where_reached(
+        &mut self,
+        rests: &[usize],
+        holds: Truthful<'m, W>,
+        given: Given<'m>,
+        w: &mut W,
+    ) {
+        let holds = match holds {
+            Ok(holds) => holds,
+            Err(why) => return self.assume(Err(why), given, w),
+        };
+        let stated = StatedOf {
+            holds,
+            given,
+            reach: Vec::new(),
+            of_member: false,
+        };
+        self.note_stated(&stated, rests);
+        self.give_stated(&stated, rests, w);
+    }
+
+    /// Gives what `stated` says of the call read now, or of one that its body makes, where
+    /// each of `rests`, by which its arguments are of their types, holds.
+    fn give_stated(&mut self, stated: &StatedOf<'m, W>, rests: &[usize], w: &mut W) {
+        // The domain follows the cases around the part itself.
+        let opened = self.reach.iter().filter_map(|(nth, reach)| match reach {
+            Reach::Opening(holds) | Reach::Asked(holds) => rests.contains(nth).then_some(holds),
+            Reach::Case(_) => None,
+        });
+        let reach: Vec<W::Truth> = opened.chain(&stated.reach).cloned().collect();
+        let holds = if reach.is_empty() {
+            stated.holds.clone()
+        } else {
+            let reach = truths::all(reach, w);
+            w.implies(reach, stated.holds.clone())
+        };
+        self.assume(Ok(holds), stated.given.clone(), w);
+    }
+
+    /// Notes for the body read now what is `stated` of a call it makes here, or of one that
+    /// this one's body makes, where each of `rests` holds.
+    fn note_stated(&mut self, stated: &StatedOf<'m, W>, rests: &[usize]) {
+        let scopes = self.inner.len();
+        let Some(body) = self.inlining.last_mut() else {
+            return;
+        };
+        let (around, inside): (Vec<_>, Vec<_>) = (self.reach.iter())
+            .filter(|(nth, _)| rests.contains(nth))
+            .partition(|(nth, _)| *nth < body.entered);
+        body.under = body.under.max(around.last().map(|(nth, _)| *nth));
+        let inside = inside.into_iter().map(|(_, reach)| reach.truth());
+        body.stated.push(StatedOf {
+            holds: stated.holds.clone(),
+            given: stated.given.clone(),
+            reach: inside.chain(&stated.reach).cloned().collect(),
+            of_member: stated.of_member || scopes > body.scopes,
+        });
+    }
+
+    /// The value of a call whose body `rules` stand in place of, with the term a law's
+    /// trigger matches it by. No rule leaves the call closed: nothing is said of it.
+    ///
+    /// What a rule says in place of a body leaves what that computes of known values. A
+    /// rule of a function that takes none stands in for its one value.
+    fn called_by_rules(
+        &mut self,
+        (t, of, callee, ty): (TermRef<'m>, Callable, ReadBy, TyId),
+        binding: &CallBinding<'_, 'm, W>,
+        rules: &[RuleId],
+        w: &mut W,
+    ) -> Result<(Meant<'m, W>, Meant<'m, W>), Why> {
+        let CallBinding {
+            args,
+            values,
+            bound,
+        } = *binding;
+        let known = (!args.is_empty()).then(|| self.declarative_call(of, bound, t.at()));
+        if let Some(known) = known.flatten() {
+            let (value, made) = (known?, self.application(t, callee, args, values, w)?);
+            let made = Meant::answer(made, ty, w)?;
+            let same = self.equal(made.clone(), value.clone(), t.at(), w)?;
+            self.assume(Ok(same), Given::new(GivenOf::Built, None, self.model), w);
+            return Ok((value, made));
+        }
+        let value = self.applied(t, callee, args, values, w)?;
+        if !rules.is_empty() {
+            self.give_type_beside((of, t), args, &value, w);
+        }
+        Ok((value.clone(), value))
     }
 
     fn call_body_or_contract(
@@ -1162,7 +1457,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<Meant<'m, W>, Why> {
         let (t, of, callee, ty) = call;
         let CallBinding {
-            params,
             args,
             values,
             bound,
@@ -1198,83 +1492,111 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((body_val, structured)) if body_val == value => structured.retyped(ty),
             _ => Meant::answer(value, ty, w)?,
         };
-        self.assume_verified_return_refinements(
-            (of, callee, t, ty),
-            (params, args, bound),
-            &value,
-            w,
-        );
+        // The body of an op, and one read inside a "for every", says of what type its value
+        // is, but where rules stand in for what it calls or reading that does not end.
+        let is_apart = matches!(of, Callable::Fn(_)) && !self.inside();
+        if is_apart || self.is_by_named() || self.within.laws().is_unending(of) {
+            self.give_type_beside((of, t), args, &value, w);
+        }
         Ok(value)
     }
 
-    /// Carries return-type refinements and held variants across calls to pure
-    /// functions whose body obligations have already checked clean, guarded by
-    /// the parameter types' requirements on the passed arguments so invalid
-    /// arguments never falsely assume a return refinement.
-    fn assume_verified_return_refinements(
+    /// Gives the type of `value`, what the call `t` of `of` gives, beside the body or the rules
+    /// that the domain reads of the call, where that helps it and the goal may rest on it.
+    fn give_type_beside(
         &mut self,
-        (of, callee, t, ty): (Callable, ReadBy, TermRef<'m>, TyId),
-        (params, args, bound): (&[LocalRef<'m>], &Passed<'m, W>, &BoundLocals<'m, W>),
+        (of, t): (Callable, TermRef<'m>),
+        args: &Passed<'m, W>,
         value: &Meant<'m, W>,
         w: &mut W,
     ) {
-        if self.inside() || !matches!(of, Callable::Fn(_)) {
-            return;
-        }
-        let each = self.says(ty);
-        if each.is_empty() || self.is_stated_of(Generic::from(of), t).is_err() {
-            return;
-        }
-        if !w.return_verified(self.model.handle(of)) {
-            return;
-        }
-        let at = t.at();
-        let Some(arg_ok) = self.verified_param_ok((of, t), params, args, bound, w) else {
-            return;
-        };
-        for says in each {
-            let holds = self.given_of(value, ty, &says, at, w);
-            let guarded = holds.map(|h| w.implies(arg_ok.clone(), h));
-            let kind = says.given_by(callee, at);
-            self.assume(guarded, Given::new(kind, None, self.model), w);
+        let callee = ReadBy::from(of);
+        let may_help = w.takes_types() && self.within.laws().typed_by_body(of);
+        if may_help && self.may_rest_on(callee) {
+            self.give_type((callee, t), args, value, w);
         }
     }
 
-    /// Conjunction of all parameter-type requirements (held variants, uniqueness,
-    /// and refinements) evaluated on `args`. Returns `None` if any requirement
-    /// fails to lower or is currently under active refinement recursion.
-    fn verified_param_ok(
+    /// Gives the domain that `value`, what the call `t` of `of` gives, is of its type. The
+    /// check of a body shows that of the inputs `of` takes, so it is given of those alone.
+    fn give_type(
         &mut self,
-        (of, t): (Callable, TermRef<'m>),
-        params: &[LocalRef<'m>],
+        (of, t): (ReadBy, TermRef<'m>),
         args: &Passed<'m, W>,
-        bound: &BoundLocals<'m, W>,
+        value: &Meant<'m, W>,
+        w: &mut W,
+    ) {
+        let (at, ty) = (t.at(), self.resolved(t.ty()));
+        let each = self.says_at_once(ty);
+        if each.is_empty() {
+            return;
+        }
+        let Some(taken) = self.takes_at_body((of, t), args, w) else {
+            return;
+        };
+        // Each provider's definition shows the type of what an op gives.
+        let is_shown = |s: &Self| match of {
+            ReadBy::Op(op) => s.is_stated_of(interface_of(s.model, op), t),
+            ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Answer(_) => Ok(()),
+        };
+        if w.reads_by_law() {
+            let holds = self.where_so(&taken, w, |s, w| {
+                is_shown(s)?;
+                s.of_type(value, ty, at, w)?.into_truth(w)
+            });
+            let holds = holds.map(|holds| w.implies(taken, holds));
+            let given = Given::new(GivenOf::Contract(of, at), None, self.model);
+            self.assume(holds, given, w);
+            return;
+        }
+        for says in each {
+            let holds = self.where_so(&taken, w, |s, w| {
+                is_shown(s)?;
+                s.given_of(value, ty, &says, at, w)
+            });
+            let holds = holds.map(|holds| w.implies(taken.clone(), holds));
+            let given = Given::new(says.given_by(of, at), None, self.model);
+            self.assume(holds, given, w);
+        }
+    }
+
+    /// What `read` gives of a value that is of its type where `taken` holds, which what its
+    /// type asks of it rests on.
+    fn where_so<T>(
+        &mut self,
+        taken: &W::Truth,
+        w: &mut W,
+        read: impl FnOnce(&mut Self, &mut W) -> T,
+    ) -> T {
+        if is_known(taken, true, w) {
+            return read(self, w);
+        }
+        let reach = Reach::Opening(taken.clone());
+        self.reached_by(reach, w, |s, w| s.asking(|s| read(s, w)))
+    }
+
+    /// That the body of `of` takes `args` at the call `t`, and all that it asks of them: none
+    /// where that cannot be stated here. True where there is no body: what gives the value
+    /// then gives one of its type for any.
+    fn takes_at_body(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
         w: &mut W,
     ) -> Option<W::Truth> {
-        if params.len() != args.len() {
-            return None;
+        let by_body = of.callable().filter(|of| {
+            let body = self.model.bodies().sound(*of);
+            body.is_some_and(|body| undecided_limits(body.root()).is_none())
+        });
+        let Some(body) = by_body else {
+            return Some(w.truth_of(true));
+        };
+        self.is_stated_of(Generic::from(body), t).ok()?;
+        let taken = self.is_taken((of, t), args, w)?;
+        match self.has_unique_members((of, t), args, w) {
+            Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),
+            None => Some(taken),
         }
-        let at = t.at();
-        self.call_frame((Generic::from(of), t), None, bound.clone(), |s| {
-            let mut reqs = Vec::new();
-            for (param, (_, arg)) in params.iter().zip(args) {
-                let p_ty = s.resolved(param.ty());
-                if s.model.signed().types().ty(p_ty).rests_on().is_some() {
-                    return None;
-                }
-                let asks = s.model.signed().asks(p_ty);
-                if asks.iter().any(|ask| s.refining.contains(&ask.refine)) {
-                    return None;
-                }
-                if let Some(unique) = s.unique_in(arg.clone(), p_ty, at, w) {
-                    reqs.push(unique.ok()?);
-                }
-                for says in s.says(p_ty) {
-                    reqs.push(s.says_of(arg, p_ty, &says, at, w).ok()?);
-                }
-            }
-            Some(truths::all(reqs, w))
-        })
     }
 
     /// A recursive call in the domain: unfolds one structural step when called on a
@@ -1291,13 +1613,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let callee = ReadBy::from(of);
         let moments = self.moments();
         let read_at = args_as_read(values, args);
-        let cached = self.layers().rev().find_map(|layer| {
-            let same = |one: &&Inlined<'m, W>| {
-                one.of == of && one.args == read_at && one.moments == moments
-            };
-            layer.inlined.iter().find(same).map(|one| one.gives.clone())
-        });
-        if let Some(cached) = cached {
+        if let Some(cached) = self.inlined(t, (of, &read_at, moments), w) {
             let applied = self.application(t, callee, args, values, w)?;
             let applied_meant = Meant::answer(applied, ty, w)?;
             return Ok((cached, applied_meant));
@@ -1311,23 +1627,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .count();
         let can_unfold = (has_constructed && depth < 8) || (top_refinement && depth == 0);
         if can_unfold {
-            let call_reads = self.call_reads;
-            self.unfolding_recursive.push(of);
-            let result = self.call_frame((Generic::from(of), t), None, bound, |s| s.meant(root, w));
-            self.unfolding_recursive.pop();
-            let unfolded = result?;
+            let unfolded = self.inline(t, (of, read_at, moments), w, |s, w| {
+                s.unfolding_recursive.push(of);
+                let read = s.call_frame((Generic::from(of), t), None, bound, |s| s.meant(root, w));
+                s.unfolding_recursive.pop();
+                read
+            })?;
             let applied = self.application(t, callee, args, values, w)?;
             let applied_meant = Meant::answer(applied, ty, w)?;
             let same = self.equal(applied_meant.clone(), unfolded.clone(), t.at(), w)?;
             let given = Given::new(GivenOf::Built, None, self.model);
             self.assume(Ok(same), given, w);
-            let inlined = Inlined {
-                of,
-                args: read_at,
-                moments,
-                gives: unfolded.clone(),
-            };
-            self.keep_inlined(inlined, call_reads);
             return Ok((unfolded, applied_meant));
         }
         if self.unfolding_recursive.is_empty() && self.refining.is_empty() {
@@ -1411,7 +1721,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             })
         });
         let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
-        self.assume(said, given, w);
+        self.assume_of_call((callee, t, args), said, given, w);
         Ok(applied)
     }
 
@@ -1454,7 +1764,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(when) = self.given_in_run(t, of, args, w) {
             return when;
         }
-        let at = t.at();
         // What an op on a value promises is given of each call alone.
         let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
         let may_rest = self.may_rest_on(of);
@@ -1480,24 +1789,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if by_law.is_some() || !may_rest {
             return Ok(applied);
         }
-        // Each provider's definition shows the type of what an op gives.
-        let is_shown = |s: &Self| match of {
-            ReadBy::Op(op) => s.is_stated_of(interface_of(s.model, op), t),
-            ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Answer(_) => Ok(()),
-        };
-        if w.reads_by_law() {
-            let holds = is_shown(self).and_then(|()| self.of_type(&applied, t.ty(), at, w));
-            let holds = holds.and_then(|holds| holds.into_truth(w));
-            let given = Given::new(GivenOf::Contract(of, at), None, self.model);
-            self.assume(holds, given, w);
-            return Ok(applied);
-        }
-        for says in self.says(t.ty()) {
-            let holds = is_shown(self);
-            let holds = holds.and_then(|()| self.given_of(&applied, t.ty(), &says, at, w));
-            let given = Given::new(says.given_by(of, at), None, self.model);
-            self.assume(holds, given, w);
-        }
+        self.give_type((of, t), args, &applied, w);
         Ok(applied)
     }
 
@@ -1847,17 +2139,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The meaning of a call of `of` at `bound`, where `of` is declarative
     /// and each argument is known whole, as the interpretation computes it.
-    /// None where it is not such a call or the computation knows no value.
+    /// None where it is not such a call or the computation knows no value, or
+    /// where it makes a call that a named rule says something of.
     fn declarative_call(
         &mut self,
         of: Callable,
         bound: &BoundLocals<'m, W>,
         at: NodeRef,
     ) -> Option<Meaning<'m, W>> {
-        let Callable::Fn(of) = of else {
-            return None;
-        };
-        if !self.within.laws().declarative(of) {
+        if !self.within.laws().declarative(of) || self.makes_a_named_call(of) {
             return None;
         }
         let mut args = Vec::with_capacity(bound.len());
@@ -1868,6 +2158,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             args.push(arg.known_as()?);
         }
         self.computed_once(Once::Call(of, args.into()), at)
+    }
+
+    /// Whether the value of `of` rests on the call of another callable of which the rules
+    /// that the goal is asked by say something.
+    fn makes_a_named_call(&self, of: Callable) -> bool {
+        let is_named = |one: Callable| {
+            one != of && (self.in_place_of(one)).is_some_and(|rules| !rules.is_empty())
+        };
+        self.is_by_named() && self.model.bodies_reached(of).any(is_named)
     }
 
     /// The meaning of `once` as the interpretation computes it once,
@@ -1937,8 +2236,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What a call of `of` at `args` is known whole as.
-    fn declarative_body(&mut self, of: FnId, args: &[KnownAs], w: &mut W) -> Option<KnownAs> {
-        let body = self.model.bodies().sound(Callable::Fn(of))?;
+    fn declarative_body(&mut self, of: Callable, args: &[KnownAs], w: &mut W) -> Option<KnownAs> {
+        let body = self.model.bodies().sound(of)?;
         let bound = (body.params().into_iter().zip(args))
             .map(|(local, arg)| (local, LocalBound::Value(Meant::of_known(arg))))
             .collect();
@@ -2180,7 +2479,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         && let Ok(own) = own
                     {
                         // A call is made only where its site is reached.
-                        let mut reached = self.reach.clone();
+                        let around = self.reach.iter().map(|(_, reach)| reach.truth().clone());
+                        let mut reached: Vec<W::Truth> = around.collect();
                         reached.push(own.clone().into_truth(w)?);
                         let holds = truths::all(reached, w);
                         let made = MadeAt {

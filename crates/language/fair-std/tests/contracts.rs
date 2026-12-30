@@ -1,6 +1,6 @@
 //! What std states of a function with no proof holds of what the check computes
-//! for it: each contract of a function a native gives, and each rule by
-//! assumption, is computed at many inputs from the text its module ships.
+//! for it: each contract of a function a native gives, and each rule under one,
+//! is computed at many inputs from the text its module ships.
 
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
@@ -16,11 +16,13 @@ const AMONG: &str = "\
 const texts: list[text] = [\"\", \"a\", \"b\", \"ab\", \"ba\", \"aab\", \"aba\", \"a b\", \" a \", \"a\\nb\", \"a\r\\nb\\n\", \"\\n\", \"a\r\", \"a.b.a\", \"..\", \"é/é\", \"Ab É\"]
 const lists: list[list[int]] = [[], [1], [1, 1], [1, 2], [2, 1], [1, 2, 1], [2, 2, 1], [3, 1, 2], [1, 2, 3, 1]]
 const few: list[set[int]] = [{}, {0}, {1}, {2}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2}]
+const alike: list[map[int, int]] = each s ∈ few · (each k ∈ s · (k, 1))
+const unlike: list[map[int, int]] = each s ∈ few · (each k ∈ s · (k, k + 1))
 ";
 
 /// Each function std states something of with no proof, and the members each
 /// of its parameters takes.
-const INPUTS: [(&str, &[(&str, &str)]); 18] = [
+const INPUTS: [(&str, &[(&str, &str)]); 20] = [
     ("zip", &[("a", "lists"), ("b", "lists")]),
     ("split_once", &[("t", "texts"), ("s", "texts")]),
     (
@@ -41,6 +43,8 @@ const INPUTS: [(&str, &[(&str, &str)]); 18] = [
         "union_all",
         &[("ss", "[{}, {{}}, {{0}, {1, 2}}, {{0, 1}, {1}}]")],
     ),
+    ("values", &[("m", "alike ++ unlike")]),
+    ("entries", &[("m", "alike ++ unlike")]),
     ("fresh", &[("s", "few")]),
     ("median", &[("l", "lists")]),
     ("reach", &[("es", "graphs"), ("from", "few")]),
@@ -83,9 +87,12 @@ impl<'t> Stated<'t> {
         let (head, rest) = text[..next.next().unwrap_or(text.len())].split_once('(')?;
         let (name, generic) = head.split_at(head.find('[').unwrap_or(head.len()));
         let (params, rest) = rest.split_once(") → ")?;
-        let (contract, _) = rest.split_once("\n  given ")?;
+        let (contract, rules) = rest.split_once("\n  given ")?;
         let (gives, contract) = contract.split_once(" ∈ ")?;
-        let states = contract.split_once(" where ")?.1.to_owned();
+        let mut states = format!("({})", contract.split_once(" where ")?.1);
+        for rule in rules.split("\n  rule ").skip(1) {
+            write!(states, " ∧ ({})", said_by(rule)?).expect("a text");
+        }
         Some(Stated {
             name,
             generic,
@@ -155,6 +162,16 @@ impl<'t> Stated<'t> {
     }
 }
 
+/// What the rule that `text` starts with says, its condition implying the rest.
+fn said_by(text: &str) -> Option<String> {
+    let (rule, _) = text.split_once("\n    via ").unwrap_or((text, ""));
+    let (head, then) = rule.split_once(" then ")?;
+    Some(match head.split_once(" when ") {
+        Some((_, when)) => format!("({when}) ⇒ ({then})"),
+        None => then.to_owned(),
+    })
+}
+
 /// Every graph of the edges between the nodes 0, 1 and 2.
 fn graphs() -> String {
     let edges: Vec<String> = (0..9)
@@ -217,11 +234,17 @@ fn what_std_states_of_a_function_with_no_proof_holds_of_what_is_computed() {
 fn a_statement_that_is_false_at_one_input_is_found() {
     let source = "fn decimal(n: int) → text\n  given decimal\n";
     let inputs = [("n", "-1 .. 9")];
-    let stated = |contract: &str| {
-        let block = format!("decimal(n: int) → text ∈ text where {contract}\n  given decimal\n");
+    let stated = |contract: &str, rule: &str| {
+        let block = format!(
+            "decimal(n: int) → text ∈ text where {contract}\n  given decimal\n  rule r must {rule}\n"
+        );
         let stated = Stated::of(&block).expect("a contract");
         holds(&stated.design(("strings", source), &inputs))
     };
-    assert_eq!(stated("n < 0 ∨ length(self) = 1"), Ok(true));
-    assert_eq!(stated("length(self) = 1"), Ok(false));
+    let (is_a_letter, always) = ("n < 0 ∨ length(self) = 1", "then true");
+    assert_eq!(stated(is_a_letter, always), Ok(true));
+    assert_eq!(stated("length(self) = 1", always), Ok(false));
+    let of_zero_up = "when 0 ≤ n then length(result) = 1";
+    assert_eq!(stated(is_a_letter, of_zero_up), Ok(true));
+    assert_eq!(stated(is_a_letter, "then length(result) = 1"), Ok(false));
 }

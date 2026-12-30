@@ -10,17 +10,34 @@ use fair_value::Value;
 use super::forms::known_of;
 use super::handles::Why;
 use super::session::{Meaning, Meant, Session, Truthful};
-use super::theory::{Theory, World};
+use super::theory::{Readout, Theory, World};
+
+/// Whether `w` knows `truth` to be `holds`.
+pub(super) fn is_known<'m, W: World<'m>>(truth: &W::Truth, holds: bool, w: &W) -> bool {
+    matches!(w.answered_truth(truth), Readout::Known(known) if known == holds)
+}
 
 /// What reaches a part: a case's selection, or the opening of a join's right
 /// side or of a named call's rules.
+#[derive(Clone)]
 pub(super) enum Reach<T> {
     /// The path that selects a case, which the domain follows: what it gives
     /// meanwhile holds only where the case is selected.
     Case(T),
     /// Where a join's right side decides it, or a named call is made: the calls
-    /// made there alone.
+    /// made there alone, and what is stated of the calls read there.
     Opening(T),
+    /// Where a part that reads what a call leaves holds, of which this is what it asks
+    /// before the call: it shows of no value that it is of its type.
+    Asked(T),
+}
+
+impl<T> Reach<T> {
+    /// The truth that reaches the part.
+    pub(super) const fn truth(&self) -> &T {
+        let (Reach::Case(holds) | Reach::Opening(holds) | Reach::Asked(holds)) = self;
+        holds
+    }
 }
 
 /// The join `op` of `left` and what `right` gives, each a side or why it
@@ -226,13 +243,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
         read: impl FnOnce(&mut Self, &mut W) -> T,
     ) -> T {
-        let (Reach::Case(holds) | Reach::Opening(holds)) = &reach;
-        self.reach.push(holds.clone());
+        let nth = self.reaches;
+        self.reaches += 1;
+        self.reach.push((nth, reach.clone()));
         let read = match reach {
             Reach::Case(holds) => World::under(w, holds, |w| read(self, w)),
-            Reach::Opening(_) => read(self, w),
+            Reach::Opening(_) | Reach::Asked(_) => read(self, w),
         };
         self.reach.pop();
+        read
+    }
+
+    /// What `read` gives with nothing around it that reaches it: what it gives holds
+    /// wherever the goal reads it.
+    pub(super) fn whole<T>(&mut self, w: &mut W, read: impl FnOnce(&mut Self, &mut W) -> T) -> T {
+        let around = std::mem::take(&mut self.reach);
+        let inlining = std::mem::take(&mut self.inlining);
+        let read = World::whole(w, |w| read(self, w));
+        self.inlining = inlining;
+        self.reach = around;
         read
     }
 

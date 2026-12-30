@@ -9,19 +9,27 @@ section what_a_hint_may_name
 enum Misnamed = on_a_promise | not_must | of_no_call | by_a_promise | rests_on_this
 
 record Hinted { at: Sym, is_a_promise: bool, shows_a_promise: bool }
-record Reason { at: Sym, grade: Grade, says_of_a_call: bool, rests_on_a_promise: bool }
+record Reason { at: Sym, grade: Grade, says_of_a_call: bool, promises_it_rests_on: set[Sym] }
 
-fn misnamed(hinted: Hinted, reason: Reason, names: set[edge[Sym]]) → Misnamed? = (
+fn misnamed(
+  hinted: Hinted,
+  reason: Reason,
+  names: set[edge[Sym]],
+  rests_on: set[edge[Sym]]
+) → Misnamed? = (
   match hinted.is_a_promise
   | true → Misnamed.on_a_promise
   | false when reason.grade ≠ Grade.must → Misnamed.not_must
   | false when ¬ reason.says_of_a_call → Misnamed.of_no_call
-  | false when hinted.shows_a_promise ∧ reason.rests_on_a_promise → Misnamed.by_a_promise
+  | false when (
+    hinted.shows_a_promise ∧ hinted.at ∈ graph.reach(rests_on, reason.promises_it_rests_on)
+  ) → Misnamed.by_a_promise
   | false when hinted.at ∈ graph.reach(names, { reason.at }) → Misnamed.rests_on_this
   | false → none
 )
-  rule no_promise_shows_a_promise must then (
-    result = none ∧ hinted.shows_a_promise ⇒ ¬ reason.rests_on_a_promise
+  rule no_promise_shows_what_it_rests_on must then (
+    result = none ∧ hinted.shows_a_promise
+    ⇒ hinted.at ∉ graph.reach(rests_on, reason.promises_it_rests_on)
   )
   rule nothing_is_a_reason_for_itself must then (
     result = none ⇒ hinted.at ≠ reason.at ∧ hinted.at ∉ graph.reach(names, { reason.at })
@@ -34,3 +42,64 @@ fn is_an_induction_step(rule_at: Sym, of_the_recursion: set[Sym], names: set[edg
   rule what_names_one_of_its_recursion_is_no_step must then (
     ∀ named ∈ of_the_recursion · edge { from = rule_at, to = named } ∈ names ⇒ ¬ result
   )
+
+section what_a_goal_may_take
+
+enum Known = types { of: Sym } | says { of: Sym } | read { of: Sym }
+
+record Declares {
+  at: Sym,
+  reads: set[Sym],
+  named: set[Sym],
+  defined_by: set[Sym],
+  owes_a_type: bool,
+  is_only_stated: bool
+}
+  op types_rest_on(self) → set[Known] = (
+    match (self.owes_a_type, self.is_only_stated)
+    | (false, _) → (each one ∈ self.reads · Known.types { of = one })
+    | (true, true) → (
+      (each one ∈ self.reads · Known.types { of = one })
+      ∪ (each one ∈ self.reads · Known.read { of = one })
+    )
+    | (true, false) → (
+      (each one ∈ self.reads · Known.types { of = one })
+      ∪ (each one ∈ self.reads · Known.read { of = one })
+      ∪ (each one ∈ self.named · Known.says { of = one })
+    )
+  )
+    rule a_text_that_owes_nothing_rests_on_types_alone must when ¬ self.owes_a_type then (
+      ∀ one ∈ result · one is Known.types
+    )
+  op claim_rests_on(self) → set[Known] = (
+    { Known.read { of = self.at } } ∪ (each one ∈ self.named · Known.says { of = one })
+  )
+  op read_brings(self) → set[Known] = (
+    { Known.types { of = self.at } }
+    ∪ (each one ∈ self.reads · Known.read { of = one })
+    ∪ (each one ∈ self.defined_by · Known.says { of = one })
+  )
+    rule what_is_only_stated_brings_no_proof_of_it must when self.at ∉ self.defined_by then (
+      Known.says { of = self.at } ∉ result
+    )
+
+fn is_shown_apart(taken: Known, shown: set[Known], rests_on: set[edge[Known]]) → bool = (
+  graph.reach(rests_on, { taken }) ∩ shown = {}
+)
+  rule nothing_is_taken_that_rests_on_what_is_shown must then (
+    result
+    ⇒ (
+      taken ∉ shown
+      ∧ (∀ one ∈ rests_on where one.from = taken · is_shown_apart(one.to, shown, rests_on))
+    )
+  )
+
+fn takes_the_arguments(
+  written_in: Sym,
+  shown: set[Known],
+  rests_on: set[edge[Known]],
+  reads_it_first: bool
+) → bool = (
+  (Known.types { of = written_in } ∈ shown ∧ reads_it_first)
+  ∨ is_shown_apart(Known.types { of = written_in }, shown, rests_on)
+)

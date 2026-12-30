@@ -177,6 +177,12 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
             .collect()
     }
 
+    /// Notes that each part of `holds` states what the application `app` is, so that a
+    /// statement over a type is told of a value where that application of it is.
+    pub fn note_definition(&mut self, app: Term<'s>, holds: Sx<'s, BoolS>) {
+        self.store.note_definition(app.id(), holds.id());
+    }
+
     /// The negation.
     pub fn not(&mut self, a: Sx<'s, BoolS>) -> Sx<'s, BoolS> {
         Sx::new(self.store.not(a.id()))
@@ -605,6 +611,10 @@ pub struct SeqCounted<'s, R> {
     pub rest: R,
 }
 
+/// Result of [`Engine::sort_universe`]: the set, what each of its values is given and
+/// meets, and what the body gave beside them.
+pub type Universe<'s, R> = (Sx<'s, SetS>, [Sx<'s, BoolS>; 2], R);
+
 /// Result of [`Engine::set_filter`]: element-scoped givens, filter axioms, and filtered set.
 pub struct SetFiltered<'s, R> {
     /// Core givens (`∀ x ∈ set · core_given`).
@@ -709,54 +719,46 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Ok((each, rest))
     }
 
-    /// Registers a closed ground `set` as the sort-universe of all values of its
-    /// member sort satisfying `given ∧ holds`, returning `[∀ x ∈ set · given, ∀ x ∈ set · holds]`.
+    /// The set of all values of the member sort of `set` that satisfy `given ∧ holds`, and
+    /// `[∀ x ∈ set · given, ∀ x ∈ set · holds]`. It is `set`, or the set of an earlier call
+    /// that asked the same of its values.
     ///
     /// # Errors
-    /// Returns any error produced by `body`.
+    /// Returns any error produced by `body`, and one of the engine where a number of
+    /// `body` is out of range.
     pub fn sort_universe<H, R, E, F>(
         holder: &mut H,
         set: Sx<'s, SetS>,
         body: F,
-    ) -> Result<([Sx<'s, BoolS>; 2], R), E>
+    ) -> Result<Universe<'s, R>, E>
     where
         H: Builds<'s, K>,
+        E: From<OutOfRange>,
         F: FnOnce(&mut H, Term<'s>) -> Result<([Sx<'s, BoolS>; 2], R), E>,
     {
         let engine = holder.engine();
         let of = engine.store.member_of(set.sort());
         let var = engine.store.open(of);
-        let var_free = engine.store.get(var).free.clone();
         let built = body(holder, Term::of(var, of));
-        let engine = holder.engine();
-        engine.store.close();
+        let store = &mut *holder.engine().store;
+        store.close();
         let ([given, holds], rest) = built?;
-        if engine.store.get(set.id()).free.is_empty()
-            && engine
-                .store
-                .get(given.id())
-                .free
-                .iter()
-                .all(|f| var_free.contains(f))
-            && engine
-                .store
-                .get(holds.id())
-                .free
-                .iter()
-                .all(|f| var_free.contains(f))
-        {
-            engine
-                .store
-                .register_universe(crate::store::term::SortUniverse {
-                    set: set.id(),
-                    var,
-                    given: given.id(),
-                    holds: holds.id(),
-                });
+        let mut univ = crate::store::term::SortUniverse {
+            set: set.id(),
+            var,
+            given: given.id(),
+            holds: holds.id(),
+        };
+        let own = &store.get(var).free;
+        let is_closed = [univ.given, univ.holds]
+            .iter()
+            .all(|&one| store.get(one).free.iter().all(|at| own.contains(at)));
+        if is_closed && store.get(univ.set).free.is_empty() {
+            univ = store.one_universe(univ)?;
         }
-        let all_given = Sx::new(engine.store.every(set.id(), var, given.id()));
-        let all_holds = Sx::new(engine.store.every(set.id(), var, holds.id()));
-        Ok(([all_given, all_holds], rest))
+        let each = [univ.given, univ.holds];
+        let each = each.map(|one| Sx::new(store.every(univ.set, univ.var, one)));
+        Ok((Sx::of(univ.set, set.sort()), each, rest))
     }
 
     /// Counts elements of `list` satisfying the predicate built by `body`.
@@ -852,21 +854,21 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         })
     }
 
-    /// The sequence of the sort `to` that `list` maps to through `body`,
-    /// with nothing stated of it: bodies of one form that read equal values
-    /// from outside give one, over equal sequences. `body` gives whether the
-    /// element it is given is taken, and its value.
+    /// The collection of the sort `to` that `from`, whose members are of the sort
+    /// `member`, maps to through `body`, with nothing stated of it: bodies of one form
+    /// that read equal values from outside give one, over equal collections. `body`
+    /// gives whether the member it is given is taken, and its value.
     ///
     /// # Errors
     /// [`Error::UNBOUND`] inside an open binder, or where the body reads the
-    /// variable of one. The value is not of the member sort of `to`. A
-    /// number of the body runs past what one holds. What `body` fails with.
-    pub fn seq_image<H, E, F>(
+    /// variable of one. A number of the body runs past what one holds. What `body`
+    /// fails with.
+    pub fn image_named<H, E, F>(
         holder: &mut H,
-        list: Sx<'s, SeqS>,
-        to: SeqSort<'s>,
+        (from, member): (Term<'s>, Sort<'s>),
+        to: Sort<'s>,
         body: F,
-    ) -> Result<Sx<'s, SeqS>, E>
+    ) -> Result<Term<'s>, E>
     where
         H: Builds<'s, K>,
         E: From<Error> + From<OutOfRange>,
@@ -876,23 +878,20 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         if store.is_open() {
             return Err(Error::UNBOUND.into());
         }
-        let to = to.held();
-        let element = store.element_of(list.sort());
-        let var = store.open(element);
-        let built = body(holder, Term::of(var, element));
-        let engine = holder.engine();
-        engine.store.close();
+        let (member, to) = (member.held(), to.held());
+        let var = store.open(member);
+        let built = body(holder, Term::of(var, member));
+        let store = &mut *holder.engine().store;
+        store.close();
         let (taken, value) = built?;
-        let gives = engine.store.element_of(to);
-        let body = [taken.id(), engine.of_sort(&[value], gives)?[0]];
-        let store = &mut *engine.store;
+        let body = [taken.id(), value.id()];
         let bound =
             |id: TermId| (store.get(id).free.iter()).all(|f| store.get(var).free.contains(f));
         if !body.into_iter().all(bound) {
             return Err(Error::UNBOUND.into());
         }
-        let image = store.made_through(list.id(), to.sort(), (var, &body))?;
-        Ok(Sx::of(image, to))
+        let image = store.made_through(from.id(), to, (var, &body))?;
+        Ok(Term::of(image, to))
     }
 
     /// Builds a congruent filtered subset `filter_fn(set) = { x ∈ set | pred(x) }`
@@ -1187,6 +1186,13 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         let elem_sort = self.store.element_of(seq.sorted().held());
         let ids = self.store.written(seq.id())?;
         Some(ids.iter().map(|id| Term::of(*id, elem_sort)).collect())
+    }
+
+    /// The two sequences that `seq` joins, where it is written as theirs joined.
+    #[must_use]
+    pub fn seq_joins(&self, seq: Sx<'s, SeqS>) -> Option<[Sx<'s, SeqS>; 2]> {
+        let sides = self.store.joins(seq.id())?;
+        Some(sides.map(|side| Sx::of(side, seq.sort())))
     }
 
     /// The text `term` writes out, when each element of it is a char written.
@@ -1611,6 +1617,12 @@ impl<'s> Question<'s> {
     /// Has the givens at `places` told first where few of the givens are told.
     pub fn lead_with(&mut self, places: impl IntoIterator<Item = usize>) {
         self.leading = places.into_iter().collect();
+    }
+
+    /// Has the givens at `places` told after each other one that a model breaks, where few
+    /// of the givens are told.
+    pub fn trail_with(&mut self, places: impl IntoIterator<Item = usize>) {
+        self.trailing = places.into_iter().collect();
     }
 
     /// Checks the current incremental session for at most `step_cap` work units

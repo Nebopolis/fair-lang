@@ -833,6 +833,13 @@ impl SignedFiles {
         self.said_of(ty).refines
     }
 
+    /// Every refinement `ty` asks of a value, each once and after those that its own
+    /// condition rests on.
+    #[must_use]
+    pub fn asks_in_turn(&self, ty: TyId) -> Vec<Ask> {
+        asks::Asking::in_turn(self.records(), self.types(), ty)
+    }
+
     /// What `ty` says of each value of it that the value's form does not:
     /// the refinements it asks and the variants its parts are among.
     #[must_use]
@@ -848,13 +855,18 @@ impl SignedFiles {
         asks::Asking::again_of(self.records(), self.types(), ty)
     }
 
-    /// What `ty` says of a value of it up to each part of a type that holds itself and
-    /// says something, and those parts, asked of a finished design. Each such type then
-    /// has what it says to be stated once, where [`SignedFiles::said_of`] writes it at
-    /// every way into the type.
+    /// Whether `ty` is a type that `tested` takes, asked of a finished design.
     #[must_use]
-    pub fn said_first(&self, ty: TyId) -> (asks::Said, Vec<asks::Again>) {
-        asks::Asking::said_first(self.records(), self.types(), ty)
+    pub fn is_tested(&self, ty: TyId, tested: asks::Tested) -> bool {
+        self.records().is_tested(self.types(), ty, tested)
+    }
+
+    /// What `ty` says of a value of it up to each part that `tested` takes, and those
+    /// parts, asked of a finished design. Each such type then has what it says to be
+    /// stated once, where [`SignedFiles::said_of`] writes it at every way into the type.
+    #[must_use]
+    pub fn said_up_to(&self, ty: TyId, tested: asks::Tested) -> (asks::Said, Vec<asks::Again>) {
+        asks::Asking::said_up_to(self.records(), self.types(), ty, tested)
     }
 
     /// Whether the record or enum `of` holds itself, or another that does,

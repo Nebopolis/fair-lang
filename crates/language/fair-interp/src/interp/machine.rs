@@ -302,20 +302,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         event: Event,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let mut all = Vec::new();
         let carried = self.tried(|session, binds| match case.on() {
             StepOn::Event(pat) => session.step_carries(step, (pat, event), binds, w).map(Some),
             StepOn::Op(served) => session.served_carries(&served, event, step.at(), binds, w),
         })?;
-        all.extend(carried);
-        for term in case.holds() {
-            all.push(self.truth_term(term, w)?);
+        let holds = case.holds().map(|term| (term, true));
+        let fails = case.fails().map(|term| (term, false));
+        let mut all = carried.unwrap_or_else(|| w.truth_of(true));
+        for (term, asked) in holds.chain(fails) {
+            // A test is reached where each before it leaves the case open.
+            let before = truths::Reach::Opening(all.clone());
+            let holds = self.reached_by(before, w, |s, w| s.truth_term(term, w))?;
+            let holds = if asked { holds } else { w.not(holds) };
+            all = truths::both(all, &holds, w);
         }
-        for term in case.fails() {
-            let fails = self.truth_term(term, w)?;
-            all.push(w.not(fails));
-        }
-        Ok(truths::all(all, w))
+        Ok(all)
     }
 
     /// That the op `served` of a step takes is taken on `event`: the

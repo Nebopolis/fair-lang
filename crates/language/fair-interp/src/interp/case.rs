@@ -620,8 +620,8 @@ pub enum Asked<'q, 'm> {
     /// Whether all else that is stated of them does.
     TableBesides(RuleId),
     /// Whether all that is stated of these calls no body gives does, each with
-    /// what it gave, but for this rule.
-    Calls(&'q [Gave], Option<RuleId>),
+    /// what it gave, but for this rule and what these promise.
+    Calls(&'q [Gave], Option<RuleId>, &'q BTreeSet<Sym>),
     /// This, of runs that start in an initial state and take at most this
     /// many steps before the one asked last.
     Run(OfRuns<'q, 'm>, Far),
@@ -632,7 +632,8 @@ pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 
 /// Whether functions the design allows are found that give the calls `gave` what they gave,
 /// and that anything else is stated of what the functions `of_state` give, whose results at
-/// two states differ and so are not compared.
+/// two states differ and so are not compared. What the rule `but` says, and what each of
+/// `unsaid` promises, is left out.
 ///
 /// # Errors
 /// What this function promises of them may rule it out, and it was not asked whether it can.
@@ -640,30 +641,34 @@ pub(super) fn are_allowed(
     within: &Interpreted,
     gave: &[Gave],
     of_state: &[Sym],
-    but: Option<RuleId>,
+    (but, unsaid): (Option<RuleId>, &BTreeSet<Sym>),
 ) -> Result<bool, Callable> {
     let is_apart = |by| within.is_apart(by);
-    let is_apart = &is_apart;
-    let beside = Beside { but, is_apart };
+    let beside = Beside {
+        but,
+        unsaid,
+        is_apart: &is_apart,
+    };
     let is_asked = |by| within.is_asked_apart(by);
     let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
     of.extend(of_state);
-    match within.laws().waits_on(&of, beside, is_asked) {
-        Some(by) => Err(by),
-        None => Ok(!within.laws().are_stated(of_state, beside) && are_found(within, gave, but)),
+    if let Some(by) = within.laws().waits_on(&of, beside, is_asked) {
+        return Err(by);
     }
+    let asked = Asked::Calls(gave, but, unsaid);
+    Ok(!within.laws().are_stated(of_state, beside) && are_found(within, asked))
 }
 
-/// Whether values are found that the further calls may give beside `gave`, so that all
-/// that is stated of any of them holds, as far as is tried.
-fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
+/// Whether values are found that the further calls may give beside those `asked` gives, so
+/// that all that is stated of any of them holds, as far as is tried.
+fn are_found(within: &Interpreted, asked: Asked<'_, '_>) -> bool {
     /// The most steps this takes.
     const STEPS: u64 = 1 << 18;
     /// The largest size it is asked at, where a type has more values.
     const LARGEST: usize = 3;
     let left = Rc::new(Cell::new(STEPS));
     for size in 1..=LARGEST {
-        let mut cases = Cases::of(within, Asked::Calls(gave, but), size, &left);
+        let mut cases = Cases::of(within, asked, size, &left);
         let said = std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused);
         match said {
             // It may break at a value that the small ones only stand for.
@@ -834,7 +839,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             Interpreting::over(self.within, trusted).at_case(Some(self.case.clone()));
         let holds = match self.asked {
             Asked::Meets(owed) => s.meets(owed, None, &mut w),
-            Asked::Inputs(trial, _) => s.inputs(trial, &mut w),
+            Asked::Inputs(trial, _) => s.inputs(trial, None, &mut w),
             // Each variable the rule leads with is an input of it.
             Asked::Rule(rule, _) => match skolem_plan(rule) {
                 Some(plan) => s.rule_truth_skolem(&plan, &mut w),
@@ -846,7 +851,7 @@ impl<'q, 'm> Cases<'q, 'm> {
                 let linked = laws.linked(laws.stated_of(rule), Beside::rule(but));
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
-            Asked::Calls(gave, but) => {
+            Asked::Calls(gave, but, unsaid) => {
                 let mut values = self.values.borrow_mut();
                 for (of, args, value) in gave {
                     values.give(Input::Call(*of, args.as_slice().into()), value);
@@ -854,8 +859,12 @@ impl<'q, 'm> Cases<'q, 'm> {
                 drop(values);
                 let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
                 let is_apart = |by| self.within.is_apart(by);
-                let is_apart = &is_apart;
-                let linked = self.within.laws().linked(&of, Beside { but, is_apart });
+                let beside = Beside {
+                    but,
+                    unsaid,
+                    is_apart: &is_apart,
+                };
+                let linked = self.within.laws().linked(&of, beside);
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
             Asked::Run(asked, far) => return self.run_to(asked, far),
@@ -1073,7 +1082,9 @@ impl<'q, 'm> Cases<'q, 'm> {
                     continue;
                 };
                 let is_linked = |one: &Linked<'_>| matches!(one, Linked::Promise(of) if *of == by);
-                if linked.iter().any(is_linked) {
+                let is_unsaid = matches!(self.asked, Asked::Calls(_, _, unsaid)
+                    if unsaid.contains(&Sym::from(*of)));
+                if is_unsaid || linked.iter().any(is_linked) {
                     continue;
                 }
                 let said = said_at(Linked::Promise(by), args);
@@ -1255,7 +1266,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let model = self.within.model();
         let mut session =
             (Interpreting::evaluating(self.within).of_a_goal()).at_case(Some(self.case.clone()));
-        let (_, result) = session.trial_outcome(trial, &mut Evaluator::new(DesignStated));
+        let (_, result) = session.trial_outcome(trial, None, &mut Evaluator::new(DesignStated));
         let result = Session::whole_of(result).ok()?;
         let symbols = model.signed().names().symbols();
         let values = self.values.borrow();

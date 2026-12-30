@@ -41,12 +41,14 @@ fn checked(proof: Proof) → set[Lit]? ∈ set[Lit]? where (
 
 section solve_laws
 
-pub enum Unfolds = kept | every | reached
+pub enum Unfolds = kept | every | ending | reached | tested | said
   op generations(self) → int
-    | reached → 1
-    | { kept, every } → 8
-  op keeps(self) → bool = self = kept
-  op withholds(self) → bool = self ≠ reached
+    | { reached, tested } → 1
+    | said → 2
+    | { kept, every, ending } → 8
+  op corrects_at(self, generation: int) → bool = self ≠ said ∨ generation ≤ self.generations()
+  op keeps(self) → bool = self ∈ { kept, tested, said }
+  op withholds(self) → bool = self ∈ { kept, every }
 
   op instance(self, generation: int, stated: int, built: Result[Closed, NotBuilt]) → Instance
     | _, @deep, @made, _ when deep > self.generations() ∨ made ≥ most_instances → (
@@ -59,8 +61,8 @@ pub enum Unfolds = kept | every | reached
     rule an_instance_is_stated_only_within_its_bounds must then (
       result is Instance.stated ⇒ generation ≤ self.generations() ∧ stated < most_instances
     )
-    rule only_a_definition_leaves_one_out_unsaid must then (
-      result = Instance.unasked ⇒ self = reached
+    rule only_one_that_is_tested_elsewhere_is_left_out_unsaid must then (
+      result = Instance.unasked ⇒ self ∉ { kept, every }
     )
 enum Instance = stated { fact: Closed } | left_out { why: Unanswered } | unasked
 fn cause_named(left_out: set[Unanswered]) → Unanswered? ∈ Unanswered? where (

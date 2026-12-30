@@ -139,6 +139,12 @@ fn outcome_of(entry: Entry, prover: Prover) → SaidOutcome = (
     | Result.err { @error } → Outcome.not_asked { why = Skip.failed { error } }
   )
 )
+  via holds_by {
+    rules = {
+      Prover.decide.a_goal_shown_is_true_where_its_laws_are,
+      Prover.decide.the_goal_decided_is_the_goal_asked
+    }
+  }
 
 fn row_outcome(outcome: Outcome) → RowOutcome = (
   match outcome
