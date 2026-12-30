@@ -1,0 +1,10 @@
+name = "git_takes_ref_a_plain_name_is_taken"
+node = "std.git.takes_ref"
+rule = "std.git.takes_ref.a_plain_name_is_taken"
+source = "git-check-ref-format(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "takes_ref.a_plain_name_is_taken"]
+expect_equals = "holds"
+timeout_secs = 30

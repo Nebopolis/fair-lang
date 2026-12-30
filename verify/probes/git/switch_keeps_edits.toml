@@ -1,0 +1,9 @@
+name = "git_switch_keeps_edits"
+node = "std.git.switch_keeps_edits"
+source = "git-switch(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "switch_keeps_edits"]
+expect_equals = "holds"
+timeout_secs = 30

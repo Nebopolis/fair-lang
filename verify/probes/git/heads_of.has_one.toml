@@ -1,0 +1,10 @@
+name = "git_heads_of_has_one"
+node = "std.git.heads_of"
+rule = "std.git.heads_of.has_one"
+source = "git-merge-base(1) --independent"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "heads_of.has_one"]
+expect_equals = "holds"
+timeout_secs = 30
