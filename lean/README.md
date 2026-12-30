@@ -9,7 +9,8 @@
 | `FairCore/Model.lean` | What a question states, and `Design.Yes`, that every answer is yes |
 | `FairCore/Decode.lean`, `Load.lean` | The JSON reader, and the command `load_questions` |
 | `FairCore/Proof.lean`, `Path.lean` | Lemmas every proof uses, and the tactic `fair` |
-| `FairCore/Std.lean` | A proof of each law of std in `std.json` |
+| `FairCore/Texts.lean` | Lemmas about texts |
+| `FairCore/Std.lean` | A proof of what `std.json` holds, but for what `assumed` lists: the laws of std, what std states of functions with no body, and rules under functions |
 | `Cases.lean` | `faircases`, which runs known calls and compares them with the evaluator's values |
 
 `lake build` checks it all. It needs no package but Lean, whose version `lean-toolchain` names.
@@ -19,7 +20,7 @@
 - The meaning in `Prim.lean`, `Eval.lean` and `Model.lean`. `faircases` holds it to what the evaluator gives of thousands of calls.
 - The JSON reader, which is the same for `faircases` and for a proof.
 - Lean's kernel, with the axioms `propext`, `Classical.choice` and `Quot.sound`.
-- `std.assumed`: what std states of functions with no body.
+- `std.assumed`: laws that nothing here proves, and what those read.
 
 ## Proving a question
 
@@ -42,3 +43,16 @@ A question that asks `always` is `Question.Always`: over any functions `F` that 
 - `den_every_ty` reads a claim about every value of a sort, and `rows_of`, `all_of` and `any_of` a loop over members.
 - `fair [h, ...]` reads a term over its names, all but its loops.
 - `std.laws` and each theorem beside it give std's laws.
+
+## Settling what std states
+
+A function of std with no body is settled where some value meets all that std states of it. A rule under a function is settled where it holds at every input. Use Lean where plain `.fair` does not show that.
+
+1. Add the path of the function or the rule to `SHOWN_IN_LEAN` in `crates/language/fair-core/src/record.rs`.
+2. Run `fair questions examples/todo/design --laws > lean/std.json`.
+3. Prove what the file now holds in `Std.lean`:
+   - Of a function, the fact `promise(PATH)`, at every sort of the function's type parameters. An operation of `Prim.lean` stands in it for a function that the checker computes. Add the proof to `std.laws`.
+   - Of a rule, the question `std.ask.«PATH»`, as the check asks it. Add the proof to `std.yes`.
+4. Take the path off its list in `crates/language/fair-check/src/tests/std_text.rs`.
+
+The tests take a path as settled only while `std.json` is what std states today. `cargo nextest` checks that without Lean. The CI job `z3-lean` fails where a proof is missing or wrong.

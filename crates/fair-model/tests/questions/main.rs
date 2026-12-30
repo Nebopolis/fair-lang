@@ -561,13 +561,10 @@ fn no_small_values_break_a_random_claim_comparing_shows() {
 }
 
 #[test]
-fn lean_is_given_the_laws_std_states() {
+fn lean_is_given_the_laws_and_promises_std_states() {
     let laws = Design::load(&std(), DesignFiles::default()).std_law_questions();
-    assert!(
-        matches!(&laws.goals[..], [goal] if matches!(goal.asked, Asked::Questions { .. })),
-        "{:?}",
-        laws.goals
-    );
+    let is_written = |goal: &Goal| matches!(goal.asked, Asked::Questions { .. });
+    assert!(laws.goals.iter().all(is_written), "{:?}", laws.goals);
     let stated = Printout::of(&JsonLine(laws)).expect("the laws print");
     let given = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean/std.json");
     let given = Disk::read::<Printout>(&given).expect("a file reads");
@@ -576,6 +573,21 @@ fn lean_is_given_the_laws_std_states() {
         given == stated,
         "std's laws are not those `lean/` proves: write them there with \
          `fair questions examples/todo/design --laws > lean/std.json`, and prove what changed"
+    );
+}
+
+#[test]
+fn each_known_call_of_std_is_written() {
+    let known = Design::load(&std(), DesignFiles::default()).known_questions(true, 8);
+    let is_written = |goal: &Goal| matches!(goal.asked, Asked::Questions { .. });
+    let gaps: Vec<&Goal> = (known.goals.iter())
+        .filter(|goal| !is_written(goal))
+        .collect();
+    assert!(gaps.is_empty(), "{gaps:?}");
+    // One with type parameters.
+    assert!(
+        (known.goals.iter()).any(|goal| goal.about == "std.sets.values"),
+        "no call of `std.sets.values`"
     );
 }
 

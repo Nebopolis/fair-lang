@@ -1655,9 +1655,18 @@ pub(super) struct PromisedCall {
     pub(super) of: Callable,
     pub(super) takes: Vec<TyId>,
     pub(super) gives: TyId,
+    /// Whether its value is the domain's own operation, where the language computes it.
+    computed: bool,
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
+    /// Gives the domain what `of`, which no body gives, promises of every call of it, of the
+    /// value the language computes where it computes `of`.
+    pub fn give_promise(&mut self, of: Callable, w: &mut W) {
+        self.promise_given(AtTypes::any(of), self.computed_call(of), w);
+        self.laws_defined(w);
+    }
+
     /// Gives the law of each recursive function a term read, and of each
     /// such function a law read asks for in turn.
     fn laws_defined(&mut self, w: &mut W) {
@@ -1675,7 +1684,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 // A call held to a value keeps its promise or not: it is asked, not given.
                 Defined::Promised(of) if w.reads_by_law() && !self.is_held(of.of.into()) => {
-                    self.promise_given(of, w);
+                    self.promise_given(of, self.promised_call(of.of), w);
                 }
                 Defined::Promised(of) => {
                     if !self.promise_given_at_calls(of, w) {
@@ -1843,17 +1852,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// call of it, once, at every sort of its type parameters where it is of no
     /// types: where each argument is a value of its parameter's type, what the
     /// call gives is a value of its own, and keeps each rule a call of it is given.
-    fn promise_given(&mut self, at_types: AtTypes<Callable>, w: &mut W) {
+    fn promise_given(
+        &mut self,
+        at_types: AtTypes<Callable>,
+        call: Option<PromisedCall>,
+        w: &mut W,
+    ) {
         let (defined, of) = (Defined::Promised(at_types), at_types.of);
         if !self.memo.laws.insert(defined) {
             return;
         }
         let model = self.model;
         let given = Given::new(GivenOf::Law(defined), None, model);
-        let (Some(call), Some(at)) = (
-            self.promised_call(of),
-            model.signed().names().symbols().node(of.symbol()),
-        ) else {
+        let (Some(call), Some(at)) = (call, model.signed().names().symbols().node(of.symbol()))
+        else {
             // A line that did not read is an error of its own.
             return;
         };
@@ -1896,10 +1908,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // A function with no result says whether something holds.
         let gives = gives.or_else(|| signed.types().truth_ty())?;
-        Some(PromisedCall { of, takes, gives })
+        Some(PromisedCall {
+            of,
+            takes,
+            gives,
+            computed: false,
+        })
     }
 
-    /// What `call` gives at `values`, as the domain's application of it.
+    /// The same, with the value the language computes where it computes `of`.
+    fn computed_call(&self, of: Callable) -> Option<PromisedCall> {
+        let call = self.promised_call(of)?;
+        Some(PromisedCall {
+            computed: true,
+            ..call
+        })
+    }
+
+    /// What `call` gives at `values`, as the domain's application of it, or its operation.
     pub(super) fn applied_at(
         &mut self,
         call: &PromisedCall,
@@ -1907,6 +1933,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if call.computed
+            && let Some(of) = ReadBy::from(call.of).fn_id()
+            && let Some(op) = self.model.vocab().fn_op(of)
+        {
+            let sort = self.sort_of(call.gives, w)?;
+            if let Some(value) = by_theory(op, values, &sort, w) {
+                return Meant::answer(value, call.gives, w);
+            }
+        }
         let by = self.calling_of(ReadBy::from(call.of), None, call.gives);
         let func = self.func(by, &call.takes, call.gives, w)?;
         let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
@@ -1923,13 +1958,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         gives: &EvalValue,
         w: &mut W,
     ) -> W::Truth {
-        let int = w.int_sort();
         let mut head = self.head().under(Opens::Callee);
-        head.sorts_by = Some(SortsBy::Law(self.law_number()));
-        let symbols = self.model.signed().names().symbols();
-        head.types = (symbols.type_params_of(of.into()).into_iter())
-            .map(|param| (param, TypeIs::Sort(int.clone())))
-            .collect();
+        let signed = self.model.signed();
+        let params = signed.names().symbols().type_params_of(of.into());
+        if let Some(int) = signed.types().int_ty() {
+            let ints = params.into_iter().map(|param| (param, TypeIs::Ty(int)));
+            head.types = ints.collect();
+        }
         self.framed(head, Vec::new(), |s| {
             let holds = s.call_given(of, args, gives, w);
             s.truth_or_failed(holds, w)
@@ -1945,7 +1980,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Truthful<'m, W> {
         let model = self.model;
         let unread = || Why::Fault(fair_value::CheckerFault::MalformedTerm);
-        let call = self.promised_call(of).ok_or_else(unread)?;
+        let call = self.computed_call(of).ok_or_else(unread)?;
         let node = model.signed().names().symbols().node(of.symbol());
         let at = node.ok_or_else(unread)?;
         if model.bodies().sound(of).is_some() {
@@ -1955,14 +1990,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for (arg, ty) in args.iter().zip(&call.takes) {
             values.push(self.write(arg, *ty, w)?);
         }
-        let sort = self.sort_of(call.gives, w)?;
-        let computed = (ReadBy::from(of).fn_id())
-            .and_then(|of| model.vocab().fn_op(of))
-            .and_then(|op| by_theory(op, &values, &sort, w));
-        let applied = match computed {
-            Some(value) => Meant::answer(value, call.gives, w)?,
-            None => self.applied_at(&call, &values, at, w)?,
-        };
+        let applied = self.applied_at(&call, &values, at, w)?;
         let gives = self.write(gives, call.gives, w)?;
         let gives = Meant::answer(gives, call.gives, w)?;
         self.equal(applied, gives, at, w)
