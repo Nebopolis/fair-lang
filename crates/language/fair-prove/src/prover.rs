@@ -12,7 +12,7 @@ use fair_lang_base::Reported;
 use fair_interp::eval::{Eval, Met};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
-use fair_interp::interp::readback::{OpenValues, ReadBack};
+use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
 use fair_interp::interp::session::{
     Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
 };
@@ -590,7 +590,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if is_in_a_round && let Some(conflict) = self.conflict(goal.of)? {
             return Ok(Concluded::Breaks(conflict));
         }
-        if matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(_)))) {
+        if matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(..)))) {
             said = self.ruled_out(goal.of).unwrap_or(said);
         }
         if is_in_a_round && matches!(said, Ok(Concluded::Holds(_))) {
@@ -622,7 +622,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
                     !self.within.is_asked_apart(by.sym())
                 }
-                Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
+                Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(..)),
                 Ok(Concluded::Breaks(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
             };
             return is_told.then_some(ruled);
@@ -656,10 +656,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget: &budget,
             ..*self
         };
-        match asking.is_answered(of, Trusted::Shown, &[]) {
+        let mut said = asking.is_answered(of, Trusted::Shown, &[]);
+        while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
+            && !self.within.is_asked_apart(by.sym())
+        {
+            self.finds_apart(*by);
+            said = asking.is_answered(of, Trusted::Shown, &[]);
+        }
+        match said {
             Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
             Ok(Concluded::Breaks(_))
-            | Err(NoTerm::Undecided(Blocker::Unshown(_) | Blocker::Unmet(_))) => None,
+            | Err(NoTerm::Undecided(Blocker::Unshown(..) | Blocker::Unmet(_))) => None,
             Err(_) => Some(Vec::new()),
         }
     }
@@ -737,10 +744,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut had = Vec::new();
             // Where they fail, and whether that is found to be possible.
             let mut fails_at: Option<ModelReads<'a>> = None;
-            let is_possible = Cell::new(false);
+            let allowed = RefCell::new(Allowed::Unfound(None));
             let confirmed = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
-                let (takes, may_be) = read.taken_by(of)?.ok_or(NoTerm::UNREAD)?;
-                is_possible.set(may_be);
+                let (takes, are_allowed) = read.taken_by(of)?.ok_or(NoTerm::UNREAD)?;
+                allowed.replace(are_allowed);
                 Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
             };
             let read = if w.is_whole() {
@@ -780,13 +787,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
                             // What the calls it makes give is open there, so one may meet it.
                             return match w.guess(&mut s, there)? {
                                 // A contract left out may rule these inputs out.
-                                Guessed::None if !w.is_first() => {
-                                    if is_possible.get() {
-                                        Ok(Concluded::Breaks(at))
-                                    } else {
-                                        Err(Blocker::Unshown(Box::new(at)).into())
+                                Guessed::None if !w.is_first() => match allowed.into_inner() {
+                                    Allowed::Found => Ok(Concluded::Breaks(at)),
+                                    Allowed::Unfound(gave) => {
+                                        Err(Blocker::Unshown(Box::new(at), gave).into())
                                     }
-                                }
+                                },
                                 Guessed::None | Guessed::Model(_) | Guessed::Short => {
                                     Err(Blocker::NoAnswer(Some(Box::new(at))).into())
                                 }
@@ -1328,6 +1334,32 @@ impl<'p, 'a> BySolver<'p, 'a> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether each function of `one` may give its value at every input: it meets what the
+    /// function promises, and each fact holds beside it.
+    ///
+    /// # Errors
+    /// A fact rests on an error of the design, or the checker faulted.
+    fn can_all_give(&self, one: &OneEach<'a>) -> Result<bool, NoTerm<'a>> {
+        let promised = self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Shown);
+            let asked = s.may_all_give(&one.gave, w.domain());
+            w.decide(&mut s, asked, |_, _| Err(NoTerm::UNCONFIRMED))
+        });
+        match promised {
+            Ok(Concluded::Holds(_)) => {}
+            Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_)) => return Ok(false),
+            Err(why) => return Err(why),
+        }
+        let mut gave = one.gave.clone();
+        for fact in &one.facts {
+            if !self.holds_with(*fact, &mut gave)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Whether `fact` fails nowhere under `gave`, with a value added for each function
@@ -2410,12 +2442,27 @@ impl<'a> Prover<'a> {
         Some(Evidence::proved(&used))
     }
 
+    /// What the tactics say of `goal`, as [`Self::by_tactics`] asks them. A break that
+    /// waits on functions that give what it takes is one where each may give the same at
+    /// every input.
+    fn in_turn(&self, goal: &Goal<'a>, whole: u64) -> Result<Verdict<'a>, Reported> {
+        let verdict = self.by_tactics(goal, whole)?;
+        let Verdict::Undecided(Blocker::Unshown(broken, Some(gave))) = &verdict else {
+            return Ok(verdict);
+        };
+        match self.with_solver(|solver| solver.can_all_give(gave)) {
+            Ok(true) => Ok(Verdict::Concluded(Concluded::Breaks((**broken).clone()))),
+            Ok(false) => Ok(verdict),
+            Err(why) => why.verdict(),
+        }
+    }
+
     /// What the tactics say of `goal`, each solver's turn a part of `whole`, which is its
     /// work: the solver by the rules `via holds_by` names, whole and by each part of a rule,
     /// then in a share of its work by every body, then what else shows a goal, then the
     /// solver by few bodies, then each part in the other ways. What that leaves open has
     /// the long turns of these, then is asked whole in each way of [`IN_FULL`] in turn.
-    fn in_turn(&self, goal: &Goal<'a>, whole: u64) -> Result<Verdict<'a>, Reported> {
+    fn by_tactics(&self, goal: &Goal<'a>, whole: u64) -> Result<Verdict<'a>, Reported> {
         let asked = (Posed::from(goal), whole);
         let mut parts = self.parts(goal);
         let has_parts = !parts.left.is_empty();
