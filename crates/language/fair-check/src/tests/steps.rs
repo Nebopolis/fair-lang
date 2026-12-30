@@ -308,42 +308,60 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
 }
 
 #[test]
-fn a_step_whose_calls_rules_contradict_on_an_event_it_takes_cannot_be_taken() {
+fn two_calls_whose_rules_contradict_cannot_be_taken() {
+    let text = format!(
+        "{MACHINE}  idle on go → busy do put, check\neffect put writes m\n  rule r_set must then m' = 1\n\
+         effect check writes n\n  rule r_check must then m = 2\n"
+    );
+    let design = Design::load(&text);
+    let checked = design.checked();
+    let taken: Vec<String> = steps(design.modelled())
+        .into_iter()
+        .flat_map(|(step, _)| {
+            let want = Goal::from(CanTake {
+                step: Taken::Machine(step),
+            });
+            let asked = decided_of(&checked.ledger, &want);
+            asked
+                .into_iter()
+                .filter_map(Read::shown)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let [shown] = taken.as_slice() else {
+        panic!("one contradicting step, not {taken:?}");
+    };
+    assert!(
+        shown.contains("the rules of its calls cannot all hold"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_step_of_several_events_is_asked_whether_its_calls_rules_can_hold_on_each() {
     let machine = MACHINE.replace("event = go", "event = go | stop");
-    let put = "effect put writes m\n  rule r_set must then m' = 1\n";
-    let check = "effect check writes n\n  rule r_check must then m = 2\n";
-    let check_on_stop =
-        "effect check(e: event) writes n\n  rule r_check must then e = event.stop ⇒ m = 2\n";
-    for (step, check, breaks) in [
-        ("idle on go → busy do put, check", check, true),
-        ("idle on _ → busy do put, check", check, true),
-        (
-            "idle on @e when e = event.stop → busy do put, check",
-            check,
-            true,
-        ),
-        ("idle on @e → busy do put, check(e)", check_on_stop, true),
-        (
-            "idle on @e when e = event.go → busy do put, check(e)",
-            check_on_stop,
-            false,
-        ),
+    let on_stop = "e = event.stop ⇒ n' = 1 ∧ n' = 2";
+    for (on, then, said) in [
+        ("@e", "m = 2", Decision::Breaks),
+        ("@e when e = event.stop", "m = 2", Decision::Breaks),
+        ("@e", on_stop, Decision::Breaks),
+        ("@e when e = event.go", on_stop, Decision::Holds),
+        // A run takes it on `go`, which says nothing of `stop`.
+        ("@e", "e = event.stop ⇒ n' × n' = 7", Decision::Undecided),
     ] {
-        let design = Design::load(&format!("{machine}  {step}\n{put}{check}"));
+        let design = Design::load(&format!(
+            "{machine}  idle on {on} → busy do put, check(e)\n\
+             effect put writes m\n  rule r_set must then m' = 1\n\
+             effect check(e: event) writes n\n  rule r_check must then {then}\n"
+        ));
         let checked = design.checked();
         let mut taken = Vec::new();
         for (step, _) in steps(design.modelled()) {
             let step = Taken::Machine(step);
-            let asked = decided_of(&checked.ledger, &Goal::from(CanTake { step }));
-            taken.extend(asked.into_iter().filter_map(Read::shown));
+            taken.extend(decided_of(&checked.ledger, &Goal::from(CanTake { step })));
         }
-        let words = "the rules of its calls cannot all hold: `a.put.r_set`, `a.check.r_check`";
-        let found: Vec<bool> = taken.iter().map(|shown| shown.contains(words)).collect();
-        assert_eq!(
-            found,
-            vec![true; usize::from(breaks)],
-            "`{step}`: {taken:?}"
-        );
+        let decisions: Vec<Decision> = taken.iter().map(|one| one.decision()).collect();
+        assert_eq!(decisions, [said], "on {on}, {then}: {taken:?}");
     }
 }
 
