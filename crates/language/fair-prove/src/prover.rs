@@ -733,9 +733,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 {
                     return None;
                 }
-                Err(NoTerm::Undecided(Blocker::LeftOut(..) | Blocker::Unshown(..)))
-                | Ok(Concluded::Breaks(_))
-                | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => &[],
+                Ok(Concluded::Breaks(_))
+                | Err(
+                    NoTerm::Undecided(Blocker::LeftOut(..) | Blocker::Unshown(..))
+                    | NoTerm::Failed(_)
+                    | NoTerm::Faulted(_),
+                ) => &[],
                 Err(NoTerm::Undecided(_)) => return None,
             };
             let known = unsaid.len();
