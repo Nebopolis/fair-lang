@@ -303,6 +303,34 @@ machine m over s on ev initial idle otherwise stay
 }
 
 #[test]
+fn calls_that_goals_show_to_end_match_full() {
+    let go = "\
+# fair
+use down { down }
+fn go(n: int) → int = match n ≤ 0 | true → 0 | false → again(down(n))
+  via ends_by { count = n }
+fn again(n: int) → int = match n ≤ 0 | true → 0 | false → go(down(n))
+  via ends_by { count = n }
+";
+    let down = |less: u8| format!("# fair\npub fn down(n: int) → int = n - {less}\n");
+    let before = keyed_of(&[("down/down.fair", &down(1)), ("go/go.fair", go)]);
+    let after = apply_written(&before, &[("down/down.fair", &down(0))]);
+    let is_told = |found: &[Finding]| {
+        let told = found
+            .iter()
+            .filter(|f| f.key().code.to_string() == "types.recursion");
+        told.count()
+    };
+    let broken = assert_scoped(&before, &after);
+    assert_eq!(is_told(&broken.refused), 2, "{broken:?}");
+    // The key of one of the two moves what is told of it alone.
+    let unkeyed = with_ids_without(&after, "\tagain\t");
+    let moved = assert_matches_full(&after, &unkeyed, ComparePath::PlacesOnly);
+    assert_eq!(is_told(&moved.refused), 1, "{moved:?}");
+    assert_eq!(is_told(&moved.cleared), 1, "{moved:?}");
+}
+
+#[test]
 fn server_machine_edit_affects_answers_limit_matches_full() {
     let api_src = "\
 # fair

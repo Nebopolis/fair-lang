@@ -336,10 +336,7 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
     /// The prover's verdict sentence for this goal when this check asked it.
     #[must_use]
     pub fn verdict_words(&self) -> Option<CitedText<Cited>> {
-        let Outcome::Asked { decided, .. } = &self.row.outcome else {
-            return None;
-        };
-        Some(decided.words())
+        self.row.words()
     }
 
     /// Where the node it is about is, as `places` places it.

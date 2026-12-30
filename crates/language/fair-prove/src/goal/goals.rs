@@ -6,8 +6,9 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::Graded as _;
 
 use super::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Holds, LeftWithin,
-    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal, Taken,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, Falls, ForInputs, Holds,
+    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
+    Taken,
 };
 
 #[derive(Clone, PartialEq, Eq, Debug, Is)]
@@ -61,6 +62,9 @@ pub(crate) enum GoalForms<'m> {
     /// Some value meets what is stated of a function with no body.
     #[is(ty = "CanGive<'m>", built(from))]
     CanGive(CanGive<'m>),
+    /// A call back to a function makes a number less.
+    #[is(ty = "Falls<'m>", built(from))]
+    Falls(Falls<'m>),
     /// Each run of a machine can go on to its end.
     #[is(ty = "Ends<'m>", built(from))]
     Ends(Ends<'m>),
@@ -117,6 +121,7 @@ impl<'m> Goal<'m> {
             | GoalForms::OverDeclared(_)
             | GoalForms::Answers(_)
             | GoalForms::CanGive(_)
+            | GoalForms::Falls(_)
             | GoalForms::Ends(_)
             | GoalForms::Reach(_)
             | GoalForms::Step(_) => None,
@@ -132,6 +137,7 @@ impl<'m> Goal<'m> {
             GoalForms::ForInputs(inputs) => inputs.function().open().err(),
             GoalForms::LeftWithin(left) => left.refinement.definition().open().err(),
             GoalForms::CanGive(asked) => asked.of.open().err(),
+            GoalForms::Falls(falls) => falls.asked.by.open().err(),
             GoalForms::CanTake(calls) => calls.failure(),
             GoalForms::Narrows(narrows) => narrows.narrowing.failure(),
             GoalForms::Disjoint(disjoint) => disjoint.overlap.failure(),
@@ -179,6 +185,7 @@ impl<'m> Goal<'m> {
             GoalForms::OverDeclared(_) => "over_declared",
             GoalForms::Answers(_) => "answers",
             GoalForms::CanGive(_) => "can_give",
+            GoalForms::Falls(_) => "falls",
             GoalForms::Ends(_) => "ends",
             GoalForms::Reach(ReachGoal::Reached(_)) => "reached",
             GoalForms::Reach(ReachGoal::Leaves(_)) => "leaves",
@@ -255,6 +262,8 @@ impl<'m> Goal<'m> {
             GoalForms::OverDeclared(_) => [None, None],
             GoalForms::Answers(asked) => [Some(asked.op.any()), None],
             GoalForms::CanGive(asked) => [Some(asked.of.any()), None],
+            // The functions that call each other read each other, so one stands for all.
+            GoalForms::Falls(falls) => [Some(falls.asked.by.any()), None],
             GoalForms::Ends(asked) => [Some(asked.machine.declared().any()), None],
             GoalForms::Reach(asked) => [Some(asked.state().machine().declared().any()), None],
             GoalForms::Step(asked) => {

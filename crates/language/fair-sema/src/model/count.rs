@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use fair_base::{Cited, CitedText};
 use fair_names::symbols::{Callable, Group as _, Sym};
 use fair_terms::{ArgRelation, CallRef, LocalRef, TermRef};
 
@@ -13,10 +14,12 @@ use crate::term::RecursionCall;
 
 /// A number over what a function takes, which `via ends_by` on it states, or on a function
 /// that calls it.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Count<'m> {
     /// What states it.
     pub of: Declared<'m, kind::CallableDecl>,
+    /// Its place among the numbers stated there.
+    pub place: usize,
     /// The number.
     pub gives: TermRef<'m>,
     /// Each parameter it reads, with the place of the one of the function that it is.
@@ -41,10 +44,21 @@ impl<'m> Count<'m> {
         let reads = self.reads.iter();
         let reads = reads.map(|(local, from)| Some((*local, handed(*from)?)));
         Some(Count {
-            of: self.of,
-            gives: self.gives,
             reads: reads.collect::<Option<_>>()?,
+            ..*self
         })
+    }
+
+    /// How a message names it.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        let said = CitedText::new().text("the number that `via ends_by` on ");
+        let said = said.then(&self.of.said()).text(" states");
+        let mut stated = self.of.attrs().filter(AttrRef::states_a_count);
+        if stated.nth(1).is_none() {
+            return said;
+        }
+        said.text(&format!(" as number {}", self.place + 1))
     }
 
     /// Whether `other` is this count, of the same parameters.
@@ -61,7 +75,7 @@ impl<'m> Count<'m> {
 }
 
 /// A call between two functions that each have a count.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CountedCall<'m> {
     /// The function whose value makes it.
     pub by: Declared<'m, kind::CallableDecl>,
@@ -81,7 +95,7 @@ impl<'m> Declared<'m, kind::CallableDecl> {
     pub fn ends_by(&self) -> Vec<(AttrRef<'m>, Option<Count<'m>>)> {
         let (model, vocab) = (self.model, self.model.vocab());
         let marks = self.attrs().filter(AttrRef::states_a_count);
-        let read = |mark: &AttrRef<'m>| {
+        let read = |place: usize, mark: &AttrRef<'m>| {
             let gives = mark.gives(Declared::of(model, vocab.ends_by_count.symbol()))?;
             let read = gives.reads_locals();
             let is_read =
@@ -89,11 +103,13 @@ impl<'m> Declared<'m, kind::CallableDecl> {
             let params = mark.body()?.params().into_iter().zip(0..);
             Some(Count {
                 of: *self,
+                place,
                 gives,
                 reads: params.filter(|(local, _)| is_read(local)).collect(),
             })
         };
-        marks.map(|mark| (mark, read(&mark))).collect()
+        let marks = marks.enumerate();
+        marks.map(|(at, mark)| (mark, read(at, &mark))).collect()
     }
 
     /// The call `call` that its value makes, with its count and that of what it calls: none
@@ -117,7 +133,7 @@ impl<'m> Declared<'m, kind::CallableDecl> {
 
 /// Functions that call each other and that are not shown to end: an equation of one that
 /// does not can be false, and shows anything.
-#[derive(Debug)]
+#[derive(PartialEq, Eq, Debug)]
 pub struct Unended {
     functions: BTreeSet<Sym>,
     /// Each declaration that is shown by what may read one of them, or none for all.

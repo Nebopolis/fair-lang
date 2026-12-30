@@ -768,7 +768,7 @@ impl<'b> PlaceRef<'b> {
 }
 
 /// A call term of a body, where it is read.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct CallRef<'b> {
     /// The call's term.

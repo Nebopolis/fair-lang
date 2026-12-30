@@ -151,6 +151,9 @@ fn kept_beside_the_others(limits: set[Limit], steps: set[StepOfMachine]) → set
   each limit ∈ limits where (∀ step ∈ steps · is_kept(step, limit, limits ∖ { limit })) · limit
 )
   rule holds_no_other must then result ⊆ limits
+  rule drops_only_what_a_step_broke must then (
+    ∀ limit ∈ limits ∖ result · ∃ step ∈ steps · ¬ is_kept(step, limit, limits ∖ { limit })
+  )
 fn kept_in_rounds(limits: set[Limit], steps: set[StepOfMachine], rounds: NonNeg) → set[Limit] = (
   match rounds > 0 ∧ sets.is_part_of(kept_beside_the_others(limits, steps), limits)
   | true → kept_in_rounds(kept_beside_the_others(limits, steps), steps, rounds - 1)
@@ -168,6 +171,13 @@ fn kept_in_rounds(limits: set[Limit], steps: set[StepOfMachine], rounds: NonNeg)
       · result ⊆ others ∧ limit ∉ others ∧ (∃ step ∈ steps · ¬ is_kept(step, limit, others))
     )
   )
+    via holds_by {
+      rules = {
+        kept_beside_the_others.drops_only_what_a_step_broke,
+        kept_beside_the_others.holds_no_other,
+        kept_in_rounds.holds_no_other
+      }
+    }
 fn kept_limits(proposed: set[Limit], steps: set[StepOfMachine]) → set[Limit] = kept_in_rounds(
   proposed,
   steps,

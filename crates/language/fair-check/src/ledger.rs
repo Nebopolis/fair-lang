@@ -10,7 +10,10 @@ use fair_sema::model::declared::Declared;
 use fair_sema::route::NotAsked;
 
 use crate::at::FoundAt;
+use crate::check::Report;
 use crate::codes::{CheckerCode, StepsCode};
+use crate::counts::Waiting;
+use crate::ends::Held;
 use crate::finding::{Findings, ModelFinding, ModelKey, ModelOpen, OpenItems, OpenWhy, Payload};
 use crate::oblige::{About, Breaks, Entry, GoalMeta, Obliged};
 use crate::skipped::{Skip, Skipped};
@@ -223,11 +226,30 @@ impl<'m> Ledger<'m> {
     /// finding, one not decided is a finding and an open item, and one not
     /// asked is an open item where it owes evidence, and a finding where an
     /// error keeps it from being asked. A proof that rests on
-    /// a law of the design whose own goal does not hold is an open item.
-    pub(crate) fn render(&self, findings: &mut Findings<'m>, open: &mut OpenItems<'m>) {
+    /// a law of the design whose own goal does not hold is an open item. The calls of
+    /// `waiting` that need not end, by the last of the rows, are findings.
+    pub(crate) fn render(
+        &self,
+        waiting: &[Waiting<'m>],
+        findings: &mut Findings<'m>,
+        open: &mut OpenItems<'m>,
+    ) {
         let unproved: Vec<NodePath> = (self.rows.iter()).filter_map(Row::unproved_law).collect();
         for row in &self.rows {
             row.render(findings, open, &unproved);
+        }
+        let from = self.rows.len() - Waiting::waited_for(waiting);
+        let mut rows = self.rows.iter().skip(from);
+        let holds = |row: Option<&Row<'_>>| row.is_some_and(|row| row.holds_by().is_some());
+        for calls in waiting {
+            calls.say_unended(&mut Report::into(findings), |goal| {
+                let (less, same) = (rows.next(), rows.next());
+                if holds(less) {
+                    return (Some(Held::Less), Some(goal.said()));
+                }
+                let held = holds(same).then_some(Held::Same);
+                (held, less.and_then(Row::words))
+            });
         }
     }
 }
@@ -297,6 +319,14 @@ impl<'m> Row<'m> {
         }
     }
 
+    /// The prover's sentence of its goal, where this check asked it.
+    pub(crate) fn words(&self) -> Option<CitedText<Cited>> {
+        match &self.outcome {
+            Outcome::Asked { decided, .. } => Some(decided.words()),
+            Outcome::Held { .. } | Outcome::LeftOpen(_) | Outcome::NotAsked(_) => None,
+        }
+    }
+
     /// The law of the design this row asks, where its goal does not hold.
     fn unproved_law(&self) -> Option<NodePath> {
         match &self.outcome {
@@ -327,6 +357,8 @@ impl<'m> Row<'m> {
             Outcome::Asked { decided, breaks } => match decided.decision() {
                 // It is told only where no value meets it: what rests on it asks again.
                 Decision::Undecided | Decision::Faulted if decided.leaves_a_contract_open() => None,
+                // The answers of all calls back to a function say together whether they end.
+                Decision::Breaks | Decision::Undecided if decided.is_of_a_count() => None,
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     let payload = Payload::Verdict(Box::new(decided.clone()));

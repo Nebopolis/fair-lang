@@ -115,7 +115,13 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
     match result
     | Result.ok { @value } → (
       value.found = {}
-      ⇒ (∀ row ∈ value.ledger · code_of(row) = none ∧ row_outcome(row.outcome) ≠ RowOutcome.breaks)
+      ⇒ (
+        ∀ row ∈ value.ledger
+        · (
+          code_of(row) = none
+          ∧ (is_said_with_its_circle(row) ∨ row_outcome(row.outcome) ≠ RowOutcome.breaks)
+        )
+      )
     )
     | _ → true
   )

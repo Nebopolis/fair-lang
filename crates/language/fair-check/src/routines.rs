@@ -6,15 +6,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::codes::OpenCode;
 use fair_names::symbols::{Group as _, OpId, Routine};
+use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::term::{ArgRelation, RecursionCall};
 use fair_types::codes::TypesCode;
 
 use crate::check::Report;
 use crate::counts::{self, Decls};
-use crate::ends::{self, Held};
+use crate::ends::{Call, Held};
 use crate::finding::Found;
 use crate::layer::Cx;
+use crate::oblige::Asked;
 use crate::within::Subject;
 use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
 
@@ -431,7 +433,7 @@ fn silent_ops(
 }
 
 /// Each function that calls itself, and each effect's rules.
-pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
+pub(crate) fn check<'m>(cx: &Cx<'m>, out: &mut Report<'_, '_>, asked: &mut Asked<'_, 'm>) {
     unwritable(cx, out);
     definitions(cx, out);
     let primed = frames(cx, out);
@@ -451,7 +453,7 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             },
         );
     }
-    check_recursions(cx, out);
+    check_recursions(cx.model(), out, asked);
     for prime in primed {
         let place = prime.place().said();
         out.say(
@@ -493,15 +495,15 @@ fn around_cycles(calls: impl Iterator<Item = (Routine, Routine)>) -> BTreeSet<Ro
 
 /// Checks that the calls between functions, effects and definitions end. A call
 /// of an op on a value of its interface leads to the definition of each provider.
-fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
-    let functions = (cx.declared::<kind::Fn>()).map(Declared::<kind::RoutineDecl>::from);
-    let effects = (cx.declared_by_design::<kind::Effect>()).map(Declared::from);
-    let answers = (cx.declared_by_design::<kind::Answer>()).map(Declared::from);
-    let methods = (cx.declared_by_design::<kind::Method>()).map(Declared::from);
+fn check_recursions<'m>(model: &'m Modelled, out: &mut Report<'_, '_>, asked: &mut Asked<'_, 'm>) {
+    let functions = (model.declared::<kind::Fn>()).map(Declared::<kind::RoutineDecl>::from);
+    let effects = (model.declared_by_design::<kind::Effect>()).map(Declared::from);
+    let answers = (model.declared_by_design::<kind::Answer>()).map(Declared::from);
+    let methods = (model.declared_by_design::<kind::Method>()).map(Declared::from);
     let routines = functions.chain(effects).chain(answers).chain(methods);
     let decls: Decls<'_> = routines.map(|one| (one.id(), one)).collect();
     let mut provided: BTreeMap<OpId, Vec<Routine>> = BTreeMap::new();
-    for answer in cx.declared_by_design::<kind::Answer>() {
+    for answer in model.declared_by_design::<kind::Answer>() {
         if let Some(op) = answer.op() {
             let of = Routine::Answer(answer.id());
             provided.entry(op.id()).or_default().push(of);
@@ -526,42 +528,20 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let said = around_cycles(by_effects.map(|one| (one.from, one.to)));
     calls
         .retain(|one| !(one.is_by_effects() && said.contains(&one.from) && said.contains(&one.to)));
-    let leads = calls;
-    let mut calls: Vec<_> = (leads.iter())
-        .map(|one| {
-            let (from, to) = (one.from, one.to);
-            let keeps_above = |at| decls.get(&to).is_some_and(|to| to.keeps_above(at));
-            let held = |(&(from, at), how): (&(usize, usize), &ArgRelation)| {
-                let held = match how {
-                    ArgRelation::Equal => Held::Same,
-                    ArgRelation::Strict => Held::Less,
-                    ArgRelation::Below if keeps_above(at) => Held::Less,
-                    ArgRelation::Below => return None,
-                };
-                Some(((from, at), held))
+    let calls = calls.into_iter().map(|one| {
+        let (from, to) = (one.from, one.to);
+        let keeps_above = |at| decls.get(&to).is_some_and(|to| to.keeps_above(at));
+        let held = |(&(from, at), how): (&(usize, usize), &ArgRelation)| {
+            let held = match how {
+                ArgRelation::Equal => Held::Same,
+                ArgRelation::Strict => Held::Less,
+                ArgRelation::Below if keeps_above(at) => Held::Less,
+                ArgRelation::Below => return None,
             };
-            let hands_on = one.call.hands_on.iter().filter_map(held).collect();
-            ends::Call { from, to, hands_on }
-        })
-        .collect();
-    let mut told = counts::ask(cx, &decls, &leads, &mut calls, out);
-    let endless = ends::endless(&calls);
-    let held = |at: &usize| told.get(at).map_or(Some(Held::Less), |told| told.held);
-    // Of the calls of one circle, those that hand on the least of a count are to blame.
-    let to_blame = |at: &usize| {
-        let circle = ends::circle_of(&calls, calls[*at].from);
-        let mut beside = (endless.iter()).filter(|one| circle.contains(&calls[**one].from));
-        beside.all(|one| held(at) <= held(one))
-    };
-    let blamed: Vec<usize> = endless.iter().copied().filter(to_blame).collect();
-    for at in blamed {
-        let of = || decls[&calls[at].from].said();
-        let owed = match told.remove(&at) {
-            Some(told) => told.owed,
-            None => Some(Owed::Recursion { of: of() }),
+            Some(((from, at), held))
         };
-        if let Some(owed) = owed {
-            out.say((leads[at].call.call.term.at(), Subject::WHOLE), &owed);
-        }
-    }
+        let hands_on = one.call.hands_on.iter().filter_map(held).collect();
+        (one, Call { from, to, hands_on })
+    });
+    counts::check(model, &decls, calls.collect(), (out, asked));
 }

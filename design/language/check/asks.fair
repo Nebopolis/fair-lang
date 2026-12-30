@@ -7,6 +7,7 @@ section asks_codes
 
 fn breaks_under(form: GoalForm) → text?
   | GoalForm.meets → "types.refinement"
+  | GoalForm.falls → "types.recursion"
   | GoalForm.reached → "machines.unreachable"
   | GoalForm.leaves → "machines.dead_end"
   | GoalForm.ends → "machines.no_end"
@@ -31,7 +32,7 @@ fn breaks_under(form: GoalForm) → text?
   | GoalForm.keeps_limit → none
 
 fn undecided_under(form: GoalForm) → text?
-  | GoalForm.meets → "types.undecided"
+  | { GoalForm.meets, GoalForm.falls } → "types.undecided"
   | GoalForm.ends → "machines.end_undecided"
   | {
     GoalForm.reached,
@@ -69,6 +70,7 @@ record Owed {
   node ∈ read.spans
   ∧ grade ∈ { none, Severity.error, Severity.warning }
   ∧ (read.by_evaluation ⇔ goal.is_fast_eval())
+  ∧ (goal.form = GoalForm.falls ⇒ grade = none)
   ∧ (read.can_take_root ≠ none ⇔ goal.form = GoalForm.can_take)
   ∧ (read.rule_at_start ≠ none ⇔ goal.form ∈ { GoalForm.starts, GoalForm.holds })
 )
@@ -224,9 +226,27 @@ fn reaches(change: ImpactSelection, read: Reads) → bool = (
   ∨ (match read.rule_at_start | none → false | @asked → asked ∈ change.start_rules)
 )
 
+fn goals_of(waiting: Waiting) → set[Goal] = sets.union_all(
+  each one ∈ waiting.calls
+  · sets.union_all(each number ∈ one.numbers · { number.less, number.no_greater })
+)
+fn keeps_circle(draft: Draft, selection: GoalSelection, waiting: Waiting) → bool = (
+  ∃ entry ∈ draft.entries · keeps(selection, entry) ∧ entry.owed.goal ∈ goals_of(waiting)
+)
 fn selected(draft: Draft, selection: GoalSelection) → Draft = _ {
   ...draft,
-  entries = each entry ∈ draft.entries where keeps(selection, entry) · entry
+  entries = (
+    each entry ∈ draft.entries
+    where (
+      keeps(selection, entry)
+      ∨ (
+        ∃ one ∈ draft.waiting
+        · entry.owed.goal ∈ goals_of(one) ∧ keeps_circle(draft, selection, one)
+      )
+    )
+    · entry
+  ),
+  waiting = each one ∈ draft.waiting where keeps_circle(draft, selection, one) · one
 }
 
 fn stands_as_before(entry: Entry, since: ImpactSelection, was_kept: bool) → bool = (

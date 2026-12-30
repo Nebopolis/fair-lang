@@ -182,6 +182,11 @@ impl<'m> Decided<'m> {
                     .then(&ends.asked())
                     .text(": ")
                     .then(&why.reason()),
+                GoalForms::Falls(falls) => CitedText::new()
+                    .text("not decided whether ")
+                    .then(&falls.said())
+                    .text(": ")
+                    .then(&why.reason()),
                 GoalForms::ForInputs(_)
                 | GoalForms::Narrows(_)
                 | GoalForms::Describes(_)
@@ -348,6 +353,13 @@ impl<'m> Decided<'m> {
             _ => false,
         };
         self.is_of_a_contract() && !is_unshown && !states_an_answer
+    }
+
+    /// Whether it is asked what a call makes of a number that `via ends_by` states, which
+    /// alone does not say whether the calls end.
+    #[must_use]
+    pub const fn is_of_a_count(&self) -> bool {
+        matches!(self.goal.0, GoalForms::Falls(_))
     }
 
     /// The law of the design this goal asks, or the rule under a function, which a
@@ -558,6 +570,9 @@ impl<'m> Witness<'m> {
             GoalForms::CanGive(asked) => {
                 (of.text(asked.unmet())).then(&asked.of.said()).then(&shown)
             }
+            GoalForms::Falls(falls) => (of.text("it is false that "))
+                .then(&falls.said())
+                .then(&shown),
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())
                 .text(" that its server takes may answer after its limit: ")

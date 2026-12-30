@@ -36,7 +36,12 @@ fn why_unasked(route: language.sema.Route, untaken: list[Node]) → Skip? = (
     result = none ⇔ route.rule.reads is declared ∨ route.not_asked() is failed
   )
 
-record Draft { found: map[Key, Finding], entries: list[Entry], costs: list[CommandCost] }
+record Draft {
+  found: map[Key, Finding],
+  entries: list[Entry],
+  waiting: set[Waiting],
+  costs: list[CommandCost]
+}
 
 fn drafted(design: Delivered) → Result[Draft, StdError] ∈ Result[Draft, StdError] where (
   match self
@@ -220,12 +225,22 @@ const stated_code: Code = code_fixed("steps", "stated", Severity.gap)
 const stated_undecided_code: Code = code_fixed("steps", "stated_undecided", Severity.error)
 const up_to_code: Code = code_fixed("steps", "up_to", Severity.gap)
 
+fn is_said_with_its_circle(row: Row) → bool = (
+  row.entry.owed.goal.form = GoalForm.falls
+  ∧ (
+    match row.outcome
+    | Outcome.asked { @decided, etc } → decided.decision() ∈ { Decision.breaks, Decision.undecided }
+    | _ → false
+  )
+)
+
 fn code_of(row: Row) → Code? = (
   match row.outcome
   | Outcome.not_asked { why = Skip.nothing { etc } } → unasked_code
   | Outcome.not_asked { @why } → (
     match why ∈ Skip.owes_nothing | true → none | false → row.entry.undecided
   )
+  | _ when is_said_with_its_circle(row) → none
   | Outcome.asked { @decided, @obliged } → (
     match decided.ruling()
     | Ruling.breaks → obliged.breaks
@@ -242,7 +257,7 @@ fn code_of(row: Row) → Code? = (
     ⇔ (
       match row.outcome
       | Outcome.not_asked { @why } → why ∈ Skip.owes_nothing
-      | _ → row_outcome(row.outcome).is_shown()
+      | _ → row_outcome(row.outcome).is_shown() ∨ is_said_with_its_circle(row)
     )
   )
 
@@ -263,7 +278,7 @@ fn waits_of(row: Row, unproved: set[Claim]) → Awaits? = (
   | Outcome.not_asked { etc } → none
   | Outcome.asked { @decided, etc } → (
     match decided.decision()
-    | Decision.undecided → Awaits.undecided
+    | Decision.undecided when ¬ is_said_with_its_circle(row) → Awaits.undecided
     | Decision.holds when (
       code_of(row) = none ∧ (∃ law ∈ decided.laws() · law.claim ∈ unproved)
     ) → Awaits.unproved_law
@@ -355,6 +370,43 @@ fn waits_by_rows(entries: list[Entry], prover: Prover) → set[(Key, Awaits)] = 
   · waits_by(row, unproved_in(rows_of(entries, prover)))
 )
 
+record Falling { at: NonNeg, less: Goal, no_greater: Goal } where (
+  less.form = GoalForm.falls ∧ no_greater.form = GoalForm.falls
+)
+record WaitingCall { call: RecursiveCall, numbers: set[Falling] }
+record Waiting { node: Node, calls: set[WaitingCall] }
+const endless_code: Code = code_fixed("types", "recursion", Severity.error)
+
+fn arc_by(number: Falling, rows: list[Row]) → set[Arc] = (
+  match (is_shown_by(number.less, rows), is_shown_by(number.no_greater, rows))
+  | (true, _) → { Arc { from = number.at, to = number.at, passes = Passes.smaller } }
+  | (false, true) → { Arc { from = number.at, to = number.at, passes = Passes.same } }
+  | (false, false) → {}
+)
+fn is_shown_by(goal: Goal, rows: list[Row]) → bool = (
+  ∃ row ∈ rows · row.entry.owed.goal = goal ∧ row_outcome(row.outcome).is_shown()
+)
+fn calls_by(waiting: Waiting, rows: list[Row]) → set[RecursiveCall] = (
+  each one ∈ waiting.calls
+  · RecursiveCall {
+    ...one.call,
+    arcs = one.call.arcs ∪ sets.union_all(each number ∈ one.numbers · arc_by(number, rows))
+  }
+)
+fn found_by_circles(waiting: set[Waiting], rows: list[Row]) → set[(Key, Finding)] = (
+  each one ∈ waiting
+  where ¬ recursion_ends(calls_by(one, rows))
+  · (
+    Key { code = endless_code, node = one.node, subject = Subject.whole },
+    Finding { severity = Severity.error, said = { Said.words { words = "need not end" } } }
+  )
+)
+  rule hold_an_error_for_each_that_is_not_shown_to_end must then (
+    ∀ one ∈ waiting
+    where ¬ recursion_ends(calls_by(one, rows))
+    · ∃ found ∈ result · found.0.node = one.node ∧ found.1.severity = Severity.error
+  )
+
 fn finding_at(found: set[(Key, Finding)], key: Key) → Finding? = (
   match (min one ∈ found where one.0 = key by rank(one.1.severity))
   | none → none
@@ -411,7 +463,11 @@ fn pairs_of[K, V](held: map[K, V]) → set[(K, V)] = sets.entries(held)
   rule hold_no_other must then ∀ one ∈ result · lookup(held, one.0) = one.1
 
 fn checked(draft: Draft, prover: Prover) → ModelCheck = ModelCheck {
-  found = findings_by_key(pairs_of(draft.found) ∪ found_by_rows(draft.entries, prover)),
+  found = findings_by_key(
+    pairs_of(draft.found)
+    ∪ found_by_rows(draft.entries, prover)
+    ∪ found_by_circles(draft.waiting, rows_of(draft.entries, prover))
+  ),
   left_open = open_by_key(waits_by_rows(draft.entries, prover)),
   ledger = rows_of(draft.entries, prover),
   costs = draft.costs
@@ -458,6 +514,10 @@ fn is_as_grave_as_a_source(shown: ModelCheck, draft: Draft, key: Key) → bool =
   | @now → (
     (match lookup(draft.found, key) | none → false | @was → now.severity = was.severity)
     ∨ (∃ row ∈ shown.ledger · key_of(row) = key ∧ severity_of(row) = now.severity)
+    ∨ (
+      ∃ one ∈ found_by_circles(draft.waiting, shown.ledger)
+      · one.0 = key ∧ one.1.severity = now.severity
+    )
   )
 )
 

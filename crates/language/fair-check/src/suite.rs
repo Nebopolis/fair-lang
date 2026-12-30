@@ -70,7 +70,7 @@ pub(crate) fn run<'m>(
     refinement::check(cx, &mut report);
     journeys::check(cx, &mut report);
     compose::check(cx, &mut report);
-    routines::check(cx, &mut report);
+    routines::check(cx, &mut report, &mut Asked::new::<TypesCode>(draft));
     routines::silent(cx, &mut report);
     shapes::check(cx, &mut report);
     surface::check(cx, &mut report);

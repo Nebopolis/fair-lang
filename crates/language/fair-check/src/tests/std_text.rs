@@ -116,7 +116,7 @@ fn every_goal_about_std_s_own_text_holds_but_for_the_rules_listed() {
     let roles = CheckRoles::find(model).expect("std holds what the checks read");
     let (_, _, ledger, _) = crate::run::over(interpreted, roles, None, Findings::default());
     let mut ledger_findings = Findings::default();
-    ledger.render(&mut ledger_findings, &mut OpenItems::default());
+    ledger.render(&[], &mut ledger_findings, &mut OpenItems::default());
     let mut failing: Vec<String> = (ledger_findings.iter())
         .map(|(key, _)| {
             let declared = match &key.at {

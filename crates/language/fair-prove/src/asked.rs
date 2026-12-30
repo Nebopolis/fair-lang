@@ -306,6 +306,10 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             GoalForms::Answers(_) | GoalForms::CanGive(_) | GoalForms::Ends(_) => {
                 return Ok(Stated::Runs);
             }
+            GoalForms::Falls(_) => {
+                let why = "it is given nothing that rests on the functions it is asked of";
+                return Ok(Stated::Unmeant(CitedText::new().text(why)));
+            }
             GoalForms::Reach(asked) => {
                 let kind = asked.branded(|_, asked| asked.kind());
                 return Ok(Stated::Reach(reach(*asked, kind)));

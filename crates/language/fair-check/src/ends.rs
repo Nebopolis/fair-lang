@@ -17,6 +17,7 @@ pub(crate) enum Held {
 pub(crate) type HandsOn = BTreeMap<(usize, usize), Held>;
 
 /// A call that one function makes of another.
+#[derive(Clone, Debug)]
 pub(crate) struct Call<F> {
     pub(crate) from: F,
     pub(crate) to: F,

@@ -25,7 +25,7 @@ use crate::suite;
 pub struct Asking<'m, D: ?Sized> {
     design: &'m D,
     findings: ModelFindings<'m, D>,
-    entries: Vec<Entry<'m>>,
+    draft: GoalDraft<'m>,
     costs: Vec<CommandCost>,
 }
 
@@ -64,7 +64,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         Ok(Asking {
             design,
             findings: ModelFindings::of(design, findings),
-            entries: draft.entries,
+            draft,
             costs,
         })
     }
@@ -81,7 +81,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
     ) -> ModelCheck<'m, D> {
         let within = self.design.interpreted();
         let found = (self.findings.into_found(), self.costs);
-        let mut draft = Drafted::over(within, Proving::within(limits, each), found, self.entries);
+        let mut draft = Drafted::over(within, Proving::within(limits, each), found, self.draft);
         for (row, before) in before {
             draft.stands(row, before);
         }
@@ -97,7 +97,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
     /// How many rows the ledger of the check has.
     #[must_use]
     pub const fn rows(&self) -> usize {
-        self.entries.len()
+        self.draft.entries.len()
     }
 
     /// Each goal, in the order the checks ask them.
@@ -119,7 +119,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         mut keep: impl FnMut(&Entry<'m>) -> bool + 'a,
     ) -> impl Iterator<Item = AskedGoal<'a, 'm>> {
         let model = self.design.interpreted().model();
-        (self.entries.iter().enumerate())
+        (self.draft.entries.iter().enumerate())
             .filter(move |(_, entry)| keep(entry))
             .filter_map(move |(row, entry)| {
                 let node = entry.meta.about.node;
@@ -147,7 +147,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         let prover =
             (Prover::profiling(within).with_limits(limits)).shown_by(AnySize::over(within));
         for nth in rows {
-            let Some(entry) = self.entries.get(nth) else {
+            let Some(entry) = self.draft.entries.get(nth) else {
                 continue;
             };
             let row = Row::prove(entry.clone(), &prover);

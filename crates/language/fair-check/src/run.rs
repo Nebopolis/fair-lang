@@ -212,7 +212,7 @@ pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
     (0..N).for_each(draft);
     let goals: Vec<(&Drafted<'d>, usize)> = (drafts.iter())
         .filter_map(|draft| draft.get()?.as_ref().ok()?.as_ref())
-        .flat_map(|draft| (0..draft.entries.len()).map(move |nth| (draft, nth)))
+        .flat_map(|draft| (0..draft.rows.len()).map(move |nth| (draft, nth)))
         .collect();
     each(goals.len(), &|at| {
         if let Some((draft, nth)) = goals.get(at) {
@@ -293,7 +293,7 @@ pub(crate) fn over<'m>(
 ) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
     let proving = Proving::within(ProverLimits::defaults(), one_by_one);
     let drafted = Drafted::of(within, roles, design, findings, proving, GoalFilter::All);
-    fair_os::on_each_core(drafted.entries.len(), &|nth| drafted.decide(nth));
+    fair_os::on_each_core(drafted.rows.len(), &|nth| drafted.decide(nth));
     drafted.proved()
 }
 
@@ -303,7 +303,7 @@ pub(crate) struct Drafted<'m> {
     findings: Findings<'m>,
     costs: Vec<CommandCost>,
     prover: Prover<'m>,
-    entries: Vec<Entry<'m>>,
+    draft: GoalDraft<'m>,
     rows: Vec<OnceLock<Row<'m>>>,
 }
 
@@ -319,15 +319,15 @@ impl<'m> Drafted<'m> {
         let mut draft = GoalDraft::default();
         let costs = suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
         apply_filter(&mut draft, within.model(), filter);
-        Drafted::over(within, proving, (findings, costs), draft.entries)
+        Drafted::over(within, proving, (findings, costs), draft)
     }
 
-    /// What was found with the goals `entries`, none of them decided.
+    /// What was found with the goals of `draft`, none of them decided.
     pub(crate) fn over(
         within: &'m Interpreted,
         proving: Proving,
         (findings, costs): (Findings<'m>, Vec<CommandCost>),
-        entries: Vec<Entry<'m>>,
+        draft: GoalDraft<'m>,
     ) -> Drafted<'m> {
         let prover = if proving.profiled {
             Prover::profiling(within)
@@ -338,14 +338,14 @@ impl<'m> Drafted<'m> {
             findings,
             costs,
             prover: (prover.with_limits(proving.limits)).shown_by(AnySize::over(within)),
-            rows: entries.iter().map(|_| OnceLock::new()).collect(),
-            entries,
+            rows: draft.entries.iter().map(|_| OnceLock::new()).collect(),
+            draft,
         }
     }
 
     /// Takes the goal `nth` to stand as an earlier check found it.
     pub(crate) fn stands(&mut self, nth: usize, before: Before) {
-        if let (Some(entry), Some(row)) = (self.entries.get(nth), self.rows.get_mut(nth)) {
+        if let (Some(entry), Some(row)) = (self.draft.entries.get(nth), self.rows.get_mut(nth)) {
             *row = OnceLock::from(Row::asked_before(entry.clone(), before));
         }
     }
@@ -356,7 +356,7 @@ impl<'m> Drafted<'m> {
         design: &'m D,
         each: EachBelow,
     ) -> ModelCheck<'m, D> {
-        each(self.entries.len(), &|nth| self.decide(nth));
+        each(self.rows.len(), &|nth| self.decide(nth));
         let (findings, open, ledger, costs) = self.proved();
         ModelCheck {
             findings: ModelFindings::of(design, findings),
@@ -368,19 +368,19 @@ impl<'m> Drafted<'m> {
 
     /// Decides the goal `nth`, alone.
     fn decide(&self, nth: usize) {
-        if let (Some(entry), Some(row)) = (self.entries.get(nth), self.rows.get(nth)) {
+        if let (Some(entry), Some(row)) = (self.draft.entries.get(nth), self.rows.get(nth)) {
             row.get_or_init(|| Row::prove(entry.clone(), &self.prover));
         }
     }
 
     /// The findings, open items and ledger with every goal decided.
     fn proved(self) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
-        let rows = (self.entries.into_iter().zip(self.rows)).map(|(entry, row)| {
+        let rows = (self.draft.entries.into_iter().zip(self.rows)).map(|(entry, row)| {
             (row.into_inner()).unwrap_or_else(|| Row::prove(entry, &self.prover))
         });
         let ledger = Ledger::of(rows.collect());
         let (mut findings, mut open) = (self.findings, OpenItems::default());
-        ledger.render(&mut findings, &mut open);
+        ledger.render(&self.draft.waiting, &mut findings, &mut open);
         (findings, open, ledger, self.costs)
     }
 }
@@ -389,9 +389,7 @@ pub(crate) fn apply_filter(draft: &mut GoalDraft<'_>, model: &Modelled, filter: 
     match filter {
         GoalFilter::All | GoalFilter::Selection(GoalSelection::All) => {}
         GoalFilter::Span(keep) => {
-            draft
-                .entries
-                .retain(|entry| keep(model.span(entry.meta.about.node)));
+            draft.retain(|entry| keep(model.span(entry.meta.about.node)));
         }
         GoalFilter::Selection(GoalSelection::PlacesOnly(changed_spans)) => {
             filter_places_only(draft, model, changed_spans);
@@ -407,7 +405,7 @@ fn filter_places_only(draft: &mut GoalDraft<'_>, model: &Modelled, changed_spans
     let symbols = model.signed().names().symbols();
     let mut can_take_hits_cache: BTreeMap<Sym, bool> = BTreeMap::new();
     let mut nodes_buf: Vec<NodeRef> = Vec::new();
-    draft.entries.retain(|entry| {
+    draft.retain(|entry| {
         let Ok(obliged) = &entry.asked else {
             return true;
         };
@@ -440,7 +438,7 @@ fn filter_places_only(draft: &mut GoalDraft<'_>, model: &Modelled, changed_spans
 
 fn filter_by_impact(draft: &mut GoalDraft<'_>, model: &Modelled, impact: &ImpactSelection) {
     let mut reach = Reach::of(model, impact);
-    draft.entries.retain(|entry| {
+    draft.retain(|entry| {
         let is_quick = (entry.asked.as_ref()).map_or(true, |obliged| obliged.goal.is_fast_eval());
         is_quick || reach.reads(entry)
     });

@@ -67,7 +67,7 @@ fn calls_that_each_make_a_number_less_end_and_the_body_shows_the_rules() {
     }
     let unnamed = told(turned);
     assert!(
-        matches!(&unnamed[..], [(_, words)] if words.contains("`via holds_by`")),
+        matches!(&unnamed[..], [(_, words)] if words.contains("`via holds_by {")),
         "{unnamed:?}"
     );
 }
@@ -83,10 +83,11 @@ fn a_call_that_does_not_make_the_number_less_is_told_with_what_shows_it() {
         \x20 via ends_by { count = n }\nfn next(m: int) → int = go(m)\n";
     let each_way = "fn go(m: int, n: int) → int = match m ≤ 0 ∨ n ≤ 0 | true → 0 | false → go(m - 1, n + 1) + go(m + 1, n - 1)\n\
         \x20 via ends_by { count = m }\n  via ends_by { count = n }\n";
-    let below = " does not get less and stay at or above zero with `a.go.n` = ";
+    let not_less = "it is false that the number that `via ends_by` on `a.go` states is less";
+    let at = " than before it and at or above zero when `a.go.n` = ";
     for (text, times, parts) in [
-        (go("n = 0", "n + 1"), 1, ["call of `a.go`", below]),
-        (go("n = 0", "n - 1"), 1, ["gets no greater, but", below]),
+        (go("n = 0", "n + 1"), 1, [not_less, at]),
+        (go("n = 0", "n - 1"), 1, [not_less, at]),
         (
             go("n = 0", "n"),
             1,
@@ -97,7 +98,14 @@ fn a_call_that_does_not_make_the_number_less_is_told_with_what_shows_it() {
             1,
             ["call of `a.next`", "State one on `a.next`"],
         ),
-        (each_way.to_owned(), 2, ["states as number 1", " gets less"]),
+        (
+            each_way.to_owned(),
+            2,
+            [
+                " as number 1 is less for this call",
+                " as number 2 is less for this call",
+            ],
+        ),
     ] {
         let found = told(&text);
         assert_eq!(found.len(), times, "{text}{found:?}");

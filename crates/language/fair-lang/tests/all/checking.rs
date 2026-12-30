@@ -235,6 +235,41 @@ fn a_contract_the_check_cannot_answer_for_is_not_asked_again_until_it_changes() 
 }
 
 #[test]
+fn what_calls_make_of_a_number_is_asked_once_beside_the_other_goals_and_kept() {
+    let std = std_loaded().deciding_by(four_at_once);
+    let of = |less: &str| {
+        let text = format!(
+            "# fair\nfn down(n: int) → int = n - {less}\n\
+             fn go(m: int, n: int) → int = match m ≤ 0 ∨ n ≤ 0 | true → 0 \
+             | false → go(down(m), n + 1) + go(m, n - 1)\n  \
+             via ends_by {{ count = m }}\n  via ends_by {{ count = n }}\n"
+        );
+        load(&std, &[("a.fair", &text)])
+    };
+    let outcomes = |design: &Design| {
+        let rows = design.ledger().rows().iter();
+        let own = rows.filter(|row| row.at.to_string().starts_with("a.fair"));
+        own.map(|row| row.outcome().is_shown()).collect::<Vec<_>>()
+    };
+    let [first, broken] = ["1", "0"].map(of);
+    // Of each number, whether the call makes it less, and whether no greater. The second call
+    // hands on `m` as it is.
+    assert_eq!(outcomes(&first), [true, true, false, false, true, true]);
+    assert_eq!(outcomes(&broken), [false, true, false, false, true, true]);
+    let endless = |design: &Design| {
+        let checked = design.check(Vec::new());
+        let codes = checked.findings().iter().map(|one| one.key().code);
+        codes
+            .filter(|code| code.to_string() == "types.recursion")
+            .count()
+    };
+    assert_eq!([&first, &broken].map(endless), [0, 1]);
+    assert!(is_the_same_since(&first, &of("1"), "nothing changed") >= 4);
+    is_the_same_since(&first, &broken, "a call makes a number no less now");
+    is_the_same_since(&broken, &first, "it makes it less again");
+}
+
+#[test]
 fn a_goal_takes_nothing_from_another_that_had_its_name() {
     let std = std_loaded().deciding_by(four_at_once);
     let [holds, breaks] = ["n + 1 > n", "n > 2"]

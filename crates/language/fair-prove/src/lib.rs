@@ -17,10 +17,10 @@ mod verdict;
 
 pub use asked::{Asks, AtState, Case, Followed, Part, Question, Reach, Stated, follow};
 pub use goal::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, Falls, ForInputs, Goal, Holds,
     Instances, Keeps, KeepsLimit, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel,
     PairCovered, Reached, Starts, StillMeets, Taken,
 };
 pub use profile::{AttemptProfile, GoalProfile, SearchStats, SizeProfile};
-pub use prover::{Falls, MayBe, Prover, ProverLimits, Shows};
+pub use prover::{MayBe, Prover, ProverLimits, Shows};
 pub use verdict::{BlockerKind, Decided, Decision, EvidenceKind, Ruling};

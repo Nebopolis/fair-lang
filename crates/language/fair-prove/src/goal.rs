@@ -2,6 +2,8 @@
 //! enum of forms that name machines, steps, rules and places, never an
 //! encoding, so a check writes them and the prover alone decides them.
 
+use std::sync::Arc;
+
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::session::Trusted;
 use fair_interp::interp::trial::Trial;
@@ -9,6 +11,7 @@ use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 use fair_sema::model::Modelled;
+use fair_sema::model::count::{CountedCall, Unended};
 use fair_sema::model::declared::{Any, Declared, ObligationRef, Promised, Under, kind};
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
@@ -256,6 +259,38 @@ impl CanGive<'_> {
         } else {
             "no value meets what is stated of "
         }
+    }
+}
+
+/// A call back to a function that states a number by `via ends_by`: it makes the number
+/// less and keeps it at or above zero, or, where not `strictly`, no greater. Nothing that
+/// rests on one of `unended` is given, as an equation of one that does not end can be false.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Falls<'m> {
+    /// The call, with both numbers.
+    pub asked: Arc<CountedCall<'m>>,
+    /// The functions of which it is asked whether they end.
+    pub unended: Arc<Unended>,
+    /// Whether it asks for less.
+    pub strictly: bool,
+}
+
+impl Falls<'_> {
+    /// What it asks, in words.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        let (from, to) = (&self.asked.from, &self.asked.to);
+        let than = if from.of == to.of {
+            CitedText::new().text("before it")
+        } else {
+            from.said()
+        };
+        let [is, kept] = if self.strictly {
+            [" is less for this call than ", " and at or above zero"]
+        } else {
+            [" is no greater for this call than ", ""]
+        };
+        to.said().text(is).then(&than).text(kept)
     }
 }
 

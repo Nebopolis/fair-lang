@@ -11,7 +11,7 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 pub(crate) use fair_prove::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, Falls, ForInputs, Goal, Holds,
     Instances, Keeps, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
     Reached, Starts, StillMeets, Taken,
 };
@@ -19,7 +19,9 @@ use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded, StepRef};
 use fair_sema::route::{DeclaredRange, NotAsked};
 use fair_syntax::{GradeWeight, NodeRef};
+use fair_types::codes::TypesCode;
 
+use crate::counts::Waiting;
 use crate::layer::Cx;
 use crate::skipped::Skip;
 use crate::within::Subject;
@@ -106,6 +108,23 @@ pub(crate) struct Obliged<'m> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GoalDraft<'m> {
     pub(crate) entries: Vec<Entry<'m>>,
+    /// The calls that end only where the last of the goals show it, in the order of those.
+    pub(crate) waiting: Vec<Waiting<'m>>,
+}
+
+impl<'m> GoalDraft<'m> {
+    /// Keeps each goal that `keep` holds of, and each that calls wait for with it.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&Entry<'m>) -> bool) {
+        let from = self.entries.len() - Waiting::waited_for(&self.waiting);
+        let mut waited = self.entries.split_off(from).into_iter();
+        self.entries.retain(&mut keep);
+        self.waiting.retain(|calls| {
+            let own: Vec<_> = waited.by_ref().take(calls.goals().count()).collect();
+            let is_kept = own.iter().any(&mut keep);
+            self.entries.extend(own.into_iter().filter(|_| is_kept));
+            is_kept
+        });
+    }
 }
 
 /// The sink a check that proves is handed. It takes goals and nothing
@@ -137,6 +156,16 @@ impl<'m> Asked<'_, 'm> {
         breaks: impl KindCode,
     ) {
         self.ask(about, None, goal.into(), Breaks::of(breaks, None));
+    }
+
+    /// Asks the goals of `calls`, whose answers are read together. No other goal may be
+    /// asked after them.
+    pub(crate) fn wait(&mut self, calls: Waiting<'m>) {
+        for goal in calls.goals() {
+            let (node, subject) = (goal.asked.call.term.at(), Subject::WHOLE);
+            self.oblige(About { node, subject }, goal.clone(), TypesCode::Recursion);
+        }
+        self.draft.waiting.push(calls);
     }
 
     /// Asks that `goal` hold, of what `about` names, a break reported under

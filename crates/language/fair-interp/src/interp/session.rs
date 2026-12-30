@@ -1174,7 +1174,7 @@ pub struct Session<'m, W: World<'m>> {
     bodies: Option<Bodies<'m>>,
     /// The functions of which the goal asks whether they end, so that nothing that rests
     /// on one is given.
-    pub(super) unended: Option<Rc<Unended>>,
+    pub(super) unended: Option<Arc<Unended>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
     /// Whether the goal shows a type or what an interface promises, so no law that
@@ -1842,8 +1842,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// From now on, a call that turns on one of `unended` has no meaning.
-    pub fn leave_out(&mut self, unended: &Rc<Unended>) {
-        self.unended = Some(Rc::clone(unended));
+    pub fn leave_out(&mut self, unended: &Arc<Unended>) {
+        self.unended = Some(Arc::clone(unended));
     }
 
     /// Whether a call of `callee` has no meaning in the goal: one of the functions that are
