@@ -10,13 +10,14 @@ section building_a_body
 
 pub record Build { owner: Sym, roots: list[TermRef], owed: list[OwesEntry], noted: list[Reported] }
 pub record OwesEntry { value: TermRef, want: TyId, owed: AskHow, facts: list[Fact], arose: Arose }
-pub enum AskHow = read { have: TyId, how: set[RefineId] } | whole
+pub enum AskHow = read { have: TyId, how: set[RefineId] } | whole | every | stated { ty: TyId }
 pub type RefineId
 record Ask { refine: RefineId, path: list[FieldId] }
 pub enum Arose =
   | argument { callee: Callee, param: ParamId }
   | given_to_op { of: OpId }
   | result_of { of: Callee }
+  | given_again { of: Callee }
   | in_const { of: Sym }
   | default_of { of: FieldId }
   | in_field { of: FieldId }
@@ -112,6 +113,10 @@ fn asked_of(owed: AskHow, want: TyId) → list[Ask]
     each ask ∈ asks_of(want) where ask.refine ∈ how ∧ ask ∉ asks_of(have) · ask
   )
   | whole, @want → (each ask ∈ asks_of(want) where ask.path = [] · ask)
+  | every, @want → asks_of(want)
+  | stated { @ty }, @want → (
+    each ask ∈ asks_of(want) where (∃ one ∈ asks_of(ty) · one.refine = ask.refine) · ask
+  )
   rule reading_a_value_at_its_own_type_owes_nothing must then (
     ∀ ty ∈ TyId · ∀ how ∈ set[RefineId] · owed = read { have = ty, how } ∧ want = ty ⇒ result = []
   )

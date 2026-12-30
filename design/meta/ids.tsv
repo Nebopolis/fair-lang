@@ -416,7 +416,7 @@
 1b5h8vfa	fn	language/value		written_out	2156ef54
 1b808kdz	rule	language/core		r_the_deepest_term_written_has_room_below_it	bc592eca
 1b8cdyy6	enum	language/lang_derive		Holds	4227c5fa
-1bfnxnh9	enum	language/terms		AskHow	36be1c40
+1bfnxnh9	enum	language/terms		AskHow	d04b146b
 1bhjgdn9	case	language/elab	ezbq4w15		0892835b
 1bjsev4x	fn	model		column_line	2127e165
 1bke3wc7	rule	language/base		r_two_failures_are_alike_where_they_stand_alike	8c701685
@@ -5360,7 +5360,7 @@ k5gcmwvm	case	foundation/os	drd1b4nr		0898e3e9
 k5gw08m9	rule	language/core		r_a_value_under_a_binder_is_one_for_each_member	b2d6b3c0
 k5j61xzn	op	language/syntax	hgeeej7w	comments	354d60fb
 k5p9wvgr	case	language/syntax	hs3x1mkd		d6280e32
-k5q4wv9x	enum	language/terms		Arose	69d34dd0
+k5q4wv9x	enum	language/terms		Arose	dd02d747
 k603a8ne	case	foundation/os	xfn57x75		448ce6cd
 k622rej6	fn	language/types		owing	7bd0480e
 k65dg76y	transition	language/interp/stepping	4ta4ddqn		2deb8e7c
@@ -5990,6 +5990,7 @@ nfx02car	const			fair_base_test	b064c086
 nfzh5ngy	case	language/syntax	7my7nmyt		7019e369
 ng4rx19p	enum	language/base		StatedAt	b74b9ee4
 ng76kn75	fn	foundation/os		climbs	2ad039c4
+ngd4ehm0	case	language/terms	dk6hnevk		079020dd
 ngnkxbys	fn	language/prove		is_sound	649db123
 nh2v6az8	rule	foundation/form		r_a_printout_prints_what_it_holds	7cd886ac
 nh32zkn0	enum	language/solve		Stop	fedb16b7
@@ -7390,6 +7391,7 @@ tcacbtt9	rule	model		r_only_a_probe_that_ran_verifies	a50eb662
 tcc6crdb	fn	language/base		is_plain_word	8d0b8ee3
 tce7ctha	fn	foundation/os		running	7ca90339
 tcg8e6se	fn	language/terms		has_reflexive_eq	a3310e0d
+tcmzt1wg	case	language/terms	dk6hnevk		0adf2aa5
 tcp8n1sf	rule	language/edits		r_a_name_of_one_node_names_it	09bea47a
 tcq5abck	rule	language	srvnhtc2	r_an_answer_is_kept_once_built	0f90258c
 tcqrt6j6	const			fair_std_test	33d1b0c2

@@ -480,6 +480,60 @@ fn an_effect_that_calls_itself_is_told_of_once() {
     assert_eq!(told, 1, "{found:?}");
 }
 
+/// A const, a declared value and a default have no parameter that a circle could
+/// make less, so each circle through one is an error, and nothing is proved from it.
+#[test]
+fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
+    let circles = [
+        (
+            "`a.c` → `a.k` → `a.c`",
+            "fn k(n: int) → int = c + n × n + 1\nconst c: int = k(some_int(1))\n\
+             fn uses(n: int) → int = c\n",
+        ),
+        (
+            "`a.one` → `a.two` → `a.one`",
+            "record row { at: int }\nrow one { at = two.at + 1 }\nrow two { at = one.at + 1 }\n\
+             fn uses(n: int) → int = one.at\n",
+        ),
+        (
+            "`a.row.at` → `a.k` → `a.row.at`",
+            "record row { at: int = k(1) }\nfn k(n: int) → int = (row { }).at + 1\n\
+             fn uses(n: int) → int = (row { }).at\n",
+        ),
+        (
+            "`a.c` → `a.k` → `a.box.Sized.size` → `a.c`",
+            "interface Sized\n  op size() → int\nrecord box { n: int }\n  provides Sized\n    \
+             op size = c + n × n + 1\nfn k(s: Sized) → int = s.size()\n\
+             const c: int = k(box { n = some_int(1) })\nfn uses(n: int) → int = c\n",
+        ),
+        (
+            "`a.one` → `a.k` → `a.one`",
+            "use std.cost\ncomponent gateway\n\
+             fn k(n: int) → int = (count q ∈ cost.quota · q.most = none) + n\n\
+             cost.quota one { of = gateway, scope = \"a\", shared = \"b\", source = \"c\", most = k(1) }\n\
+             fn uses(n: int) → int = (match one.most | none → n | _ → 2)\n",
+        ),
+    ];
+    for (circle, text) in circles {
+        let found = told(&format!(
+            "{text}  rule r_false must then result = result + 1\nfn some_int(n: int) → int\n"
+        ));
+        let ends = |code: &str| {
+            let of = found.iter().filter(|(one, _)| one == code);
+            of.map(|(_, words)| words.ends_with(circle))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ends("types.recursion"), [true], "{text}{found:?}");
+        assert_eq!(ends("steps.undecided"), [true], "{text}{found:?}");
+    }
+    let bounded = "fn f(n: int) → int ∈ int where self ≥ c\nconst c: int = f(1)\n";
+    let found = codes(bounded);
+    assert!(
+        !found.iter().any(|code| code == "types.recursion"),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
     let text = "use std.graph\nuse std.sets\n\

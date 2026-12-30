@@ -18,8 +18,10 @@ fn quotient_sign(a: ratio, b: ratio) = 0 ≤ a ∧ 0 < b ⇒ 0 ≤ a / b
 fn abs_bounds(a: ratio) = 0 ≤ abs(a) ∧ a ≤ abs(a) ∧ -a ≤ abs(a)
   via law
 fn round(u: ratio) → int ∈ int where u - 0.5 ≤ self ∧ self ≤ u + 0.5
+  via met_by { answer = floor(u + 0.5) }
 fn floor(u: ratio) → int ∈ int where self ≤ u ∧ u - 1 < self
 fn ceil(u: ratio) → int ∈ int where u ≤ self ∧ self < u + 1
+  via met_by { answer = -floor(-u) }
 fn is_whole(v: ratio) → bool = floor(v) = v
 fn denominator(v: ratio) → int ∈ int where (
   self > 0

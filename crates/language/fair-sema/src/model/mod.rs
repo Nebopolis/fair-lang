@@ -13,6 +13,7 @@ pub mod impact;
 mod instance_of;
 pub mod lines;
 pub mod machine;
+mod none;
 pub mod place;
 mod reach;
 pub mod roles;
@@ -50,11 +51,12 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, OpId,
-    RecordId, Routine, RuleId, Sym,
+    AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
+    OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::SignedFiles;
+use fair_types::kind::TyId;
 
 /// Each function a `via law` attribute marks, in the order of the sites,
 /// the same as a set, and those that are assumed.
@@ -162,6 +164,8 @@ pub struct Modelled {
     beside_steps: OnceLock<place::Reach>,
     /// What is named of the state by each callee that a rule names a call of.
     named_reads: OnceLock<BTreeMap<Callee, Reach>>,
+    /// What is said of `none` and type parameters, built on the first ask.
+    none_told: OnceLock<none::NoneTold>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
@@ -230,6 +234,7 @@ impl Modelled {
             reflecting_syms: OnceLock::new(),
             beside_steps: OnceLock::new(),
             named_reads: OnceLock::new(),
+            none_told: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
@@ -1112,6 +1117,46 @@ impl Modelled {
     fn named_reads(&self, callee: Callee) -> Option<&Reach> {
         let table = self.named_reads.get_or_init(|| self.every_named_read());
         table.get(&callee)
+    }
+
+    /// Whether what is shown of `param`, where each value of it is something, may be false
+    /// where `none` is one.
+    #[must_use]
+    pub fn tells_none(&self, param: TypeParamId) -> bool {
+        self.none_told().tells(param)
+    }
+
+    /// The type parameter of a type that provides `interface` which tells `none` apart, is
+    /// somewhere given a type it is a value of, and is none that the interface's own type
+    /// parameters say. The type may not keep there what is shown of its definitions, and no
+    /// call through the interface tells whether it is of that type.
+    #[must_use]
+    pub fn unkept(&self, interface: InterfaceId) -> Option<TypeParamId> {
+        self.none_told().unkept(interface)
+    }
+
+    /// The type parameter by which what is stated of `of` may be false where its own type
+    /// parameters are `types`. It is shown where each value of a type parameter is something,
+    /// and may be false of an optional where the parameter tells `none` apart. What an
+    /// interface promises is shown of each type that provides it, by that type's parameters
+    /// too.
+    pub fn unshown(
+        &self,
+        of: Generic,
+        types: impl IntoIterator<Item = (TypeParamId, TyId)>,
+    ) -> Option<TypeParamId> {
+        let signed = self.signed().types();
+        let mut given = types.into_iter();
+        let told =
+            given.find(|(param, ty)| signed.ty(*ty).may_be_none() && self.tells_none(*param));
+        told.map(|(param, _)| param).or_else(|| match of {
+            Generic::Interface(of) => self.unkept(of),
+            _ => None,
+        })
+    }
+
+    fn none_told(&self) -> &none::NoneTold {
+        self.none_told.get_or_init(|| none::NoneTold::of(self))
     }
 
     /// The least that grows no more, over each callee that a rule names a call

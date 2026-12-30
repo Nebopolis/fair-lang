@@ -7,12 +7,13 @@ use fair_base::{Decimal, Name};
 use fair_names::codes::CheckCode;
 use fair_names::scope::Named;
 use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{ConstId, FieldId, Sym, UnitId, ValueId};
+use fair_names::symbols::{ConstId, FieldId, Generic, Sym, UnitId, ValueId};
 use fair_syntax::{NodeRef, TextOf};
 use fair_terms::{
-    Arith, ArithRule, Arm, Atom, Binder, Building, BuiltLocal, BuiltPat, Callee, Cond, Constructed,
-    Domain, FieldSource, Form, HoleLimit, Keyed, Logic, MemberIn, Modal, NumberLit, Op, Operation,
-    Ordered, Pat, PatNum, Place, SetMade, TemporalOp, Test, Timed, TypeArg, Undecided, Written,
+    Arith, ArithRule, Arm, Arose, AskHow, Atom, Binder, Building, BuiltLocal, BuiltPat, Callee,
+    CalleeSig, Cond, Constructed, Domain, FieldSource, Form, HoleLimit, Keyed, Logic, MemberIn,
+    Modal, NumberLit, Op, Operation, Ordered, Pat, PatNum, Place, SetMade, TemporalOp, Test, Timed,
+    TypeArg, Undecided, Written,
 };
 use fair_types::fit::Coercion;
 use fair_types::fit::compare::Comparable;
@@ -222,7 +223,22 @@ impl Elab<'_, '_> {
         ty: OpenTy,
         at: NodeRef,
     ) -> DraftTerm {
-        self.built(args, at, Form::Call(callee, types, args.into()), ty)
+        let signed = self.types.tables().0;
+        let how = match callee.generic(signed.names().symbols()) {
+            // The provision states the type, and the provider may have type parameters the
+            // call does not give.
+            Some(Generic::Interface(_) | Generic::Answer(_)) => Some(AskHow::Every),
+            _ if types.is_empty() => None,
+            _ => {
+                let stated = callee.sig(signed.sigs()).ok().and_then(CalleeSig::gives);
+                stated.map(AskHow::Stated)
+            }
+        };
+        let term = self.built(args, at, Form::Call(callee, types, args.into()), ty);
+        if let Some(how) = how {
+            self.asked_by(Arose::Again(callee), |elab| elab.owes(term, ty, how));
+        }
+        term
     }
 
     pub(super) fn lower_computed(

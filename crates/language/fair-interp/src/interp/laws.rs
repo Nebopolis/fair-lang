@@ -1700,10 +1700,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return (head, params);
         }
         let symbols = self.model.signed().names().symbols();
-        for (nth, param) in (symbols.type_params_of(of.into()).iter()).enumerate() {
-            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth), w);
+        for (nth, param) in (symbols.type_params_of(of.into()).into_iter()).enumerate() {
+            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, param), w);
             params.push(sort.clone());
-            head.types.push((*param, TypeIs::Sort(sort)));
+            head.types.push((param, TypeIs::Sort(sort)));
         }
         (head, params)
     }
