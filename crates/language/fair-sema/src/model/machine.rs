@@ -442,8 +442,9 @@ impl MachineModels {
             let machine = viewed.parts().machine;
             transitions.entry(machine).or_default().push((line, viewed));
         }
+        // A design's steps are held to std's rules as they are to its own.
         let stated: Vec<Viewed<'_, KeptRule>> =
-            bodies.each::<RuleId>().map(|(_, viewed)| viewed).collect();
+            bodies.every::<RuleId>().map(|(_, viewed)| viewed).collect();
         let process: Vec<Viewed<'_, KeptRule>> = (stated.iter().copied())
             .filter(|rule| process_events(layer, rule.parts()).next().is_some())
             .collect();
@@ -778,8 +779,8 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         })
     }
 
-    /// The rules `model` is held to, of the rules of the layer: those
-    /// under it, and those of the design whose reads one of its steps
+    /// The rules `model` is held to, of the rules `rules`: those under it,
+    /// and those of the design or of std whose reads one of its steps
     /// writes. A rule in prose, over the model, or on an op served is
     /// not one.
     fn held(&self, model: &MachineModel, rules: &[Viewed<'_, KeptRule>]) -> Box<[MachineRule]> {

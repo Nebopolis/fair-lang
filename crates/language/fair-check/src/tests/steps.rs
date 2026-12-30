@@ -1567,3 +1567,35 @@ fn a_recursive_function_that_reads_the_instance_is_a_value_of_its_own_at_each_mo
         );
     }
 }
+
+#[test]
+fn a_step_that_breaks_a_rule_of_std_is_told_of_at_the_step() {
+    let text = "\
+use std.store
+store.dir kept_dir { path = \"~/kept\" }
+store.dir swept_dir { path = \"~/swept\", removed = swept }
+enum phase = idle | busy
+enum tick = go | wipe | sweep
+record task { state: phase }
+machine m over task.state on tick initial idle otherwise stay
+  idle on go → busy
+  busy on wipe → idle do store.remove(kept_dir)
+  busy on sweep → idle do store.remove(swept_dir)
+";
+    let design = Design::load(text);
+    let source = format!("# fair\n{text}");
+    let checked = design.checked();
+    let broken: Vec<_> = (checked.findings())
+        .filter(|shown| shown.severity() == Severity::Error)
+        .map(|shown| {
+            let start = usize::try_from(shown.span().start()).expect("a small file");
+            let line = source[start..].lines().next().unwrap_or_default();
+            (line, Plainly(&shown.message()).to_string())
+        })
+        .collect();
+    assert!(
+        matches!(&broken[..], [(line, said)]
+            if line.contains("store.remove(kept_dir)") && said.contains("std.store.s_never_removed")),
+        "{broken:#?}"
+    );
+}
