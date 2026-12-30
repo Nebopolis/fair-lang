@@ -1161,16 +1161,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// Whether the rules of the calls of a step of a machine, or of one
     /// call of a writing definition as the step of its op, can all hold from
-    /// every state where the step can make them. `is_taken` says that a run
-    /// takes it, so that they can where the solver leaves it open.
-    fn can_take(&self, goal: &CanTake<'a>, is_taken: bool) -> Concluding<'a> {
+    /// every state where the step can make them. They can on the events
+    /// `by_runs`, by number, that a run takes it on, where the solver leaves
+    /// it open.
+    fn can_take(&self, goal: &CanTake<'a>, by_runs: &BTreeSet<usize>) -> Concluding<'a> {
         let within = self.within;
         let checks = RefCell::new(Vec::new());
         let is_open = std::cell::Cell::new(false);
         let first = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
-                let decided = lower::across::can_take(w, &mut s);
+                let decided = lower::across::can_take(w, &mut s, by_runs);
                 is_open.set(s.may_be_unordered());
                 *checks.borrow_mut() = s.call_checks();
                 decided
@@ -1185,11 +1186,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 *checks.borrow_mut() = s.call_checks();
                 decided
             }
-        });
-        let first = match first {
-            Err(NoTerm::Undecided(_)) if is_taken => Concluded::Holds(Evidence::Satisfied),
-            first => first?,
-        };
+        })?;
         // What a step leaves says nothing where the order of its calls is not said.
         if is_open.get() {
             let ordered = self.solve(|w| match goal.step {
@@ -2168,12 +2165,14 @@ impl<'a> Prover<'a> {
         if let GoalForms::CanTake(asked) = &goal.0
             && let goal::Taken::Machine(step) = asked.step
             && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
-            && small::taking(step, self.within, self.limits.taken_steps(), |_| ()).is_some()
         {
-            let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
-                BySolver::over(self, budget, trusted).can_take(asked, true)
-            });
-            verdict = ruled?.0;
+            let by_runs = small::taken_on(step, self.within, self.limits.taken_steps());
+            if !by_runs.is_empty() {
+                let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
+                    BySolver::over(self, budget, trusted).can_take(asked, &by_runs)
+                });
+                verdict = ruled?.0;
+            }
         }
         if let Verdict::Concluded(Concluded::Holds(Evidence::Stated { fits, .. })) = &mut verdict
             && let Fits::Undecided(why) = fits
@@ -2671,7 +2670,7 @@ impl<'a> Prover<'a> {
             GoalForms::CanGive(goal) if goal.states_an_answer() => solver().answer_meets(goal),
             GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
-            GoalForms::CanTake(goal) => solver().can_take(goal, false),
+            GoalForms::CanTake(goal) => solver().can_take(goal, &BTreeSet::new()),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),
             GoalForms::Reach(goal) => solver().reach(*goal),
             GoalForms::Step(goal) => solver().step(goal),

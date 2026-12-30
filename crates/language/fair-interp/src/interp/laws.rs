@@ -35,7 +35,7 @@ use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
 use super::session::{
     BoundLocals, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Session, Trusted, Truthful,
-    TypeIs,
+    TypeIs, interface_at,
 };
 use super::sorts::SortsBy;
 use super::theory::{Theory, World};
@@ -579,6 +579,20 @@ fn states_a_type_alone(layer: &Modelled, of: Sym) -> bool {
     is_type_alone && layer.promised(ReadBy::from(of)).next().is_none()
 }
 
+/// What the line of `of` takes and gives, none where it did not read. A
+/// definition's is the op's, at the types its provider states.
+fn stated_types(layer: &Modelled, of: Callable) -> Option<(Vec<TyId>, Option<TyId>)> {
+    let (sigs, types) = (layer.signed().sigs(), layer.signed().types());
+    let sig = Callee::from(of).sig(sigs).ok()?;
+    let (params, args) = match of {
+        Callable::Answer(answer) => interface_at(layer, answer),
+        Callable::Fn(_) | Callable::Method(_) => (Vec::new(), Vec::new()),
+    };
+    let at = |ty: TyId| types.filled(ty, &params, &args);
+    let takes = sig.takes(sigs).into_iter().map(at).collect();
+    Some((takes, sig.gives().map(at)))
+}
+
 /// Each such promise of `layer`.
 fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
     let bodies = layer.bodies();
@@ -602,8 +616,7 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
         }
         // What a body gives is not told by the promise alone.
         let is_given = gives_value(bodies, by);
-        let sig = Callee::from(by).sig(layer.signed().sigs()).ok()?;
-        let takes = sig.takes(layer.signed().sigs());
+        let (takes, gives) = stated_types(layer, by)?;
         let terms = || said.iter().map(|(_, term)| *term);
         let mut of = layer.given_reads(terms(), false);
         let is_of_itself = of.remove(&by.symbol());
@@ -611,7 +624,7 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
         if !is_given {
             // It promises nothing of a call that takes what is not of the type it asks.
             let but = takes.iter().copied().collect();
-            beside = ReadBeside::of(layer, terms(), sig.gives(), but);
+            beside = ReadBeside::of(layer, terms(), gives, but);
             beside.of.remove(&by.symbol());
         }
         let binds = said.first().map_or(takes.len(), |(params, _)| params.len());
@@ -1744,16 +1757,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// What a call of `of` takes and gives, none where its line did not read.
     pub(super) fn promised_call(&self, of: Callable) -> Option<PromisedCall> {
         let signed = self.model.signed();
-        let sigs = signed.sigs();
-        let sig = Callee::from(of).sig(sigs).ok()?;
-        let mut takes = Vec::new();
+        let (mut takes, gives) = stated_types(self.model, of)?;
         if let Callable::Answer(answer) = of {
             let provision = signed.names().symbols().owner(answer);
-            takes.push(sigs.of(provision).ok()?.provider);
+            takes.insert(0, signed.sigs().of(provision).ok()?.provider);
         }
-        takes.extend(sig.takes(sigs));
         // A function with no result says whether something holds.
-        let gives = sig.gives().or_else(|| signed.types().truth_ty())?;
+        let gives = gives.or_else(|| signed.types().truth_ty())?;
         Some(PromisedCall { of, takes, gives })
     }
 

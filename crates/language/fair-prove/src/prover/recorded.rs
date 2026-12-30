@@ -64,6 +64,6 @@ impl<'a> Prover<'a> {
             clippy::redundant_closure_for_method_calls,
             reason = "the method by its path takes the cases of one lifetime alone"
         )]
-        small::taking(step, self.within, steps, |cases| cases.walked())?
+        small::taking((step, None), self.within, steps, |cases| cases.walked())?
     }
 }

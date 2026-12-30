@@ -555,9 +555,10 @@ impl Drafted {
         walker.out
     }
 
-    /// What a function with no body that its own rules `rules` state reads:
-    /// its arguments, and what those rules read. None for any other callee,
-    /// and for one the world gives, whose value a step may change.
+    /// What a function with no body that its own rules `rules` state, or that
+    /// std gives, reads: its arguments, and what those rules read. None for
+    /// any other callee, and for one the world gives, whose value a step may
+    /// change.
     fn stated<L: HasTerms>(
         layer: &L,
         applied: &Applied,
@@ -582,8 +583,9 @@ impl Drafted {
         for param in &sig.params {
             walker.out.reads.add(Place::param(*param));
         }
-        let mut promised = false;
-        for rule in rules? {
+        // A function of std can name no place of the design.
+        let mut promised = !layer.signed().names().symbols().is_design(function);
+        for rule in rules.into_iter().flatten() {
             let viewed = bodies.view(*rule)?;
             if bodies.route(viewed).promises().is_empty() {
                 continue;
