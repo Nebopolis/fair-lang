@@ -28,6 +28,9 @@ impl<'m, 's> Solving<'m, '_, 's> {
         }
         let key = self.own_key();
         let at_params = self.engine.data_family(key, &own)?;
+        if declared.is_optional() {
+            self.engine.set_apart(at_params);
+        }
         Ok(Rc::new(DataFamily::of(self.engine, at_params, declared)))
     }
 
@@ -152,6 +155,11 @@ impl<'m, 's> Sorts<'m> for Solving<'m, '_, 's> {
 
     fn opaque_sort(&mut self, of: OpaqueSort<'m>) -> Sort<'m, 's> {
         let sort = self.engine.opaque_sort();
+        if of.is_of_none() {
+            self.engine.set_apart(sort);
+        } else if of.tells_none() {
+            self.engine.keep_apart(sort);
+        }
         Rc::new(Encoding::Opaque { sort, of })
     }
 

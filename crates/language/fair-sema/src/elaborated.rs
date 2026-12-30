@@ -153,12 +153,17 @@ impl Bodies {
     }
 
     pub(crate) fn every<K: Keyed>(&self) -> impl Iterator<Item = (K, Viewed<'_, K::Parts>)> {
+        self.every_body().filter_map(viewed)
+    }
+
+    /// The terms of each body, std's too.
+    pub(crate) fn every_terms(&self) -> impl Iterator<Item = &Terms> {
+        self.every_body().map(|(_, body)| &body.terms)
+    }
+
+    fn every_body(&self) -> impl Iterator<Item = (BodyId, &Body)> {
         let layers: Vec<&BodyTable> = self.0.layers().collect();
-        layers
-            .into_iter()
-            .rev()
-            .flat_map(BodyTable::iter)
-            .filter_map(viewed)
+        layers.into_iter().rev().flat_map(BodyTable::iter)
     }
 
     fn get(&self, id: BodyId) -> &Body {

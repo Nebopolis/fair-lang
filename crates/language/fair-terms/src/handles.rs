@@ -339,6 +339,19 @@ impl Terms {
         })
     }
 
+    /// The type of each term and of each local of the body.
+    pub fn types_read(&self) -> impl Iterator<Item = TyId> + '_ {
+        let terms = self.arena.ids().map(|id| self.arena.get(id).ty);
+        terms.chain(self.locals.ids().map(|id| self.locals.get(id).ty))
+    }
+
+    /// Whether a pattern of the body tests a value for `none`.
+    #[must_use]
+    pub fn tests_none(&self) -> bool {
+        let none = |pat: &KeptPat| matches!(pat.kind, Pat::Test(Test::Written(Written::None), _));
+        self.pats.ids().any(|id| none(self.pats.get(id)))
+    }
+
     /// Every direct `Form::Computed` operation in the body.
     pub fn computed_ops(&self) -> impl Iterator<Item = crate::Op> + '_ {
         self.arena.ids().filter_map(move |id| {
