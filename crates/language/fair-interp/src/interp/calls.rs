@@ -89,6 +89,11 @@ enum KnownTarget<'m, W: Theory<'m>> {
     Body(Box<[LocalRef<'m>]>, TermRef<'m>),
 }
 
+/// The interface that states `op`, whose type parameters a call of it gives.
+pub(super) fn interface_of(model: &Modelled, op: OpId) -> Generic {
+    Generic::Interface(model.signed().names().symbols().owner(op))
+}
+
 /// The call of `callee` as the domain names it: a function, a
 /// definition or an op by what reads it, and a step's call by what it calls.
 fn calling_of(model: &Modelled, callee: Callee) -> Calling<'_> {
@@ -702,6 +707,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Some(Ok(Meant::known(Interim::from(when), ty)))
     }
 
+    /// What [`Session::in_place_of`] gives of the call `t` of `of`: none where rules would
+    /// stand in place of its body and say nothing of such a call.
+    fn in_place_at(&self, of: Callable, t: TermRef<'_>) -> Option<Vec<RuleId>> {
+        let rules = self.in_place_of(of)?;
+        let are_said = rules.is_empty() || self.is_stated_of(Generic::from(of), t).is_ok();
+        are_said.then_some(rules)
+    }
+
     /// Gives each rule that stands in place of what `of` is defined by, of the
     /// call `t` at `args` whose value is `value`: false where none does. Its check
     /// shows such a rule of the inputs `of` takes, so it is given of those alone.
@@ -714,7 +727,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         value: &Meant<'m, W>,
         w: &mut W,
     ) -> bool {
-        let Some(rules) = self.in_place_of(of).filter(|rules| !rules.is_empty()) else {
+        let Some(rules) = self.in_place_at(of, t).filter(|rules| !rules.is_empty()) else {
             return false;
         };
         let callee = ReadBy::from(of);
@@ -876,8 +889,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ans.answer
                 .map(|answer| (answer, LocalBound::Value(value.clone()))),
         );
-        let interface = model.signed().names().symbols().owner(op);
-        self.said_frame((Generic::Interface(interface), t), gives, bound, |s| {
+        self.said_frame((interface_of(model, op), t), gives, bound, |s| {
             s.implied(contract, w)
         })
     }
@@ -1029,7 +1041,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Err(why) => return Err(Why::Error(why.clone())),
         };
         // `stands_in` gives what stands in place of a body or a contract.
-        let in_place = self.in_place_of(of);
+        let in_place = self.in_place_at(of, t);
+        let is_stated = self.is_stated_of(Generic::from(of), t);
         let Some(callable) = callable else {
             if self.is_name_of(of)
                 && let [(arg_term, subject)] = args.as_slice()
@@ -1066,7 +1079,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             );
             return Ok((value.clone(), value));
         }
-        if self.reads_by_law(of, w) {
+        if self.reads_by_law(of, w) && is_stated.is_ok() {
             self.ask_law(Defined::Call(of, None));
             if model.promised(callee).next().is_some() && self.may_rest_on(callee) {
                 self.ask_law(Defined::Promised(of));
@@ -1078,6 +1091,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // A call of a function or a definition that reaches itself is its
         // application, which the law of its body says is its body.
         if self.std_only().is_some() && self.stays_a_call(of) {
+            // A domain that knows a call by its law alone would read that law here.
+            if w.reads_by_law() {
+                is_stated?;
+            }
             return self.call_recursive((t, of, args, ty), &values, root, bound, w);
         }
         // A call at arguments a call of the same function in the same frame
@@ -1213,7 +1230,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         let each = self.says(ty);
-        if each.is_empty() {
+        if each.is_empty() || self.is_stated_of(Generic::from(of), t).is_err() {
             return;
         }
         if !w.return_verified(self.model.handle(of)) {
@@ -1388,15 +1405,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if self.gives_contract(callee) || self.reads_by_law(of, w) {
             return Ok(applied);
         }
-        let said = self.call_frame((Generic::from(of), t), Some(callee), bound, |s| {
-            let said = s.bounded(
-                root.at(),
-                (applied.clone(), t.ty()),
-                (limits.domain, limits.holds),
-                w,
-            );
-            let said: Result<Vec<W::Truth>, Why> = said.into_iter().collect();
-            said.map(|said| truths::all(said, w))
+        let of = Generic::from(of);
+        let said = self.is_stated_of(of, t).and_then(|()| {
+            self.call_frame((of, t), Some(callee), bound, |s| {
+                let said = s.bounded(
+                    root.at(),
+                    (applied.clone(), t.ty()),
+                    (limits.domain, limits.holds),
+                    w,
+                );
+                let said: Result<Vec<W::Truth>, Why> = said.into_iter().collect();
+                said.map(|said| truths::all(said, w))
+            })
         });
         let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
         self.assume(said, given, w);
@@ -1448,6 +1468,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let may_rest = self.may_rest_on(of);
         if let Some(of) = by_law
             && may_rest
+            && self.is_stated_of(Generic::from(of), t).is_ok()
         {
             self.ask_law(Defined::Promised(of));
         }
@@ -1467,15 +1488,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if by_law.is_some() || !may_rest {
             return Ok(applied);
         }
+        // Each provider's definition shows the type of what an op gives.
+        let is_shown = |s: &Self| match of {
+            ReadBy::Op(op) => s.is_stated_of(interface_of(s.model, op), t),
+            ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Answer(_) => Ok(()),
+        };
         if w.reads_by_law() {
-            let holds = self.of_type(&applied, t.ty(), at, w);
+            let holds = is_shown(self).and_then(|()| self.of_type(&applied, t.ty(), at, w));
             let holds = holds.and_then(|holds| holds.into_truth(w));
             let given = Given::new(GivenOf::Contract(of, at), None, self.model);
             self.assume(holds, given, w);
             return Ok(applied);
         }
         for says in self.says(t.ty()) {
-            let holds = self.given_of(&applied, t.ty(), &says, at, w);
+            let holds = is_shown(self);
+            let holds = holds.and_then(|()| self.given_of(&applied, t.ty(), &says, at, w));
             let given = Given::new(says.given_by(of, at), None, self.model);
             self.assume(holds, given, w);
         }

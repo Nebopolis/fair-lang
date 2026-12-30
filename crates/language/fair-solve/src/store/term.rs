@@ -181,6 +181,10 @@ pub(crate) struct Store<K> {
     data_forms: HashMap<AnySort, (AnySort, Box<[Sort]>)>,
     /// Each family's sort at the sorts put for its parameters.
     data_sorts: HashMap<(AnySort, Box<[Sort]>), AnySort>,
+    /// Each sort set apart, a family's at its parameters for every sort of the family.
+    set_apart: HashSet<AnySort>,
+    /// Each parameter of a law that stands for no sort set apart.
+    kept_apart: HashSet<AnySort>,
     sorts: usize,
     /// How many binders are open.
     open: usize,
@@ -280,6 +284,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.data.retain(|sort, _| old(sort));
         self.data_forms.retain(|sort, _| old(sort));
         self.data_sorts.retain(|_, sort| old(sort));
+        self.set_apart.retain(old);
+        self.kept_apart.retain(old);
         self.named_sorts.retain(|_, sort| match sort.0 {
             SortForm::Any(any) => old(&any),
             SortForm::Fin(fin) => fin.id <= mark.sorts,
@@ -313,6 +319,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
             data: HashMap::new(),
             data_forms: HashMap::new(),
             data_sorts: HashMap::new(),
+            set_apart: HashSet::new(),
+            kept_apart: HashSet::new(),
             sorts: 0,
             open: 0,
             held: HashMap::new(),
@@ -2736,6 +2744,27 @@ impl<K: Clone + Eq + Hash> Store<K> {
             || (self.sort_parts(sort).into_iter()).any(|part| self.mentions(part, params))
     }
 
+    /// Sets `sort` apart: where it is a family's at its parameters, every sort
+    /// of the family.
+    pub(crate) fn set_apart(&mut self, sort: AnySort) {
+        self.set_apart.insert(sort);
+    }
+
+    /// Has the parameter `param` of a law stand for no sort set apart.
+    pub(crate) fn keep_apart(&mut self, param: AnySort) {
+        self.kept_apart.insert(param);
+    }
+
+    /// Whether the parameter `param` of a law may stand for `sort`.
+    fn may_stand_for(&self, param: Sort, sort: Sort) -> bool {
+        let (SortForm::Any(param), SortForm::Any(sort)) = (param.0, sort.0) else {
+            return true;
+        };
+        let formed = self.data_forms.get(&sort);
+        let family = formed.map_or(sort, |(family, _)| *family);
+        !(self.kept_apart.contains(&param) && self.set_apart.contains(&family))
+    }
+
     /// Whether a term of `sort` stands where `pattern` is asked, with each
     /// of `params` it reads standing for the sort `sorts` holds at its
     /// place, or, where that is open, for the sort that makes it stand.
@@ -2749,11 +2778,11 @@ impl<K: Clone + Eq + Hash> Store<K> {
         if let Some(at) = pattern.param_in(params) {
             return match sorts.get_mut(at) {
                 Some(Some(bound)) => *bound == sort,
-                Some(open) => {
+                Some(open) if self.may_stand_for(pattern, sort) => {
                     *open = Some(sort);
                     true
                 }
-                None => false,
+                Some(_) | None => false,
             };
         }
         if sort != pattern && self.one_form(pattern, sort) && self.mentions(pattern, params) {

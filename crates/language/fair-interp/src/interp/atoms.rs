@@ -259,6 +259,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn variable(&mut self, atom: &Atom, ty: TyId, at: NodeRef, w: &mut W) -> Result<W::Value, Why> {
         let value = self.fresh(atom, ty, at, w)?;
         self.keep(atom, value.clone(), ty, at, w);
+        if !atom.is_written() {
+            let typed = (value.clone(), self.resolved(ty), at);
+            self.innermost_mut().typed.push(typed);
+        }
         Ok(value)
     }
 

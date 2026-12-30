@@ -2567,6 +2567,25 @@ fn a_step_that_comes_to_change_what_was_at_rest_is_reached_everywhere_and_matche
 }
 
 #[test]
+fn an_optional_that_a_provider_comes_to_be_given_is_reached_through_its_interface() {
+    let using = |given: &str| {
+        format!(
+            "# fair\nuse kinds {{ claims, box }}\nfn used(b: box[{given}]) → bool = claims(b)\n"
+        )
+    };
+    let kinds = "# fair\npub interface known\n  op is_known() → bool\n\
+        rule always must when known.is_known then answer\n\
+        pub record box[T] { v: T }\n  provides known\n    op is_known = this.v ≠ none\n\
+        pub fn claims(b: known) → bool = b.is_known()\n  rule r_known must then result\n";
+    let before = keyed_of(&[("kinds/kinds.fair", kinds), ("use/use.fair", &using("int"))]);
+    let after = apply_written(&before, &[("use/use.fair", &using("int?"))]);
+    let refused = assert_scoped(&before, &after).refused;
+    assert!(has_file(&refused, "kinds/kinds.fair"), "{refused:?}");
+    let cleared = assert_scoped(&after, &before).cleared;
+    assert!(has_file(&cleared, "kinds/kinds.fair"), "{cleared:?}");
+}
+
+#[test]
 fn an_edit_of_one_machine_asks_nothing_more_of_a_design_with_more_beside_it() {
     // Each reads `f.x` where it steps and in no rule of its own.
     let machine = (machine_beside(""))

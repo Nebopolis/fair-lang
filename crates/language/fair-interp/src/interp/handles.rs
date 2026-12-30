@@ -346,6 +346,12 @@ impl<'m> DeclaredData<'m> {
         }
     }
 
+    /// Whether it is the optionals.
+    #[must_use]
+    pub fn is_optional(&self) -> bool {
+        (self.arms.iter()).any(|(arm, _)| matches!(arm.of, ArmOf::Absent))
+    }
+
     /// Each arm, with how many parts it has.
     pub fn arms(&self) -> impl Iterator<Item = (ArmAt<'m>, usize)> {
         self.arms.iter().copied()
@@ -419,7 +425,7 @@ pub(super) enum OpaqueOf {
     /// The nth parameter of a data family, at which the family is declared.
     DataParam(super::sorts::FamilyOf, usize),
     /// The nth type parameter of a law, which it holds at every sort of.
-    LawParam(Defined, usize),
+    LawParam(Defined, usize, TypeParamId),
 }
 
 impl OpaqueOf {
@@ -446,6 +452,19 @@ impl<'m> OpaqueSort<'m> {
         OpaqueSort { of, model }
     }
 
+    /// Whether its one value is `none`.
+    #[must_use]
+    pub const fn is_of_none(self) -> bool {
+        matches!(self.of, OpaqueOf::None)
+    }
+
+    /// Whether it is a law's type parameter that tells `none` apart, so that the law says
+    /// nothing of a sort that holds `none`.
+    #[must_use]
+    pub fn tells_none(self) -> bool {
+        matches!(self.of, OpaqueOf::LawParam(_, _, param) if self.model.tells_none(param))
+    }
+
     /// Its name where it is written as data. Two sorts of one name are one
     /// sort of values.
     #[must_use]
@@ -459,7 +478,7 @@ impl<'m> OpaqueSort<'m> {
             OpaqueOf::Alias(of) => symbols.show(of),
             OpaqueOf::Empty(of) => symbols.show(of),
             OpaqueOf::DataParam(_, nth) => format!("parameter {nth}"),
-            OpaqueOf::LawParam(of, nth) => {
+            OpaqueOf::LawParam(of, nth, _) => {
                 let of = of.symbol().map(|of| symbols.show(of));
                 format!("parameter {nth} of {}", of.unwrap_or_default())
             }
@@ -1387,6 +1406,9 @@ pub(super) enum Why {
     /// A record or an enum the goal reads that holds itself at types that
     /// grow without end, so its values have no sort.
     Grows(fair_names::symbols::Generic),
+    /// A type parameter that a call gives a type `none` is a value of. What the check
+    /// shows of the declaration is shown where the parameter's values are all something.
+    MayBeNone(TypeParamId),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1405,6 +1427,7 @@ impl Why {
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
+            Why::MayBeNone(param) => NoValue::Model(param.symbol()),
         }
     }
 }
@@ -1473,7 +1496,8 @@ impl<'m> Unmeant<'m> {
             | Why::Nested(_)
             | Why::QuantifiedSend(..)
             | Why::Owed(_)
-            | Why::Grows(_) => UnmeantKind::Unlowered(words),
+            | Why::Grows(_)
+            | Why::MayBeNone(_) => UnmeantKind::Unlowered(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
                 Some(under) => UnmeantKind::LeftOut(under, words),
@@ -1519,6 +1543,11 @@ impl<'m> Unmeant<'m> {
             Why::Grows(of) => CitedText::new().cite(symbols.path(of.symbol())).text(
                 " holds itself at a type that grows each time, so its values have no end the \
                  check can read",
+            ),
+            Why::MayBeNone(param) => CitedText::new().cite(symbols.path(param.symbol())).text(
+                " is given a type that `none` is a value of, and what is stated of a call it \
+                 reads is shown where each value of the parameter is something: state it of a \
+                 function over that type",
             ),
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }

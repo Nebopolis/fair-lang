@@ -197,15 +197,6 @@ fn a_goal_is_charged_the_bodies_a_call_reads_whichever_goal_computed_it_first() 
 }
 
 #[test]
-fn a_const_that_reads_itself_through_a_const_or_a_call_is_undecided() {
-    let undecided = vec![(StepsCode::Undecided.declared(), "r".to_owned())];
-    let consts = "const a: int = b + 1\nconst b: int = a + 1\nrule r must then a > 0\n";
-    assert_eq!(found(consts), undecided);
-    let call = "fn f(k: int) → int = c + k\nconst c: int = f(1)\nrule r must then c > 0\n";
-    assert_eq!(found(call), undecided);
-}
-
-#[test]
 fn a_const_read_by_calls_at_three_arguments_is_charged_once() {
     let ints: Vec<String> = (1..=600).map(|n| n.to_string()).collect();
     let text = format!(
