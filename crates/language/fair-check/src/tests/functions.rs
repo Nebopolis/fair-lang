@@ -304,6 +304,33 @@ fn pong(x: int) → int = ping(x)
     );
 }
 
+/// A walk over the parts that a function lists ends where each member it gives is a part.
+#[test]
+fn a_call_on_a_member_of_what_a_function_lists_ends_where_each_is_a_part() {
+    let walk = |arms: &str| {
+        format!(
+            "enum tree = leaf {{ n: int }} | node {{ left: tree, right: tree? }} | many {{ all: list[tree] }}\n\
+             fn inside(t: tree) → list[tree]\n{arms}\n\
+             fn size(t: tree) → int = 1 + (sum one ∈ inside(t) · size(one))\n  \
+               rule is_above_zero must then result ≥ 1\n"
+        )
+    };
+    let lists = "  | node { left = @l, right = @r } → [l] ++ (match r | none → [] | @one → [one])\n  \
+        | many { all = @all } → (each one ∈ all where one is leaf · one)\n  \
+        | _ → []";
+    assert_eq!(codes(&walk(lists)), Vec::<String>::new());
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    for lists in [
+        "  | many { all = @all } → all\n  | _ → [t]",
+        "  | many { all = @all } → (each one ∈ all · many { all = [one] })\n  | _ → []",
+    ] {
+        let found = codes(&walk(lists));
+        assert!(found.contains(&recursion), "{lists}: {found:?}");
+    }
+}
+
 /// The codes the check finds in `text`.
 fn codes(text: &str) -> Vec<String> {
     let design = Design::load(text);
@@ -1245,6 +1272,26 @@ fn a_contract_may_set_a_value_beside_an_optional_of_its_type() {
          fn at_place(l: list[int?], n: int) → int? ∈ int? where self = nth(l, n)\n",
     );
     assert_eq!(found, (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_definition_known_by_its_contract_is_asked_at_the_types_its_provider_states() {
+    let asked = |provider: &str, contract: &str| {
+        let (found, open) = told_and_open(&format!(
+            "interface adds[T]\n  op add(more: T) → list[T]\n{provider}\n    op add\n{contract}"
+        ));
+        assert_eq!(open, []);
+        found.into_iter().map(|(code, _)| code).collect::<Vec<_>>()
+    };
+    let total = "record total { at: int }\n  provides adds[int]";
+    let met = "      rule r_added must then answer = [at + more]\n";
+    assert_eq!(asked(total, met), Vec::<String>::new());
+    let unmet = "      rule r_up must then length(answer) > more\n      \
+         rule r_down must then length(answer) < more\n";
+    assert_eq!(asked(total, unmet), ["steps.breaks"]);
+    let pile = "record pile[N] { all: list[N] }\n  provides adds[N]";
+    let kept = "      rule r_kept must then answer = all ++ [more]\n";
+    assert_eq!(asked(pile, kept), Vec::<String>::new());
 }
 
 #[test]

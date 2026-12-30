@@ -1486,8 +1486,9 @@ impl Declared<'_, kind::RoutineDecl> {
         let bodies = self.model.bodies();
         let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
         let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
-        let mut calls = value.map_or_else(Vec::new, |opened| opened.recursion_calls());
-        calls.extend(does.into_iter().flat_map(|opened| opened.recursion_calls()));
+        let lists = |call| self.model.lists(call, &[]);
+        let mut calls = value.map_or_else(Vec::new, |opened| opened.recursion_calls(&lists));
+        calls.extend((does.into_iter()).flat_map(|opened| opened.recursion_calls(&lists)));
         calls
     }
 
