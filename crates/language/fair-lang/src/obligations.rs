@@ -282,6 +282,16 @@ impl Design {
     /// Builds the obligation ledger over every rule declared by this design against `checked`.
     #[must_use]
     pub fn obligations(&self, checked: &Checked) -> Vec<Obligation> {
+        (self.keyed_obligations(checked).into_iter())
+            .map(|(_, rule)| rule)
+            .collect()
+    }
+
+    /// [`Design::obligations`], each with the key of its rule.
+    pub(crate) fn keyed_obligations(
+        &self,
+        checked: &Checked,
+    ) -> Vec<(Option<NodeKey>, Obligation)> {
         let model = self.modelled();
         let fact_mark = model.fact_mark();
         let mut failed_places: BTreeSet<_> = (checked.findings().iter())
@@ -324,13 +334,14 @@ impl Design {
                 ObligationStatus::Open
             };
 
-            rows.push(Obligation {
+            let obligation = Obligation {
                 rule: rule.path(),
                 must: rule.is_must(),
                 discharge,
                 status,
                 world_fact,
-            });
+            };
+            rows.push((rule.at().and_then(|at| self.key_at(at)), obligation));
         }
         rows
     }
@@ -2035,7 +2046,7 @@ fn classify_std_attr(path: &str) -> Option<(ObligationKind, String)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use fair_base::{DesignFile, DesignPath};
@@ -2044,7 +2055,7 @@ mod tests {
     use crate::{Declarations, Design, DesignText, ObligationKind, Std, fixture};
 
     /// The design of the one file `a/a.fair` holding `text`, with its keys minted.
-    pub(super) fn keyed_design(text: &str) -> Design {
+    pub(crate) fn keyed_design(text: &str) -> Design {
         let kinds = fixture::kinds().expect("fixture kinds");
         let declarations = Declarations::new(kinds, Vec::new()).expect("unique codes");
         let std = Std::load(&declarations).expect("std loads");

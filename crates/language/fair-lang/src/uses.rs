@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::{Located, Name, NodeKey};
+use fair_base::{Located, Name, NodeKey, NodePath};
 use fair_edit::Keyed;
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, kind};
@@ -27,6 +27,8 @@ pub(crate) struct Use {
     /// The keyed node that declares the symbol, or the nearest keyed node
     /// above a member that declares it.
     pub(crate) to: Option<NodeKey>,
+    /// The path of what it names, where std declares that.
+    pub(crate) std: Option<NodePath>,
     /// It is the name where the symbol is declared.
     pub(crate) declares: bool,
 }
@@ -58,6 +60,11 @@ impl Uses {
             }
             None
         };
+        let is_std = |named: Declared<'_, Any>| {
+            std::iter::successors(Some(named), Declared::above)
+                .find_map(|decl| decl.at())
+                .is_some_and(|node| node.file.is_std())
+        };
         let mut all: Vec<(fair_lang_base::Span, Use)> = (model.names_written())
             .filter_map(|(named, is)| {
                 let (node, declares) = (is.node, is.declares);
@@ -70,6 +77,7 @@ impl Uses {
                     node,
                     names: named.at(),
                     to: decl_key(named),
+                    std: is_std(named).then(|| named.path()),
                     declares,
                 };
                 Some((span, one))

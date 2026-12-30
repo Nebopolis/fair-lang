@@ -555,15 +555,20 @@ impl Keyed {
     /// The node `key` as written, with the nodes under it.
     #[must_use]
     pub fn whole(&self, key: NodeKey) -> Option<&str> {
+        let span = self.whole_span(key)?;
+        self.sheet(span.file())?.text_over(span)
+    }
+
+    /// The bytes of [`Keyed::whole`] in its file.
+    #[must_use]
+    pub fn whole_span(&self, key: NodeKey) -> Option<Span> {
         let span = self.seen().get(&key)?.span?;
         let sheet = self.sheet(span.file())?;
         let (line, _) = sheet.line_around(span.start() as usize);
-        let text = sheet.text_over(Span::between(
-            span.file(),
-            u32::try_from(line).ok()?,
-            span.end(),
-        ))?;
-        Some(text.trim_end())
+        let start = u32::try_from(line).ok()?;
+        let text = sheet.text_over(Span::between(span.file(), start, span.end()))?;
+        let len = u32::try_from(text.trim_end().len()).ok()?;
+        Some(Span::between(span.file(), start, start + len))
     }
 
     /// A node of the design as a refusal names it.
