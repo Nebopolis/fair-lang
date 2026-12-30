@@ -1,4 +1,5 @@
 # fair
+use std.formats
 use std.strings {
   carriage_return,
   chars,
@@ -7,7 +8,8 @@ use std.strings {
   first_line,
   join,
   made_of,
-  split
+  split,
+  strung
 }
 fn is_line(line: text) → bool = ¬ contains(line, "\n") ∧ ¬ ends_with(line, carriage_return)
 fn is_cell(cell: text) → bool = (
@@ -17,11 +19,13 @@ fn is_cell(cell: text) → bool = (
     ∀ letters ∈ text · made_of(cell, letters) ∧ is_cell(letters) ⇒ result
   )
     via holds_by { rules = { made_of.a_mark_of_none_is_not_in_it } }
-fn line_of(cells: list[text]) → text = join(cells, "\t")
+fn line_of(cells: list[text]) → text = strung(cells, "\t")
   rule is_one_line must when (∀ cell ∈ cells · is_cell(cell)) then is_line(result)
+    via holds_by { rules = { strung.holds_no_letter_its_parts_do_not } }
   rule cuts_back_into_its_cells must when cells ≠ [] ∧ (∀ cell ∈ cells · is_cell(cell)) then (
     split(result, "\t") = cells
   )
+    via holds_by { rules = { strung.cuts_back_into_its_parts } }
 const escaped_marks: set[text] = { "\\", "\t", "\n", carriage_return, ";", ",", "=", "#" }
 fn is_plain(raw: text) → bool = ∀ mark ∈ escaped_marks · ¬ contains(raw, mark)
   rule is_so_of_plain_letters must then (
@@ -39,6 +43,14 @@ fn escaped(raw: text) → text
 fn unescaped(cell: text) → text?
   rule is_itself_where_nothing_is_escaped must when ¬ contains(cell, "\\") then result = cell
 fn cell_of[T](value: T) → text
+  via met_by { answer = escaped(formats.json_text(value)) }
+  via holds_by {
+    rules = {
+      escaped.is_a_cell,
+      escaped.each_text_has_its_own,
+      formats.json_text.each_value_has_its_own
+    }
+  }
   rule is_a_cell must then is_cell(result)
   rule each_value_has_its_own must then ∀ other ∈ T · cell_of(other) = result ⇒ other = value
 fn cells_in(line: text, mark: text) → list[text] = cut_cells(chars(line), mark, "")
@@ -59,13 +71,15 @@ fn cells(parts: list[text], mark: text) → text = join(parts, mark)
   rule cut_back must when (
     parts ≠ [] ∧ length(mark) = 1 ∧ mark ≠ "\\" ∧ (∀ part ∈ parts · is_whole(part, mark))
   ) then cells_in(result, mark) = parts
-fn row(values: list[text]) → text = line_of(each value ∈ values · escaped(value))
+fn row(values: list[text]) → text = cells(each value ∈ values · escaped(value), "\t")
   rule each_list_has_its_own must when values ≠ [] then (
-    ∀ other ∈ list[text] · other ≠ [] ∧ row(other) = result ⇒ other = values
+    ∀ other ∈ list[text] · other ≠ [] ∧ row(other) = row(values) ⇒ other = values
   )
+    via holds_by { rules = { row.cuts_into_its_cells, escaped.each_text_has_its_own } }
   rule cuts_into_its_cells must when values ≠ [] then (
     cells_in(result, "\t") = (each value ∈ values · escaped(value))
   )
+    via holds_by { rules = { cells.cut_back, escaped.is_one_cell } }
   rule is_a_line_of_data must when length(values) ≥ 2 then (
     is_line(result) ∧ is_data(result)
   )
