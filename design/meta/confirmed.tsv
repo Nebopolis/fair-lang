@@ -126,6 +126,8 @@
 
 06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::reason	a98fe663
 
+06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::said	b15a42be
+
 06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::step	35cc465e
 
 06t5xsbw	tg5w6s9t:src/design.rs	Design::ledger	b2af12cb
@@ -5400,6 +5402,28 @@
 
 5td94gq7	46e774mr:src/repo.rs	PathRefused	0aa11709
 
+5th0gz62	tg5w6s9t:src/map.rs	Design::goals_by_node	52acd902
+
+5th0gz62	tg5w6s9t:src/map.rs	Design::map_fact	31a14ff3
+
+5th0gz62	tg5w6s9t:src/map.rs	Design::map_files	70a7f6a8
+
+5th0gz62	tg5w6s9t:src/map.rs	Design::map_node	0c6a2de3
+
+5th0gz62	tg5w6s9t:src/map.rs	Design::standings	734f5c65
+
+5th0gz62	tg5w6s9t:src/map.rs	Goals	d1e9813f
+
+5th0gz62	tg5w6s9t:src/map.rs	ObligationStatus::in_map	20e563ba
+
+5th0gz62	tg5w6s9t:src/map.rs	is_owed	79053a14
+
+5th0gz62	tg5w6s9t:src/map.rs	map_finding	517c401a
+
+5th0gz62	tg5w6s9t:src/map.rs	map_machine	08031e8c
+
+5th0gz62	tg5w6s9t:src/map.rs	map_open	0e61c22a
+
 5tmmreqp	46e774mr:src/near.rs	distance	079e8479
 
 5tmmreqp	46e774mr:tests/base_invariants.rs	identifiers_enums_edit_distance_and_oid	0be01d60
@@ -5685,6 +5709,8 @@
 65rpgjw2	s8an18b8:src/form/reads.rs	RuleReads	e37862d5
 
 65rpgjw2	s8an18b8:src/form/reads.rs	RuleReads::asked	b478d5dc
+
+66k1hb0q	tg5w6s9t:src/obligations.rs	Design::keyed_obligations	326460fe
 
 66vmzazm	tg5w6s9t:src/obligations.rs	<ObligationDischarge as fmt::Display>::fmt	8a501c9f
 
@@ -7785,6 +7811,30 @@
 8cswrcaq	fyszkwej:src/walk.rs	runs::diags	f2cc05d9
 
 8cswrcaq	fyszkwej:src/walk.rs	tuples::diags	42710c01
+
+8d6b81jc	tg5w6s9t:src/map.rs	DesignMap	ffa4a259
+
+8d6b81jc	tg5w6s9t:src/map.rs	FORMAT	82baca4d
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapDeliverable	356d2bdd
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapFact	fd079edd
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapFile	09e90e0f
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapFinding	e191cb9c
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapMachine	9873a554
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapName	9fd9ce55
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapNode	3c682b5b
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapOpen	aa52e360
+
+8d6b81jc	tg5w6s9t:src/map.rs	MapStep	aba0ff16
+
+8d6b81jc	tg5w6s9t:src/map.rs	VERSION	92afc075
 
 8dn5y58r	qg8jwzjv:src/draft.rs	Draft::own	0df5a13b
 
@@ -13681,6 +13731,8 @@ fgp3hwxg	4wycjk5d:src/node.rs	NodePart	f40b1951
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart::in_group	81a28bf3
 
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart::in_prose	ab6f3d14
+
+fgp3hwxg	4wycjk5d:src/node.rs	NodePart::leaves_hole	263a068a
 
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart::name	8762d534
 
@@ -20026,6 +20078,8 @@ mxn2s0qt	k9fnwmfc:src/bind.rs	QuantBody::value	7991c0a4
 
 mxn5rq1a	fpyqczw9:src/write.rs	Writer::lifted	939e29fb
 
+mxv4p3sd	tg5w6s9t:src/map.rs	Design::map	d533605e
+
 mxv55bra	tyxavpnq:src/codes.rs	CodesVariant	616dee98
 
 mxxq8fq6	qg8jwzjv:src/fold.rs	InStore<Target>::to	b4ba4b8c
@@ -23856,6 +23910,8 @@ s9k5ytbg	z01p8b9c:src/app.rs	run_costs	6e70eeed
 
 s9k5ytbg	z01p8b9c:src/app.rs	run_inspect	e993dd77
 
+s9k5ytbg	z01p8b9c:src/app.rs	run_map	82864027
+
 s9k5ytbg	z01p8b9c:src/app.rs	run_obligations	03598c34
 
 s9k5ytbg	z01p8b9c:src/app.rs	run_poke	eb78ddbe
@@ -27620,6 +27676,8 @@ y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::via_located	b6f0dbee
 
 y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::whole	a04e11e7
 
+y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::whole_span	9db9d9ec
+
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet	c97be040
 
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::bare	49c368fc
@@ -27655,6 +27713,8 @@ y0wkygh7	4wycjk5d:src/keys.rs	Sheet::names_spelled	460ccfd8
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::new	5ac2cf35
 
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::start	be649dc1
+
+y0wkygh7	4wycjk5d:src/keys.rs	Sheet::text	4f74f126
 
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::text_of	d4cb32f3
 

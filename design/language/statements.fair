@@ -128,18 +128,19 @@ fn rows_about(design: Design, key: NodeKey) → list[RowOutcome] = (
 fn has_error_on(checked: Checked, key: NodeKey) → bool = (
   ∃ f ∈ checked.findings · f.key.place = FindingPlace.node { key } ∧ f.severity = Severity.error
 )
+fn standing_of(checked: Checked, r: HeldRule) → ObligationStatus = status_of(
+  r.discharge,
+  r.grade = Grade.may,
+  has_error_on(checked, r.key),
+  rows_about(checked.design, r.key)
+)
 fn obligations(checked: Checked) → list[Obligation] = (
   each r ∈ held(checked.design.files).rules
   · Obligation {
     name = r.name,
     grade = r.grade,
     discharge = r.discharge,
-    status = status_of(
-      r.discharge,
-      r.grade = Grade.may,
-      has_error_on(checked, r.key),
-      rows_about(checked.design, r.key)
-    )
+    status = standing_of(checked, r)
   }
 )
 pub fn audit(checked: Checked) → DesignAudit = audit_of(
@@ -149,6 +150,34 @@ pub fn audit(checked: Checked) → DesignAudit = audit_of(
 rule r_each_rule_is_counted_in_one_list must then (
   ∀ rows ∈ list[Obligation]
   · ∀ o ∈ rows · (count s ∈ ObligationStatus · o.name ∈ rules_at([o], s)) = 1
+)
+
+section a_design_as_one_value
+
+pub record DesignMap {
+  asked: bool,
+  nodes: set[NodeKey],
+  standings: list[(NodeKey, ObligationStatus)],
+  open: list[OpenItem]
+}
+fn map_of(design: Design, checked: Checked?) → DesignMap = (
+  match checked
+  | none → DesignMap {
+    asked = false,
+    nodes = nodes_of(design),
+    standings = [],
+    open = each one ∈ design.open() where one.is_hole · one
+  }
+  | @done → DesignMap {
+    asked = true,
+    nodes = nodes_of(design),
+    standings = each r ∈ held(design.files).rules · (r.key, standing_of(done, r)),
+    open = design.open()
+  }
+)
+rule r_a_map_asks_nothing_of_a_design_that_was_not_checked must then (
+  ∀ design ∈ Design
+  · map_of(design, none).standings = [] ∧ (∀ one ∈ map_of(design, none).open · one.is_hole)
 )
 
 section questions_for_another_prover

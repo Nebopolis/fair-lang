@@ -26,6 +26,7 @@ pub fn purpose_of(c: Command) → Purpose
   | poke { etc } → Purpose.compare_and_test_the_design
   | blind { etc } → Purpose.compare_and_test_the_design
   | walk { etc } → Purpose.read_a_design
+  | map { etc } → Purpose.read_a_design
   | show { etc } → Purpose.read_a_design
   | refs { etc } → Purpose.read_a_design
   | render { etc } → Purpose.read_a_design

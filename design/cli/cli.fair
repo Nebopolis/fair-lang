@@ -37,6 +37,7 @@ pub enum Command =
   | audit { dir: path = "design" via positional }
   | same { dir: path = "design" via positional, base: path }
   | walk { at: DirThenPart = [] via positional }
+  | map { dir: path = "design" via positional, unproved: bool = false }
   | blind { dir: path via positional, out: path via positional }
   | poke { at: DirThenPart = [] via positional }
   | view { view: text via positional, output: text via positional, dir: path = "design" }

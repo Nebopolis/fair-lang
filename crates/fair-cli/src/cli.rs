@@ -228,6 +228,19 @@ pub(crate) enum Command {
         /// The folder or node to read (`.` for the design root).
         scope: Option<String>,
     },
+    /// Print a design as one JSON value, for a program that shows it.
+    ///
+    /// It holds the text of each file with what each name in it stands for, each node with what it
+    /// reads and where each rule stands, each machine, finding and open item, and what the design
+    /// delivers.
+    Map {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Ask no goal, so that a large design prints at once and no rule has a standing.
+        #[arg(long)]
+        unproved: bool,
+    },
     /// Write a copy of a design that explains nothing: opaque names, other letters in each text, and no comment.
     ///
     /// Prints what each name of the copy stands for. Exits 2 when the folder to write holds anything.
