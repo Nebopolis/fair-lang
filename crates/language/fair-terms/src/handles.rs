@@ -29,7 +29,7 @@ use crate::forms::{
     LocalBinding, LocalId, LocalRoot, MemberIn, Operation, Pat, PatId, Place, PlaceRoot, TermId,
     Test, Undecided, Version, Viewed, Written, conjuncts_of, equated_of, refers_of,
 };
-use crate::ops::{Arith, Binding, Logic, Modal, Ordered, SetMade, TemporalOp};
+use crate::ops::{Arith, Binding, Keyed, Logic, Modal, Ordered, SetMade, TemporalOp};
 use crate::{Op, ReadDepth};
 
 mod lookup;
@@ -1827,57 +1827,27 @@ impl<'b> TermRef<'b> {
     }
 
     /// Every call under `self` (none when `self`'s root is a free choice) paired
-    /// with structural subterm and equality flows from `params` into its arguments.
+    /// with structural subterm and equality flows from `params` into its arguments,
+    /// where `lists` says what each function called lists.
     #[must_use]
-    pub fn recursion_calls(self, params: &[LocalRef<'b>]) -> Vec<RecursionCall> {
+    pub fn recursion_calls(
+        self,
+        params: &[LocalRef<'b>],
+        lists: &dyn Fn(CallRef<'b>) -> Lists,
+    ) -> Vec<RecursionCall> {
         if matches!(
             self.raw_kind(),
             Form::Undecided(Undecided::Among { .. } | Undecided::Extreme(_))
         ) {
             return Vec::new();
         }
-        let mut takes = Takes::default();
-        for t in self.descendants() {
-            match t.raw_kind() {
-                Form::Match(subjects, arms) => {
-                    for (subject, pat) in arms.iter().flat_map(|arm| subjects.iter().zip(&arm.pats))
-                    {
-                        takes.matched(self.body, *subject, *pat);
-                    }
-                }
-                Form::Takes(pairs) => {
-                    for (subject, pat) in pairs {
-                        takes.matched(self.body, *subject, *pat);
-                    }
-                }
-                Form::Binder(
-                    Binder::Value { vars, over, .. } | Binder::ByKeys { vars, over, .. },
-                ) => {
-                    if let Domain::Collection(coll) = over
-                        && let Some((root, held)) = local_of(self.body, *coll)
-                    {
-                        for &var in vars {
-                            takes.note(var, root, held.then(ArgRelation::Strict));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+        let takes = Takes::under(self, lists);
         self.calls()
             .map(|call| {
                 let mut hands_on = HandsOn::new();
                 for (at, arg) in call.args().enumerate() {
-                    let Some(arg) = local_of(self.body, arg.id) else {
-                        continue;
-                    };
-                    for (local, held) in takes.of(arg) {
-                        if let Some(param) = params.iter().position(|param| param.id == local) {
-                            // Where it takes the parameter in more than one way, which is not known.
-                            let least = hands_on.entry((param, at)).or_insert(held);
-                            *least = held.min(*least);
-                        }
-                    }
+                    let held = by_place(params, &takes.stands(arg));
+                    hands_on.extend(held.into_iter().map(|(param, held)| ((param, at), held)));
                 }
                 RecursionCall {
                     callee: call.callee,
@@ -1886,6 +1856,15 @@ impl<'b> TermRef<'b> {
                 }
             })
             .collect()
+    }
+
+    /// How each member of the list or set that `self` gives stands to `params`, where
+    /// `lists` says the same of each function called.
+    #[must_use]
+    pub fn lists(self, params: &[LocalRef<'b>], lists: &dyn Fn(CallRef<'b>) -> Lists) -> Lists {
+        let takes = Takes::under(self, lists);
+        let members = takes.members(self, 1).unwrap_or_default();
+        by_place(params, &members)
     }
 
     /// What the term reads directly before following its calls, and every
@@ -2357,6 +2336,13 @@ pub struct RecursionCall {
     pub hands_on: HandsOn,
 }
 
+/// How each member of what a function gives stands to its parameters, each by its place. One
+/// that it does not name may be none that a member is a part of.
+pub type Lists = BTreeMap<usize, ArgRelation>;
+
+/// How a value stands to each local that it takes of.
+type Stands = BTreeMap<LocalId, ArgRelation>;
+
 /// The local that `term` is, is a part of or is below, and which of these.
 fn local_of(body: &Terms, mut term: TermId) -> Option<(LocalId, ArgRelation)> {
     let mut held = ArgRelation::Equal;
@@ -2384,43 +2370,88 @@ fn local_of(body: &Terms, mut term: TermId) -> Option<(LocalId, ArgRelation)> {
     }
 }
 
-/// What each local of a body takes of others, by the patterns that bind it.
-#[derive(Default)]
-struct Takes(BTreeMap<LocalId, BTreeSet<(LocalId, ArgRelation)>>);
+/// What each local of a body takes of others.
+struct Takes<'t, 'b> {
+    body: &'b Terms,
+    /// Of what is matched, by the patterns that bind it.
+    by_pattern: BTreeMap<LocalId, BTreeSet<(LocalId, ArgRelation)>>,
+    /// The list or set of which it is any member, by the binder that binds it.
+    over: BTreeMap<LocalId, TermId>,
+    /// What each function called lists.
+    lists: &'t dyn Fn(CallRef<'b>) -> Lists,
+}
 
-impl Takes {
+impl<'t, 'b> Takes<'t, 'b> {
+    /// What each local bound under `root` takes.
+    fn under(root: TermRef<'b>, lists: &'t dyn Fn(CallRef<'b>) -> Lists) -> Takes<'t, 'b> {
+        let mut takes = Takes {
+            body: root.body,
+            by_pattern: BTreeMap::new(),
+            over: BTreeMap::new(),
+            lists,
+        };
+        for t in root.descendants() {
+            match t.raw_kind() {
+                Form::Match(subjects, arms) => {
+                    for (subject, pat) in arms.iter().flat_map(|arm| subjects.iter().zip(&arm.pats))
+                    {
+                        takes.matched(*subject, *pat);
+                    }
+                }
+                Form::Takes(pairs) => {
+                    for (subject, pat) in pairs {
+                        takes.matched(*subject, *pat);
+                    }
+                }
+                Form::Binder(
+                    Binder::Value { vars, over, .. } | Binder::ByKeys { vars, over, .. },
+                ) => {
+                    if let Domain::Collection(of) = over {
+                        takes.over.extend(vars.iter().map(|&var| (var, *of)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        takes
+    }
+
     fn note(&mut self, local: LocalId, root: LocalId, held: ArgRelation) {
-        self.0.entry(local).or_default().insert((root, held));
+        self.by_pattern
+            .entry(local)
+            .or_default()
+            .insert((root, held));
     }
 
     /// Notes what each local of `pat` takes of `subject`, each part of a pair
     /// that the match itself puts together by itself.
-    fn matched(&mut self, body: &Terms, subject: TermId, pat: PatId) {
+    fn matched(&mut self, subject: TermId, pat: PatId) {
+        let body = self.body;
         let made = body.term(subject).same_value();
         if let Form::Op(Operation::Tuple(made)) = made.raw_kind() {
             match &body.pats.get(pat.0).kind {
                 Pat::Test(Test::Tuple(parts), _) => {
                     for (made, part) in made.iter().zip(parts) {
-                        self.matched(body, *made, *part);
+                        self.matched(*made, *part);
                     }
                 }
                 Pat::Any(pats) => {
                     for &pat in pats {
-                        self.matched(body, subject, pat);
+                        self.matched(subject, pat);
                     }
                 }
                 Pat::Wild | Pat::Bind(_) | Pat::Error(_) | Pat::Test(..) => {}
             }
         } else if let Some((root, held)) = local_of(body, subject) {
-            self.taken(body, pat, root, held);
+            self.taken(pat, root, held);
         }
     }
 
     /// Notes what each local of `pat` takes of `root`, to which what `pat`
     /// matches stands as `held`.
-    fn taken(&mut self, body: &Terms, pat: PatId, root: LocalId, held: ArgRelation) {
+    fn taken(&mut self, pat: PatId, root: LocalId, held: ArgRelation) {
         let smaller = held.then(ArgRelation::Strict);
-        let within: Vec<(PatId, ArgRelation)> = match &body.pats.get(pat.0).kind {
+        let within: Vec<(PatId, ArgRelation)> = match &self.body.pats.get(pat.0).kind {
             Pat::Bind(local) | Pat::Test(Test::InType(Some(local), _), _) => {
                 self.note(*local, root, held);
                 return;
@@ -2443,23 +2474,114 @@ impl Takes {
             ) => Vec::new(),
         };
         for (pat, held) in within {
-            self.taken(body, pat, root, held);
+            self.taken(pat, root, held);
         }
     }
 
-    /// Each local that what stands so to `start` takes of, `start` itself among
-    /// them.
-    fn of(&self, start: (LocalId, ArgRelation)) -> BTreeSet<(LocalId, ArgRelation)> {
-        let mut met = BTreeSet::from([start]);
-        let mut open = vec![start];
+    /// How `term` stands to each local that it takes of. Where it takes one in more than
+    /// one way, which is not known, so it is the least of them.
+    fn stands(&self, term: TermRef<'b>) -> Stands {
+        let mut stands = Stands::new();
+        let mut met = BTreeSet::new();
+        let mut open: Vec<_> = local_of(self.body, term.id).into_iter().collect();
         while let Some((local, held)) = open.pop() {
-            for &(root, how) in self.0.get(&local).into_iter().flatten() {
-                let one = (root, held.then(how));
-                if met.insert(one) {
-                    open.push(one);
-                }
+            if !met.insert((local, held)) {
+                continue;
+            }
+            let least = stands.entry(local).or_insert(held);
+            *least = held.min(*least);
+            let of = self.over.get(&local).map(|of| self.body.term(*of));
+            let members = of.and_then(|of| self.members(of, 1)).unwrap_or_default();
+            let taken = self.by_pattern.get(&local).into_iter().flatten().copied();
+            open.extend(
+                taken
+                    .chain(members)
+                    .map(|(root, how)| (root, held.then(how))),
+            );
+        }
+        stands
+    }
+
+    /// How every value that is `depth` lists or sets down in `term` stands to each local.
+    /// None where there is no such value.
+    fn members(&self, term: TermRef<'b>, depth: usize) -> Option<Stands> {
+        let term = term.same_value();
+        let Some(within) = depth.checked_sub(1) else {
+            return Some(self.stands(term));
+        };
+        let each = |of: TermId| self.members(self.body.term(of), depth);
+        let each_within = |of: TermId| self.members(self.body.term(of), within);
+        match term.raw_kind() {
+            Form::Op(Operation::List(all) | Operation::Set(all)) => {
+                in_common(all.iter().copied().filter_map(each_within))
+            }
+            Form::Op(Operation::Concat(both) | Operation::SetOp(SetMade::Union, both)) => {
+                in_common(both.iter().copied().filter_map(each))
+            }
+            Form::Op(Operation::SetOp(SetMade::Inter | SetMade::Without, [of, _])) => each(*of),
+            Form::Match(_, arms) => in_common(arms.iter().filter_map(|arm| each(arm.value))),
+            Form::Binder(Binder::Value {
+                quant: Binding::Each,
+                body,
+                ..
+            }) => each_within(*body),
+            Form::Binder(Binder::ByKeys {
+                gives: Keyed::Each,
+                vars,
+                over: Domain::Collection(of),
+                ..
+            }) if vars.len() == 1 => each(*of),
+            Form::Computed(Op::Flatten | Op::UnionAll, _, args) => {
+                self.members(self.body.term(*args.first()?), depth + 1)
+            }
+            Form::Computed(Op::SetOf | Op::Dedupe | Op::Take | Op::Drop, _, args) => {
+                each(*args.first()?)
+            }
+            Form::Computed(Op::OrderedUnion, _, both) => {
+                in_common(both.iter().copied().filter_map(each))
+            }
+            Form::Call(..) if within == 0 => Some(self.listed(term.as_call()?)),
+            _ => {
+                let part = |(root, held): (_, ArgRelation)| (root, ArgRelation::Strict.then(held));
+                Some(self.stands(term).into_iter().map(part).collect())
             }
         }
-        met
     }
+
+    /// How each member of what `call` gives stands to each local.
+    fn listed(&self, call: CallRef<'b>) -> Stands {
+        let lists = (self.lists)(call);
+        let mut listed = Stands::new();
+        for (at, arg) in call.args().enumerate() {
+            let Some(how) = lists.get(&at) else {
+                continue;
+            };
+            for (root, held) in self.stands(arg) {
+                let one = how.then(held);
+                let most = listed.entry(root).or_insert(one);
+                *most = one.max(*most);
+            }
+        }
+        listed
+    }
+}
+
+/// What `stands` says of each of `params`, by its place.
+fn by_place(params: &[LocalRef<'_>], stands: &Stands) -> BTreeMap<usize, ArgRelation> {
+    let held = params.iter().map(|param| stands.get(&param.id));
+    (held.enumerate())
+        .filter_map(|(at, held)| Some((at, *held?)))
+        .collect()
+}
+
+/// What holds of the values of each of `all`: none where there are none.
+fn in_common(all: impl Iterator<Item = Stands>) -> Option<Stands> {
+    all.reduce(|mut held, other| {
+        held.retain(|root, how| {
+            let least = other.get(root).map(|other| (*how).min(*other));
+            *how = least.unwrap_or(*how);
+            least.is_some()
+        });
+        held
+    })
 }

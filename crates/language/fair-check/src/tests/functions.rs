@@ -304,6 +304,33 @@ fn pong(x: int) → int = ping(x)
     );
 }
 
+/// A walk over the parts that a function lists ends where each member it gives is a part.
+#[test]
+fn a_call_on_a_member_of_what_a_function_lists_ends_where_each_is_a_part() {
+    let walk = |arms: &str| {
+        format!(
+            "enum tree = leaf {{ n: int }} | node {{ left: tree, right: tree? }} | many {{ all: list[tree] }}\n\
+             fn inside(t: tree) → list[tree]\n{arms}\n\
+             fn size(t: tree) → int = 1 + (sum one ∈ inside(t) · size(one))\n  \
+               rule is_above_zero must then result ≥ 1\n"
+        )
+    };
+    let lists = "  | node { left = @l, right = @r } → [l] ++ (match r | none → [] | @one → [one])\n  \
+        | many { all = @all } → (each one ∈ all where one is leaf · one)\n  \
+        | _ → []";
+    assert_eq!(codes(&walk(lists)), Vec::<String>::new());
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    for lists in [
+        "  | many { all = @all } → all\n  | _ → [t]",
+        "  | many { all = @all } → (each one ∈ all · many { all = [one] })\n  | _ → []",
+    ] {
+        let found = codes(&walk(lists));
+        assert!(found.contains(&recursion), "{lists}: {found:?}");
+    }
+}
+
 /// The codes the check finds in `text`.
 fn codes(text: &str) -> Vec<String> {
     let design = Design::load(text);
