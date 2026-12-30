@@ -568,7 +568,9 @@ impl<'m, K: Kind> Declared<'m, K> {
         // A law may rest on a promise, and then shows none.
         let callable = Callable::of(self.sym())
             .filter(|of| !matches!(of, Callable::Fn(of) if self.model.law_marked(*of)));
-        if let Some(of) = callable {
+        // What shows a rule of a contract shows the answer to it.
+        let under = on.and_then(|on| on.callable().filter(Declared::is_stated_alone));
+        if let Some(of) = callable.or(under.map(|under| under.id())) {
             let stated = self.model.handle::<kind::CallableDecl>(of);
             // An answer shows a promise only where that rests on what is stated here.
             if stated.is_stated_alone() {
@@ -1484,8 +1486,9 @@ impl Declared<'_, kind::RoutineDecl> {
         let bodies = self.model.bodies();
         let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
         let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
-        let mut calls = value.map_or_else(Vec::new, |opened| opened.recursion_calls());
-        calls.extend(does.into_iter().flat_map(|opened| opened.recursion_calls()));
+        let lists = |call| self.model.lists(call, &[]);
+        let mut calls = value.map_or_else(Vec::new, |opened| opened.recursion_calls(&lists));
+        calls.extend((does.into_iter()).flat_map(|opened| opened.recursion_calls(&lists)));
         calls
     }
 

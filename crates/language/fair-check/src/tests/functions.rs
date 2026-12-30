@@ -304,6 +304,33 @@ fn pong(x: int) → int = ping(x)
     );
 }
 
+/// A walk over the parts that a function lists ends where each member it gives is a part.
+#[test]
+fn a_call_on_a_member_of_what_a_function_lists_ends_where_each_is_a_part() {
+    let walk = |arms: &str| {
+        format!(
+            "enum tree = leaf {{ n: int }} | node {{ left: tree, right: tree? }} | many {{ all: list[tree] }}\n\
+             fn inside(t: tree) → list[tree]\n{arms}\n\
+             fn size(t: tree) → int = 1 + (sum one ∈ inside(t) · size(one))\n  \
+               rule is_above_zero must then result ≥ 1\n"
+        )
+    };
+    let lists = "  | node { left = @l, right = @r } → [l] ++ (match r | none → [] | @one → [one])\n  \
+        | many { all = @all } → (each one ∈ all where one is leaf · one)\n  \
+        | _ → []";
+    assert_eq!(codes(&walk(lists)), Vec::<String>::new());
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    for lists in [
+        "  | many { all = @all } → all\n  | _ → [t]",
+        "  | many { all = @all } → (each one ∈ all · many { all = [one] })\n  | _ → []",
+    ] {
+        let found = codes(&walk(lists));
+        assert!(found.contains(&recursion), "{lists}: {found:?}");
+    }
+}
+
 /// The codes the check finds in `text`.
 fn codes(text: &str) -> Vec<String> {
     let design = Design::load(text);
@@ -1255,6 +1282,23 @@ fn a_generic_function_that_calls_itself_in_its_contract_is_asked() {
     assert_eq!(found, []);
     // No fault of the checker leaves it open.
     assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
+}
+
+#[test]
+fn a_contract_no_value_of_a_generic_record_with_a_condition_meets_breaks() {
+    let (found, open) = told_and_open(
+        "fn kept[T](l: list[T]) → list[T]\n  | [] → []\n  | [@one, ...@rest] → [one] ++ kept(rest)\n\
+         record pile[T] { all: list[T] } where kept(all) = all\n  \
+         op beside(self) → pile[T]\n    \
+         rule r_more must then length(result.all) > length(self.all)\n    \
+         rule r_less must then length(result.all) < length(self.all)\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(
+        (codes, open),
+        (vec!["steps.breaks"], Vec::new()),
+        "{found:?}"
+    );
 }
 
 #[test]

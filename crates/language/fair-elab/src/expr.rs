@@ -2321,14 +2321,10 @@ impl<'a> Elab<'_, 'a> {
                 match self.types.join(joined, ty).found() {
                     Ok(Some(both)) => joined = both,
                     Ok(None) => {
-                        let (one, other) = (self.types.said(joined), self.types.said(ty));
                         let what = CitedText::new()
                             .cite(path.clone())
-                            .text(" takes values of one type here, and these are a ")
-                            .then(&one)
-                            .text(" and a ")
-                            .then(&other)
-                            .text(", which no one type holds");
+                            .text(" takes values of one type here, and these are");
+                        let what = self.not_joined(what, (joined, ty));
                         return Err(self.fail(
                             error_code!(TypesCode::Mismatch),
                             at,
