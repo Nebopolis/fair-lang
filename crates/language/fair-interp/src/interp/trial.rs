@@ -12,6 +12,7 @@ use fair_names::symbols::{AnswerId, Callable, Group as _, RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, Promised, Under, kind};
 use fair_sema::model::handles::Graded as _;
+use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
 use fair_terms::{LocalRef, ReadBy, TermRef};
 use fair_types::kind::TyId;
@@ -21,7 +22,7 @@ use super::atom::{Atom, AtomOf};
 use super::forms::{InCase, SkolemPlan, cases_of, part_plans, skolem_plan};
 use super::handles::{Given, GivenOf, Unmeant, Why};
 use super::machine::opened_body;
-use super::session::{BoundLocals, LocalBound, Meaning, Session, Shows, Truthful};
+use super::session::{BoundLocals, LocalBound, Meaning, Session, Truthful};
 use super::theory::World;
 
 /// Active structural induction context for a rule under a recursive function
@@ -319,14 +320,14 @@ impl Trial<'_> {
 
     /// What its goal shows: what the interface promises, for a rule on the op its definition
     /// defines.
-    pub(super) fn shows(&self) -> Shows {
+    pub(super) fn shows(&self) -> GoalOf {
         let states = match self.rule {
             ClaimRule::Contract(rule) => rule.then(),
             ClaimRule::Body(root) => root,
         };
         self.on_op
-            .map_or(Shows::AClaim(states.body().owner()), |definition| {
-                Shows::APromise(definition.symbol())
+            .map_or(GoalOf::Claim(states.body().owner()), |definition| {
+                GoalOf::Promise(definition.symbol())
             })
     }
 }

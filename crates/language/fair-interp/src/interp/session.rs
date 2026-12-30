@@ -23,6 +23,7 @@ use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
+use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
@@ -287,11 +288,26 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
     /// Whether it reads what a law or a rule states, so no body makes a call in it.
     pub(super) mentions: bool,
-    /// The number of each truth that reaches it and shows that the values it binds are of
-    /// their types.
-    pub(super) rests: Vec<usize>,
+    /// What shows that the values it binds are of their types.
+    pub(super) rests: Rests,
     /// The number of the first truth that may reach a part inside it.
     pub(super) entered: usize,
+}
+
+/// What shows that values are of the types asked of them.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(super) struct Rests {
+    /// The number of each truth that reaches them and shows it.
+    pub(super) reach: Vec<usize>,
+    /// Whether a goal that shows it may rest on what the goal asked shows.
+    pub(super) in_a_circle: bool,
+}
+
+impl Rests {
+    /// Whether it is so wherever the values are read, whatever the goal asked shows.
+    pub(super) const fn on_nothing(&self) -> bool {
+        self.reach.is_empty() && !self.in_a_circle
+    }
 }
 
 impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
@@ -327,7 +343,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             gives: None,
             sorts_by: None,
             mentions: false,
-            rests: Vec::new(),
+            rests: Rests::default(),
             entered: 0,
         }
     }
@@ -372,9 +388,9 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
         }
     }
 
-    /// The frame, where the truths numbered `rests` show its values to be of their types
-    /// and `entered` is the number of the first that may reach a part inside it.
-    pub(super) fn resting(self, (rests, entered): (Vec<usize>, usize)) -> Self {
+    /// The frame, where `rests` shows its values to be of their types and `entered` is the
+    /// number of the first truth that may reach a part inside it.
+    pub(super) fn resting(self, (rests, entered): (Rests, usize)) -> Self {
         Opening {
             rests,
             entered,
@@ -1123,34 +1139,6 @@ pub(super) enum Contracts {
     LeftOut,
 }
 
-/// What a goal shows.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Shows {
-    /// The type of a value in the body of this, or what an interface promises of the op it
-    /// defines.
-    APromise(Sym),
-    /// What this rule or law says, or that some value meets what is stated of this function.
-    AClaim(Sym),
-    /// Anything else, which no other goal rests on.
-    Else,
-}
-
-impl Shows {
-    /// Whether the goal may be given a law, which rests on what an interface promises
-    /// where `rests_on_a_promise`.
-    pub(super) const fn takes(self, rests_on_a_promise: bool) -> bool {
-        !matches!(self, Shows::APromise(_)) || !rests_on_a_promise
-    }
-
-    /// The declaration it is a goal of.
-    const fn of(self) -> Option<Sym> {
-        match self {
-            Shows::APromise(of) | Shows::AClaim(of) => Some(of),
-            Shows::Else => None,
-        }
-    }
-}
-
 /// One goal's interpretation over the domain `W`, standing where `Over`
 /// says. It is opened once per goal and dropped with it.
 pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
@@ -1263,9 +1251,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) contracts: Contracts,
     /// The functions and definitions whose contracts the goal may not rest on.
     pub(super) unsaid: BTreeSet<Sym>,
-    /// Whether the goal shows a type or what an interface promises, so no law that
-    /// rests on such a promise is given it.
-    pub(super) shows: Shows,
+    /// What the goal shows, where another goal may rest on that.
+    pub(super) shows: Option<GoalOf>,
     /// Each op of an interface whose promise a call was not given, as the goal may not
     /// rest on it: the promise may rule out the value the call has.
     pub(super) held_back: BTreeSet<OpId>,
@@ -1355,7 +1342,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             bodies: None,
             contracts: Contracts::Given,
             unsaid: BTreeSet::new(),
-            shows: Shows::Else,
+            shows: None,
             held_back: BTreeSet::new(),
             promised_apart: RefCell::new(BTreeMap::new()),
             diverted: None,
@@ -1854,24 +1841,30 @@ impl<'m, W: World<'m>> Session<'m, W> {
         unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
     }
 
-    /// The number of each truth that reaches the part read now and shows that the arguments
-    /// of the call `t` are of their types: each that shows it of the values the frame
-    /// binds, and each inside the frame where an argument rests on what holds there.
-    pub(super) fn rests_of(&self, t: TermRef<'_>) -> Vec<usize> {
-        let rests = match t.form() {
+    /// What shows that the arguments of the call `t` are of their types: what shows it of the
+    /// values the frame binds, the goals of the text that writes `t`, and each truth inside
+    /// the frame where an argument rests on what holds there.
+    pub(super) fn rests_of(&self, t: TermRef<'_>) -> Rests {
+        let inside = match t.form() {
             Form::Call(_, _, args) => args.iter().any(|arg| arg.rests_on_facts()),
             _ => t.rests_on_facts(),
         };
-        self.rests_here(rests)
+        let mut rests = self.rests_here(inside);
+        rests.in_a_circle |= !self.takes_passed_in(t.body().owner());
+        rests
     }
 
-    /// The number of each truth that shows that the values the frame binds are of their
-    /// types, with each `inside` it that reaches the part read now.
-    pub(super) fn rests_here(&self, inside: bool) -> Vec<usize> {
+    /// What shows that the values the frame binds are of their types, with each truth
+    /// `inside` it that reaches the part read now.
+    pub(super) fn rests_here(&self, inside: bool) -> Rests {
         let head = self.head();
         let around = self.reach.iter().map(|(nth, _)| *nth);
-        let rests = |nth: &usize| head.rests.contains(nth) || (inside && *nth >= head.entered);
-        around.filter(rests).collect()
+        let rests =
+            |nth: &usize| head.rests.reach.contains(nth) || (inside && *nth >= head.entered);
+        Rests {
+            reach: around.filter(rests).collect(),
+            in_a_circle: head.rests.in_a_circle,
+        }
     }
 
     fn head_of_call(
@@ -1911,7 +1904,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(body) = of.callable()
             && self.within.laws().typed_by_body(body)
         {
-            return self.takes_type_of(body);
+            return self.takes_types_of(body.symbol());
         }
         match self.trusted {
             Some(Trusted::Std) => false,
@@ -1924,16 +1917,39 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// Whether the goal may take here that what the body of `of` gives is of its type. The
-    /// goals of that body show it, so any other goal may where those rest on nothing that it
-    /// shows. A goal of a body may at each call that a body makes too: what it shows of the
-    /// value at some inputs rests there on calls that end before that value is given.
-    fn takes_type_of(&self, of: Callable) -> bool {
-        let is_made = !self.head().mentions && self.refining.is_empty();
-        let by_body = matches!(self.shows, Shows::APromise(on) if Callable::of(on).is_some());
-        let mut each = self.shows.of().into_iter().chain(self.answers_asked());
-        is_made && by_body && self.model.is_shown_by_calls(of)
-            || each.all(|on| self.model.is_shown_apart(of, on))
+    /// Whether the goal may be given a law, which rests on what an interface promises
+    /// where `rests_on_a_promise`.
+    pub(super) const fn takes_law(&self, rests_on_a_promise: bool) -> bool {
+        !rests_on_a_promise || matches!(self.shows, None | Some(GoalOf::Claim(_)))
+    }
+
+    /// Whether the goal may take here that what the text of `of` passes to each call, and what
+    /// its body gives, is of the type asked there. Any other goal may where the goals of that
+    /// text rest on nothing that it shows. A goal of a body may at each call that a body makes
+    /// too: what it shows of the value at some inputs rests there on calls that end before that
+    /// value is given.
+    fn takes_types_of(&self, of: Sym) -> bool {
+        let by_body = matches!(self.shows, Some(GoalOf::Types(on) | GoalOf::Promise(on))
+            if Callable::of(on).is_some());
+        let answered = self.answers_asked().into_iter().map(GoalOf::Claim);
+        self.is_made() && by_body && self.model.are_types_by_calls(of)
+            || (self.shows.into_iter().chain(answered))
+                .all(|goal| self.model.are_types_apart(of, goal))
+    }
+
+    /// Whether the goal may take here that what the text of `of` passes to each call is of
+    /// the type asked there, as [`Self::takes_types_of`] says. A goal of that text may of what
+    /// it reads first.
+    fn takes_passed_in(&self, of: Sym) -> bool {
+        let is_own = self.shows == Some(GoalOf::Types(of)) && self.is_made();
+        // At a case, what is passed is known.
+        is_own || self.case.is_some() || self.takes_types_of(of)
+    }
+
+    /// Whether what the frame reads is what a body reads, and nothing that a law, a rule or a
+    /// type only mentions.
+    fn is_made(&self) -> bool {
+        !self.head().mentions && self.refining.is_empty()
     }
 
     /// Whether the goal asks answers stated of functions, and what is promised of `op`
@@ -2182,7 +2198,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// That the rule `rule` holds, read before any step: its condition,
     /// where it has one, implies what it states.
     pub fn rule_truth(&mut self, rule: Contract<'m>, w: &mut W) -> W::Truth {
-        self.shows = Shows::AClaim(rule.then().body().owner());
+        self.shows = Some(GoalOf::Claim(rule.then().body().owner()));
         let holds = self.implied(rule, w);
         self.truth_or_failed(holds, w)
     }
@@ -2205,7 +2221,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// That a skolemized pure rule holds, lowering peeled variables as
     /// goal-level atoms and peeled guards as top-level givens.
     pub fn rule_truth_skolem(&mut self, plan: &SkolemPlan<'m>, w: &mut W) -> W::Truth {
-        self.shows = Shows::AClaim(plan.body.body().owner());
+        self.shows = Some(GoalOf::Claim(plan.body.body().owner()));
         let holds = self.skolem_rule_truth(plan, w);
         self.truth_or_failed(holds, w)
     }
@@ -2226,7 +2242,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         inputs: Option<&[EvalValue]>,
         w: &mut W,
     ) -> W::Truth {
-        self.shows = Shows::AClaim(plan.body.body().owner());
+        self.shows = Some(GoalOf::Claim(plan.body.body().owner()));
         let holds = self.stated_rule_truth(plan, inputs, w);
         self.truth_or_failed(holds, w)
     }
@@ -2282,7 +2298,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// of those.
     pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
         self.alone = alone;
-        self.shows = Shows::APromise(owed.owner().sym());
+        self.shows = Some(GoalOf::Types(owed.owner().sym()));
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }
@@ -2297,7 +2313,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         part: Option<&SkolemPlan<'m>>,
         w: &mut W,
     ) -> W::Truth {
-        self.shows = trial.shows();
+        self.shows = Some(trial.shows());
         match self.trial_apart((trial, part), w) {
             Some(truth) => truth,
             None => self.trial_outcome(trial, part, w).0,

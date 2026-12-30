@@ -971,7 +971,7 @@
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
 3aw606qh	enum	language/prove		GoalForm	1c2fd123
-3ay8ngkg	fn	language/sema		is_shown_apart	cb4c88b1
+3ay8ngkg	fn	language/sema		is_shown_apart	61ad1379
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
@@ -1561,6 +1561,7 @@
 5j4b4bda	record	language/sema		StdModel	a4d476fa
 5j5dgkrd	op	language/sema	vqr9evmb	starts_by	53e8f14a
 5j5hypaj	record	language/sema		Claim	bb24d168
+5j8ewfwb	rule	language/sema	xhk6vkn8	a_text_that_owes_nothing_rests_on_types_alone	9b99c180
 5jde2vp1	rule	language/sema		r_a_target_that_does_not_read_may_move	cbdaf0ba
 5jgsgcxq	case	language/syntax	qensyh6d		bf50c115
 5jjfgdya	op	foundation/os	awnet0d1	files_under	561c406a
@@ -2761,6 +2762,7 @@
 9y1kmx72	case	language/types	mfqdkfr4		bb6ab291
 9y33qk2h	fn	cli		own_std	06005faa
 9y4ff257	rule	foundation/os		r_the_offset_after_a_line_starts_the_next	30cfe5db
+9ybggeds	rule	language/sema	xp5687k7	what_is_only_stated_brings_no_proof_of_it	c6bf7f4c
 9yevqwqk	op	language/core_ids	w06rtwdr	layers	f4e2a5f3
 9yhrjgr7	rule	language/core	7xryhehk	a_clash_stays	9613e5f8
 9ymzpkyz	fn	language/elab		carried_event	830c056f
@@ -5624,6 +5626,7 @@ m67pt61a	case	language/base	z9m9jv53		bb5d6f06
 m6cmdz8p	case	language/sema	2cv5k4aw		6ff5df29
 m6ekmpw5	op	language/base	7qe1v01q	parse	faaa5446
 m6tgdcwm	op	foundation/os	3re3q4qf	leaving	411ffbed
+m7az9d6m	fn	language/sema		takes_the_arguments	92734e3f
 m7h4tnzx	fn	language/check		costliest	355952bb
 m7jb7d4b	enum	language/syntax		Origin	6a62d45c
 m7pgks43	fn	language/derive		known	69e4994e
@@ -8261,6 +8264,7 @@ xh6yjbfq	fn	language/std_lib		deliver_value	820f25a9
 xhakpkgs	rule	language/base		r_finding_kinds_read_back	4ad9e783
 xhbbg9gk	fn	model		run_probe	6174d885
 xhgc3pqd	rule	language/names		r_a_second_mark_of_one_declaration_fills_no_role	c6c4e3ce
+xhk6vkn8	op	language/sema	y84t2bv0	types_rest_on	24e27810
 xhqgvycj	record	language/check		Refined	978e6630
 xhs83ws2	record	language/sema		Sent	2956305d
 xj4cw8ay	record	foundation/os		RunWait	dbb32f03
@@ -8290,11 +8294,13 @@ xn9tae25	rule	foundation/os	jgce31jx	r_a_run_started_is_answered_for	508f1658
 xn9x3anw	enum	foundation/os		StopEvent	4be6caf7
 xnf88wqb	case	language/base	9z6j49f6		8b86a5c5
 xngq5fty	case	language/sema	cdweq3p7		80ae3113
+xnmkyy49	op	language/sema	y84t2bv0	claim_rests_on	cf2386aa
 xnmnybty	op	language/base	75x1jf3p	of	add4156b
 xnq6wpx9	rule	language/lang_base		of_two_keys_moved_to_one_the_later_stays	f3a26ca3
 xnqqnjtt	case	docs/lessons	0c0bdr9f		a958c1d2
 xnv62ahg	fn	language/terms		unreached_among	8b6f36bd
 xp482mn3	fn	language/syntax		parts_blanks	a7026e2c
+xp5687k7	op	language/sema	y84t2bv0	read_brings	44bda88a
 xpfn702x	case	language/derive	3sph2y24		22ab6539
 xpgw7yhd	rule	language/edits	kkzfe2zs	followed_tells_what_fmt_would_change	0fe9b3bb
 xpk2mke8	rule	language/sema	69bxr4y7	the_machine_it_starts_is_read_first	f3067e97
@@ -8397,6 +8403,7 @@ y2ef24d4	enum	language/syntax		SaidAs	a22b1cbf
 y2fvvvt3	fn	foundation/form		json_line_bytes	b02ff9b0
 y2g0atb7	rule	language/prove	hsw27atd	a_turn_says_only_what_is_so	99dc9f84
 y2n327k5	section	language/interp		what_a_run_shows_of_a_rule	a2facb69
+y2nmrqb6	enum	language/sema		Known	9abfaed1
 y2ntmaef	fn	language		names_edges	e01bddf6
 y2wf16m9	section	language/compare		when_equal_values_give_two_things	a2facb69
 y2x74t9p	rule	model	bzkv3ffh	goes_on_from_its_start	82e79199
@@ -8450,6 +8457,7 @@ y7ppm8vh	case	language/types	4sed09jf		988c0b57
 y7qj0hde	fn	language/elab		picked	84b1e6ee
 y7v830na	enum	language/core		Sort	ec4b98e5
 y84qt0v9	fn	language		must_rules	31338a24
+y84t2bv0	record	language/sema		Declares	1f34e101
 y89apqd9	rule	foundation/os	x3ntjfqm	r_each_run_under_way_is_killed	028e4a1c
 y8bcydf7	rule	language/edits	atv8pg1s	edit_takes_along_what_goes_with_the_node	aa430e5a
 y8cb7ce9	fn	foundation/os		at_once_on_the_cores	5ed068e8

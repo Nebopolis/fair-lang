@@ -95,14 +95,12 @@ fn a_rule_under_no_function_is_no_reason() {
 }
 
 #[test]
-fn a_rule_named_says_nothing_of_what_its_function_does_not_take() {
+fn a_value_that_a_call_does_not_take_is_an_error_at_that_call_alone() {
     let text = "type pos = int where self ≥ 1\n\
         fn up(n: pos) → int = n + 1\n  rule took must then n ≥ 1\n\
         fn asks(n: int) → bool = up(n) > 0\n  via holds_by { rules = { up.took } }\n\
         \x20 rule so must then n ≥ 1 ∨ ¬ result\n    via holds_by { rules = { up.took } }\n";
-    let codes = codes(text);
-    assert!(codes.contains(&"types.refinement".to_owned()), "{codes:?}");
-    assert!(codes.contains(&"steps.breaks".to_owned()), "{codes:?}");
+    assert_eq!(codes(text), ["types.refinement"]);
 }
 
 #[test]
@@ -330,6 +328,31 @@ fn a_type_that_comes_back_to_itself_shows_nothing() {
         (by_a_default, "types.undecided"),
     ] {
         let codes = codes(&format!("{HARD}type pos = int where self ≥ 1\n{text}"));
+        assert!(codes.iter().any(|one| one == code), "{codes:?} of {text}");
+    }
+}
+
+/// `kept` says that what it takes is no less than 0, so a rule that passes it a value says that
+/// of the value. Each such rule is false, and would hold of any value that `kept` takes.
+#[test]
+fn what_shows_that_a_call_takes_a_value_does_not_rest_on_what_the_call_gives() {
+    let by_a_named_rule = "fn up(n: int) → int = n + 1\n\
+        \x20 rule large must then result ≥ 0 ∧ of_up(n) > n\n\
+        fn of_up(n: int) → int = kept(up(n))\n  via holds_by { rules = { up.large } }\n";
+    let by_a_contract = "fn some(n: int) → int\n  rule fits must then kept(of_some(n)) ≥ 0\n\
+        \x20   via holds_by { rules = { of_some.large } }\n\
+        fn of_some(n: int) → int = some(n)\n  rule large must then result ≥ 0\n";
+    let by_a_promise = "interface less\n  op one(x: int) → int\n\
+        rule fits must when less.one then kept(this.one(x)) ≥ 0\n\
+        record by_five { n: int }\n  provides less\n    op one = x - 5\n";
+    for (text, code) in [
+        (by_a_named_rule, "steps.breaks"),
+        (by_a_contract, "steps.undecided"),
+        (by_a_promise, "steps.undecided"),
+    ] {
+        let kept = "type nat = int where self ≥ 0\n\
+            fn kept(x: nat) → int\n  rule same must then result = x ∧ result ≥ 0\n";
+        let codes = codes(&format!("{kept}{text}"));
         assert!(codes.iter().any(|one| one == code), "{codes:?} of {text}");
     }
 }
