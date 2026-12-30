@@ -288,6 +288,8 @@ pub(super) enum Apart {
 pub(super) struct Beside<'t> {
     /// This rule.
     pub(super) but: Option<RuleId>,
+    /// All that each of these promises.
+    pub(super) unsaid: &'t BTreeSet<Sym>,
     /// What each function that this holds of promises of others, where none of what is left
     /// reads it: it can be given a value whatever those give.
     pub(super) is_apart: &'t dyn Fn(Sym) -> bool,
@@ -296,8 +298,10 @@ pub(super) struct Beside<'t> {
 impl Beside<'_> {
     /// Nothing but the rule `but`.
     pub(super) const fn rule(but: Option<RuleId>) -> Beside<'static> {
+        const NONE: &BTreeSet<Sym> = &BTreeSet::new();
         Beside {
             but,
+            unsaid: NONE,
             is_apart: &|_| false,
         }
     }
@@ -931,7 +935,9 @@ impl LawTable {
         loop {
             let known = of.len();
             // One that can always be given a value rules nothing out of what it reads.
-            let is_free = |by: Sym, of: &BTreeSet<Sym>| !of.contains(&by) && (beside.is_apart)(by);
+            let is_free = |by: Sym, of: &BTreeSet<Sym>| {
+                beside.unsaid.contains(&by) || !of.contains(&by) && (beside.is_apart)(by)
+            };
             let laws = self.stated.iter().filter(|law| {
                 Some(law.rule) != beside.but && law.reads.named().any(|one| of.contains(&one))
             });
@@ -941,7 +947,7 @@ impl LawTable {
             let promises = self.promises.iter().filter(|promise| {
                 let by = promise.by.symbol();
                 let is_of_one = promise.reads.named().any(|one| of.contains(&one));
-                of.contains(&by) || is_of_one && !is_free(by, &of)
+                (of.contains(&by) || is_of_one) && !is_free(by, &of)
             });
             let promises: Vec<_> = promises.collect();
             for law in &laws {
@@ -1211,10 +1217,13 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let within = self.within;
         // What is stated of a function is no reason for an answer stated of it.
         let answered = self.answers_asked();
+        let unsaid = self.unsaid.clone();
         let asked = |law: &&StatedLaw| {
             let is_of_it = law.of.iter().any(|of| answered.contains(of));
-            trusted != Trusted::Besides(law.rule) && !is_of_it
+            let is_unsaid = law.under.is_some_and(|under| unsaid.contains(&under));
+            trusted != Trusted::Besides(law.rule) && !is_of_it && !is_unsaid
         };
+        let is_silent = |by: Sym| answered.contains(&by) || unsaid.contains(&by);
         if let Some(case) = self.case.clone() {
             if trusted != Trusted::Shown {
                 self.stated_laws_at(&case, trusted, w);
@@ -1235,7 +1244,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                 }
             }
             let promises = within.laws().promises.iter();
-            for promise in promises.filter(|one| !answered.contains(&one.by.symbol())) {
+            for promise in promises.filter(|one| !is_silent(one.by.symbol())) {
                 let gives =
                     w.reads_by_law() || matches!(trusted, Trusted::Promises | Trusted::Besides(_));
                 let defined = Defined::Promised(promise.by);
@@ -1266,7 +1275,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let promises = within.laws().promises.iter();
         let promises = promises.filter(|promise| {
             let by = promise.by.symbol();
-            !is_free(by) && !answered.contains(&by)
+            !is_free(by) && !is_silent(by)
         });
         let promises: Vec<_> = promises.collect();
         for law in laws {

@@ -197,7 +197,8 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         self.are_allowed(but)
     }
 
-    /// The same, by all that is stated of them but the rule `but`.
+    /// The same, by all that is stated of them but the rule `but` and what the goal may not
+    /// rest on.
     fn are_allowed(&self, but: Option<RuleId>) -> Result<bool, Unmeant<'m>> {
         let within = self.session.within;
         let is_of_state = |(of, args, value): &Gave| {
@@ -211,6 +212,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
+        let but = (but, &self.session.unsaid);
         let are_allowed = super::case::are_allowed(within, &gave, &of_state, but);
         are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))
     }
