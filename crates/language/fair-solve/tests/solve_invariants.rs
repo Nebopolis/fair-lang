@@ -369,7 +369,7 @@ fn sort_universe_positive_instantiation_soundness() -> Result<(), TestErr> {
         let prop = e.function(fam_prop, &[Sort::from(sort)], BoolS);
         let sets = e.set_sort(Sort::from(sort));
         let univ = e.var(sets, "univ");
-        let ([all_given, all_holds], ()) = Engine::sort_universe(e, univ, |e, v| {
+        let (univ, [all_given, all_holds], ()) = Engine::sort_universe(e, univ, |e, v| {
             let t = e.truth(true);
             let ok = e.apply(valid, &[v])?;
             Ok::<_, TestErr>(([t, ok], ()))
@@ -456,11 +456,11 @@ fn nested_sort_universe_instantiates_outer_universe() -> Result<(), TestErr> {
         let int_sets = e.set_sort(Sort::INT);
         let int_u1 = e.var(int_sets, "int_u1");
         let int_u2 = e.var(int_sets, "int_u2");
-        let ([u1_g, u1_h], ()) = Engine::sort_universe(e, int_u1, |e, _| {
+        let (int_u1, [u1_g, u1_h], ()) = Engine::sort_universe(e, int_u1, |e, _| {
             let t = e.truth(true);
             Ok::<_, TestErr>(([t, t], ()))
         })?;
-        let ([u2_g, u2_h], ()) = Engine::sort_universe(e, int_u2, |e, _| {
+        let (int_u2, [u2_g, u2_h], ()) = Engine::sort_universe(e, int_u2, |e, _| {
             let t = e.truth(true);
             Ok::<_, TestErr>(([t, t], ()))
         })?;
@@ -510,7 +510,7 @@ fn a_law_at_any_sort_ranges_over_every_value_of_the_sort_it_is_stated_at() -> Re
             &[Sort::from(param)],
             |e, vars| {
                 let x = vars[0];
-                let ([given, holds], ()) = Engine::sort_universe(e, univ, |e, _| {
+                let (univ, [given, holds], ()) = Engine::sort_universe(e, univ, |e, _| {
                     let t = e.truth(true);
                     Ok::<_, TestErr>(([t, t], ()))
                 })?;

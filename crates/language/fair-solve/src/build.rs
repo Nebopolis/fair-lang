@@ -697,54 +697,46 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Ok((each, rest))
     }
 
-    /// Registers a closed ground `set` as the sort-universe of all values of its
-    /// member sort satisfying `given ∧ holds`, returning `[∀ x ∈ set · given, ∀ x ∈ set · holds]`.
+    /// The set of all values of the member sort of `set` that satisfy `given ∧ holds`, and
+    /// `[∀ x ∈ set · given, ∀ x ∈ set · holds]`. It is `set`, or the set of an earlier call
+    /// that asked the same of its values.
     ///
     /// # Errors
-    /// Returns any error produced by `body`.
+    /// Returns any error produced by `body`, and one of the engine where a number of
+    /// `body` is out of range.
     pub fn sort_universe<H, R, E, F>(
         holder: &mut H,
         set: Sx<'s, SetS>,
         body: F,
-    ) -> Result<([Sx<'s, BoolS>; 2], R), E>
+    ) -> Result<(Sx<'s, SetS>, [Sx<'s, BoolS>; 2], R), E>
     where
         H: Builds<'s, K>,
+        E: From<OutOfRange>,
         F: FnOnce(&mut H, Term<'s>) -> Result<([Sx<'s, BoolS>; 2], R), E>,
     {
         let engine = holder.engine();
         let of = engine.store.member_of(set.sort());
         let var = engine.store.open(of);
-        let var_free = engine.store.get(var).free.clone();
         let built = body(holder, Term::of(var, of));
-        let engine = holder.engine();
-        engine.store.close();
+        let store = &mut holder.engine().store;
+        store.close();
         let ([given, holds], rest) = built?;
-        if engine.store.get(set.id()).free.is_empty()
-            && engine
-                .store
-                .get(given.id())
-                .free
-                .iter()
-                .all(|f| var_free.contains(f))
-            && engine
-                .store
-                .get(holds.id())
-                .free
-                .iter()
-                .all(|f| var_free.contains(f))
-        {
-            engine
-                .store
-                .register_universe(crate::store::term::SortUniverse {
-                    set: set.id(),
-                    var,
-                    given: given.id(),
-                    holds: holds.id(),
-                });
+        let mut univ = crate::store::term::SortUniverse {
+            set: set.id(),
+            var,
+            given: given.id(),
+            holds: holds.id(),
+        };
+        let own = &store.get(var).free;
+        let is_closed = [univ.given, univ.holds]
+            .iter()
+            .all(|&one| store.get(one).free.iter().all(|at| own.contains(at)));
+        if is_closed {
+            univ = store.one_universe(univ)?;
         }
-        let all_given = Sx::new(engine.store.every(set.id(), var, given.id()));
-        let all_holds = Sx::new(engine.store.every(set.id(), var, holds.id()));
-        Ok(([all_given, all_holds], rest))
+        let each = [univ.given, univ.holds];
+        let each = each.map(|one| Sx::new(store.every(univ.set, univ.var, one)));
+        Ok((Sx::of(univ.set, set.sort()), each, rest))
     }
 
     /// Counts elements of `list` satisfying the predicate built by `body`.

@@ -1869,7 +1869,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         });
         self.cases = outer_cases;
         self.members = outer_members;
-        let ([all_given, all_holds], from) = built?;
+        let (set, [all_given, all_holds], from) = built?;
         self.give(from, Ok(all_given));
         self.give(Source::Built, Ok(all_holds));
         Ok(Ranging::Members {

@@ -179,6 +179,9 @@ pub(crate) struct Store<K> {
     held: HashMap<TermId, TermId>,
     /// Ground sort-universe sets registered by `Engine::sort_universe`.
     universes: HashMap<TermId, SortUniverse>,
+    /// The one set of the values of a sort that meet a condition, by the set's sort and
+    /// what is given and holds of the variable of an outermost binder.
+    type_sets: HashMap<(Sort, TermId, TermId), TermId>,
     /// The sets noted as images of others.
     images: HashMap<TermId, SetImage>,
     /// Sequence element-count specifications registered by `Engine::seq_count`.
@@ -247,6 +250,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.terms.truncate(mark.terms);
         self.index.retain(|_, id| id.index() < mark.terms);
         self.universes.retain(|id, _| id.index() < mark.terms);
+        (self.type_sets).retain(|(_, given, holds), set| {
+            [*given, *holds, *set].iter().all(|id| id.index() < mark.terms)
+        });
         self.images.retain(|id, _| id.index() < mark.terms);
         self.seq_counts.retain(|f, _| f.at < mark.fns);
         self.seq_count_fns.retain(|_, f| f.at < mark.fns);
@@ -298,6 +304,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             open: 0,
             held: HashMap::new(),
             universes: HashMap::new(),
+            type_sets: HashMap::new(),
             images: HashMap::new(),
             seq_counts: HashMap::new(),
             seq_count_fns: HashMap::new(),
@@ -318,6 +325,25 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// Registers `univ` as the ground sort-universe specification for `univ.set`.
     pub(crate) fn register_universe(&mut self, univ: SortUniverse) {
         self.universes.insert(univ.set, univ);
+    }
+
+    /// The set of every value `univ` describes: the one registered first of all that ask
+    /// the same of their values, so that what is said of each value of a type is one term
+    /// wherever it is said.
+    pub(crate) fn one_universe(&mut self, univ: SortUniverse) -> Checked<SortUniverse> {
+        let var = self.local(self.sort(univ.var), 1);
+        let given = self.subst(univ.given, univ.var, var)?;
+        let holds = self.subst(univ.holds, univ.var, var)?;
+        let asked = (self.sort(univ.set), given, holds);
+        let set = *self.type_sets.entry(asked).or_insert(univ.set);
+        let univ = SortUniverse {
+            set,
+            var,
+            given,
+            holds,
+        };
+        self.register_universe(univ);
+        Ok(univ)
     }
 
     /// The registered sort-universe specification for `set`, if any.

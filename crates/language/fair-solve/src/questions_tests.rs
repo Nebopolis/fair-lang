@@ -1414,7 +1414,7 @@ fn a_statement_over_a_type_is_told_of_the_values_its_calls_have() -> Tested {
         let int_sets = e.set_sort(Sort::INT);
         let of_type = e.var(int_sets, Key::Jobs);
         let yes = e.truth(true);
-        let (of, ()) = Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
+        let (of_type, of, ()) = Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
         let families = [e.family(), e.family()];
         let first = e.function(families[0], &[Sort::INT, Sort::INT], Sort::INT);
         let meets = e.function(families[1], &[Sort::INT], Sort::BOOL);
