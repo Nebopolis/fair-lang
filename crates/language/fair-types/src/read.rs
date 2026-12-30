@@ -625,7 +625,11 @@ impl<'a, S> Reader<'a, S> {
     /// it one, over the parameters before it, where its line writes one.
     pub(crate) fn default_of(&mut self, param: TypeParamId) -> Option<TyId> {
         let (default, ctx) = self.default_written(param)?;
-        Some(self.read(default, ctx))
+        let named = self.signed.names.layouts().alias(param.symbol());
+        Some(match named.map_err(Clone::clone) {
+            Ok(_) => self.read(default, ctx),
+            Err(why) => self.signed.typing.types.error(why),
+        })
     }
 
     /// What the line of the type parameter `param` writes for its
@@ -860,7 +864,7 @@ impl<'a, S> Reader<'a, S> {
                 .signed
                 .names
                 .layouts()
-                .alias(alias)
+                .alias(alias.symbol())
                 .map_err(Clone::clone);
             let files = self.files;
             let head = files.node(decl).map(Node::head);
