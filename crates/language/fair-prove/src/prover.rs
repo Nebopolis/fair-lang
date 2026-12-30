@@ -573,7 +573,13 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// What `ask` says once it was found of each promise it waits on whether it has to. What
     /// is known by now does not tell what `ask` knew: another goal may have found it since.
-    fn once_told(&self, ask: impl Fn() -> Concluding<'a>) -> Concluding<'a> {
+    /// Each ask has all the work of `budget`, so what was known before it changes nothing.
+    fn once_told<T>(
+        &self,
+        budget: &Cell<u64>,
+        ask: impl Fn() -> Result<T, NoTerm<'a>>,
+    ) -> Result<T, NoTerm<'a>> {
+        let work = budget.get();
         let mut waited = Vec::new();
         loop {
             let said = ask();
@@ -581,6 +587,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) if !waited.contains(by) => {
                     self.finds_apart(*by);
                     waited.push(*by);
+                    budget.set(work);
                 }
                 _ => return said,
             }
@@ -625,7 +632,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn ruled_out(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Concluding<'a>> {
         let mut unsaid = vec![of.any()];
         loop {
-            let mut ruled = self.once_told(|| self.is_answered(of, Trusted::Promises, &unsaid));
+            let mut ruled = self.once_told(self.budget, || {
+                self.is_answered(of, Trusted::Promises, &unsaid)
+            });
             if matches!(&ruled, Err(NoTerm::Undecided(why)) if !matches!(why, Blocker::Unmet(_))) {
                 ruled = self.ruled_out_afar(of, &unsaid).unwrap_or(ruled);
             }
@@ -685,7 +694,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
             courses: &courses,
             ..*self
         };
-        match asking.once_told(|| asking.is_answered(of, Trusted::Promises, unsaid)) {
+        let said = asking.once_told(self.budget, || {
+            asking.is_answered(of, Trusted::Promises, unsaid)
+        });
+        match said {
             Ok(Concluded::Holds(by)) => {
                 shown.push(by);
                 Some(Ok(Concluded::Holds(Evidence::all(&shown))))
@@ -747,7 +759,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget: &budget,
             ..*self
         };
-        match asking.once_told(|| asking.is_answered(of, Trusted::Shown, &[])) {
+        match asking.once_told(&budget, || asking.is_answered(of, Trusted::Shown, &[])) {
             Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
             Ok(Concluded::Breaks(_))
             | Err(NoTerm::Undecided(Blocker::Unshown(..) | Blocker::Unmet(_))) => None,
@@ -968,15 +980,21 @@ impl<'p, 'a> BySolver<'p, 'a> {
             ..*self
         };
         let asked = |trusted| {
-            guard_solver.solve(|w| match Interpreting::over_machine(within, m, trusted) {
-                Ok(mut s) => Machine::new(w, &mut s, m).guard_holds(step),
-                Err(why) => Taken::Maybe(why.into()),
-            })
+            let taken =
+                guard_solver.solve(|w| match Interpreting::over_machine(within, m, trusted) {
+                    Ok(mut s) => Machine::new(w, &mut s, m).guard_holds(step),
+                    Err(why) => Taken::Maybe(why.into()),
+                });
+            match taken {
+                Taken::Maybe(why) => Err(why),
+                taken => Ok(taken),
+            }
         };
         let mut taken = asked(Trusted::All);
-        if let Taken::Maybe(NoTerm::Undecided(Blocker::LeftOut(..))) = taken {
-            taken = asked(Trusted::Promises);
+        if let Err(NoTerm::Undecided(Blocker::LeftOut(..))) = taken {
+            taken = self.once_told(&guard_budget, || asked(Trusted::Promises));
         }
+        let taken = taken.unwrap_or_else(Taken::Maybe);
         held().insert(*step, taken.clone());
         taken
     }
@@ -2232,7 +2250,8 @@ impl<'a> Prover<'a> {
         let budget = Cell::new(work);
         let mut said = ask(&budget, Trusted::All);
         if let Err(NoTerm::Undecided(Blocker::LeftOut(..))) = said {
-            said = self.with_solver(|s| s.once_told(|| ask(&budget, Trusted::Promises)));
+            let again = || ask(&budget, Trusted::Promises);
+            said = self.with_solver(|solver| solver.once_told(&budget, again));
         }
         let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
         verdict.map(|verdict| (verdict, budget.get()))
