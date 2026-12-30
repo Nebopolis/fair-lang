@@ -2104,13 +2104,34 @@ impl<V> Coercion<V> {
     #[must_use]
     pub fn asked(&self) -> Vec<RefineId> {
         let mut found = Vec::new();
-        self.asked_into(&mut found);
+        self.walk(&mut |how| {
+            if let Coercion::Wrap(coercion::Wrapped(wrap, _)) = how {
+                found.extend(wrap.asks());
+            }
+        });
         found.sort();
         found.dedup();
         found
     }
 
-    fn asked_into(&self, found: &mut Vec<RefineId>) {
+    /// Each record that a name is read as, where the value is one or a part
+    /// of it is, once.
+    #[must_use]
+    pub fn names_read(&self) -> Vec<RecordId> {
+        let mut found = Vec::new();
+        self.walk(&mut |how| {
+            if let Coercion::Named(named) = how {
+                found.push(named.to);
+            }
+        });
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    /// Hands `each` how the value is read, and how each part of it is.
+    fn walk(&self, each: &mut dyn FnMut(&Coercion<V>)) {
+        each(self);
         match self {
             Coercion::Same(_)
             | Coercion::IntToRatio(_)
@@ -2119,21 +2140,18 @@ impl<V> Coercion<V> {
             | Coercion::Named(_)
             | Coercion::Variant(_)
             | Coercion::Provides(_) => {}
-            Coercion::Wrap(coercion::Wrapped(wrap, then)) => {
-                found.extend(wrap.asks());
-                then.asked_into(found);
-            }
-            Coercion::Upcast(coercion::Upcast { then, .. })
-            | Coercion::Element(coercion::Element(then)) => then.asked_into(found),
+            Coercion::Wrap(coercion::Wrapped(_, then))
+            | Coercion::Upcast(coercion::Upcast { then, .. })
+            | Coercion::Element(coercion::Element(then)) => then.walk(each),
             Coercion::Pair(coercion::Pair(key, value)) => {
-                key.asked_into(found);
-                value.asked_into(found);
+                key.walk(each);
+                value.walk(each);
             }
-            Coercion::Arms(coercion::ByArm(each)) => {
-                each.iter().for_each(|(_, how)| how.asked_into(found));
+            Coercion::Arms(coercion::ByArm(arms)) => {
+                arms.iter().for_each(|(_, how)| how.walk(each));
             }
-            Coercion::Args(coercion::Args(each)) | Coercion::Tuple(coercion::Tuple(each)) => {
-                each.iter().for_each(|how| how.asked_into(found));
+            Coercion::Args(coercion::Args(parts)) | Coercion::Tuple(coercion::Tuple(parts)) => {
+                parts.iter().for_each(|how| how.walk(each));
             }
         }
     }

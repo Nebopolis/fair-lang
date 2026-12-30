@@ -197,8 +197,8 @@ impl BodyRead {
                 of: MemberIn::Type(ty, _),
                 ..
             }) => vec![BodyRead::Tested(*ty)],
-            Form::Op(Operation::Coerce(Coercion::Named(named), _)) => {
-                vec![BodyRead::ByName(named.to)]
+            Form::Op(Operation::Coerce(how, _)) => {
+                how.names_read().into_iter().map(BodyRead::ByName).collect()
             }
             Form::Binder(
                 Binder::Value {
@@ -2602,6 +2602,24 @@ pub struct Walks<'t, 'b> {
 /// How a value stands to each local that it takes of.
 type Stands = BTreeMap<LocalId, ArgRelation>;
 
+/// The term whose value `term` is, read as other types: none where that reads a value by a
+/// name, and the names may not end.
+fn value_of(body: &Terms, mut term: TermId, names_end: &dyn Fn() -> bool) -> Option<TermId> {
+    loop {
+        let kind = &body.arena.get(term.0).kind;
+        let Some(of) = kind.same_value() else {
+            return Some(term);
+        };
+        if let Form::Op(Operation::Coerce(how, _)) = kind
+            && !how.names_read().is_empty()
+            && !names_end()
+        {
+            return None;
+        }
+        term = of;
+    }
+}
+
 /// The local that `term` is, is a part of or is below, and which of these.
 fn local_of(
     body: &Terms,
@@ -2610,16 +2628,8 @@ fn local_of(
 ) -> Option<(LocalId, ArgRelation)> {
     let mut held = ArgRelation::Equal;
     loop {
-        let kind = &body.arena.get(term.0).kind;
-        let by_name = matches!(kind, Form::Op(Operation::Coerce(Coercion::Named(_), _)));
-        if by_name && !names_end() {
-            return None;
-        }
-        if let Some(inner) = kind.same_value() {
-            term = inner;
-            continue;
-        }
-        let (of, how) = match kind {
+        term = value_of(body, term, names_end)?;
+        let (of, how) = match &body.arena.get(term.0).kind {
             Form::Local(local) => return Some((*local, held)),
             Form::Op(
                 Operation::Field(_, of) | Operation::ArmField(_, of) | Operation::TupleIndex(_, of),
@@ -2704,8 +2714,10 @@ impl<'t, 'b> Takes<'t, 'b> {
     /// that the match itself puts together by itself.
     fn matched(&mut self, subject: TermId, pat: PatId) {
         let body = self.body;
-        let made = body.term(subject).same_value();
-        if let Form::Op(Operation::Tuple(made)) = made.raw_kind() {
+        let Some(made) = value_of(body, subject, self.walks.names_end) else {
+            return;
+        };
+        if let Form::Op(Operation::Tuple(made)) = body.term(made).raw_kind() {
             match &body.pats.get(pat.0).kind {
                 Pat::Test(Test::Tuple(parts), _) => {
                     for (made, part) in made.iter().zip(parts) {
@@ -2791,7 +2803,10 @@ impl<'t, 'b> Takes<'t, 'b> {
     /// How every value that is `depth` lists or sets down in `term` stands to each local.
     /// None where there is no such value.
     fn members(&self, term: TermRef<'b>, depth: usize) -> Option<Stands> {
-        let term = term.same_value();
+        let Some(term) = value_of(self.body, term.id, self.walks.names_end) else {
+            return Some(Stands::new());
+        };
+        let term = self.body.term(term);
         let Some(within) = depth.checked_sub(1) else {
             return Some(self.stands(term));
         };
