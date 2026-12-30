@@ -859,7 +859,7 @@ impl Axiom {
             Axiom::DecimalFigure { text, place } => decimal_figure(store, text, place)?,
             Axiom::SeqElement { op, place } => seq_element(store, &op, place)?,
             Axiom::SeqAgree { a, b, place } => {
-                // `same_leaf` keeps the equality leaf that equality holds true even when `same` folds two differing literals to false.
+                // `same_leaf` keeps the equality leaf that equality holds true even when `same` folds two lists that start or end unlike to false.
                 let one = store.same_leaf(a, b);
                 let agree = match place {
                     None => {

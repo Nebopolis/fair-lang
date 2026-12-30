@@ -1676,9 +1676,11 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
     }
 
-    /// Whether the term is a constant.
+    /// Whether the term is a constant, or a list written of constants alone,
+    /// as a text written is. Two different ones are unlike in every model.
     pub(crate) fn is_constant(&self, t: TermId) -> bool {
         self.constant(t).is_some()
+            || (self.written(t)).is_some_and(|all| all.iter().all(|&one| self.is_constant(one)))
     }
 
     /// The int the term is, where it is one written.

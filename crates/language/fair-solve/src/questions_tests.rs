@@ -1947,6 +1947,28 @@ fn a_line_a_witness_says_contains_a_text_holds_it() -> Tested {
 }
 
 #[test]
+fn a_text_one_of_many_written_is_none_of_many_others() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let texts = e.text_sort();
+        let text = e.var(texts, Key::Held);
+        // More pairs of one text from each list than a question has rounds.
+        let mut given = Vec::new();
+        for list in ["a", "b"] {
+            let mut each = Vec::new();
+            for n in 10..30 {
+                let written = e.text(&format!("{list}{n}"));
+                each.push(e.same(text, written)?);
+            }
+            given.push(e.or(&each));
+        }
+        let never = e.truth(false);
+        let answer = ask(e, &asks, &given, never, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn a_joined_text_contains_each_run_of_its_parts() -> Tested {
     Engine::<Key>::with(|e, asks| {
         let texts = e.text_sort();

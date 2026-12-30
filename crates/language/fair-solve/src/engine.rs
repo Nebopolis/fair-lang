@@ -476,7 +476,8 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         for &a in args {
             under.push(self.node(a)?);
         }
-        let n = self.equality().app(t, head, under.into());
+        let constant = self.store.is_constant(t);
+        let n = (self.equality()).app(t, (head, under.into()), constant);
         self.tree.theories.applied(self.store, t);
         for (i, &a) in args.iter().enumerate().take(head.shared(args.len())) {
             self.share(head, Slot::Arg(i), a);

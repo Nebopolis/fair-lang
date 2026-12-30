@@ -1,8 +1,9 @@
 //! Equality with uninterpreted functions: congruence closure over nodes,
 //! with levels to forget and, for each equality it derives, the chain of
 //! merges it follows from. Constants are distinct values: true and false,
-//! each value of a finite sort, and each char written. A finite term is
-//! one of its sort's values, which equality states as the term enters.
+//! each value of a finite sort, each char written, and each list written of
+//! constants, as a text is. A finite term is one of its sort's values,
+//! which equality states as the term enters.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::hash::Hash;
@@ -201,9 +202,15 @@ impl Equality {
         self.add(t, None, constant)
     }
 
-    /// The node of the term `t`, `head` applied to `args`.
-    pub(crate) fn app(&mut self, t: TermId, head: Symbol, args: Box<[NodeId]>) -> NodeId {
-        self.add(t, Some((head, args)), false)
+    /// The node of the term `t`, `head` applied to `args`: a constant where
+    /// it is one, as a text written is.
+    pub(crate) fn app(
+        &mut self,
+        t: TermId,
+        (head, args): (Symbol, Box<[NodeId]>),
+        constant: bool,
+    ) -> NodeId {
+        self.add(t, Some((head, args)), constant)
     }
 
     fn enqueue_due(&mut self, id: NodeId) {

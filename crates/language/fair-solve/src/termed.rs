@@ -114,7 +114,7 @@ impl Wanted {
         let (of, asked) = (of.id(), asked.id());
         let (reads, _) = store.of_inputs(&[asked], inputs);
         let mut free: Vec<TermId> = (reads.into_iter())
-            .filter(|(t, reads)| *reads && !store.is_constant(*t))
+            .filter(|(t, reads)| *reads && store.constant(*t).is_none())
             .map(|(t, _)| t)
             .collect();
         free.sort_unstable();
