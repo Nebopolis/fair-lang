@@ -88,6 +88,16 @@ pub(crate) struct SortUniverse {
     pub(crate) holds: TermId,
 }
 
+/// A variable of a statement over a type.
+#[derive(Clone, Copy, Debug)]
+struct OverType {
+    var: TermId,
+    /// The number of its binder.
+    at: usize,
+    /// That it is no value of the type.
+    is_none: TermId,
+}
+
 /// That `image` is the image of another set, as [`Engine::image_of`] was told:
 /// `back` states each of its members to be the value of a member of `from`,
 /// one that `takes`, a truth about its variable, holds of where there is one.
@@ -2267,75 +2277,119 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }))
     }
 
-    /// What `every`, which is of each value of a type, says, as laws of its
-    /// variable and of those of each such statement right inside it: one for each
-    /// application that parts of it state the value of, told where that application
-    /// is, and one for the rest, told where a call that reads each variable is. None
-    /// where the rest has no such call.
+    /// What `every`, which is of each value of a type, says, as laws of its variable and
+    /// of those of each such statement right inside it. A part that states what an
+    /// application is, wherever it stands in them, is a law of its own over what it
+    /// reads, told where that application is. The rest is one law, told where a call
+    /// that reads each variable is. None where the rest has no such call.
     pub(crate) fn laws_over_types(&mut self, every: TermId) -> Option<Vec<TermId>> {
-        let (mut vars, mut either, mut says) = (Vec::new(), Vec::new(), every);
+        let (mut over, mut unless, mut says) = (Vec::new(), Vec::new(), every);
         loop {
-            let of_a_type = |t: TermId| match &self.get(t).node {
-                Node::Every(one) => self.universes.contains_key(&one.set),
-                _ => false,
-            };
-            match &self.get(says).node {
-                Node::Every(one) if of_a_type(says) => {
-                    let forms::Every { set, var, body } = *one;
-                    let univ = self.universe_of(set)?;
-                    let given = self.subst(univ.given, univ.var, var).ok()?;
-                    let holds = self.subst(univ.holds, univ.var, var).ok()?;
-                    let is_of_it = self.and([given, holds]);
-                    let is_one = self.in_set(var, set);
-                    let is_one = self.or([is_one, is_of_it]);
-                    either.push(self.not(is_one));
-                    vars.push(var);
-                    says = body;
-                }
-                Node::Or(forms::Or(parts)) => {
-                    let parts = parts.clone();
-                    let Some(at) = parts.iter().position(|&part| of_a_type(part)) else {
-                        break;
-                    };
-                    either.extend(parts.iter().copied().filter(|&part| part != parts[at]));
-                    says = parts[at];
-                }
-                _ => break,
+            if let Some((one, body)) = self.of_each_value(says) {
+                over.push(one);
+                says = body;
+                continue;
             }
+            let Node::Or(forms::Or(parts)) = &self.get(says).node else {
+                break;
+            };
+            let mut parts = parts.to_vec();
+            let of_a_type = |&part: &TermId| self.is_of_each_value(part);
+            let Some(at) = parts.iter().position(of_a_type) else {
+                break;
+            };
+            says = parts.remove(at);
+            unless.extend(parts);
         }
-        if vars.is_empty() {
+        if over.is_empty() {
             return None;
         }
-        let reads: Vec<usize> = (vars.iter())
-            .filter_map(|&var| self.get(var).free.first().copied())
-            .collect();
-        let of_all = |t: TermId| reads.iter().all(|at| self.get(t).free.contains(at));
-        let mut defined: Vec<(TermId, Vec<TermId>)> = Vec::new();
+        let mut laws = Vec::new();
+        let rest = self.but_definitions(says, &mut over, &unless, &mut laws);
+        if self.truth_of(rest) != Some(true) {
+            let reads: Vec<usize> = over.iter().map(|one| one.at).collect();
+            let triggers = (self.triggers_of(rest, &reads))
+                .or_else(|| self.triggers_of(says, &reads))?;
+            unless.push(rest);
+            laws.push(self.law_over(&over, unless, triggers));
+        }
+        Some(laws)
+    }
+
+    /// Whether `t` says something of each value of a type.
+    fn is_of_each_value(&self, t: TermId) -> bool {
+        matches!(&self.get(t).node, Node::Every(one) if self.universes.contains_key(&one.set))
+    }
+
+    /// The variable of a statement of each value of a type, and what it says of it.
+    fn of_each_value(&mut self, t: TermId) -> Option<(OverType, TermId)> {
+        let Node::Every(forms::Every { set, var, body }) = self.get(t).node else {
+            return None;
+        };
+        let univ = self.universe_of(set)?;
+        let given = self.subst(univ.given, univ.var, var).ok()?;
+        let holds = self.subst(univ.holds, univ.var, var).ok()?;
+        let is_of_it = self.and([given, holds]);
+        let is_member = self.in_set(var, set);
+        let is_one = self.or([is_member, is_of_it]);
+        let at = self.local_of(var)?;
+        let is_none = self.not(is_one);
+        Some((OverType { var, at, is_none }, body))
+    }
+
+    /// `says` without the parts that state what an application is, each of which is put
+    /// in `laws`. What an application is holds at any values, so such a law is over the
+    /// variables it reads alone.
+    fn but_definitions(
+        &mut self,
+        says: TermId,
+        over: &mut Vec<OverType>,
+        unless: &[TermId],
+        laws: &mut Vec<TermId>,
+    ) -> TermId {
         let mut rest = Vec::new();
         for part in self.conjuncts(says) {
-            match self.defines.get(&part).copied().filter(|&app| of_all(app)) {
-                Some(app) => match defined.iter_mut().find(|(of, _)| *of == app) {
-                    Some((_, parts)) => parts.push(part),
-                    None => defined.push((app, vec![part])),
-                },
-                None => rest.push(part),
+            if let Some((one, body)) = self.of_each_value(part) {
+                over.push(one);
+                let body = self.but_definitions(body, over, unless, laws);
+                over.pop();
+                if let Node::Every(forms::Every { set, var, .. }) = self.get(part).node {
+                    rest.push(self.every(set, var, body));
+                }
+                continue;
             }
+            let Some(&app) = self.defines.get(&part) else {
+                rest.push(part);
+                continue;
+            };
+            let is_read = |at: usize| {
+                (unless.iter().chain([&part])).any(|&t| self.get(t).free.contains(&at))
+            };
+            let read: Vec<OverType> = over.iter().copied().filter(|one| is_read(one.at)).collect();
+            if read.iter().any(|one| !self.get(app).free.contains(&one.at)) {
+                rest.push(part);
+                continue;
+            }
+            let says = unless.iter().copied().chain([part]).collect();
+            laws.push(self.law_over(&read, says, vec![Box::from([app])]));
         }
-        let mut laws = Vec::with_capacity(defined.len() + 1);
-        if !rest.is_empty() {
-            let rest = self.and(rest);
-            let triggers = self.triggers_of(rest, &reads)?;
-            laws.push((rest, triggers));
+        self.and(rest)
+    }
+
+    /// That one of `says` holds of each values of the types `over` is of, told where a
+    /// trigger is. The bare truth where it is over none.
+    fn law_over(
+        &mut self,
+        over: &[OverType],
+        says: Vec<TermId>,
+        triggers: Vec<Box<[TermId]>>,
+    ) -> TermId {
+        let body = self.or(over.iter().map(|one| one.is_none).chain(says));
+        if over.is_empty() {
+            return body;
         }
-        for (app, parts) in defined {
-            laws.push((self.and(parts), vec![Box::from([app])]));
-        }
-        let law = |(says, triggers): (TermId, Vec<Box<[TermId]>>)| {
-            let body = self.or(either.iter().copied().chain([says]));
-            let vars = vars.clone().into();
-            self.forall([].into(), vars, body, triggers.into(), Unfolds::Said)
-        };
-        Some(laws.into_iter().map(law).collect())
+        let vars = over.iter().map(|one| one.var).collect();
+        self.forall([].into(), vars, body, triggers.into(), Unfolds::Said)
     }
 
     /// Each call in `says` that reads every variable of `reads`, or where none does, a
