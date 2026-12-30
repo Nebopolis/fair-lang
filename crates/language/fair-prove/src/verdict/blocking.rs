@@ -9,7 +9,7 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::State;
 use fair_solve::{SearchTrace, Unknown};
 
-use super::{BlockerKind, ModelReads, Uncomputed, What, Witness, cited_list, read_shown};
+use super::{BlockerKind, Evidence, ModelReads, Uncomputed, What, Witness, cited_list, read_shown};
 use crate::lower::Unlowered;
 
 /// Diagnostic trace attached when a solver search ends unanswered.
@@ -182,13 +182,36 @@ pub(crate) enum Blocker<'m> {
     /// The small values of what it reads do not answer it, for the first
     /// reason, and it is not decided else, for the second.
     Unsized(CitedText<Cited>, CitedText<Cited>),
-    /// No value meets all that these contracts, rules and types state, so it
-    /// would hold whatever it says.
-    Unmet(Vec<CitedText<Cited>>),
+    /// No value meets all that these state, so it would hold whatever it says.
+    Unmet(Unmet<'m>),
     /// It holds at each value of what it reads up to the first size, and the
     /// values up to the second, which it is stated to be checked to, are
     /// more than the check computes it at.
     Short(usize, usize),
+}
+
+/// What no value meets together.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Unmet<'m> {
+    /// Each contract, rule and type among it, as a message names it.
+    pub(crate) stated: Vec<CitedText<Cited>>,
+    /// Each contract among it.
+    pub(crate) contracts: Vec<Declared<'m, Any>>,
+}
+
+impl<'m> Unmet<'m> {
+    /// Notes that it rests on what `by` does too.
+    pub(crate) fn rests_on(&mut self, by: &Evidence<'m>) {
+        self.contracts.extend(by.contracts());
+        let contracts = by.contracts().iter().map(Declared::path);
+        let stated = by.stated().into_iter().map(|rule| rule.path());
+        for path in contracts.chain(stated) {
+            let said = CitedText::new().cite(path);
+            if !self.stated.contains(&said) {
+                self.stated.push(said);
+            }
+        }
+    }
 }
 
 /// The part of a goal the solver reads more loosely than evaluation.
@@ -396,7 +419,7 @@ impl<'m> Blocker<'m> {
                     "results that meet all of it are found at every value up to size {size}, and are not shown past it: state it in the contract of what it reads, or `via upto {{ size = {size} }}` to check it that far alone; "
                 ))
                 .then(why),
-            Blocker::Unmet(by) => unmet(by),
+            Blocker::Unmet(by) => unmet(&by.stated),
             Blocker::Unsized(values, why) => values.clone().text("; ").then(why),
             Blocker::Short(reached, asked) => CitedText::new().text(&format!(
                 "it holds at every value up to size {reached}, and the values up to size {asked}, which `via upto` asks, are too many to check: state a smaller size, or raise --work-limit"

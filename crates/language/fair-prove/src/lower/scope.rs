@@ -19,7 +19,7 @@ use super::{
     Asking, Concluding, KeepsCalls, Lowered, ModelRead, Native, NoTerm, SolverKey, SolverModel,
     Solving, Tells, Texts, Truth, Value,
 };
-use crate::verdict::{Blocker, Concluded, Evidence, SolverTrace, Witness};
+use crate::verdict::{Blocker, Concluded, Evidence, SolverTrace, Unmet, Witness};
 
 /// The most times a goal's question is asked again, past a model of other
 /// inputs or after stating what a model's read lacked, before it is left
@@ -1174,7 +1174,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self,
         used: &[(Source<'m>, Sx<'s, BoolS>)],
         asked: Sx<'s, BoolS>,
-    ) -> Result<Option<Vec<CitedText<Cited>>>, NoTerm<'m>> {
+    ) -> Result<Option<Unmet<'m>>, NoTerm<'m>> {
         /// The most work it takes.
         const WORK: u64 = 100_000;
         let kept: Vec<_> = used.iter().filter(|(of, _)| !of.is_of_a_step()).collect();
@@ -1211,11 +1211,12 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         if kept.len() == used.len() {
             by.extend(0..kept.len());
         }
-        let mut unmet = Vec::new();
-        for said in by.iter().filter_map(|at| kept.get(*at)?.0.states()) {
-            if !unmet.contains(&said) {
-                unmet.push(said);
+        let mut unmet = Unmet::default();
+        for (of, _) in by.iter().filter_map(|at| kept.get(*at)) {
+            if let Some(said) = of.states().filter(|said| !unmet.stated.contains(said)) {
+                unmet.stated.push(said);
             }
+            unmet.contracts.extend(of.contract_of());
         }
         Ok(Some(unmet))
     }
