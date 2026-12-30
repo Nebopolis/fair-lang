@@ -2406,27 +2406,32 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 
 /// Each callable of `layer` with a type parameter whose value rests on what that stands for:
 /// what says what it gives, or what a callable it calls gives, tests a value for a type that
-/// reads one, ranges over every value of such a type or gives it to a call.
+/// reads one, ranges over every value of such a type or gives it to a call. One that no body
+/// gives may give any value of its type, so it is one of these where that type reads one.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
     let asked = |of: Callable| -> Vec<TyId> {
+        if let Callable::Fn(of) = of
+            && layer.vocab().gives_at_any_type(of)
+        {
+            return Vec::new();
+        }
         let body = bodies.sound(of).map(|body| body.root());
         // The rules of one that a body gives are shown of what the body gives.
-        let rules = layer.promised(ReadBy::from(of));
-        let rules = rules.filter(|_| !gives_value(bodies, of));
+        let is_left = !gives_value(bodies, of);
+        let rules = layer.promised(ReadBy::from(of)).filter(|_| is_left);
         let rules = rules.filter_map(|(rule, _)| bodies.sound(rule));
         let said = body.into_iter().chain(rules.map(|rule| rule.then()));
         let said = said.map(TermRef::body);
         let asked = said.flat_map(|said| said.types_tested().chain(said.types_written()));
-        // A limit to the type that the line gives says no more than the line.
         let gives = stated_types(layer, of).and_then(|(_, gives)| gives);
         let limit = match body.and_then(undecided_limits).and_then(|of| of.domain) {
-            Some(Domain::Type(ty)) if Some(ty) != gives => Some(ty),
+            Some(Domain::Type(ty)) => Some(ty),
             _ => None,
         };
-        asked.chain(limit).collect()
+        asked.chain(gives.filter(|_| is_left)).chain(limit).collect()
     };
     let asks = |of: Callable| asked(of).into_iter().any(|ty| types.ty(ty).reads_param());
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));

@@ -71,6 +71,28 @@ fn alike(xs: set[(bool where self)]) → bool = has_all[(bool where self)](xs) �
     assert_eq!(found(text), breaking(&breaks));
 }
 
+/// `make` and `least` promise no more than a value of `T`, and `first` is computed.
+#[test]
+fn a_function_that_no_body_gives_may_give_another_value_at_each_type() {
+    let text = "\
+type low = int where self ≤ 10
+type high = int where self ≥ 20
+fn make[T](xs: list[T]) → T ∈ T
+fn made(n: int) → bool = make[low]([]) < make[high]([]) ∧ n > 0
+  rule r_lower must when n > 0 then result
+  rule r_not_lower must then ¬ result
+fn least[T](xs: set[T]) → T
+  rule is_one must when xs ≠ {} then result ∈ xs
+fn wraps[T](xs: set[T]) → T = least(xs)
+fn alike(xs: set[low]) → bool = wraps[low](xs) = wraps[int](xs)
+  rule r_one_member must when length(xs) = 1 then result
+  rule r_no_member must when xs = {} then result
+fn firsts(xs: list[low]) → bool = first[low](xs) = first[int](xs)
+  rule r_computed must then result
+";
+    assert_eq!(found(text), breaking(&["r_not_lower", "r_no_member"]));
+}
+
 /// `reach` promises that it is within every set that holds what it starts from
 /// and follows each edge, whatever type its nodes are of.
 #[test]
