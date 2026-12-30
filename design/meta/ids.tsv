@@ -82,7 +82,7 @@
 09537dt7	rule	language/edits	ampcagr3	are_each_of_a_node_with_that_key	ed9f1e00
 098af268	record	language/core		Question	4612ea91
 09bbmhja	interface	language/base		CitationMark	5bf0235b
-09ccq1c4	fn	language/sema		is_described	88b526f8
+09ccq1c4	fn	language/sema		is_described	97427fce
 09da79x6	enum	language/syntax		PartKind	81d82c79
 09dqgvs2	rule	language/syntax	ha44bh1t	no_bracket_stays_open_past_the_end	1f02ad19
 09kjfs7w	fn	language/base		dir_of	808c640e
@@ -1450,7 +1450,7 @@
 54s19yaq	fn	language/types		both	5f7e5d6e
 54sqkfjb	fn	language/edits		parents	e174b465
 54ty08za	rule	language/sema		r_a_step_sent_what_comes_only_by_a_send	9b20e620
-54wjwmbs	rule	language/sema		r_a_function_the_world_gives_or_nothing_describes_reads_every_place	66fe62e8
+54wjwmbs	rule	language/sema		r_a_function_the_world_gives_or_nothing_describes_reads_every_place	6f658cac
 54xzwdvr	component	foundation/form		toml	66e64116
 54yc0s6g	case	language/check	b4meshn9		5f3fb568
 5515rzbe	section	language/derive		a_variants_word	a2facb69
@@ -4426,7 +4426,7 @@ fzrjp8p5	fn	foundation/os		kind_told	a3f90123
 fzzhcftp	fn	language/derive		field_walk	e0b3f283
 g001b2fm	fn	language		files_taken	54e3bbbd
 g05jx4qy	case	language/types	m0px9029		85fcaf74
-g0ajyzzb	record	language/sema		NoBody	4a01dcd4
+g0ajyzzb	record	language/sema		NoBody	5948637d
 g0cw0qr9	enum	language/sema		RulePlace	3b6cc384
 g0d75jm7	case	foundation/os	skmvr6cb		23d00fea
 g0mehrkp	fn	language/edits		rows_apart	9334d329
