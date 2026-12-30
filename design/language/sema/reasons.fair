@@ -94,12 +94,33 @@ fn is_shown_apart(taken: Known, shown: set[Known], rests_on: set[edge[Known]]) �
     )
   )
 
+record TypeParams { tell_none: set[Sym], may_be_none: set[Sym] }
+  op unshown(self) → set[Sym] = self.tell_none ∩ self.may_be_none
+
+enum AskedAt = values_that_are_something | optionals
+
+fn asked_at(in_the_text: set[Sym], params: TypeParams) → set[AskedAt] = (
+  match in_the_text ∩ params.unshown() = {}
+  | true → { AskedAt.values_that_are_something }
+  | false → { AskedAt.values_that_are_something, AskedAt.optionals }
+)
+  rule each_text_is_asked_at_what_its_type_parameters_are_given must then (
+    ∀ param ∈ in_the_text where param ∈ params.unshown() · AskedAt.optionals ∈ result
+  )
+
 fn takes_the_arguments(
   written_in: Sym,
+  read_at: TypeParams,
   shown: set[Known],
   rests_on: set[edge[Known]],
   reads_it_first: bool
 ) → bool = (
-  (Known.types { of = written_in } ∈ shown ∧ reads_it_first)
-  ∨ is_shown_apart(Known.types { of = written_in }, shown, rests_on)
+  read_at.unshown() = {}
+  ∧ (
+    (Known.types { of = written_in } ∈ shown ∧ reads_it_first)
+    ∨ is_shown_apart(Known.types { of = written_in }, shown, rests_on)
+  )
 )
+  rule no_text_is_taken_as_shown_at_an_optional_it_tells_apart must then (
+    result ⇒ (∀ param ∈ read_at.may_be_none · param ∉ read_at.tell_none)
+  )

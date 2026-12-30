@@ -2624,6 +2624,22 @@ fn an_optional_that_a_provider_comes_to_be_given_is_reached_through_its_interfac
 }
 
 #[test]
+fn an_optional_that_a_function_comes_to_be_given_is_asked_of_its_body() {
+    let using = |given: &str| {
+        format!("# fair\nuse kinds {{ passes }}\nfn used(x: {given}) → int = passes(x)\n")
+    };
+    let kinds = "# fair\ntype plus = int where self > 0\nfn half(n: plus) → int = n\n\
+        fn weight[T](x: T) → int = (match x = none | true → 0 | false → 1)\n\
+        pub fn passes[T](x: T) → int = half(weight(x))\n";
+    let before = keyed_of(&[("kinds/kinds.fair", kinds), ("use/use.fair", &using("int"))]);
+    let after = apply_written(&before, &[("use/use.fair", &using("int?"))]);
+    let refused = assert_scoped(&before, &after).refused;
+    assert!(has_file(&refused, "kinds/kinds.fair"), "{refused:?}");
+    let cleared = assert_scoped(&after, &before).cleared;
+    assert!(has_file(&cleared, "kinds/kinds.fair"), "{cleared:?}");
+}
+
+#[test]
 fn an_edit_of_one_machine_asks_nothing_more_of_a_design_with_more_beside_it() {
     // Each reads `f.x` where it steps and in no rule of its own.
     let machine = (machine_beside(""))

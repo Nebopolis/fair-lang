@@ -10,9 +10,10 @@ use crate::eval::{Evaluator, Locals, Met, ReckonedTruth, UnreadFact, Vocabulary}
 use crate::moment::Moment;
 use fair_names::symbols::{RecordId, Sym};
 use fair_sema::form::AttrSite;
+use fair_sema::model::declared::ObligationRef;
 use fair_sema::model::value::{ModelNoValue, ModelPartial};
 use fair_sema::term::Contract;
-use fair_terms::{Owed, TermRef, Terms};
+use fair_terms::{TermRef, Terms};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, Interim, NoValue, Partial, ValueOf};
@@ -185,18 +186,21 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// compute, else that it holds.
     pub(crate) fn met_of(
         &mut self,
-        owed: Owed<'m>,
+        asked: ObligationRef<'m>,
         locals: &dyn Locals<'m>,
         w: &mut Evaluator<'m, V>,
     ) -> Met<'m> {
+        let owed = asked.owed();
         // A place an earlier answer kept is no fact of this goal.
         let _ = w.vacuous();
         let _ = w.unread_fact();
         if let Some(why) = owed.value.body().error() {
             return Met::NotComputed(ModelNoValue::new(self.model, NoValue::Error(why.clone())));
         }
-        let parts = self.in_goal(owed.value.body(), locals, w, |session, w| {
-            session.met_parts(owed, w)
+        let parts = self.reheaded(self.head().at_types(asked.types()), |session| {
+            session.in_goal(owed.value.body(), locals, w, |session, w| {
+                session.met_parts(owed, w)
+            })
         });
         if let Some(place) = w.vacuous() {
             return Met::Vacuous(place);

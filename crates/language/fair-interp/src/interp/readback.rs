@@ -684,7 +684,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     pub fn meets(&mut self, owed: ObligationRef<'m>) -> Met<'m> {
         let frame = Known(self.session.env.here().collect());
         let (mut eval, mut w) = self.second();
-        eval.met_of(owed.owed(), &frame, &mut w)
+        eval.met_of(owed, &frame, &mut w)
     }
 
     /// The inputs the model gives, where the trial of them breaks the rule

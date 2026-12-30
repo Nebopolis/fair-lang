@@ -3,11 +3,11 @@
 //! A type parameter is read as a type whose values are all something. What is shown of
 //! one that is only passed on and compared holds of an optional too. It may be false
 //! there of one whose values are read as values of `T?`, which of an optional is that same
-//! optional, or are tested for `none`.
+//! optional, or are tested for `none`. Where some call gives such a one an optional, what the
+//! texts that read it owe is asked again with an optional in its place.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::Parts as _;
 use fair_names::symbols::{Generic, Group as _, InterfaceId, ProvisionId, Symbols, TypeParamId};
 use fair_terms::{Form, Terms, TypeArg};
 use fair_types::kind::{TyForm, TyId, Types, kinds};
@@ -19,6 +19,9 @@ use super::Modelled;
 pub(super) struct NoneTold {
     /// Each type parameter that tells `none` apart.
     apart: BTreeSet<TypeParamId>,
+    /// Each of those that is somewhere given a type `none` is a value of, with the optional of
+    /// any one type.
+    optional: Vec<(TypeParamId, TyId)>,
     /// Each interface that a type provides with a type parameter that the interface's own do
     /// not say, that tells `none` apart and that is somewhere given a type `none` is a value
     /// of, with that parameter.
@@ -50,9 +53,30 @@ impl NoneTold {
         let back = reading.given.iter().map(|(arg, param)| (*param, *arg));
         let apart = reached(&reading.apart, back.collect());
         let given_none = reached(&reading.given_none, reading.given.clone());
-        hidden.retain(|(_, param)| apart.contains(param) && given_none.contains(param));
+        let optional: BTreeMap<_, _> = (apart.intersection(&given_none))
+            .map(|param| (*param, reading.types.any_or_none(*param)))
+            .collect();
+        hidden.retain(|(_, param)| optional.contains_key(param));
         let unkept = hidden.into_iter().collect();
-        NoneTold { apart, unkept }
+        let optional = optional.into_iter().collect();
+        NoneTold {
+            apart,
+            optional,
+            unkept,
+        }
+    }
+
+    /// Each type parameter that tells `none` apart and is somewhere given a type it is a value
+    /// of, with the optional of any one type.
+    pub(super) fn optional(&self) -> &[(TypeParamId, TyId)] {
+        &self.optional
+    }
+
+    /// Whether `terms` reads one of those, so that some call reads it at an optional.
+    pub(super) fn is_read_at_optional(&self, terms: &Terms, types: &Types) -> bool {
+        let read = terms.types_read().flat_map(|ty| types.ty(ty).params());
+        let optional = |param| self.optional.iter().any(|(one, _)| *one == param);
+        !self.optional.is_empty() && read.into_iter().any(optional)
     }
 
     /// Whether `param` tells `none` apart.
@@ -92,8 +116,8 @@ struct Reading<'m> {
     symbols: &'m Symbols,
     apart: BTreeSet<TypeParamId>,
     given_none: BTreeSet<TypeParamId>,
-    /// Each type parameter that is given for another, before that other: what tells the
-    /// values of the other apart tells its own apart too.
+    /// Each type parameter that is given for another, alone or as an arm, before that other:
+    /// what tells the values of the other apart tells its own apart too.
     given: Vec<(TypeParamId, TypeParamId)>,
 }
 
@@ -101,21 +125,9 @@ impl Reading<'_> {
     /// The type parameter `ty` is under its refinements.
     fn param(&self, ty: TyId) -> Option<TypeParamId> {
         match self.types.kind(self.types.unrefined(ty)) {
-            TyForm::Param(kinds::Param(param)) => Some(*param),
+            TyForm::Param(kinds::Param::Read(param)) => Some(*param),
             _ => None,
         }
-    }
-
-    /// Each type parameter that stands anywhere in `ty`.
-    fn within(&self, ty: TyId) -> BTreeSet<TypeParamId> {
-        let mut found = BTreeSet::new();
-        let mut open = vec![ty];
-        while let Some(ty) = open.pop() {
-            found.extend(self.param(ty));
-            let parts: Vec<TyId> = self.types.kind(ty).all_parts();
-            open.extend(parts);
-        }
-        found
     }
 
     /// Takes in that `args` are given for the type parameters of `of`.
@@ -124,7 +136,10 @@ impl Reading<'_> {
             let Some(arg) = arg else {
                 continue;
             };
-            self.given.extend(self.param(arg).map(|arg| (arg, param)));
+            for arm in self.types.ty(arg).arms_of() {
+                self.given
+                    .extend(self.param(arm.id()).map(|arm| (arm, param)));
+            }
             if self.types.ty(arg).may_be_none() {
                 self.given_none.insert(param);
             }
@@ -141,7 +156,7 @@ impl Reading<'_> {
             return hidden;
         };
         for (of, args) in met {
-            let mut left = self.within(provider);
+            let mut left = BTreeSet::from_iter(self.types.ty(provider).params());
             let own = self.symbols.type_params_of(Generic::Interface(*of));
             for (own, arg) in own.into_iter().zip(args) {
                 if let Some(param) = self.param(*arg) {
@@ -178,7 +193,7 @@ impl Reading<'_> {
             TyForm::Refined(kinds::Refined { of, by }) => {
                 let stated = model.signed().shapes().refine_owner(*by);
                 let over = Generic::of(stated).map(|of| self.symbols.type_params_of(of));
-                for within in self.within(*of) {
+                for within in self.types.ty(*of).params() {
                     let over = over.iter().flatten();
                     self.given.extend(over.map(|param| (within, *param)));
                 }
@@ -197,9 +212,8 @@ impl Reading<'_> {
         }
         // A pattern does not say what type it tests, so each the body reads may be the one.
         if terms.tests_none() {
-            let read = terms.types_read().map(|ty| self.within(ty));
-            let read: BTreeSet<_> = read.flatten().collect();
-            self.apart.extend(read);
+            let read = terms.types_read().map(|ty| self.types.ty(ty).params());
+            self.apart.extend(read.flatten());
         }
     }
 }

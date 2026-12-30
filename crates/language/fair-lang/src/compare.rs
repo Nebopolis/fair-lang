@@ -12,9 +12,7 @@ use fair_base::{DesignPath, NodeKey, PartKey, Severity, TextFile};
 use fair_check::{GoalSelection, ImpactSelection};
 use fair_edit::{DesignTexts as _, OutlineAt};
 use fair_lang_base::Span;
-use fair_names::symbols::{
-    Generic, Group as _, InterfaceId, ModuleId, RuleId, SectionId, Sym, SymbolKind,
-};
+use fair_names::symbols::{Generic, Group as _, ModuleId, RuleId, SectionId, Sym, SymbolKind};
 use fair_sema::model::impact::ImpactGraph;
 use fair_syntax::{NodeId, Spot};
 
@@ -483,7 +481,7 @@ fn build_impact(
     right.seed_unkeyed_in_changed(changed_fair);
     seed_order_section_use_and_layout_diffs(&mut left, &mut right, changed_fair);
     seed_rest_diffs(&mut left, &mut right, changed_fair);
-    seed_promise_diffs(&mut left, &mut right, changed_fair);
+    seed_optional_diffs(&mut left, &mut right, changed_fair);
 
     let (aff_before, aff_after) = symmetric_closure(&left, &right, changed_fair)?;
     let refl_before = before.modelled().reflecting_syms();
@@ -637,31 +635,32 @@ fn seed_rest_diffs(
     }
 }
 
-/// Seeds each interface whose promises are given of other calls in one design than in
-/// the other: each type that provides it, and what the design gives that type, decides
-/// which, and no call through the interface names either.
-fn seed_promise_diffs(
+/// Seeds each declaration with a type parameter that tells `none` apart, or is given an
+/// optional, in one design alone, and each interface whose promises one design alone withholds.
+/// The calls and the providers that decide this stand elsewhere, and no line of it names them.
+fn seed_optional_diffs(
     before: &mut Side<'_>,
     after: &mut Side<'_>,
     changed_fair: &BTreeSet<DesignPath>,
 ) {
-    let withheld = |side: &Side<'_>| -> BTreeMap<Sym, Vec<bool>> {
+    let read = |side: &Side<'_>| -> BTreeMap<Sym, Vec<bool>> {
         let model = side.design.modelled();
         let symbols = model.signed().names().symbols();
-        let each = symbols.every_id().filter_map(InterfaceId::of).map(|of| {
-            let own = symbols.type_params_of(Generic::Interface(of)).into_iter();
-            let told = own.map(|param| model.tells_none(param));
-            let whole = model.unkept(of).is_some();
+        let is_optional = |param| model.optional().iter().any(|(one, _)| *one == param);
+        let each = symbols.every_id().filter_map(Generic::of).map(|of| {
+            let own = symbols.type_params_of(of).into_iter();
+            let told = own.flat_map(|param| [model.tells_none(param), is_optional(param)]);
+            let whole = matches!(of, Generic::Interface(of) if model.unkept(of).is_some());
             (of.symbol(), std::iter::once(whole).chain(told).collect())
         });
         each.collect()
     };
-    let now = withheld(after);
-    for (interface, was) in withheld(before) {
-        if let Some(other) = counterpart_sym(interface, before, after, changed_fair)
+    let now = read(after);
+    for (of, was) in read(before) {
+        if let Some(other) = counterpart_sym(of, before, after, changed_fair)
             && now.get(&other) != Some(&was)
         {
-            before.seeds.insert(interface);
+            before.seeds.insert(of);
             after.seeds.insert(other);
         }
     }

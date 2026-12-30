@@ -18,12 +18,13 @@ use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
     Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, MachineId,
-    ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, VariantId,
+    ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, TypeParamId, VariantId,
 };
 use fair_names::with_kinds;
 use fair_terms::{Arose, Atom, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId};
+use fair_types::kind::TyId;
 use fair_types::taken::Headed as _;
 use fair_value::{EvalValue, ValueOf};
 
@@ -2146,16 +2147,18 @@ impl CallWait {
 
 /// An obligation the elaborator recorded in a body of the own layer, with
 /// the facts in force there: a value stands where a type asks a refinement
-/// of it. Equal by the obligation it is.
+/// of it. Equal by the obligation it is and the types it is asked at.
 #[derive(Clone, Copy)]
 pub struct ObligationRef<'m> {
     model: &'m Modelled,
     pub(crate) owed: Owed<'m>,
+    /// What each type parameter that the body reads as more than itself stands for.
+    types: &'m [(TypeParamId, TyId)],
 }
 
 impl PartialEq for ObligationRef<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.owed == other.owed
+        self.owed == other.owed && self.types == other.types
     }
 }
 
@@ -2174,27 +2177,45 @@ impl std::fmt::Debug for ObligationRef<'_> {
 }
 
 impl<'m> ObligationRef<'m> {
-    /// The obligation `owed` of a body of `model`, none where the check of the callee whose
-    /// call gives the value shows it.
-    fn asked(model: &'m Modelled, owed: Owed<'m>) -> Option<ObligationRef<'m>> {
+    /// The obligation `owed` of a body of `model` read where its type parameters are `types`,
+    /// none where the check of the callee whose call gives the value shows it.
+    fn asked(
+        model: &'m Modelled,
+        owed: Owed<'m>,
+        types: &'m [(TypeParamId, TyId)],
+    ) -> Option<ObligationRef<'m>> {
         if let Arose::Again(callee) = owed.arose
-            && let Form::Call(_, types, _) = owed.value.form()
+            && let Form::Call(_, given, _) = owed.value.form()
         {
-            let symbols = model.signed().names().symbols();
+            let of = callee.callable();
+            if of.is_some_and(|of| model.shows_type_at_optional(of)) {
+                return None;
+            }
+            let signed = model.signed();
+            let symbols = signed.names().symbols();
             let of = callee.generic(symbols)?;
-            let given = symbols.type_params_of(of).into_iter().zip(types.iter());
-            model.unshown(
-                of,
-                given.filter_map(|(param, arg)| Some((param, arg.ty()?))),
-            )?;
+            let (params, stand): (Vec<_>, Vec<_>) = types.iter().copied().unzip();
+            let given = symbols.type_params_of(of).into_iter().zip(given.iter());
+            let given = given.filter_map(|(param, given)| {
+                let given = signed.types().filled(given.ty()?, &params, &stand);
+                Some((param, given))
+            });
+            model.unshown(of, given)?;
         }
-        Some(ObligationRef { model, owed })
+        Some(ObligationRef { model, owed, types })
     }
 
     /// The underlying elaborated obligation.
     #[must_use]
     pub const fn owed(&self) -> Owed<'m> {
         self.owed
+    }
+
+    /// Each type parameter that its body reads as more than itself, with the type it stands
+    /// for: none where it is asked of values that are all something.
+    #[must_use]
+    pub const fn types(&self) -> &'m [(TypeParamId, TyId)] {
+        self.types
     }
 
     /// The node of the value it is asked of.
@@ -2264,13 +2285,41 @@ impl<'m> ObligationRef<'m> {
 }
 
 impl Modelled {
-    /// Each obligation of each body of the own layer.
+    /// Each obligation of each body of the own layer, and again where some call reads that
+    /// body at an optional and may break there what holds of values that are all something.
     pub fn obligations(&self) -> impl Iterator<Item = ObligationRef<'_>> {
-        self.bodies().each::<BodyKey>().flat_map(move |(_, body)| {
-            body.built()
-                .owed()
-                .filter_map(move |owed| ObligationRef::asked(self, owed))
-        })
+        self.bodies()
+            .each::<BodyKey>()
+            .flat_map(move |(key, body)| {
+                let again = (self.is_read_at_optional(key, body.built())).then(|| self.optional());
+                let each = std::iter::once(&[][..]).chain(again);
+                each.flat_map(move |types| {
+                    let owed = body.built().owed();
+                    owed.filter_map(move |owed| ObligationRef::asked(self, owed, types))
+                })
+            })
+    }
+
+    /// Whether the obligations of the body of `of` show that what it gives is of its type at an
+    /// optional too, where some call gives it one.
+    #[must_use]
+    pub fn shows_type_at_optional(&self, of: Callable) -> bool {
+        self.signed().names().symbols().is_design(of.symbol())
+            && self.bodies().view(of).is_some()
+            && !self.is_open(of)
+    }
+
+    /// Whether some call reads the body `terms` of `key` at an optional. What is stated of a
+    /// function is taken of no such call.
+    fn is_read_at_optional(&self, key: BodyKey, terms: &Terms) -> bool {
+        let is_stated = match key {
+            BodyKey::Rule(rule) => self.handle::<kind::Rule>(rule).callable().is_some(),
+            _ => Callable::of(terms.owner()).is_some_and(|of| self.is_left_open(of.symbol())),
+        };
+        !is_stated
+            && self
+                .none_told()
+                .is_read_at_optional(terms, self.signed().types())
     }
 
     /// Each body of the own layer as written, whatever its state.

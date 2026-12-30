@@ -222,7 +222,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             TyForm::Tuple(kinds::Tuple(elems)) => {
                 self.data(FamilyOf::Tuple(elems.len()), Some(elems), None)?
             }
-            TyForm::Param(kinds::Param(param)) => Shape::Opaque(OpaqueOf::Param(*param)),
+            TyForm::Param(kinds::Param::Read(param) | kinds::Param::Any(param)) => {
+                Shape::Opaque(OpaqueOf::Param(*param))
+            }
             // A path and a template are text, char for char, and any other reference's value is opaque.
             TyForm::Ref(form) => match form.value() {
                 RefValue::Text => Shape::Text,

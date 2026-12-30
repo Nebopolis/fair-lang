@@ -185,7 +185,7 @@ pub(crate) trait Makes<V: TyVar>: Sized {
     fn rebuild_leaves(&mut self, ty: TyId<V>, leaf: &impl TyLeaf<V, Self>) -> TyId<V> {
         let kind = self.table().kind(ty).clone();
         let met = match &kind {
-            TyForm::Param(kinds::Param(param)) => Some(Leaf::Param(*param)),
+            TyForm::Param(kinds::Param::Read(param)) => Some(Leaf::Param(*param)),
             TyForm::Var(kinds::Var(var)) => Some(Leaf::Var(var.clone())),
             _ => None,
         };
@@ -270,7 +270,7 @@ impl<V: TyVar> Types<V> {
         let mut given: Vec<(TypeParamId, TyId<V>)> = Vec::new();
         let mut open = vec![(written, read)];
         while let Some((written, read)) = open.pop() {
-            if let TyForm::Param(kinds::Param(param)) = self.kind(written) {
+            if let TyForm::Param(kinds::Param::Read(param)) = self.kind(written) {
                 if given.iter().all(|(known, _)| known != param) {
                     given.push((*param, read));
                 }

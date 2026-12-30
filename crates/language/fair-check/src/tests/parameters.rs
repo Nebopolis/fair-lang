@@ -66,13 +66,60 @@ fn nothing_shown_of_a_type_parameter_hides_the_none_of_an_optional() {
 }
 
 #[test]
-fn a_call_that_gives_an_optional_owes_what_its_result_type_asks() {
+fn a_body_that_a_call_gives_an_optional_owes_what_its_result_type_asks() {
     let text = "record full[T] { v: T? } where v ≠ none\n\
         fn fill[T](x: T) → full[T] = full { v = x }\n\
         fn may_break(x: int?) → full[int?] = fill(x)\n\
         fn keeps(x: int) → full[int] = fill(x)\n";
     let owed = TypesCode::Refinement.declared();
-    assert_eq!(found(text), [(owed, "may_break(x:".to_owned())]);
+    assert_eq!(found(text), [(owed, "fill[T](x:".to_owned())]);
+}
+
+/// `half` states nothing of 0, which `weight` gives of a `none` alone.
+const HALF: &str = "type plus = int where self > 0\n\
+    fn half(n: plus) → int\n  rule is_one must then result = 1\n\
+    fn weight[T](x: T) → int = (match x = none | true → 0 | false → 1)\n";
+
+#[test]
+fn a_text_read_at_an_optional_owes_there_what_it_passes_and_gives() {
+    let owed = TypesCode::Refinement.declared();
+    let passes = "fn passes[T](x: T) → int = half(weight(x))\n";
+    let given = |ty: &str| format!("{HALF}{passes}fn made(x: {ty}) → int = passes(x)\n");
+    let told = [(owed, "passes[T](x:".to_owned())];
+    assert_eq!(found(&given("int?")), told);
+    assert_eq!(found(&given("int")), []);
+    let as_an_arm = "fn through[S](x: S ∪ int) → int = passes(x)\n\
+        fn made(x: text?) → int = through(x)\n";
+    assert_eq!(found(&format!("{HALF}{passes}{as_an_arm}")), told);
+    let provides = format!(
+        "{HALF}interface sized\n  op size() → plus\n\
+        record box[T] {{ v: T }}\n  provides sized\n    op size = weight(this.v)\n\
+        fn holds(x: int?) → box[int?] = box {{ v = x }}\n"
+    );
+    assert_eq!(found(&provides), [(owed, "size".to_owned())]);
+}
+
+#[test]
+fn what_a_body_gives_at_an_optional_is_taken_to_be_of_its_type() {
+    let text = "type nat = int where self ≥ 0\n\
+        fn weight[T](x: T) → nat = (match x = none | true → 0 | false → 1)\n\
+        fn tally[T](xs: list[T]) → nat\n  | [] → 0\n  | [@x, ...@rest] → weight(x) + tally(rest)\n\
+        fn made(xs: list[int?]) → nat = tally(xs)\n";
+    assert_eq!(found(text), []);
+}
+
+/// Each `never_none` holds only by what `half` states of a call that no goal shows to fit.
+#[test]
+fn a_text_read_at_an_optional_is_given_no_contract_of_a_call_that_may_not_fit() {
+    let body = "fn passes[T](x: T) → int = half(weight(x))\n\
+        fn claims(x: int?) → int = passes(x)\n  rule never_none must then result = 1\n";
+    let condition = "record kept[T] { v: T } where half(weight(self.v)) = 1\n\
+        fn never_none(x: int?) → kept[int?] = kept { v = x }\n";
+    for text in [body, condition] {
+        let found = found(&format!("{HALF}{text}"));
+        let is_told = found.iter().any(|(_, node)| node.starts_with("never_none"));
+        assert!(is_told, "{text}{found:?}");
+    }
 }
 
 #[test]
@@ -82,12 +129,14 @@ fn a_call_owes_again_only_what_its_callee_may_not_have_shown() {
         enum res[T] = fine { v: T } | bad { n: pos }\n\
         fn passed[T](n: pos) → res[T] = res.bad { n }\n\
         fn tested[T](x: T) → res[T] = match x | none → res.bad { n = 1 } | _ → res.fine { v = x }\n\
+        fn stated[T](x: T) → res[T]\n  rule is_tested must when x = none then result is bad\n\
         interface sized[N]\n  op size() → N\n\
         record box[T] { v: T }\n  provides sized[pos]\n\
         \x20   op size = match this.v | none → 1 | _ → 2\n\
         fn of_passed(n: pos) → res[int?] = passed(n)\n\
         fn of_tested(x: int?) → res[int?] = tested(x)\n\
-        fn of_tested_at_int(x: int) → res[int] = tested(x)\n\
+        fn of_stated(x: int?) → res[int?] = stated(x)\n\
+        fn of_stated_at_int(x: int) → res[int] = stated(x)\n\
         fn of_sized(b: sized[pos]) → pos = b.size()\n\
         fn of_box(x: int?) → pos = (box { v = x }).size()\n\
         fn of_box_at_int(x: int) → pos = (box { v = x }).size()\n",
@@ -97,6 +146,6 @@ fn a_call_owes_again_only_what_its_callee_may_not_have_shown() {
         .map(|one| one.owner().name().to_string())
         .filter(|name| name.starts_with("of_"))
         .collect();
-    let owing = ["of_box", "of_sized", "of_tested"];
+    let owing = ["of_sized", "of_stated"];
     assert_eq!(owners, owing.map(String::from).into());
 }

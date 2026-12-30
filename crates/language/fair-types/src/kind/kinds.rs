@@ -81,9 +81,15 @@ pub struct Tuple<V = NoVar>(pub Box<[TyId<V>]>);
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Parts, MapParts)]
 pub struct Sum<V = NoVar>(pub Box<[TyId<V>]>);
 
-/// A type parameter where its declaration reads it.
+/// A type parameter.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf)]
-pub struct Param(pub TypeParamId);
+pub enum Param {
+    /// Where its declaration reads it: it stands for the type that a use gives it.
+    Read(TypeParamId),
+    /// Any one type, with which a type is built for the parameter to stand for. No use gives
+    /// it another.
+    Any(TypeParamId),
+}
 
 /// `(T where P)`: the values of the type its refinement holds of.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Parts, MapParts)]

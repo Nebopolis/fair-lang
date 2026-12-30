@@ -705,7 +705,7 @@ impl<V: TyVar> Types<V> {
 
     /// The type parameter `param`.
     pub fn param(&mut self, param: TypeParamId) -> TyId<V> {
-        self.intern(TyForm::Param(kinds::Param(param)))
+        self.intern(TyForm::Param(kinds::Param::Read(param)))
     }
 
     /// The values of `of` that `refine` holds of.
@@ -890,7 +890,9 @@ impl<V: TyVar> Types<V> {
                 .then(&list(elems, ", "))
                 .text(")"),
             TyForm::Sum(kinds::Sum(arms)) => list(arms, " ∪ "),
-            TyForm::Param(kinds::Param(param)) => cited(param.symbol()),
+            TyForm::Param(kinds::Param::Read(param) | kinds::Param::Any(param)) => {
+                cited(param.symbol())
+            }
             TyForm::Refined(kinds::Refined { of, .. }) => CitedText::new()
                 .text("(")
                 .then(&self.said(*of, symbols))
@@ -1256,13 +1258,13 @@ impl<'t, V: TyVar> Ty<'t, V> {
     /// Whether it or a part of it is a type parameter.
     #[must_use]
     pub fn reads_param(self) -> bool {
-        let form = self.types.kind(self.id);
-        matches!(form, TyForm::Param(_))
-            || (form.all_parts().into_iter()).any(|part| self.at(part).reads_param())
+        let parts = self.types.kind(self.id).all_parts();
+        self.as_param().is_some() || parts.into_iter().any(|part| self.at(part).reads_param())
     }
 
     /// Each type parameter that stands in it, in order, as often as it does.
-    pub(crate) fn params(self) -> Vec<TypeParamId> {
+    #[must_use]
+    pub fn params(self) -> Vec<TypeParamId> {
         if let Some(param) = self.as_param() {
             return vec![param];
         }
@@ -1526,10 +1528,10 @@ impl<'t, V: TyVar> Ty<'t, V> {
     /// The parameter, none for any other form.
     #[must_use]
     pub(crate) fn as_param(self) -> Option<TypeParamId> {
-        let TyForm::Param(param) = self.types.kind(self.id) else {
+        let TyForm::Param(kinds::Param::Read(param)) = self.types.kind(self.id) else {
             return None;
         };
-        Some(param.0)
+        Some(*param)
     }
 
     /// The reference type, none for any other form.
@@ -2111,6 +2113,14 @@ impl Types {
     pub fn filled(&self, ty: TyId, params: &[TypeParamId], args: &[TyId]) -> TyId {
         let mut table = self;
         Makes::subst(&mut table, ty, params, args)
+    }
+
+    /// The optional of any one type, for `param` to stand for: noted here, as no line writes it.
+    #[must_use]
+    pub fn any_or_none(&self, param: TypeParamId) -> TyId {
+        let mut table = self;
+        let any = Makes::intern(&mut table, TyForm::Param(kinds::Param::Any(param)));
+        Makes::optional(&mut table, any)
     }
 
     /// Whether no number of `had` is a value of the base type `asked`; none

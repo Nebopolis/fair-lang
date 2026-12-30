@@ -1352,7 +1352,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let asked = |(nth, reach): &(usize, Reach<W::Truth>)| {
             matches!(reach, Reach::Asked(_)) && rests.reach.contains(nth)
         };
-        !rests.in_a_circle && !self.reach.iter().any(asked)
+        !rests.is_unshown && !self.reach.iter().any(asked)
     }
 
     /// Gives `holds`, which is so of the call read now where each of `rests`, the numbers
@@ -1591,7 +1591,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(body) = by_body else {
             return Some(w.truth_of(true));
         };
-        self.is_stated_of(Generic::from(body), t).ok()?;
+        if !self.model.shows_type_at_optional(body) {
+            self.is_stated_of(Generic::from(body), t).ok()?;
+        }
         let taken = self.is_taken((of, t), args, w)?;
         match self.has_unique_members((of, t), args, w) {
             Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),

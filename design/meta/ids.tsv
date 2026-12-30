@@ -255,6 +255,7 @@
 0vf18v51	case	language/solve	k4hpjs7s		4159859b
 0vf86mpp	rule	language/types		r_an_error_arm_is_the_sum	e90119c5
 0vh3sttm	case	foundation/os	w0cfhp7f		dd7fd0ca
+0vhvh45d	rule	language/sema	m7az9d6m	no_text_is_taken_as_shown_at_an_optional_it_tells_apart	e9c974bc
 0vjzxep3	rule	language/terms	sec2fx7p	a_part_of_it_is_smaller	c272a26a
 0vkv516w	case	language/terms	zfja7b27		11abdd53
 0vyww5wv	const	language/base		heads	9c8a0d5e
@@ -3480,6 +3481,7 @@ cf0wgts7	rule	foundation/os	p0d1wqec	r_a_removal_of_nothing_is_done	d39611ba
 cf90ah76	fn	language/compare		is_so	eb4fce5d
 cfedkcwa	fn	language/deliverables		claims	a6e791ae
 cfp6f61k	record	language/core		Wrote	11165d2b
+cfqje23r	op	language/sema	w8meajfq	unshown	05bba003
 cghde73c	case	language/terms	3rmz8e58		022a4c3a
 cgk1bn46	op	language/sema	pghewhgn	covers	fe4ea59b
 cgmwddha	record	language/names		Layout	69944701
@@ -5640,7 +5642,7 @@ m67pt61a	case	language/base	z9m9jv53		bb5d6f06
 m6cmdz8p	case	language/sema	2cv5k4aw		6ff5df29
 m6ekmpw5	op	language/base	7qe1v01q	parse	faaa5446
 m6tgdcwm	op	foundation/os	3re3q4qf	leaving	411ffbed
-m7az9d6m	fn	language/sema		takes_the_arguments	92734e3f
+m7az9d6m	fn	language/sema		takes_the_arguments	e66abf69
 m7h4tnzx	fn	language/check		costliest	355952bb
 m7jb7d4b	enum	language/syntax		Origin	6a62d45c
 m7pgks43	fn	language/derive		known	69e4994e
@@ -5912,6 +5914,7 @@ n4f2cv60	const	language/base		not_digits	fbc0a712
 n4pyqtf2	fn	language/check		has_route_fault	1aa2819b
 n4syc8gp	section	cli		what_a_command_writes	a2facb69
 n5a25hmz	record	language/sema		OutputMisfit	af603dd0
+n5gqzfc9	fn	language/sema		asked_at	cf2589fa
 n5sb5kzx	fn	language		owner_of	7c539c62
 n5xtfbjq	fn	language/value		in_rank_order	cb16e555
 n65js1wp	op	language/base	mdnwkdc1	split	ea0c1536
@@ -7953,6 +7956,7 @@ w8ejmq7f	rule	language/check	d2vf68j8	keeps_what_the_draft_found	4d4dc63c
 w8f4rxqw	record	language/solve		Round	96e2625f
 w8grxbew	enum	language/check		Passes	57113e1e
 w8j5nvp1	op	language/syntax	hgeeej7w	lettering	57c7051a
+w8meajfq	record	language/sema		TypeParams	1de73f73
 w8pne0zy	fn	language/value		spelled_name	cf1d29c8
 w8qa7yge	case	language	be20kpvj		7137154e
 w90km9t7	case	language/prove	7vnk1472		b79e31cd
@@ -8415,6 +8419,7 @@ y1c5w3mc	enum	language/prove		SearchState	57bc2205
 y1ef3kcx	section	language/terms		what_a_call_passes	a2facb69
 y1mfjg19	provided	language/base	xy4bh1yq		88963142
 y1mrdm0c	section	language/value		order_and_arithmetic	a2facb69
+y1qxn4jy	rule	language/sema	n5gqzfc9	each_text_is_asked_at_what_its_type_parameters_are_given	10ea147e
 y1rn0wxa	case	foundation/os	781wge16		108e9708
 y1twx2dd	rule	language/edits	1avgxe5g	pick_reads_eight_letters_no_key_has_as_a_name	5f2c9997
 y1yrshyg	fn	language/interp		settled_by_left	c425906d
@@ -8503,6 +8508,7 @@ y9eap72d	rule	language/compare	av5874hm	breaks_a_function_is_never_so_of_one	f06
 y9fqvkv1	case	language/terms	aeybc1dd		981ba076
 y9fyt7as	section	language/core_ids		ids_of_one_container	a2facb69
 y9h209nt	case	docs	tynfxmhk		f6087a29
+y9n1n87d	enum	language/sema		AskedAt	6098295d
 y9svka5s	rule	language/types		r_fewer_variants_stand_for_more	35e38c05
 y9vkxyjp	provided	language/deliverables	6tr28nrx		712aec99
 y9wcz3z5	fn	language/syntax		told_of	26f3af90
