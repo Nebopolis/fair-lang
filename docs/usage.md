@@ -290,7 +290,7 @@ Prints the design as one JSON object, for a program that shows it. `--unproved` 
 | `machines` | The states and steps of each state machine |
 | `findings` | What `fair check` prints |
 | `open` | What the design leaves open, with how many nodes rest on it |
-| `deliverables` | What the design delivers, the path of each and the parts it covers |
+| `deliverables` | What the design delivers, the path of each and the parts it covers. `choices` has the word that each field holds that takes one of a few, such as `kind` on a page |
 
 The `standing` of a rule is one of these words. `unshown` lists each goal of a node that is not shown, and `by` the facts and laws that its proofs used.
 
