@@ -402,6 +402,11 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn holds_back(&self) -> bool {
         false
     }
+    /// Whether the domain keeps a call of `f`, of `sort`, as its application where it
+    /// reads it now, and knows what its body gives by the law of that body.
+    fn keeps_call(&mut self, _f: &Self::Func, _sort: &Self::Sort) -> bool {
+        false
+    }
     /// Holds back that the application `applied`, of `sort`, is `means`.
     fn hold_meaning(&mut self, _applied: &Self::Value, _means: &Self::Value, _sort: &Self::Sort) {}
     /// The call `at` of `f` at `args`, of `sort`: by `body` where the

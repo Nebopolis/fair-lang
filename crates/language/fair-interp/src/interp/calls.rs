@@ -1100,6 +1100,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let made = made.unwrap_or_else(|| value.clone());
             return Ok((value, made));
         }
+        if let Some(made) = &made {
+            let (func, _) = self.call_func(t, callee, args, w)?;
+            let sort = self.sort_of(ty, w)?;
+            if w.keeps_call(&func, &sort) {
+                self.ask_law(Defined::Call(of, self.placed_at(of)));
+                return Ok((made.clone(), made.clone()));
+            }
+        }
         let call_reads = self.call_reads;
         let value = self.call_body_or_contract(
             (t, of, callee, ty),
