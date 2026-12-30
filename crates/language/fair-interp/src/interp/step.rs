@@ -805,8 +805,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Takes each part of what the step says of each event as given, where
-    /// the event's tag holds if the step takes several.
+    /// the event's tag holds if the step takes several. A step of no event is
+    /// never taken.
     fn assume_events(&mut self, whole: Vec<(Option<W::Truth>, Parts<'m, W>)>, w: &mut W) {
+        if whole.is_empty() {
+            let never = w.truth_of(false);
+            let given = Given::new(GivenOf::Step, None, self.model);
+            self.assume(Ok(never), given, w);
+        }
         for (tag, parts) in whole {
             for (of, part) in parts {
                 let part = part.map(|holds| match &tag {
