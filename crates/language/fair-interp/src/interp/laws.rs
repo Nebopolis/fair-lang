@@ -42,6 +42,7 @@ use super::session::{
 };
 use super::sorts::SortsBy;
 use super::theory::{Theory, World};
+use super::truths::Reach;
 
 /// A term of a law's body: its head, and for each operand the place of
 /// the parameter it is among the law's parameters.
@@ -1400,11 +1401,12 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let mut quantified = |w: &mut W, vars: &[W::Value]| -> LawRead<'m, W> {
             let frame = (head.clone(), Vec::new());
             let read = self.within(frame, Keeps::Reads, at, w, |s, w| {
-                let typed = s.each_of_its_type(vars, &call.takes, at, w)?;
                 let args = (vars.iter().zip(&call.takes))
                     .map(|(var, ty)| Meant::answer(var.clone(), *ty, w))
                     .collect::<Result<Vec<_>, Why>>()?;
-                let holds = s.promised_at(&call, &args, at, w)?;
+                let (typed, holds) = s.where_stated((vars, &call.takes), &[], at, w, |s, w| {
+                    s.promised_at(&call, &args, at, w)
+                })?;
                 let mut triggers = Vec::with_capacity(covers.len());
                 for cover in &covers {
                     let mut met = Vec::with_capacity(cover.len());
@@ -1559,13 +1561,39 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         }
         let head = self.head().under(Opens::Law);
         self.within((head, bound), Keeps::Reads, at, w, |s, w| {
-            let mut premises = vec![s.each_of_its_type(&vars, &tys, at, w)?];
-            for guard in &plan.guards {
-                premises.push(s.truth_term(*guard, w)?);
-            }
-            let body = s.truth_term(plan.body, w)?;
-            let premise = super::truths::all(premises, w);
+            let (premise, body) = s.where_stated((&vars, &tys), &plan.guards, at, w, |s, w| {
+                s.truth_term(plan.body, w)
+            })?;
             Ok(w.implies(premise, body))
+        })
+    }
+
+    /// What `read` gives of what a law states of `vars`, where each is of its type of `tys` and
+    /// each of `guards` holds, and that this is so. What is stated of a call made there is
+    /// given where that holds which shows that its arguments are of their types.
+    pub(super) fn where_stated<T>(
+        &mut self,
+        (vars, tys): (&[W::Value], &[TyId]),
+        guards: &[TermRef<'m>],
+        at: NodeRef,
+        w: &mut W,
+        read: impl FnOnce(&mut Self, &mut W) -> Result<T, Why>,
+    ) -> Result<(W::Truth, T), Why> {
+        let typed = self.each_of_its_type(vars, tys, at, w)?;
+        let mut head = self.head().clone();
+        head.rests.reach.push(self.reaches);
+        head.entered = self.reaches + 1;
+        self.reached_by(Reach::Opening(typed.clone()), w, |s, w| {
+            s.reheaded(head, |s| {
+                let mut premise = typed;
+                for guard in guards {
+                    let there = Reach::Opening(premise.clone());
+                    let holds = s.reached_by(there, w, |s, w| s.truth_term(*guard, w))?;
+                    premise = super::truths::all(vec![premise, holds], w);
+                }
+                let read = s.reached_by(Reach::Opening(premise.clone()), w, read)?;
+                Ok((premise, read))
+            })
         })
     }
 
@@ -2032,14 +2060,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .collect::<Result<BoundLocals<'m, W>, Why>>()
                 .and_then(|bound| {
                     self.within((head.clone(), bound), Keeps::Reads, at, w, |s, w| {
-                        let (holds, triggers) =
-                            s.law_read(defined, covers, (root, &tys, root_ty), vars, w)?;
+                        let read = |s: &mut Self, w: &mut W| {
+                            s.law_read(defined, covers, (root, &tys, root_ty), vars, w)
+                        };
                         // A body is what a call gives whatever it is of. What
                         // else is stated is of the values of its types.
                         if defined.is_body() {
-                            return Ok((holds, triggers));
+                            return read(s, w);
                         }
-                        let typed = s.each_of_its_type(vars, &tys, at, w)?;
+                        let (typed, (holds, triggers)) =
+                            s.where_stated((vars, &tys), &[], at, w, read)?;
                         Ok((w.implies(typed, holds), triggers))
                     })
                 });
@@ -2126,13 +2156,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .collect::<Result<BoundLocals<'m, W>, Why>>()
                 .and_then(|bound| {
                     self.within((head.clone(), bound), Keeps::Reads, at, w, |s, w| {
-                        let mut premises = Vec::with_capacity(plan.guards.len() + 1);
-                        premises.push(s.each_of_its_type(vars, &tys, at, w)?);
-                        for guard in &plan.guards {
-                            premises.push(s.truth_term(*guard, w)?);
-                        }
-                        let body = s.truth_term(plan.body, w)?;
-                        let premise = super::truths::all(premises, w);
+                        let (premise, body) =
+                            s.where_stated((vars, &tys), &plan.guards, at, w, |s, w| {
+                                s.truth_term(plan.body, w)
+                            })?;
                         let holds = w.implies(premise, body);
                         let met = |trigger: &Trigger| s.law_trigger(trigger, vars);
                         let triggers: Vec<Vec<W::Value>> = (law.covers().iter())
