@@ -114,7 +114,9 @@ impl<'a, K: Clone + Eq + Hash> AtValues<'a, K> {
                 let Some(instance) = one.instance(stated.leaf, over.params) else {
                     continue;
                 };
-                if !is_done(&instance) && !out.contains(&instance) && self.is_unmet(stated, &instance)
+                if !is_done(&instance)
+                    && !out.contains(&instance)
+                    && self.is_unmet(stated, &instance)
                 {
                     out.push(instance);
                 }

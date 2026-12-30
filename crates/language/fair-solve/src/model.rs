@@ -1007,7 +1007,9 @@ impl Valuation {
         if settled {
             let of_read = |one: &Conflict| reads.term(one.first) && reads.term(one.at);
             let read = conflicts.into_iter().filter(of_read);
-            apart.views.extend(read.flat_map(|one| one.ties(from.store)));
+            apart
+                .views
+                .extend(read.flat_map(|one| one.ties(from.store)));
         } else if conflicts.is_empty() {
             return Err(Unknown::CIRCULAR.into());
         } else {

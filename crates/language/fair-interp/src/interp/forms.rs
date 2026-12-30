@@ -113,8 +113,9 @@ pub(super) struct InCase<'m> {
 }
 
 /// The inputs that take each case of `body`, where it is defined by cases, and after
-/// them those that take none. An input takes some first case or takes none, so these
-/// leave no input out, whether or not the cases cover each value.
+/// them those that take none: of a case that gives a value by cases, those that take each
+/// of these. An input takes some first case or takes none, so these leave no input out,
+/// whether or not the cases cover each value.
 pub(super) fn cases_of(body: TermRef<'_>) -> Vec<InCase<'_>> {
     let Form::Match(subjects, arms) = body.form() else {
         return Vec::new();
@@ -128,10 +129,17 @@ pub(super) fn cases_of(body: TermRef<'_>) -> Vec<InCase<'_>> {
         let mut facts = passed.clone();
         facts.push(Fact::Takes(takes.clone()));
         facts.extend(arm.when.map(Fact::Holds));
-        cases.push(InCase {
-            facts,
-            gives: Some(arm.value),
-        });
+        let within = cases_of(arm.value);
+        cases.extend(within.iter().map(|case| InCase {
+            facts: facts.iter().chain(&case.facts).cloned().collect(),
+            gives: case.gives,
+        }));
+        if within.is_empty() {
+            cases.push(InCase {
+                facts,
+                gives: Some(arm.value),
+            });
+        }
         passed.push(Fact::Passed(takes, arm.when));
     }
     cases.push(InCase {

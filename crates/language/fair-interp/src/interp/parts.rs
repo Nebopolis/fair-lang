@@ -773,7 +773,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let signed = self.model.signed();
         let (Said { among, refines }, tested) = if self.tests_types(ty) {
             let is_by_named = self.is_by_named();
-            let tested = if is_by_named { Tested::Named } else { Tested::Circular };
+            let tested = if is_by_named {
+                Tested::Named
+            } else {
+                Tested::Circular
+            };
             signed.said_up_to(ty, tested)
         } else {
             (signed.said_of(ty), Vec::new())

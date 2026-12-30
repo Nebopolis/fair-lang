@@ -1191,9 +1191,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             let is_read = law.covers.is_empty()
                 || (law.covers.iter())
                     .any(|cover| (cover.iter()).all(|one| self.is_formed(one.head)));
-            if !is_read
-                || !shows.takes(law.rests_on_a_promise)
-                || self.memo.laws.contains(&defined)
+            if !is_read || !shows.takes(law.rests_on_a_promise) || self.memo.laws.contains(&defined)
             {
                 continue;
             }

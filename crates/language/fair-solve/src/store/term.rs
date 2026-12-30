@@ -268,7 +268,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
         (self.defines).retain(|id, app| [*id, *app].iter().all(|id| id.index() < mark.terms));
         self.universes.retain(|id, _| id.index() < mark.terms);
         (self.type_sets).retain(|(_, given, holds), set| {
-            [*given, *holds, *set].iter().all(|id| id.index() < mark.terms)
+            [*given, *holds, *set]
+                .iter()
+                .all(|id| id.index() < mark.terms)
         });
         self.images.retain(|id, _| id.index() < mark.terms);
         self.seq_counts.retain(|f, _| f.at < mark.fns);
@@ -1297,7 +1299,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// Notes that each part of `holds` states what the application `app` is.
     pub(crate) fn note_definition(&mut self, app: TermId, holds: TermId) {
         let parts = self.conjuncts(holds);
-        self.defines.extend(parts.into_iter().map(|part| (part, app)));
+        self.defines
+            .extend(parts.into_iter().map(|part| (part, app)));
     }
 
     pub(crate) fn iff(&mut self, a: TermId, b: TermId) -> TermId {
@@ -2324,8 +2327,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
         let rest = self.but_definitions(says, &mut over, &unless, &mut laws);
         if self.truth_of(rest) != Some(true) {
             let reads: Vec<usize> = over.iter().map(|one| one.at).collect();
-            let triggers = (self.triggers_of(rest, &reads))
-                .or_else(|| self.triggers_of(says, &reads))?;
+            let triggers =
+                (self.triggers_of(rest, &reads)).or_else(|| self.triggers_of(says, &reads))?;
             unless.push(rest);
             laws.push(self.law_over(&over, unless, triggers));
         }
@@ -2378,9 +2381,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
                 rest.push(part);
                 continue;
             };
-            let is_read = |at: usize| {
-                (unless.iter().chain([&part])).any(|&t| self.get(t).free.contains(&at))
-            };
+            let is_read =
+                |at: usize| (unless.iter().chain([&part])).any(|&t| self.get(t).free.contains(&at));
             let read: Vec<OverType> = over.iter().copied().filter(|one| is_read(one.at)).collect();
             if read.iter().any(|one| !self.get(app).free.contains(&one.at)) {
                 rest.push(part);
@@ -2436,9 +2438,15 @@ impl<K: Clone + Eq + Hash> Store<K> {
 
     /// The arguments of the triggers of `law` that read no variable.
     pub(crate) fn fixed_in_triggers(&self, law: &forms::Forall) -> Vec<TermId> {
-        let calls = law.triggers.iter().flatten().filter_map(|&call| self.app(call));
+        let calls = law
+            .triggers
+            .iter()
+            .flatten()
+            .filter_map(|&call| self.app(call));
         let parts = calls.flat_map(|app| app.args().iter().copied());
-        parts.filter(|&part| self.get(part).free.is_empty()).collect()
+        parts
+            .filter(|&part| self.get(part).free.is_empty())
+            .collect()
     }
 
     /// The calls in `t` that read a variable of `reads` and none bound inside `t`,
