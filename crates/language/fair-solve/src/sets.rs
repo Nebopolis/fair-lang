@@ -225,6 +225,8 @@ pub(crate) struct Sets {
     outside: HashSet<(TermId, TermId)>,
     /// The facts of the memberships that entered, not yet stated.
     facts: Vec<Axiom>,
+    /// The `every` leaves over a type that a law tells at the values their calls have.
+    by_calls: HashSet<TermId>,
     /// The `(univ_set, member)` pairs for which `Axiom::UniverseAt` has been stated.
     universe_done: HashSet<(TermId, TermId)>,
     /// The sets an operation makes in the tree.
@@ -394,6 +396,7 @@ impl Enters for Sets {
                 && let Some(law) = store.law_over_types(every.leaf)
             {
                 let every = every.leaf;
+                self.by_calls.insert(every);
                 out.push(Axiom::OverTypes { every, law });
             }
         }
@@ -620,11 +623,11 @@ impl Refines for Sets {
 
 /// Where what is told is told as it fits, leaves of `all` those at whose `value` the
 /// `body` of a statement of `var` fails with a value for each call it comes to: where
-/// there is one, or givens are left to tell.
+/// there is one, givens are left to tell, or a law tells it `by_calls`.
 fn keep_fitting<K: Clone + Eq + Hash, T>(
     store: &Store<K>,
     (held, model): (&Reader<'_, K>, &Valuation),
-    (var, body): (TermId, TermId),
+    (var, body, by_calls): (TermId, TermId, bool),
     all: &mut Vec<T>,
     mut value: impl FnMut(&T) -> Option<Value>,
 ) {
@@ -637,7 +640,7 @@ fn keep_fitting<K: Clone + Eq + Hash, T>(
             && !at.reads_untold_call()
     };
     let fit: Vec<bool> = all.iter().map(&mut fits).collect();
-    if store.few.is_some() || fit.contains(&true) {
+    if by_calls || store.few.is_some() || fit.contains(&true) {
         let mut fit = fit.into_iter();
         all.retain(|_| fit.next() == Some(true));
     }
@@ -682,7 +685,8 @@ impl Sets {
                             }
                         }
                     }
-                    keep_fitting(store, (held, model), (var, body), &mut fails, |member| {
+                    let told = (var, body, self.by_calls.contains(&leaf));
+                    keep_fitting(store, (held, model), told, &mut fails, |member| {
                         eval.value(*member).ok()
                     });
                     if !fails.is_empty() {
@@ -781,7 +785,7 @@ impl Sets {
         keep_fitting(
             store,
             (held, model),
-            (var, body),
+            (var, body, self.by_calls.contains(&leaf)),
             &mut missing,
             |(_, value)| Some(value.clone()),
         );

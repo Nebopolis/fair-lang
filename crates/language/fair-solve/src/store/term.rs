@@ -2252,6 +2252,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
                 _ => break,
             }
         }
+        if vars.is_empty() {
+            return None;
+        }
         let reads: Vec<usize> = (vars.iter())
             .filter_map(|&var| self.get(var).free.first().copied())
             .collect();
