@@ -571,6 +571,22 @@ impl<'p, 'a> BySolver<'p, 'a> {
         (self.within).finds_apart(of, &meets, &|rule| self.is_shown(rule))
     }
 
+    /// What `ask` says once it was found of each promise it waits on whether it has to. What
+    /// is known by now does not tell what `ask` knew: another goal may have found it since.
+    fn once_told(&self, ask: impl Fn() -> Concluding<'a>) -> Concluding<'a> {
+        let mut waited = Vec::new();
+        loop {
+            let said = ask();
+            match &said {
+                Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) if !waited.contains(by) => {
+                    self.finds_apart(*by);
+                    waited.push(*by);
+                }
+                _ => return said,
+            }
+        }
+    }
+
     /// Whether some value always meets what `of` promises.
     fn can_be_met(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
         let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
@@ -609,7 +625,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn ruled_out(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Concluding<'a>> {
         let mut unsaid = vec![of.any()];
         loop {
-            let mut ruled = self.is_answered(of, Trusted::Promises, &unsaid);
+            let mut ruled = self.once_told(|| self.is_answered(of, Trusted::Promises, &unsaid));
             if matches!(&ruled, Err(NoTerm::Undecided(why)) if !matches!(why, Blocker::Unmet(_))) {
                 ruled = self.ruled_out_afar(of, &unsaid).unwrap_or(ruled);
             }
@@ -617,14 +633,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Ok(Concluded::Holds(by)) => by.contracts(),
                 // They leave it no input at all.
                 Err(NoTerm::Undecided(Blocker::Unmet(unmet))) => &unmet.contracts,
-                Err(NoTerm::Undecided(Blocker::LeftOut(by, _)))
-                    if self.within.is_asked_apart(by.sym()) =>
-                {
-                    return None;
-                }
                 Ok(Concluded::Breaks(_))
                 | Err(
-                    NoTerm::Undecided(Blocker::LeftOut(..) | Blocker::Unshown(..))
+                    NoTerm::Undecided(Blocker::Unshown(..))
                     | NoTerm::Failed(_)
                     | NoTerm::Faulted(_),
                 ) => &[],
@@ -674,7 +685,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             courses: &courses,
             ..*self
         };
-        match asking.is_answered(of, Trusted::Promises, unsaid) {
+        match asking.once_told(|| asking.is_answered(of, Trusted::Promises, unsaid)) {
             Ok(Concluded::Holds(by)) => {
                 shown.push(by);
                 Some(Ok(Concluded::Holds(Evidence::all(&shown))))
@@ -736,14 +747,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget: &budget,
             ..*self
         };
-        let mut said = asking.is_answered(of, Trusted::Shown, &[]);
-        while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
-            && !self.within.is_asked_apart(by.sym())
-        {
-            self.finds_apart(*by);
-            said = asking.is_answered(of, Trusted::Shown, &[]);
-        }
-        match said {
+        match asking.once_told(|| asking.is_answered(of, Trusted::Shown, &[])) {
             Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
             Ok(Concluded::Breaks(_))
             | Err(NoTerm::Undecided(Blocker::Unshown(..) | Blocker::Unmet(_))) => None,
@@ -1639,7 +1643,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         law: Declared<'a, kind::Rule>,
         plan: &SkolemPlan<'a>,
     ) -> Result<Sought<'a>, NoTerm<'a>> {
-        let mut shown = Vec::new();
+        let (mut shown, mut waited) = (Vec::new(), Vec::new());
         let mut is_asked = false;
         loop {
             let asking = BySolver {
@@ -1651,10 +1655,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 return Ok(sought);
             };
             if let Blocker::LeftOut(by, _) = why
-                && !self.within.is_apart(by.sym())
-                && self.finds_apart(*by)
+                && !waited.contains(by)
             {
-                continue;
+                waited.push(*by);
+                if self.finds_apart(*by) {
+                    continue;
+                }
             }
             if std::mem::replace(&mut is_asked, true) {
                 return Ok(sought);
@@ -2226,13 +2232,7 @@ impl<'a> Prover<'a> {
         let budget = Cell::new(work);
         let mut said = ask(&budget, Trusted::All);
         if let Err(NoTerm::Undecided(Blocker::LeftOut(..))) = said {
-            said = ask(&budget, Trusted::Promises);
-        }
-        while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
-            && !self.within.is_asked_apart(by.sym())
-        {
-            self.with_solver(|solver| solver.finds_apart(*by));
-            said = ask(&budget, Trusted::Promises);
+            said = self.with_solver(|s| s.once_told(|| ask(&budget, Trusted::Promises)));
         }
         let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
         verdict.map(|verdict| (verdict, budget.get()))

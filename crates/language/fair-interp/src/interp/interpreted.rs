@@ -434,7 +434,7 @@ impl Interpreted {
     }
 
     /// Whether it was asked whether `of` answers for its own contract.
-    pub fn is_asked_apart(&self, of: Sym) -> bool {
+    pub(super) fn is_asked_apart(&self, of: Sym) -> bool {
         self.known_apart(of).is_some()
     }
 
