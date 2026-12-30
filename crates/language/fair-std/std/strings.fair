@@ -4,6 +4,7 @@ fn head(t: text, n: int) → text ∈ text where starts_with(t, self) ∧ (0 ≤
   given head
 fn tail(t: text, n: int) → text ∈ text where ends_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
   given tail
+  via met_by { answer = "" }
 fn trim_end(t: text) → text ∈ text where starts_with(t, self)
   given trim_end
 fn contains(t: text, s: text)
@@ -19,15 +20,18 @@ fn ends_with(t: text, s: text)
   given ends_with
 fn lower(t: text) → text ∈ text where lower(self) = self
   given lower
+  via met_by { answer = t }
 fn first_line(t: text) → text = match split_lines(t) | [@l, etc] → l | _ → ""
 fn words(t: text) → list[text] ∈ list[text] where ∀ w ∈ self · words(w) = [w]
   given words
+  via met_by { answer = [] }
 fn chars(t: text) → list[text] ∈ list[text] where (
   length(self) = length(t) ∧ (∀ c ∈ self · length(c) = 1) ∧ join(self, "") = t
 )
   given chars
 fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 1 ∧ contains(letters, c)
   rule each_letter_is_one_of_them must when result then ∀ c ∈ chars(t) · contains(letters, c)
+  rule holds_of_one_of_them must when length(t) = 1 ∧ contains(letters, t) then result
   rule each_part_is_too must when result then ∀ part ∈ text · contains(t, part) ⇒ made_of(part, letters)
   rule more_letters_allow_it must when result then (
     ∀ more ∈ text · made_of(letters, more) ⇒ made_of(t, more)
@@ -98,22 +102,43 @@ fn followed(parts: list[text], last: text) → list[text] = parts ++ [last]
   rule joins_to_one_part_more must when parts ≠ [] then (
     ∀ between ∈ text · join(result, between) = join(parts, between) ++ between ++ last
   )
-fn strung(parts: list[text], between: text) → text = join(parts, between)
+fn strung(parts: list[text], between: text) → text
+  | [], _ → ""
+  | [@t], _ → t
+  | [@t, ...@rest], @s → joined(t, s, strung(rest, s))
+  rule is_its_parts_joined must then result = join(parts, between)
   rule holds_each_part must then ∀ part ∈ parts · contains(result, part)
-fn listing(parts: list[text], mark: (text where length(self) = 1)) → text = join(parts, mark)
+    via holds_by {
+      rules = { joined.holds_its_first_part, joined.holds_what_its_last_part_holds }
+    }
+  rule holds_no_letter_its_parts_do_not must then (
+    ∀ sign ∈ text
+    · (
+      length(sign) = 1 ∧ ¬ contains(between, sign) ∧ (∀ part ∈ parts · ¬ contains(part, sign))
+      ⇒ ¬ contains(result, sign)
+    )
+  )
+    via holds_by { rules = { joined.holds_no_letter_its_parts_do_not } }
+  rule cuts_back_into_its_parts must when (
+    length(between) = 1 ∧ parts ≠ [] ∧ (∀ part ∈ parts · ¬ contains(part, between))
+  ) then split(result, between) = parts
+    via holds_by { rules = { joined.cuts_back } }
+fn listing(parts: list[text], mark: (text where length(self) = 1)) → text = strung(parts, mark)
   rule cuts_back_into_its_parts must when (
     parts ≠ [] ∧ (∀ part ∈ parts · ¬ contains(part, mark))
   ) then split(result, mark) = parts
+    via holds_by { rules = { strung.cuts_back_into_its_parts } }
   rule reads_as_its_parts_line_by_line must when mark = "\n" ∧ (∀ part ∈ parts · is_a_line(part)) then (
     split_lines(result) = parts
   )
 fn is_a_line(t: text) → bool = t ≠ "" ∧ ¬ contains(t, "\n") ∧ trim_end(t) = t
 fn repeated(t: text, n: int) → text = match n ≤ 0 | true → "" | false → t ++ repeated(t, n - 1)
-fn replaced(t: text, sign: (text where self ≠ ""), into: text) → text = join(split(t, sign), into)
+fn replaced(t: text, sign: (text where self ≠ ""), into: text) → text = strung(split(t, sign), into)
   rule leaves_a_text_without_it must when ¬ contains(t, sign) then result = t
   rule leaves_none_of_it must when length(sign) = 1 ∧ ¬ contains(into, sign) then (
     ¬ contains(result, sign)
   )
+    via holds_by { rules = { strung.holds_no_letter_its_parts_do_not } }
   rule adds_only_what_it_puts_in must then (
     ∀ mark ∈ text
     · (
@@ -143,6 +168,10 @@ fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
       ⇒ ¬ contains(result, sign)
     )
   )
+  rule holds_its_first_part must then contains(result, a)
+  rule holds_what_its_last_part_holds must then (
+    ∀ part ∈ text · contains(b, part) ⇒ contains(result, part)
+  )
   rule doubles_no_mark_its_parts_do_not must when (
     length(mark) = 1
     ∧ ¬ contains(a, mark ++ mark)
@@ -166,6 +195,17 @@ fn decimal(n: int) → text ∈ text where (
 fn parse_decimal(t: text) → ratio?
   given parse_decimal
 fn hex(n: (int where self ≥ 0)) → text
+  via met_by { answer = joined("1", "1", hex_of(numbered("", "", n))) }
+  via holds_by {
+    rules = {
+      made_of.holds_of_one_of_them,
+      joined.is_its_parts_in_a_row,
+      joined.holds_only_the_letters_of_its_parts,
+      hex_of.is_written_in_hex_digits,
+      hex_of.each_text_has_its_own,
+      numbered.each_number_gives_its_own
+    }
+  }
   rule is_written_in_hex_digits must then (
     made_of(result, "0123456789abcdef") ∧ result ≠ "" ∧ (result = "0" ∨ ¬ starts_with(result, "0"))
   )
@@ -206,6 +246,15 @@ fn told_apart(base: text, mark: text, name: text) → text = joined(base, mark, 
   ) then (
     ∀ other, named ∈ text · told_apart(other, mark, named) = result ⇒ named = name
   )
+    via holds_by {
+      rules = {
+        joined.cuts_as_its_parts_do,
+        cut_at.is_all_of_it_where_there_is_no_mark,
+        made_of.a_mark_of_none_is_not_in_it,
+        hex_of.is_written_in_hex_digits,
+        hex_of.each_text_has_its_own
+      }
+    }
   rule holds_the_letters_of_its_parts must then (
     ∀ allowed ∈ text
     · (

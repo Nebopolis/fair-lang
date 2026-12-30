@@ -1,13 +1,21 @@
 # fair
 use std.strings { head, made_of }
-type hex
-fn parse_hex(t: text) → hex?
-fn hex_text(h: hex) → text
+record hex { letters: (text where made_of(self, "0123456789abcdef")) }
+fn parse_hex(t: text) → hex? = (
+  match made_of(t, "0123456789abcdef") | true → hex { letters = t } | false → none
+)
+fn hex_text(h: hex) → text = h.letters
   rule is_of_hex_letters must then made_of(result, "0123456789abcdef")
 fn digits(h: hex) → int = length(hex_text(h))
 record derived {}
   via attr { on = { field } }
 fn short(bytes: text) → hex ∈ hex where digits(self) = 16
+  via met_by { answer = hex { letters = "0123456789abcdef" } }
 fn strong(bytes: text) → hex ∈ hex where digits(self) = 64
+  via met_by {
+    answer = hex { letters = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }
+  }
 fn spread(h: hex) → hex ∈ hex where digits(self) = 16
+  via met_by { answer = hex { letters = "0123456789abcdef" } }
 fn prefix(h: hex, n: int) → hex ∈ hex where hex_text(self) = head(hex_text(h), n)
+  via met_by { answer = hex { letters = head(h.letters, n) } }
