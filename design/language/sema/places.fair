@@ -36,13 +36,23 @@ fn read_once(path: list[FieldId]) → list[FieldId] = (
   rule it_reads_no_field_twice must then sets.distinct(result)
   rule it_is_the_start_of_the_path must then result = take(path, length(result))
 
-pub record Place { root: Root, path: list[FieldId] } where sets.distinct(path)
+pub record Place { root: Root, path: list[FieldId], value_alone: bool = false } where sets.distinct(
+  path
+)
   pub op at(root: Root, path: list[FieldId]) → Place = Place { root, path = read_once(path) }
   pub op whole(root: Root) → Place = Place { root, path = [] }
-  pub op holds(self, other: Place) → bool = (
+  pub op by_value(self) → Place = Place {
+    root = self.root,
+    path = self.path,
+    value_alone = self.root.passed() ≠ none
+  }
+  op leads_to(self, other: Place) → bool = (
     self.root = other.root ∧ take(other.path, length(self.path)) = self.path
   )
-  pub op meets(self, other: Place) → bool = self.holds(other) ∨ other.holds(self)
+  pub op holds(self, other: Place) → bool = (
+    self.leads_to(other) ∧ (self.value_alone ⇒ other.value_alone)
+  )
+  pub op meets(self, other: Place) → bool = self.leads_to(other) ∨ other.leads_to(self)
   pub op is_stored(self) → bool = self.root is store
   op under(self, path: list[FieldId]) → Place = Place.at(self.root, self.path ++ path)
   op called(self, doer: Place, args: list[Arg]) → Called = (
@@ -57,7 +67,12 @@ pub record Place { root: Root, path: list[FieldId] } where sets.distinct(path)
         | @arg → (
           match arg.place
           | none → Called.no_place
-          | @place → Called.at { place = place.under(self.path) }
+          | @place → (
+            match (self.value_alone, place.is_stored())
+            | (false, _) → Called.at { place = place.under(self.path) }
+            | (true, true) → Called.declared
+            | (true, false) → Called.at { place = place.under(self.path).by_value() }
+          )
         )
       )
     )
@@ -90,9 +105,9 @@ section what_a_call_reaches
 
 pub record Arg { of: Passed, place: Place? }
 
-enum Called = at { place: Place } | no_place | no_arg
+enum Called = at { place: Place } | declared | no_place | no_arg
   op opens(self, `writes`: bool) → bool
-    | Called.at { etc }, _ → false
+    | { Called.at, Called.declared }, _ → false
     | Called.no_place, @`writes` → `writes`
     | Called.no_arg, _ → true
 
@@ -115,9 +130,10 @@ pub record Site { doer: Place, args: list[Arg], at: NodeRef }
     )
   )
 
-  op touch(self, place: Place) → Touch = (
+  op touch(self, place: Place) → Touch? = (
     match (place.called(self.doer, self.args), place.root.passed())
     | (Called.at { place = @there }, _) → Touch.at { place = there }
+    | (Called.declared, _) → none
     | (Called.no_place, @passed) when passed ≠ none → Touch.argument { of = passed }
     | _ → Touch.somewhere
   )
@@ -135,7 +151,9 @@ pub record Site { doer: Place, args: list[Arg], at: NodeRef }
   pub op touches(self, callee: Reach) → set[Touch] = (
     match callee
     | Reach.everything { etc } → { Touch.somewhere }
-    | Reach.places { each = @places } → (each place ∈ places · self.touch(place))
+    | Reach.places { each = @places } → sets.union_all(
+      each place ∈ places · match self.touch(place) | none → {} | @one → { one }
+    )
   )
 
 pub rule r_a_var_is_the_same_at_every_call must then (
@@ -147,6 +165,29 @@ pub rule r_a_var_is_the_same_at_every_call must then (
       · (
         site.carry(Reach.places { each = { Place.whole(Root.held { id }) } }, `writes`)
         = Reach.places { each = { Place.whole(Root.held { id }) } }
+      )
+    )
+  )
+)
+pub rule r_the_value_of_what_the_design_declares_is_no_place must then (
+  ∀ site ∈ Site
+  · (
+    ∀ id ∈ ParamId
+    · (
+      ∀ named ∈ ValueId
+      · (
+        ∀ `writes` ∈ bool
+        · (
+          site.args
+          = [Arg { of = Passed.a_param { id }, place = Place.whole(Root.store { id = named }) }]
+          ⇒ (
+            site.carry(
+              Reach.places { each = { Place.whole(Root.param { id }).by_value() } },
+              `writes`
+            )
+            = no_place
+          )
+        )
       )
     )
   )
