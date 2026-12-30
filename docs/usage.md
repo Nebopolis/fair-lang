@@ -20,6 +20,7 @@
 | | [`fair poke`](#fair-poke-dir-scope) | Makes small changes and lists those that no rule notices |
 | | [`fair blind`](#fair-blind-dir-out) | Writes a copy of the design with meaningless names |
 | Read a design | [`fair walk`](#read-a-design) | Shows the design from its entrypoints down |
+| | [`fair map`](#fair-map-dir) | Prints the whole design as JSON, for a program that shows it |
 | | [`fair show`](#read-a-design) | Shows one node |
 | | [`fair refs`](#read-a-design) | Lists where a node is used |
 | | [`fair render`](#read-a-design) | Prints the text of one or more nodes |
@@ -275,6 +276,31 @@ fn refundable(p: payment) → cents = p.paid - p.refunded
 ```
 
 The first line gives the kind of the node, its name, its key and its place.
+
+### `fair map [DIR]`
+
+Prints the design as one JSON object, for a program that shows it. `--unproved` asks the prover nothing. A large design then prints in seconds, and no rule has a standing.
+
+| Field | What it holds |
+|---|---|
+| `format`, `version` | `fair-map` and `1`. A later form of the object has another number |
+| `asked` | Whether the prover was asked |
+| `files` | The path and text of each file, with the names written in it. A name has its span in bytes, and the key of the node that declares it or its path in the standard library |
+| `nodes` | Each node with its key, name, kind, file, line and span, the node and section it sits in, and the keys of the nodes it reads. A fact of the outside world has its source |
+| `machines` | The states and steps of each state machine |
+| `findings` | What `fair check` prints |
+| `open` | What the design leaves open, with how many nodes rest on it |
+| `deliverables` | What the design delivers, the path of each and the parts it covers |
+
+The `standing` of a rule is one of these words. `unshown` lists each goal of a node that is not shown, and `by` the facts and laws that its proofs used.
+
+| Standing | What it means |
+|---|---|
+| `proven` | The prover shows it from the rest of the design |
+| `broken` | It does not hold, or something it rests on is wrong |
+| `undecided` | The prover does not show it |
+| `given` | It says what a call does, so only the code can show it |
+| `outside` | It is a fact of the outside world, so it is as right as its source |
 
 ## Look things up
 

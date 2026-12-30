@@ -18,7 +18,7 @@ use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, Interim, NoValue, Partial, ValueOf};
 
-use super::handles::Why;
+use super::handles::{AtTypes, Why};
 use super::parts::AskedParts;
 use super::session::{LocalBound, Meaning, Meant, NO_TRUTH, Opens, Repr, Session, Truthful};
 
@@ -366,13 +366,15 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// Why it has no value.
     pub(crate) fn call_value(
         &mut self,
-        of: fair_names::symbols::Callable,
+        of: AtTypes<fair_names::symbols::Callable>,
         args: &[EvalValue],
         at: NodeRef,
         w: &mut Evaluator<'m, V>,
     ) -> Evaluated {
         let known: Vec<Interim> = args.iter().cloned().map(Interim::from).collect();
-        let called = self.call_known(of, &known, at, w);
+        let mut head = self.head().under(Opens::Callee);
+        head.types = self.types_at(of);
+        let called = self.framed(head, Vec::new(), |s| s.call_known(of.of, &known, at, w));
         let applied = Self::whole_of(called);
         self.clear_goal();
         applied

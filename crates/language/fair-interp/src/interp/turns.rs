@@ -17,7 +17,7 @@ use crate::moment::Moment;
 
 use super::atom::Atom;
 use super::case::call_shown;
-use super::handles::{GivenOf, Why};
+use super::handles::{AtTypes, GivenOf, Why};
 use super::machine::opened_rule;
 use super::readback::Clash;
 use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
@@ -57,7 +57,11 @@ impl<'m, W: World<'m>> Unordered<'m, W> {
                 });
                 let values: Option<Vec<EvalValue>> = values.collect();
                 let of = made.callee.symbol();
-                call_shown(of, &values.unwrap_or_default(), model.signed())
+                call_shown(
+                    AtTypes::any(of),
+                    &values.unwrap_or_default(),
+                    model.signed(),
+                )
             }),
             place: self.place.clone().map(|place| PlaceAt::new(model, place)),
         }

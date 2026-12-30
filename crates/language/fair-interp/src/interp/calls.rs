@@ -31,7 +31,7 @@ use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
-use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, Why};
+use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, Why};
 use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
@@ -102,7 +102,9 @@ pub(super) fn interface_of(model: &Modelled, op: OpId) -> Generic {
 fn calling_of(model: &Modelled, callee: Callee) -> Calling<'_> {
     let of = callee
         .read_by(model.signed().sigs())
-        .map_or(CallingOf::Step(callee), CallingOf::By);
+        .map_or(CallingOf::Step(callee), |of| {
+            CallingOf::By(AtTypes::any(of))
+        });
     Calling::new(of, model)
 }
 
@@ -458,7 +460,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The family of functions of `of`, asked once. A domain that reads calls by law is told
-    /// the line that states it too, so calls of it at two types are of one function.
+    /// the line that states it too, so calls of it at two types are of one function where its
+    /// value does not rest on them.
     fn call_callee(&mut self, of: CallingOf, w: &mut W) -> W::Callee {
         if let Some((_, callee)) = self.memo.callees.iter().find(|(one, _)| *one == of) {
             return callee.clone();
@@ -471,7 +474,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         self.memo.callees.push((of, callee.clone()));
         let stated = match of {
-            CallingOf::Computed(by) => Some(Callable::Fn(by)),
+            CallingOf::Computed(by) => Some(Callable::Fn(by.of)),
             _ => of.read_by().and_then(ReadBy::callable),
         };
         if let Some(stated) = stated.filter(|_| w.reads_by_law()) {
@@ -576,7 +579,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // like `each`, `sum`, and `∀`, where the domain scopes the assumption
         // to every member, though never inside a law).
         if !self.in_law()
-            && !self.computes_at_case(of, &lowered, &value)
+            && !self.computes_at_case((of, t), &lowered, &value)
             && let (CallTarget::Callable(_), Some(inducting)) = (target, self.inducting.clone())
             && self.is_inductive_at(of, t)
         {
@@ -633,18 +636,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
             && self.may_rest_on(ReadBy::from(of))
             && self.model.promised(ReadBy::from(of)).next().is_some()
         {
-            self.ask_law(Defined::Promised(of));
+            self.ask_law(Defined::Promised(self.at_types(of, Some(t))));
         }
         Ok(value)
     }
 
-    /// Whether a call of `of` at `args` at a case computed `value` by the
+    /// Whether the call `t` of `of` at `args` at a case computed `value` by the
     /// body of `of`, so nothing more need be given of it.
-    fn computes_at_case(&self, of: Callable, args: &Passed<'m, W>, value: &Meant<'m, W>) -> bool {
+    fn computes_at_case(
+        &self,
+        (of, t): (Callable, TermRef<'m>),
+        args: &Passed<'m, W>,
+        value: &Meant<'m, W>,
+    ) -> bool {
         let Some(case) = &self.case else {
             return false;
         };
-        let given = known_args(args).is_some_and(|args| case.gave(ReadBy::from(of), args));
+        let read = self.read_at_types(ReadBy::from(of), Some(t));
+        let given = known_args(args).is_some_and(|args| case.gave(read, args));
         !given && value.whole().is_some() && self.model.bodies().sound(of).is_some()
     }
 
@@ -679,7 +688,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return None;
         }
         let ty = self.resolved(t.ty());
-        let value = case.called(of, known_args(args)?, ty)?;
+        let read = self.read_at_types(of, Some(t));
+        let value = case.called(read, known_args(args)?, ty)?;
         Some(Ok(Meant::known(Interim::from(value), ty)))
     }
 
@@ -771,7 +781,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) {
         let callee = ReadBy::from(of);
         let given = self.gives_contract(callee) || self.reads_by_law(of, w);
-        if given || self.std_only().is_none() || self.computes_at_case(of, args, value) {
+        if given || self.std_only().is_none() || self.computes_at_case((of, t), args, value) {
             return;
         }
         let model = self.model;
@@ -788,17 +798,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let given = Given::new(of_given, None, self.model);
             self.assume_of_call((callee, t, args), holds, given, w);
         }
-        self.stated_at_case(callee, args);
+        self.stated_at_case((callee, t), args);
     }
 
-    /// Notes for the case that its contract was given of the call of `of` at
+    /// Notes for the case that its contract was given of the call `t` of `of` at
     /// `args`, which is all the design states of it where no rule else does.
-    fn stated_at_case(&self, of: ReadBy, args: &Passed<'m, W>) {
+    fn stated_at_case(&self, (of, t): (ReadBy, TermRef<'m>), args: &Passed<'m, W>) {
         if let Some(case) = &self.case
             && !self.within.laws().states(of)
             && let Some(args) = known_args(args)
         {
-            case.stated(of, args);
+            case.stated(self.read_at_types(of, Some(t)), args);
         }
     }
 
@@ -856,7 +866,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
                 self.assume_of_call((callee, t, &lowered), holds, given, w);
             }
-            self.stated_at_case(callee, &lowered);
+            self.stated_at_case((callee, t), &lowered);
         }
         Ok(value)
     }
@@ -1053,8 +1063,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let bound = bound_to(&callable.params(), args, w);
         let root = callable.root();
-        // An application says nothing of the types the call is made at.
-        if self.within.laws().reads_its_types(of) {
+        let at_types = self.at_types(of, Some(t));
+        // No application is of such a function at a type that a law holds at every sort of.
+        if self.within.laws().reads_its_types(of) && at_types.types.is_none() {
             let value = self.known_body((of, Some(t)), (root, at), bound, w)?;
             let value = value.retyped(ty);
             return Ok((value.clone(), value));
@@ -1076,9 +1087,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.called_by_rules((t, of, callee, ty), &binding, rules, w);
         }
         if self.reads_by_law(of, w) && is_stated.is_ok() {
-            self.ask_law(Defined::Call(of, None));
+            self.ask_law(Defined::Call(at_types, None));
             if model.promised(callee).next().is_some() && self.may_rest_on(callee) {
-                self.ask_law(Defined::Promised(of));
+                self.ask_law(Defined::Promised(at_types));
             }
             let applied = self.application(t, callee, args, &values, w)?;
             let applied = Meant::answer(applied, ty, w)?;
@@ -1097,7 +1108,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // was read at is that call's value, so two reads of it are one.
         let moments = self.moments();
         let read_at = args_as_read(&values, args);
-        let found = self.inlined(t, (of, &read_at, moments), w);
+        let found = self.inlined(t, (at_types, &read_at, moments), w);
         let made = if self.std_only().is_some() {
             let made = self.application(t, callee, args, &values, w)?;
             Some(Meant::answer(made, ty, w)?)
@@ -1112,11 +1123,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let (func, _) = self.call_func(t, callee, args, w)?;
             let sort = self.sort_of(ty, w)?;
             if w.keeps_call(&func, &sort) {
-                self.ask_law(Defined::Call(of, self.placed_at(of)));
+                self.ask_law(Defined::Call(at_types, self.placed_at(of)));
                 return Ok((made.clone(), made.clone()));
             }
         }
-        let value = self.inline(t, (of, read_at, moments), w, |s, w| {
+        let value = self.inline(t, (at_types, read_at, moments), w, |s, w| {
             s.call_body_or_contract((t, of, callee, ty), &binding, root, w)
         })?;
         let made = made.unwrap_or_else(|| value.clone());
@@ -1129,7 +1140,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn inline(
         &mut self,
         t: TermRef<'m>,
-        (of, args, moments): (Callable, Vec<ReadAt<'m, W>>, Moments),
+        (of, args, moments): (AtTypes<Callable>, Vec<ReadAt<'m, W>>, Moments),
         w: &mut W,
         read: impl FnOnce(&mut Self, &mut W) -> Meaning<'m, W>,
     ) -> Meaning<'m, W> {
@@ -1167,7 +1178,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn inlined(
         &mut self,
         t: TermRef<'m>,
-        (of, args, moments): (Callable, &[ReadAt<'m, W>], Moments),
+        (of, args, moments): (AtTypes<Callable>, &[ReadAt<'m, W>], Moments),
         w: &mut W,
     ) -> Option<Meant<'m, W>> {
         let layers = self.layers().rev();
@@ -1621,9 +1632,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<(Meant<'m, W>, Meant<'m, W>), Why> {
         let callee = ReadBy::from(of);
-        let moments = self.moments();
+        let (at_types, moments) = (self.at_types(of, Some(t)), self.moments());
         let read_at = args_as_read(values, args);
-        if let Some(cached) = self.inlined(t, (of, &read_at, moments), w) {
+        if let Some(cached) = self.inlined(t, (at_types, &read_at, moments), w) {
             let applied = self.application(t, callee, args, values, w)?;
             let applied_meant = Meant::answer(applied, ty, w)?;
             return Ok((cached, applied_meant));
@@ -1637,7 +1648,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .count();
         let can_unfold = (has_constructed && depth < 8) || (top_refinement && depth == 0);
         if can_unfold {
-            let unfolded = self.inline(t, (of, read_at, moments), w, |s, w| {
+            let unfolded = self.inline(t, (at_types, read_at, moments), w, |s, w| {
                 s.unfolding_recursive.push(of);
                 let read = s.call_frame((Generic::from(of), t), None, bound, |s| s.meant(root, w));
                 s.unfolding_recursive.pop();
@@ -1651,7 +1662,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok((unfolded, applied_meant));
         }
         if self.unfolding_recursive.is_empty() && self.refining.is_empty() {
-            self.ask_law(Defined::Call(of, self.placed_at(of)));
+            self.ask_law(Defined::Call(at_types, self.placed_at(of)));
         }
         let applied = self.contract_applied(t, callee, args, values, w)?;
         Ok((applied.clone(), applied))
@@ -1744,7 +1755,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         values: &[W::Value],
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let calling_of = self.calling_of(of);
+        let calling_of = self.calling_of(of, Some(t));
         let value = self.application(t, of, args, values, w)?;
         let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
         self.innermost_mut().applied.push(Applied {
@@ -1781,7 +1792,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             && may_rest
             && self.is_stated_of(Generic::from(of), t).is_ok()
         {
-            self.ask_law(Defined::Promised(of));
+            self.ask_law(Defined::Promised(self.at_types(of, Some(t))));
         }
         let applied = self.applied(t, of, args, values, w)?;
         if let Some(held) = self.pinned(t, of, args, &applied, w) {
@@ -1990,14 +2001,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (self.within.laws().reads_state(of)).then(|| self.moments())
     }
 
-    /// The calling key of `of` at the current frame: computed where the checker
-    /// computes it, moment-indexed where it reads state, else its contract key.
-    pub(super) fn calling_of(&self, of: ReadBy) -> CallingOf {
+    /// The calling key of `of` at the current frame, called at `t` or else as the frame is of
+    /// it: computed where the checker computes it, moment-indexed where it reads state, else
+    /// its contract key.
+    pub(super) fn calling_of(&self, of: ReadBy, t: Option<TermRef<'_>>) -> CallingOf {
         let model = self.model;
         let laws = self.std_only().is_some();
+        let read = self.read_at_types(of, t);
         let named = match of.callable().and_then(|of| self.placed_at(of)) {
-            Some((now, next)) => CallingOf::ReadsAt(of, now, next),
-            None => CallingOf::By(of),
+            Some((now, next)) => CallingOf::ReadsAt(read, now, next),
+            None => CallingOf::By(read),
         };
         let computes = of.fn_id().filter(|one| {
             model.vocab().computes(*one)
@@ -2006,7 +2019,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     && !self.within.laws().reads_state(Callable::Fn(*one))
                     && model.bodies().sound(Callable::Fn(*one)).is_some())
         });
-        computes.map_or(named, CallingOf::Computed)
+        computes.map_or(named, |of| CallingOf::Computed(read.map(|_| of)))
+    }
+
+    /// What reads a call of `of`, at the types of [`Self::at_types`].
+    fn read_at_types(&self, of: ReadBy, t: Option<TermRef<'_>>) -> AtTypes<ReadBy> {
+        let types = of.callable().and_then(|of| self.at_types(of, t).types);
+        AtTypes { of, types }
     }
 
     /// The function the call `t` of `of` at `args` is of: the one the
@@ -2020,7 +2039,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<(W::Func, CallAt<'m>), Why> {
         let model = self.model;
-        let named = self.calling_of(of);
+        let named = self.calling_of(of, Some(t));
         let takes: Vec<TyId> = (args.iter())
             .map(|(arg, _)| self.resolved(arg.ty()))
             .collect();

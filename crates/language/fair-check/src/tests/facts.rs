@@ -121,6 +121,30 @@ fn facts_that_cannot_hold_together_break_and_their_twins_do_not() {
     }
 }
 
+/// What such a contract allows of one call turns on the next, without an end.
+#[test]
+fn a_fact_is_held_beside_a_contract_that_turns_on_its_own_calls() {
+    let by_itself = "fn f(n: int) → bool ∈ bool where self ∨ f(n + 1)\n";
+    let by_another = "fn f(n: int) → bool ∈ bool where self ∨ g(n + 1)\n\
+        fn g(n: int) → bool ∈ bool where self ∨ f(n + 1)\n";
+    let by_a_rule = "fn f(n: int) → bool\n  rule kept must then result ∨ f(n + 1)\n";
+    let of_an_op = "record box { n: int }\n\
+        \x20 op f(self) → bool\n\
+        \x20   rule kept must then result ∨ (box { n = self.n + 1 }).f()\n";
+    let each = [
+        (by_itself, "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
+        (by_another, "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
+        (by_a_rule, "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
+        (of_an_op, "∀ b ∈ box · b.f() ⇒ b.n ≠ 1"),
+    ];
+    for (given, says) in each {
+        let found = codes(&format!("{given}rule r must then {says}\n"));
+        assert_eq!(found, Vec::<String>::new(), "{given}");
+    }
+    let clashes = format!("{by_itself}rule r must then ∀ n ∈ int · ¬ f(n)\n");
+    assert_eq!(codes(&clashes), ["steps.breaks", "steps.breaks"]);
+}
+
 /// A value held for a function is no clash where a branch that is not taken reads it.
 #[test]
 fn facts_that_share_a_function_fit_where_one_reads_it_in_a_branch() {

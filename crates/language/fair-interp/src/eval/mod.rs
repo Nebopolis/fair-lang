@@ -20,6 +20,7 @@ use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
 
 use crate::interp::case::Case;
 use crate::interp::ends::Ends;
+use crate::interp::handles::AtTypes;
 use crate::interp::interpreted::Interpreted;
 use crate::interp::session::Interpreting;
 
@@ -404,13 +405,9 @@ impl<'m> Eval<'m> {
     ///
     /// # Errors
     /// Why evaluation does not compute it.
-    pub(crate) fn apply(&mut self, of: FnId, args: &[EvalValue], at: NodeRef) -> Evaluated {
-        self.apply_callable(fair_names::symbols::Callable::Fn(of), args, at)
-    }
-
-    pub(crate) fn apply_callable(
+    pub(crate) fn apply_at(
         &mut self,
-        of: fair_names::symbols::Callable,
+        of: AtTypes<fair_names::symbols::Callable>,
         args: &[EvalValue],
         at: NodeRef,
     ) -> Evaluated {
@@ -429,7 +426,7 @@ impl<'m> Eval<'m> {
         at: NodeRef,
     ) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
         let model = self.session.model;
-        self.apply_callable(of, args, at)
+        self.apply_at(AtTypes::any(of), args, at)
             .map(|value| ModelValue::new(model, value))
             .map_err(|why| ModelNoValue::new(model, why))
     }
