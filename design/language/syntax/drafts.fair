@@ -267,6 +267,13 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       | _ → result is ok ∧ self.tree.store' = self.tree.store
     )
   pub op lines(self, run: TopRun) → Result[Lines, Error]
+    via met_by {
+      answer = (
+        match places(self.tree, run)
+        | none → Result.err { error = Error { why = Refusal.missing } }
+        | @at → Result.ok { value = copy_of(self.tree, at) }
+      )
+    }
     rule lines_gives_a_copy_and_leaves_the_file must then (
       match (result, places(self.tree, run))
       | (Result.ok { @value }, @at ∈ set[int]) → value.tail = [] ∧ same_lines(self.tree, at, value)
@@ -279,7 +286,7 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       | (Result.ok { @value }, @at ∈ set[int]) → (
         same_lines(self.tree, at, value)
         ∧ self.tree.store' = self.tree.store
-        ∧ self.tree.lines' = lines_at(self.tree.lines, all_places(self.tree.lines) ∖ at)
+        ∧ self.tree.lines' = sets.at_places(self.tree.lines, all_places(self.tree.lines) ∖ at)
         ∧ (
           match reaches_the_end(self.tree.lines, at)
           | true → value.tail = self.tree.tail ∧ self.tree.tail' = []
@@ -449,34 +456,30 @@ fn all_places(lines: list[Line[Top]]) → set[int] = 0 .. length(lines) - 1
 fn reaches_the_end(lines: list[Line[Top]], at: set[int]) → bool = (
   length(lines) - 1 ∈ at ∨ lines = []
 )
-fn lines_at(lines: list[Line[Top]], at: set[int]) → list[Line[Top]] = flatten(
-  each place ∈ at by place · match nth(lines, place) | none → [] | @line → [line]
-)
-fn same_line(was: Line[Top]?, from: Store, now: Line[Top]?, to: Store) → bool = (
-  match (was, now)
-  | (@a ∈ Line[Top], @b ∈ Line[Top]) → (
-    a.before = b.before
-    ∧ a.comment = b.comment
-    ∧ unread_why(a) = unread_why(b)
-    ∧ line_text(from, a) = line_text(to, b)
-  )
-  | _ → false
+fn copy_of(tree: FileTree, at: set[int]) → Lines = Lines {
+  run = sets.at_places(tree.lines, at),
+  nodes = tree.store,
+  tail = []
+}
+record SeenLine { before: list[Trivia], comment: text?, unread: Reported?, says: text }
+fn seen(lines: list[Line[Top]], store: Store) → list[SeenLine] = (
+  each line ∈ lines
+  · SeenLine {
+    before = line.before,
+    comment = line.comment,
+    unread = unread_why(line),
+    says = line_text(store, line)
+  }
 )
 fn same_lines(tree: FileTree, at: set[int], taken: Lines) → bool = (
-  length(taken.run) = length(at)
-  ∧ (
-    ∀ k ∈ at
-    · same_line(nth(tree.lines, k), tree.store, nth(taken.run, count j ∈ at · j < k), taken.nodes)
-  )
+  seen(taken.run, taken.nodes) = seen(sets.at_places(tree.lines, at), tree.store)
 )
 fn put_in(was: FileTree, at: NonNeg, lines: list[Line[Top]], from: Store, now: FileTree) → bool = (
   nodes_stay(was, now)
   ∧ length(now.lines) = length(was.lines) + length(lines)
   ∧ take(now.lines, at) = take(was.lines, at)
   ∧ drop(now.lines, at + length(lines)) = drop(was.lines, at)
-  ∧ (
-    ∀ k ∈ 0 .. length(lines) - 1 · same_line(nth(lines, k), from, nth(now.lines, at + k), now.store)
-  )
+  ∧ seen(take(drop(now.lines, at), length(lines)), now.store) = seen(lines, from)
 )
 fn use_of(line: Line[Top]) → UseDecl? = (
   match line.read

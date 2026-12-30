@@ -1,65 +1,74 @@
 # fair
 use std.observed
 use std.sets
-use language.syntax { NodeRef, Parsed }
+use language.names { Callable, Doer, RefineId }
+use language.sema { AttrSite, BodyKey, Valued }
+use language.syntax { Parsed }
 
 section what_has_a_body
 
-record Body { at: NodeRef, is: Defined }
-enum Defined = line | value | frame
-
 enum Declared =
-  | routine { has_frame: bool, has_body: bool }
-  | value_line
-  | one_value
-  | parts { stated: set[NodeRef] }
+  | routine { frame: Doer?, body: Callable? }
+  | one_value { key: BodyKey }
+  | parts { stated: set[BodyKey] }
   | no_body
-record Written { at: NodeRef, is: Declared, attributes: set[NodeRef], reads: bool }
+record Written { is: Declared, attributes: set[AttrSite], reads: bool }
 
 fn written_in(parsed: Parsed) → set[Written] ∈ set[Written]
   via observed.observed
-fn refined_in(parsed: Parsed) → set[NodeRef] ∈ set[NodeRef]
+fn refined_in(parsed: Parsed) → set[RefineId] ∈ set[RefineId]
   via observed.observed
 
-fn bodies_asked(parsed: Parsed) → set[Body] = (
+fn bodies_asked(parsed: Parsed) → set[BodyKey] = (
   sets.union_all(each one ∈ written_in(parsed) · bodies_of_one(one))
-  ∪ (each at ∈ refined_in(parsed) · Body { at, is = Defined.value })
+  ∪ (each refined ∈ refined_in(parsed) · BodyKey.refinement { of = refined })
 )
-fn bodies_of_one(one: Written) → set[Body] = (
+fn bodies_of_one(one: Written) → set[BodyKey] = (
   (match one.reads ∨ one.is is parts | true → own_bodies(one) | false → {})
-  ∪ (each at ∈ one.attributes · Body { at, is = Defined.value })
+  ∪ (each site ∈ one.attributes · BodyKey.attribute { site })
 )
-fn own_bodies(one: Written) → set[Body] = (
+fn own_bodies(one: Written) → set[BodyKey] = (
   match one.is
-  | Declared.routine { has_frame = true, etc } → { Body { at = one.at, is = Defined.frame } }
-  | Declared.routine { has_body = true, etc } → { Body { at = one.at, is = Defined.value } }
-  | Declared.value_line → { Body { at = one.at, is = Defined.line } }
-  | Declared.one_value → { Body { at = one.at, is = Defined.value } }
-  | Declared.parts { @stated } → (each at ∈ stated · Body { at, is = Defined.value })
+  | Declared.routine { @frame, etc } when frame ≠ none → { BodyKey.doer { of = frame } }
+  | Declared.routine { @body, etc } when body ≠ none → { BodyKey.callable { of = body } }
+  | Declared.one_value { @key } → { key }
+  | Declared.parts { @stated } → stated
   | _ → {}
 )
 rule r_a_head_that_does_not_read_leaves_only_attributes_and_stated_parts must then (
   ∀ one ∈ Written
   · (
-    ∀ body ∈ bodies_of_one(one)
-    · body.at ∈ one.attributes ∨ (body ∈ own_bodies(one) ∧ (one.reads ∨ one.is is parts))
+    ∀ key ∈ bodies_of_one(one)
+    · (
+      (∃ site ∈ one.attributes · key = BodyKey.attribute { site })
+      ∨ (key ∈ own_bodies(one) ∧ (one.reads ∨ one.is is parts))
+    )
   )
 )
 rule r_a_routine_is_read_by_its_frame_where_it_has_one must then (
   ∀ one ∈ Written
   · (
     match one.is
-    | Declared.routine { @has_frame, @has_body } → (
-      (own_bodies(one) = {} ⇔ ¬ has_frame ∧ ¬ has_body)
-      ∧ (∀ body ∈ own_bodies(one) · body.at = one.at ∧ (body.is = Defined.frame ⇔ has_frame))
+    | Declared.routine { @frame, @body } → (
+      (own_bodies(one) = {} ⇔ frame = none ∧ body = none)
+      ∧ (
+        ∀ key ∈ own_bodies(one)
+        · (
+          match frame
+          | none → key is callable ∧ key.of = body
+          | @doer → key = BodyKey.doer { of = doer }
+        )
+      )
     )
     | _ → true
   )
 )
 
-fn read_in_order(parsed: Parsed) → list[Body] = (
-  sets.listed(each body ∈ bodies_asked(parsed) where body.is = Defined.line · body)
-  ++ sets.listed(each body ∈ bodies_asked(parsed) where body.is ≠ Defined.line · body)
+fn turn_of(key: BodyKey) → int
+  | BodyKey.value { of = Valued.line { etc } } → 0
+  | _ → 1
+fn read_in_order(parsed: Parsed) → list[BodyKey] = (
+  each key ∈ bodies_asked(parsed) by turn_of(key) · key
 )
   rule it_reads_each_body_asked must then sets.set_of(result) = bodies_asked(parsed)
-    via holds_by { rules = { sets.listed.lists_each_of_them } }
+  rule it_reads_no_body_twice must then sets.distinct(result)

@@ -246,17 +246,16 @@ fn code_of(row: Row) → Code? = (
     )
   )
 
-fn severity_of(row: Row) → Severity? = (
-  match code_of(row)
-  | none → none
-  | @code → (
-    match row.outcome
-    | Outcome.asked { @decided, @obliged } when decided.decision() = Decision.breaks → weigh(
-      code,
-      obliged.grade
-    )
-    | _ → weigh(code, none)
+fn severity_under(row: Row, code: Code) → Severity = (
+  match row.outcome
+  | Outcome.asked { @decided, @obliged } when decided.decision() = Decision.breaks → weigh(
+    code,
+    obliged.grade
   )
+  | _ → weigh(code, none)
+)
+fn severity_of(row: Row) → Severity? = (
+  match code_of(row) | none → none | @code → severity_under(row, code)
 )
 
 fn waits_of(row: Row, unproved: set[Claim]) → Awaits? = (
@@ -284,7 +283,7 @@ fn unproved_in(rows: list[Row]) → set[Claim] = sets.union_all(
 section ledger_keys
 
 record Key { code: Code, node: Node, subject: Subject }
-type Said
+enum Said = words { words: text } | of_goal { claim: Claim, outcome: RowOutcome }
 record Finding { severity: Severity, said: set[Said] } where said ≠ {}
 
 fn rank(severity: Severity) → NonNeg
@@ -324,23 +323,134 @@ fn key_at(row: Row, code: Code) → Key = Key {
 }
 fn key_of(row: Row) → Key? = match code_of(row) | none → none | @code → key_at(row, code)
 
-fn checked(draft: Draft, prover: Prover) → ModelCheck ∈ ModelCheck where (
-  self.costs = draft.costs
-  ∧ self.ledger = rows_of(draft.entries, prover)
-  ∧ (
-    ∀ row ∈ self.ledger
-    · is_said(self.found, row) ∧ is_left_open(self.left_open, row, unproved_in(self.ledger))
+fn said_of(row: Row) → Said = Said.of_goal {
+  claim = row.entry.owed.goal.claimed(),
+  outcome = row_outcome(row.outcome)
+}
+fn found_by(row: Row) → set[(Key, Finding)] = (
+  match code_of(row)
+  | none → {}
+  | @code → {
+    (key_at(row, code), Finding { severity = severity_under(row, code), said = { said_of(row) } })
+  }
+)
+fn found_by_rows(entries: list[Entry], prover: Prover) → set[(Key, Finding)] = sets.union_all(
+  each row ∈ sets.set_of(rows_of(entries, prover)) · found_by(row)
+)
+  rule hold_what_each_row_gives must then ∀ row ∈ rows_of(entries, prover) · found_by(row) ⊆ result
+  rule hold_nothing_else must then (
+    ∀ one ∈ result · ∃ row ∈ rows_of(entries, prover) · one ∈ found_by(row)
   )
-  ∧ (∀ key ∈ sets.keys(draft.found) · is_kept_in(self.found, key, lookup(draft.found, key)))
-  ∧ (∀ key ∈ sets.keys(self.found) · is_as_grave_as_a_source(self, draft, key))
-  ∧ (
-    ∀ key ∈ sets.keys(self.left_open)
+  rule hold_an_error_for_each_broken_must_rule must then (
+    ∀ row ∈ rows_of(entries, prover)
+    where row_outcome(row.outcome) = RowOutcome.breaks ∧ row.entry.owed.grade = Severity.error
+    · ∃ one ∈ result · one.1.severity = Severity.error
+  )
+
+fn waits_by(row: Row, unproved: set[Claim]) → set[(Key, Awaits)] = (
+  match waits_of(row, unproved) | none → {} | @why → { (key_at(row, row.entry.undecided), why) }
+)
+fn waits_by_rows(entries: list[Entry], prover: Prover) → set[(Key, Awaits)] = sets.union_all(
+  each row ∈ sets.set_of(rows_of(entries, prover))
+  · waits_by(row, unproved_in(rows_of(entries, prover)))
+)
+
+fn finding_at(found: set[(Key, Finding)], key: Key) → Finding? = (
+  match (min one ∈ found where one.0 = key by rank(one.1.severity))
+  | none → none
+  | @gravest → Finding {
+    severity = gravest.1.severity,
+    said = sets.union_all(each one ∈ found where one.0 = key · one.1.said)
+  }
+)
+  rule takes_in_each_of_that_key must then (
+    ∀ one ∈ found where one.0 = key · match result | none → false | @all → merged(one.1, all) = all
+  )
+  rule is_as_grave_as_one_of_them must then (
+    match result
+    | none → true
+    | @all → (∃ one ∈ found · one.0 = key ∧ one.1.severity = all.severity)
+  )
+fn findings_by_key(found: set[(Key, Finding)]) → map[Key, Finding] = (
+  each key ∈ (each one ∈ found · one.0) · (key, finding_at(found, key))
+)
+  rule take_in_each must then (
+    ∀ one ∈ found · match lookup(result, one.0) | none → false | @now → merged(one.1, now) = now
+  )
+    via holds_by { rules = { finding_at.takes_in_each_of_that_key } }
+  rule are_each_as_grave_as_one_found must then (
+    ∀ key ∈ sets.keys(result)
     · (
-      ∃ row ∈ self.ledger
-      · key_at(row, row.entry.undecided) = key ∧ waits_of(row, unproved_in(self.ledger)) ≠ none
+      match lookup(result, key)
+      | none → false
+      | @now → (∃ one ∈ found · one.0 = key ∧ one.1.severity = now.severity)
     )
   )
+    via holds_by { rules = { finding_at.is_as_grave_as_one_of_them } }
+  rule hide_no_error must then (
+    ∀ one ∈ found
+    where one.1.severity = Severity.error
+    · ∃ finding ∈ sets.values(result) · finding.severity = Severity.error
+  )
+    via holds_by { rules = { finding_at.takes_in_each_of_that_key } }
+
+fn open_by_key(waits: set[(Key, Awaits)]) → map[Key, ShownOpen] = (
+  each key ∈ (each one ∈ waits · one.0)
+  · (key, ShownOpen { key, whys = each one ∈ waits where one.0 = key · one.1 })
 )
+  rule hold_each_why must then (
+    ∀ one ∈ waits · match lookup(result, one.0) | none → false | @item → one.1 ∈ item.whys
+  )
+  rule hold_no_other_key must then ∀ key ∈ sets.keys(result) · ∃ one ∈ waits · one.0 = key
+
+fn pairs_of[K, V](held: map[K, V]) → set[(K, V)] = sets.entries(held)
+  rule hold_each_key_with_its_value must then (
+    ∀ key ∈ sets.keys(held)
+    · match lookup(held, key) | none → false | @value → (key, value) ∈ result
+  )
+  rule hold_no_other must then ∀ one ∈ result · lookup(held, one.0) = one.1
+
+fn checked(draft: Draft, prover: Prover) → ModelCheck = ModelCheck {
+  found = findings_by_key(pairs_of(draft.found) ∪ found_by_rows(draft.entries, prover)),
+  left_open = open_by_key(waits_by_rows(draft.entries, prover)),
+  ledger = rows_of(draft.entries, prover),
+  costs = draft.costs
+}
+  rule says_what_became_of_each_row must then ∀ row ∈ result.ledger · is_said(result.found, row)
+    via holds_by {
+      rules = {
+        findings_by_key.take_in_each,
+        found_by_rows.hold_what_each_row_gives,
+        found_by_rows.hold_nothing_else,
+        pairs_of.hold_no_other
+      }
+    }
+  rule keeps_what_the_draft_found must then (
+    ∀ key ∈ sets.keys(draft.found) · is_kept_in(result.found, key, lookup(draft.found, key))
+  )
+    via holds_by { rules = { findings_by_key.take_in_each, pairs_of.hold_each_key_with_its_value } }
+  rule makes_nothing_graver must then (
+    ∀ key ∈ sets.keys(result.found) · is_as_grave_as_a_source(result, draft, key)
+  )
+    via holds_by {
+      rules = {
+        findings_by_key.are_each_as_grave_as_one_found,
+        found_by_rows.hold_nothing_else,
+        pairs_of.hold_no_other
+      }
+    }
+  rule leaves_open_each_row_that_waits must then (
+    ∀ row ∈ result.ledger · is_left_open(result.left_open, row, unproved_in(result.ledger))
+  )
+    via holds_by { rules = { open_by_key.hold_each_why } }
+  rule leaves_nothing_else_open must then (
+    ∀ key ∈ sets.keys(result.left_open)
+    · (
+      ∃ row ∈ result.ledger
+      · key_at(row, row.entry.undecided) = key ∧ waits_of(row, unproved_in(result.ledger)) ≠ none
+    )
+  )
+    via holds_by { rules = { open_by_key.hold_no_other_key } }
 
 fn is_as_grave_as_a_source(shown: ModelCheck, draft: Draft, key: Key) → bool = (
   match lookup(shown.found, key)

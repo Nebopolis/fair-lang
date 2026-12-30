@@ -9,11 +9,17 @@ use std.sets
 section the_model_of_a_design
 
 pub opaque record Elaborated {
-  bodies: Bodies,
+  pub bodies: Bodies,
   vocab: Vocab,
   lines: list[FlowLine],
   transitions: map[MachineId, set[NodeRef]]
 }
+  pub op of_bodies(bodies: Bodies, vocab: Vocab) → Elaborated = Elaborated {
+    bodies,
+    vocab,
+    lines = [],
+    transitions = {}
+  }
 
 pub opaque record StdModel { model: Modelled }
   pub op modelled(self) → Modelled = self.model

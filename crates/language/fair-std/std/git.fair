@@ -158,6 +158,17 @@ fn first_parents(from: object_id, to: object_id) → list[object_id] ∈ list[ob
 fn patch_id(from: object_id, to: object_id) → text?
   via observed { of = git }
   via fact { of = git, source = "git-patch-id(1)" }
+fn patch_of[F](files: list[F]) → text ∈ text where is_patch_of(self, files)
+  via fact { of = git, source = "git-diff(1)" }
+fn is_patch_of[F](raw: text, files: list[F]) → bool
+  rule a_text_is_of_one_list must when result then (
+    ∀ others ∈ list[F] · is_patch_of(raw, others) ⇒ others = files
+  )
+    via fact { of = git, source = "git-diff(1)" }
+  rule only_no_file_writes_nothing must when raw = "" ∨ files = [] then (
+    result ⇔ raw = "" ∧ files = []
+  )
+    via fact { of = git, source = "git-diff(1)" }
 fn switch_keeps_edits → (bool where self)
   via observed { of = git }
   via fact { of = git, source = "git-switch(1)", since = "2.23" }

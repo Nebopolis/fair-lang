@@ -119,6 +119,7 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
     )
     | _ → true
   )
+    via holds_by { rules = { checked.says_what_became_of_each_row } }
   rule what_a_check_sees_wrong_is_never_dropped must then (
     match result
     | Result.ok { @value } → (
@@ -126,6 +127,7 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
     )
     | _ → true
   )
+    via holds_by { rules = { checked.keeps_what_the_draft_found } }
   rule a_broken_must_rule_is_an_error must then (
     match result
     | Result.ok { @value } → (
@@ -137,6 +139,15 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
     )
     | _ → true
   )
+    via holds_by {
+      rules = {
+        findings_by_key.hide_no_error,
+        found_by_rows.hold_an_error_for_each_broken_must_rule,
+        found_by_rows.hold_nothing_else,
+        pairs_of.hold_no_other,
+        open_by_key.hold_no_other_key
+      }
+    }
   rule what_a_check_shows_is_true_where_its_laws_are must then (
     match result
     | Result.ok { @value } → (∀ row ∈ value.ledger · is_shown_only_if_true(row.outcome))

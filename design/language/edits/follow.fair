@@ -320,6 +320,20 @@ fn follow(
     )
   )
 
+fn follow_table(rows: set[IdsRow], nodes: set[NodeAt]) → Follow = follow(
+  rows,
+  nodes,
+  none,
+  none,
+  none
+)
+  rule gives_each_key_from_the_table must then (
+    ∀ at ∈ sets.keys(result.keys) · lookup(result.keys, at) ∈ ids_of(rows)
+  )
+    via holds_by {
+      rules = { follow.follow_makes_no_key_of_its_own, follow.follow_writes_a_row_for_each_key }
+    }
+
 section what_following_finds
 
 pub enum Followed = renamed | no_row | ambiguous | unpaired | shared_id | stale_row | unread_row
@@ -338,9 +352,7 @@ rule r_two_findings_of_one_code_are_both_of_doubt must then (
 )
 
 fn place_of(d: Keyed, key: NodeKey) → NodeAt? = sole(
-  each at ∈ d.nodes
-  where lookup(follow(d.table.rows, d.nodes, none, none, none).keys, at) = key
-  · at
+  each at ∈ d.nodes where lookup(follow_table(d.table.rows, d.nodes).keys, at) = key · at
 )
 
 fn kept_places(d: Keyed, base: Keyed) → map[NodeAt, NodeKey] = follow(

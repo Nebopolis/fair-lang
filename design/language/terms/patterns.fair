@@ -130,7 +130,7 @@ pub fn uncovered(tys: list[TyId], arms: list[Arm]) → Result[Cover, Reported] �
   match self
   | err { etc } → (∃ arm ∈ arms · ∃ p ∈ arm.pats · holds_failed(p)) ∨ (∃ ty ∈ tys · ¬ is_sound(ty))
   | ok { value = @found } → (
-    all_missing_told(found, tys, arms)
+    all_missing_told(found.missing, tys, arms)
     ∧ (∀ place ∈ found.unreached · 0 ≤ place ∧ place < length(arms) ∧ is_shadowed(tys, arms, place))
     ∧ (
       ∀ i ∈ 0 .. length(arms) - 1
@@ -138,27 +138,38 @@ pub fn uncovered(tys: list[TyId], arms: list[Arm]) → Result[Cover, Reported] �
     )
     ∧ (
       match found.undecided
-      | none → ¬ rests_on_a_part(found, tys, arms)
-      | @place → (
-        ∃ arm ∈ take(drop(arms, place), 1)
-        · (
-          ¬ arm.guarded
-          ∧ (∃ p ∈ arm.pats · tests_part_of_a_type(p))
-          ∧ (
-            ∀ above ∈ take(arms, place)
-            · above.guarded ∨ ¬ (∃ p ∈ above.pats · tests_part_of_a_type(p))
-          )
-        )
-      )
+      | none → ¬ rests_on_a_part(found.missing, tys, arms)
+      | @place → is_first_on_a_part(arms, place)
     )
   )
 )
-fn all_missing_told(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
-  match found.missing
+  via met_by {
+    answer = (
+      match first_failure(arms)
+      | none → Result.ok { value = cover_of(tys, arms) }
+      | @why → Result.err { error = why }
+    )
+  }
+  via holds_by {
+    rules = {
+      first_failure.comes_of_a_failed_pattern,
+      missing_from.tells_what_is_missing,
+      unreached_among.holds_none_but_shadowed_ones,
+      unreached_among.holds_each_plainly_shadowed_one,
+      undecided_at.is_the_first_on_a_part
+    }
+  }
+fn all_are_taken(tys: list[TyId], arms: list[Arm]) → bool = (
+  ∀ vs ∈ list[EvalValue] · of_types(vs, tys) ⇒ (∃ arm ∈ arms · ¬ arm.guarded ∧ arm_takes(arm, vs))
+)
+fn all_missing_told(
+  missing: Result[list[text], Reported],
+  tys: list[TyId],
+  arms: list[Arm]
+) → bool = (
+  match missing
   | err { etc } → (∃ ty ∈ tys · ¬ is_sound(ty))
-  | ok { value = [] } → (
-    ∀ vs ∈ list[EvalValue] · of_types(vs, tys) ⇒ (∃ arm ∈ arms · ¬ arm.guarded ∧ arm_takes(arm, vs))
-  )
+  | ok { value = [] } → all_are_taken(tys, arms)
   | ok { etc } → (
     ¬ (∃ arm ∈ arms · takes_all(arm))
     ∧ (
@@ -170,14 +181,23 @@ fn all_missing_told(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
     )
   )
 )
-fn rests_on_a_part(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
-  found.missing is ok
-  ∧ found.missing ≠ Result.ok { value = [] }
-  ∧ (∃ arm ∈ arms · ¬ arm.guarded ∧ (∃ p ∈ arm.pats · tests_part_of_a_type(p)))
+fn tests_a_part(arm: Arm) → bool = ¬ arm.guarded ∧ (∃ p ∈ arm.pats · tests_part_of_a_type(p))
+fn is_first_on_a_part(arms: list[Arm], place: int) → bool = (
+  0 ≤ place
+  ∧ (∃ arm ∈ take(drop(arms, place), 1) · tests_a_part(arm))
+  ∧ (∀ above ∈ take(arms, place) · ¬ tests_a_part(above))
+)
+fn rests_on_a_part(
+  missing: Result[list[text], Reported],
+  tys: list[TyId],
+  arms: list[Arm]
+) → bool = (
+  missing is ok
+  ∧ missing ≠ Result.ok { value = [] }
+  ∧ (∃ arm ∈ arms · tests_a_part(arm))
   ∧ (∀ ty ∈ tys · asks_of(ty) = [])
   ∧ (∀ arm ∈ arms · ∀ p ∈ arm.pats · told_exactly(widened(p)))
-  ∧ all_missing_told(
-    Cover { missing = Result.ok { value = [] }, unreached = {}, undecided = none },
+  ∧ all_are_taken(
     tys,
     each arm ∈ arms · Arm { pats = each p ∈ arm.pats · widened(p), guarded = arm.guarded }
   )
@@ -208,6 +228,69 @@ fn is_plainly_shadowed(arms: list[Arm], place: int) → bool = (
     )
   )
 )
+  rule is_shadowed_whatever_the_types must when result then (
+    ∀ tys ∈ list[TyId] · is_shadowed(tys, arms, place)
+  )
+fn cover_of(tys: list[TyId], arms: list[Arm]) → Cover = Cover {
+  missing = missing_from(tys, arms),
+  unreached = unreached_among(tys, arms),
+  undecided = undecided_at(tys, arms)
+}
+fn missing_from(tys: list[TyId], arms: list[Arm]) → Result[list[text], Reported] = Result.ok {
+  value = match all_are_taken(tys, arms) | true → [] | false → ["_"]
+}
+  rule tells_what_is_missing must then all_missing_told(result, tys, arms)
+fn unreached_among(tys: list[TyId], arms: list[Arm]) → set[int] = (
+  each place ∈ 0 .. length(arms) - 1 where is_shadowed(tys, arms, place) · place
+)
+  rule holds_none_but_shadowed_ones must then (
+    ∀ place ∈ result · 0 ≤ place ∧ place < length(arms) ∧ is_shadowed(tys, arms, place)
+  )
+  rule holds_each_plainly_shadowed_one must then (
+    ∀ place ∈ 0 .. length(arms) - 1 · is_plainly_shadowed(arms, place) ⇒ place ∈ result
+  )
+    via holds_by { rules = { is_plainly_shadowed.is_shadowed_whatever_the_types } }
+fn undecided_at(tys: list[TyId], arms: list[Arm]) → int? = (
+  match rests_on_a_part(missing_from(tys, arms), tys, arms)
+  | true → first_on_a_part(arms)
+  | false → none
+)
+  rule is_the_first_on_a_part must then (
+    match result
+    | none → ¬ rests_on_a_part(missing_from(tys, arms), tys, arms)
+    | @place → rests_on_a_part(missing_from(tys, arms), tys, arms) ∧ is_first_on_a_part(arms, place)
+  )
+    via holds_by {
+      rules = { first_on_a_part.is_there_where_a_case_is_on_one, first_on_a_part.has_none_above_it }
+    }
+fn first_on_a_part(arms: list[Arm]) → int? = (
+  min place ∈ 0 .. length(arms) - 1
+  where (match nth(arms, place) | none → false | @arm → tests_a_part(arm))
+  by place
+)
+  rule is_there_where_a_case_is_on_one must when (∃ arm ∈ arms · tests_a_part(arm)) then (
+    result ≠ none
+  )
+  rule has_none_above_it must then (
+    match result | none → true | @place → is_first_on_a_part(arms, place)
+  )
+fn first_failure(arms: list[Arm]) → Reported?
+  | [] → none
+  | [@arm, ...@rest] → (match failure_among(arm.pats) | none → first_failure(rest) | @why → why)
+  rule comes_of_a_failed_pattern must when result ≠ none then (
+    ∃ arm ∈ arms · ∃ p ∈ arm.pats · holds_failed(p)
+  )
+    via holds_by { rules = { failure_among.comes_of_a_failed_pattern } }
+fn failure_among(pats: list[Pat]) → Reported?
+  | [] → none
+  | [@p, ...@rest] → (match failure_in(p) | none → failure_among(rest) | @why → why)
+  rule comes_of_a_failed_pattern must when result ≠ none then ∃ p ∈ pats · holds_failed(p)
+fn failure_in(p: Pat) → Reported?
+  | failed { @why } → why
+  | any { @alts } → failure_among(alts)
+  | test { @parts, etc } → failure_among(parts)
+  | _ → none
+  rule comes_of_a_failed_pattern must when result ≠ none then holds_failed(p)
 pub fn disjoint(a: Arm, b: Arm) → bool = ∃ pair ∈ zip(a.pats, b.pats) · apart(pair.0, pair.1)
 fn apart(a: Pat, b: Pat) → bool = (
   match (a, b)

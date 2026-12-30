@@ -1,0 +1,34 @@
+# fair
+use std.observed { fact, outside }
+use std.tables { is_cell }
+component markdown
+  via outside { version = "CommonMark 0.31" }
+record piece { level: (int where self ∈ 0 .. 6), heading: text, text: text }
+fn pieces(page: text) → list[piece]
+  rule start_above_each_heading must then (
+    match result
+    | [] → false
+    | [@top, ...@rest] → (
+      top.level = 0 ∧ top.heading = "" ∧ (∀ one ∈ rest · one.level ≥ 1)
+    )
+  )
+    via fact { of = markdown, source = "CommonMark 0.31, sections 4.2 and 4.3" }
+fn with_headings(page: text, held: list[piece]) → text
+  rule cuts_into_them must when is_headed_anew(pieces(page), held) then pieces(result) = held
+    via fact { of = markdown, source = "CommonMark 0.31, section 4.2" }
+fn is_headed_anew(was: list[piece], now: list[piece]) → bool = (
+  length(was) = length(now)
+  ∧ (
+    ∀ at ∈ 0 .. length(was) - 1
+    · (
+      match (nth(was, at), nth(now, at))
+      | (@old ∈ piece, @new ∈ piece) → (
+        new.level = old.level
+        ∧ new.text = old.text
+        ∧ (new.heading = old.heading ∨ (old.level > 0 ∧ is_heading(new.heading)))
+      )
+      | _ → false
+    )
+  )
+)
+fn is_heading(name: text) → bool = name ≠ "" ∧ trim(name) = name ∧ is_cell(name)

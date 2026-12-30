@@ -186,7 +186,8 @@ pub fn path_ships(form: Form, written: text, ephemeral: bool, home: DesignHome) 
   )
 )
 
-pub fn deliverable_path(home: DesignHome, dir: RepoDir) → text
+pub fn deliverable_path(home: DesignHome, dir: RepoDir) → text = dir.written_from(home.dir)
   rule r_a_path_written_for_a_folder_reads_back_as_it must then (
     home.dir.resolve(result) = Result.ok { value = dir }
   )
+    via holds_by { rules = { RepoDir.written_from.reads_back_from_there_as_the_dir } }

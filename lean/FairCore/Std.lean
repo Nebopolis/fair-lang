@@ -193,6 +193,49 @@ theorem keys_values : fact.«law(std.sets.keys_values)».Holds D F ρ := by
   right
   fair [lengthV, members?, hl]
 
+/-- Two lists of one length that differ have unlike values at some place. -/
+theorem unlike_pair {xs ys : List Value} (hl : xs.length = ys.length) (h : xs ≠ ys) :
+    ∃ p ∈ xs.zip ys, p.1 ≠ p.2 := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp_all
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at hl
+    | cons y ys =>
+      by_cases e : x = y
+      · obtain ⟨p, hp, hn⟩ := ih (by simpa using hl) (by simpa [e] using h)
+        exact ⟨p, by simp [hp], hn⟩
+      · exact ⟨(x, y), by simp, e⟩
+
+theorem unlike_lists_have_an_unlike_pair :
+    fact.«law(std.core.unlike_lists_have_an_unlike_pair)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_list]
+  rintro _ ⟨xs, rfl, hx⟩
+  right
+  rintro _ ⟨ys, rfl, hy⟩
+  right
+  have hx : ∀ v ∈ xs, v ≠ .bad := fun v hv => not_bad (hx v hv)
+  have hy : ∀ v ∈ ys, v ≠ .bad := fun v hv => not_bad (hy v hv)
+  fair [lengthV, members?]
+  apply impliesV_of
+  intro h
+  obtain ⟨hl, hn⟩ : xs.length = ys.length ∧ xs ≠ ys := by simpa using h
+  obtain ⟨⟨a, b⟩, hp, hne⟩ := unlike_pair hl hn
+  have ha := (List.of_mem_zip hp).1
+  have hb := (List.of_mem_zip hp).2
+  simp only [den, denL, denOver, allN, Range.all]
+  have hz : members? (prim Prim.zip
+      [Env.get (("list2", Value.list ys) :: ("list1", Value.list xs) :: ρ) "list1",
+        Env.get (("list2", Value.list ys) :: ("list1", Value.list xs) :: ρ) "list2"]) =
+      some ((xs.zip ys).map (fun p => pairV p.1 p.2)) := by
+    simp [prim, members?]
+  rw [hz]
+  simp only [Option.elim]
+  rw [notV_tt, allV_ff]
+  refine ⟨_, List.mem_map.2 ⟨pairV a b, List.mem_map.2 ⟨(a, b), hp, rfl⟩, rfl⟩, ?_⟩
+  simp [prim, members?, strict, eqV, (hx a ha).symm, (hy b hb).symm, ha, hb, hne]
+
 /-! ### Texts and paths -/
 
 theorem joined_starts_with : fact.«law(std.core.joined_starts_with)».Holds D F ρ := by
@@ -305,7 +348,8 @@ theorem laws : ∀ f ∈ facts, f.2.from_ ∈ assumed ∨ ∀ D F ρ, f.2.Holds 
   exact ⟨.inr fun _ _ _ => base_is_one_step, .inr fun _ _ _ => join_ends_in_base,
     .inr fun _ _ _ => join_keeps_absolute, .inr fun _ _ _ => join_lies_under,
     .inr fun _ _ _ => joined_starts_with, .inr fun _ _ _ => parent_and_base_join,
-    .inr fun _ _ _ => under_itself, .inr fun _ _ _ => under_passes_on, .inl (by decide),
+    .inr fun _ _ _ => under_itself, .inr fun _ _ _ => under_passes_on,
+    .inr fun _ _ _ => unlike_lists_have_an_unlike_pair, .inl (by decide),
     .inr fun _ _ _ => abs_bounds, .inr fun _ _ _ => product_negatives,
     .inr fun _ _ _ => product_opposite, .inr fun _ _ _ => product_order,
     .inr fun _ _ _ => product_positive, .inr fun _ _ _ => quotient_order,
