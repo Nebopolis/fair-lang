@@ -71,9 +71,15 @@ fn ordered_union[T](a: list[T], b: list[T]) → list[T] ∈ list[T] where (
   given ordered_union
 fn keys[K, V](m: map[K, V]) → set[K]
   given keys
-fn values[K, V](m: map[K, V]) → list[V]
+fn values[K, V](m: map[K, V]) → list[V] ∈ list[V] where (
+  length(self) = length(keys(m))
+  ∧ (∀ k ∈ keys(m) · lookup(m, k) ∈ self)
+  ∧ (∀ v ∈ self · ∃ k ∈ keys(m) · lookup(m, k) = v)
+)
   given values
-fn entries[K, V](m: map[K, V]) → set[(K, V)]
+fn entries[K, V](m: map[K, V]) → set[(K, V)] ∈ set[(K, V)] where (
+  (∀ entry ∈ self · lookup(m, entry.0) = entry.1) ∧ (∀ k ∈ keys(m) · (k, lookup(m, k)) ∈ self)
+)
   given entries
 fn same_entries[K, V](one: map[K, V], other: map[K, V]) → bool = entries(one) = entries(other)
   rule are_of_one_map must when result then one = other
@@ -150,8 +156,6 @@ fn set_of_size[T](l: list[T]) = length(set_of(l)) ≤ length(l)
 fn key_member[K, V](m: map[K, V], k: K) = k ∈ keys(m) ⇒ lookup(m, k) ≠ none
   via law
 fn member_key[K, V](m: map[K, V], k: K) = lookup(m, k) ≠ none ⇒ k ∈ keys(m)
-  via law
-fn keys_values[K, V](m: map[K, V]) = length(keys(m)) = length(values(m))
   via law
 fn sum_floor(l: list[ratio]) = (∀ x ∈ l · 0 ≤ x) ⇒ 0 ≤ (sum x ∈ l · x)
   via law

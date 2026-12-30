@@ -132,6 +132,13 @@ impl Calls {
         reached.filter_map(|caller| Callable::of(caller.symbol()))
     }
 
+    /// Each callable whose body the value of `from` rests on, `from` first: what its
+    /// body calls and what those bodies do, and nothing that a rule alone calls.
+    pub(crate) fn bodies_reached(&self, from: Callable) -> impl Iterator<Item = Callable> + '_ {
+        let reached = BodyCalls(self).reach(Caller::Body(Routine::from(from)));
+        (reached.into_iter()).filter_map(|caller| Callable::of(caller.symbol()))
+    }
+
     /// Whether `of` reaches itself through calls.
     #[must_use]
     pub(crate) fn on_cycle(&self, of: Caller) -> bool {

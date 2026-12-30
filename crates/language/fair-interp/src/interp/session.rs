@@ -19,10 +19,11 @@ use fair_names::symbols::{
     Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
+use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
@@ -287,6 +288,26 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
     /// Whether it reads what a law or a rule states, so no body makes a call in it.
     pub(super) mentions: bool,
+    /// What shows that the values it binds are of their types.
+    pub(super) rests: Rests,
+    /// The number of the first truth that may reach a part inside it.
+    pub(super) entered: usize,
+}
+
+/// What shows that values are of the types asked of them.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(super) struct Rests {
+    /// The number of each truth that reaches them and shows it.
+    pub(super) reach: Vec<usize>,
+    /// Whether a goal that shows it may rest on what the goal asked shows.
+    pub(super) in_a_circle: bool,
+}
+
+impl Rests {
+    /// Whether it is so wherever the values are read, whatever the goal asked shows.
+    pub(super) const fn on_nothing(&self) -> bool {
+        self.reach.is_empty() && !self.in_a_circle
+    }
 }
 
 impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
@@ -302,6 +323,8 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             gives: self.gives,
             sorts_by: self.sorts_by,
             mentions: self.mentions,
+            rests: self.rests.clone(),
+            entered: self.entered,
         }
     }
 }
@@ -320,6 +343,8 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             gives: None,
             sorts_by: None,
             mentions: false,
+            rests: Rests::default(),
+            entered: 0,
         }
     }
 
@@ -337,6 +362,8 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             gives: None,
             sorts_by: None,
             mentions: self.mentions || opens == Opens::Law,
+            rests: self.rests.clone(),
+            entered: self.entered,
         }
     }
 
@@ -357,6 +384,16 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
     pub(super) fn of_call(self, site: Site) -> Self {
         Opening {
             run: Run::Of(Rc::new(site)),
+            ..self
+        }
+    }
+
+    /// The frame, where `rests` shows its values to be of their types and `entered` is the
+    /// number of the first truth that may reach a part inside it.
+    pub(super) fn resting(self, (rests, entered): (Rests, usize)) -> Self {
+        Opening {
+            rests,
+            entered,
             ..self
         }
     }
@@ -740,6 +777,37 @@ pub(super) struct Inlined<'m, W: Theory<'m>> {
     pub(super) args: Vec<ReadAt<'m, W>>,
     pub(super) moments: (Moment, Option<Moment>),
     pub(super) gives: Meant<'m, W>,
+    /// What is stated of the calls that its body makes, where that rests on what reaches
+    /// them.
+    pub(super) stated: std::rc::Rc<[StatedOf<'m, W>]>,
+    /// The number of the innermost reach that `stated` was given under: it holds while
+    /// that lasts. None where it holds wherever the goal reads it.
+    pub(super) under: Option<usize>,
+}
+
+/// What the design states of a call that a body makes, whose arguments are of their types
+/// by what reaches it.
+pub(super) struct StatedOf<'m, W: Theory<'m>> {
+    pub(super) holds: W::Truth,
+    pub(super) given: Given<'m>,
+    /// What reaches the call in the body, the outermost first: none where it rests only on
+    /// what the arguments of the body's own call rest on.
+    pub(super) reach: Vec<W::Truth>,
+    /// Whether it is of a member that a binder in the body binds, and so says nothing
+    /// outside that binder.
+    pub(super) of_member: bool,
+}
+
+/// A body read now, whose call is kept for the next read of it.
+pub(super) struct Inlining<'m, W: Theory<'m>> {
+    /// How many scopes were open where it was entered.
+    pub(super) scopes: usize,
+    /// The number of the first truth that may reach a part of it.
+    pub(super) entered: usize,
+    /// The innermost truth around it that `stated` was given under.
+    pub(super) under: Option<usize>,
+    /// What is stated of the calls it made so far, where that rests on what reaches them.
+    pub(super) stated: Vec<StatedOf<'m, W>>,
 }
 
 /// A term of a form some law has a trigger of: its head, its operands,
@@ -1046,8 +1114,7 @@ pub(super) enum LongRanges {
 }
 
 /// The definitions of the design a goal's calls are read by, where not by each.
-/// A call of any other gives any value, of its type where the check of its body
-/// shows that.
+/// A call of any other gives any value, of its type where the goal may rest on that.
 #[derive(Clone, Debug)]
 pub enum Bodies<'m> {
     /// By the body of this alone.
@@ -1060,6 +1127,9 @@ pub enum Bodies<'m> {
     /// which may be any, as it is of the function's inputs, and a call is computed or
     /// kept apart from its body only where one of these rules needs it to be.
     Named(Rc<[Declared<'m, kind::Rule>]>),
+    /// As [`Bodies::Named`], with what a type asks of a value read by the bodies it
+    /// calls too, where the others leave it as it is named.
+    NamedInTypes(Rc<[Declared<'m, kind::Rule>]>),
 }
 
 /// Whether a session gives calls what their contracts state.
@@ -1067,23 +1137,6 @@ pub enum Bodies<'m> {
 pub(super) enum Contracts {
     Given,
     LeftOut,
-}
-
-/// What a goal shows.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Shows {
-    /// The type of a body's value, or what an interface promises.
-    APromise,
-    /// Anything else, which no promise rests on.
-    Else,
-}
-
-impl Shows {
-    /// Whether the goal may be given a law, which rests on what an interface promises
-    /// where `rests_on_a_promise`.
-    pub(super) fn takes(self, rests_on_a_promise: bool) -> bool {
-        self == Shows::Else || !rests_on_a_promise
-    }
 }
 
 /// One goal's interpretation over the domain `W`, standing where `Over`
@@ -1150,6 +1203,9 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) unfolding_recursive: Vec<Callable>,
     /// How many reads of whether the step makes a call the goal has read.
     pub(super) call_reads: usize,
+    /// Each body read now whose call is kept for the next read of it, the innermost
+    /// last.
+    pub(super) inlining: Vec<Inlining<'m, W>>,
     /// How far the step is given to the domain.
     pub(super) given: StepGiven<'m, W>,
     /// Each call of the `do` list of a call a rule names, in the order read.
@@ -1162,8 +1218,11 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) unordered: Vec<Unordered<'m, W>>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
-    /// that leaves the other unsettled. A call is made only where reached.
-    pub(super) reach: Vec<W::Truth>,
+    /// that leaves the other unsettled. A call is made only where reached. Each
+    /// has the number it was entered as.
+    pub(super) reach: Vec<(usize, super::truths::Reach<W::Truth>)>,
+    /// How many of them the goal entered so far.
+    pub(super) reaches: usize,
     /// State rules of the step's machine not yet assumed in this session,
     /// ordered by canonical path so declaration order does not perturb search.
     pub(super) pending_held: Vec<HeldRule<'m>>,
@@ -1190,9 +1249,10 @@ pub struct Session<'m, W: World<'m>> {
     bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
-    /// Whether the goal shows a type or what an interface promises, so no law that
-    /// rests on such a promise is given it.
-    pub(super) shows: Shows,
+    /// The functions and definitions whose contracts the goal may not rest on.
+    pub(super) unsaid: BTreeSet<Sym>,
+    /// What the goal shows, where another goal may rest on that.
+    pub(super) shows: Option<GoalOf>,
     /// Each op of an interface whose promise a call was not given, as the goal may not
     /// rest on it: the promise may rule out the value the call has.
     pub(super) held_back: BTreeSet<OpId>,
@@ -1264,11 +1324,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             widening: Vec::new(),
             unfolding_recursive: Vec::new(),
             call_reads: 0,
+            inlining: Vec::new(),
             given: StepGiven::Before,
             turns: Vec::new(),
             stayed: Vec::new(),
             unordered: Vec::new(),
             reach: Vec::new(),
+            reaches: 0,
             pending_held: Vec::new(),
             pending_replaced: false,
             recording: false,
@@ -1279,7 +1341,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             shown: Vec::new(),
             bodies: None,
             contracts: Contracts::Given,
-            shows: Shows::Else,
+            unsaid: BTreeSet::new(),
+            shows: None,
             held_back: BTreeSet::new(),
             promised_apart: RefCell::new(BTreeMap::new()),
             diverted: None,
@@ -1778,13 +1841,41 @@ impl<'m, W: World<'m>> Session<'m, W> {
         unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
     }
 
+    /// What shows that the arguments of the call `t` are of their types: what shows it of the
+    /// values the frame binds, the goals of the text that writes `t`, and each truth inside
+    /// the frame where an argument rests on what holds there.
+    pub(super) fn rests_of(&self, t: TermRef<'_>) -> Rests {
+        let inside = match t.form() {
+            Form::Call(_, _, args) => args.iter().any(|arg| arg.rests_on_facts()),
+            _ => t.rests_on_facts(),
+        };
+        let mut rests = self.rests_here(inside);
+        rests.in_a_circle |= !self.takes_passed_in(t.body().owner());
+        rests
+    }
+
+    /// What shows that the values the frame binds are of their types, with each truth
+    /// `inside` it that reaches the part read now.
+    pub(super) fn rests_here(&self, inside: bool) -> Rests {
+        let head = self.head();
+        let around = self.reach.iter().map(|(nth, _)| *nth);
+        let rests =
+            |nth: &usize| head.rests.reach.contains(nth) || (inside && *nth >= head.entered);
+        Rests {
+            reach: around.filter(rests).collect(),
+            in_a_circle: head.rests.in_a_circle,
+        }
+    }
+
     fn head_of_call(
         &mut self,
         (of, t): (Generic, TermRef<'_>),
         gives: Option<ReadBy>,
     ) -> Opening<'m, W> {
         let site = self.head().site(t.at());
-        let mut head = self.env.head().under(Opens::Callee).of_call(site);
+        let rests = (self.rests_of(t), self.reaches);
+        let head = self.env.head().under(Opens::Callee);
+        let mut head = head.of_call(site).resting(rests);
         head.gives = gives;
         head.types = if let Form::Call(callee, ..) = t.form() {
             self.call_types(callee, t)
@@ -1795,16 +1886,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Whether the goal may rest here on what `of` promises of the value it gives.
-    /// Where a goal of the design has to show that, it counts at the calls a body
-    /// makes, and at none that a law or a rule only mentions: what mentions it may be
-    /// what shows it. An answer stated of a function shows no promise but one that rests
-    /// on what is stated of the function, so its goal takes each other. A law, and a rule
-    /// another goal names, rest on none of it, but for the promises of interfaces where
-    /// they show none.
+    /// Where a goal of the design has to show that, the type of what a body gives counts as
+    /// [`Self::takes_type_of`] says. What an interface promises, and the type of what turns on
+    /// a state, count at the calls a body makes, and at none that a law or a rule only
+    /// mentions: what mentions it may be what shows it. An answer stated of a function shows
+    /// no promise but one that rests on what is stated of the function, so its goal takes each
+    /// other. A law, and a rule another goal names, rest on none of these, but for the
+    /// promises of interfaces where they show none.
     pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
+        if self.unsaid.contains(&Sym::from(of)) {
+            return false;
+        }
         // At a case, what is promised says which values are tried.
         if self.case.is_some() || !self.within.laws().owes(self.model, of) {
             return true;
+        }
+        if let Some(body) = of.callable()
+            && self.within.laws().typed_by_body(body)
+        {
+            return self.takes_types_of(body.symbol());
         }
         match self.trusted {
             Some(Trusted::Std) => false,
@@ -1815,6 +1915,41 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 !self.head().mentions || matches!(of, ReadBy::Op(op) if self.is_promised_apart(op))
             }
         }
+    }
+
+    /// Whether the goal may be given a law, which rests on what an interface promises
+    /// where `rests_on_a_promise`.
+    pub(super) const fn takes_law(&self, rests_on_a_promise: bool) -> bool {
+        !rests_on_a_promise || matches!(self.shows, None | Some(GoalOf::Claim(_)))
+    }
+
+    /// Whether the goal may take here that what the text of `of` passes to each call, and what
+    /// its body gives, is of the type asked there. Any other goal may where the goals of that
+    /// text rest on nothing that it shows. A goal of a body may at each call that a body makes
+    /// too: what it shows of the value at some inputs rests there on calls that end before that
+    /// value is given.
+    fn takes_types_of(&self, of: Sym) -> bool {
+        let by_body = matches!(self.shows, Some(GoalOf::Types(on) | GoalOf::Promise(on))
+            if Callable::of(on).is_some());
+        let answered = self.answers_asked().into_iter().map(GoalOf::Claim);
+        self.is_made() && by_body && self.model.are_types_by_calls(of)
+            || (self.shows.into_iter().chain(answered))
+                .all(|goal| self.model.are_types_apart(of, goal))
+    }
+
+    /// Whether the goal may take here that what the text of `of` passes to each call is of
+    /// the type asked there, as [`Self::takes_types_of`] says. A goal of that text may of what
+    /// it reads first.
+    fn takes_passed_in(&self, of: Sym) -> bool {
+        let is_own = self.shows == Some(GoalOf::Types(of)) && self.is_made();
+        // At a case, what is passed is known.
+        is_own || self.case.is_some() || self.takes_types_of(of)
+    }
+
+    /// Whether what the frame reads is what a body reads, and nothing that a law, a rule or a
+    /// type only mentions.
+    fn is_made(&self) -> bool {
+        !self.head().mentions && self.refining.is_empty()
     }
 
     /// Whether the goal asks answers stated of functions, and what is promised of `op`
@@ -1843,6 +1978,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// frame gives the contract itself, or the session leaves out each one.
     pub(super) fn gives_contract(&self, callee: ReadBy) -> bool {
         self.contracts == Contracts::LeftOut
+            || self.unsaid.contains(&Sym::from(callee))
             || self.env.heads().any(|head| head.gives == Some(callee))
             || self.rests_on_what_is_asked(callee)
     }
@@ -1868,6 +2004,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.contracts = Contracts::LeftOut;
     }
 
+    /// From now on, the goal is given nothing that the contracts of `these` state, and what
+    /// they state is no doubt of it.
+    pub fn rest_on_none_of(&mut self, these: &[Declared<'m, Any>]) {
+        self.unsaid = these.iter().map(Declared::sym).collect();
+    }
+
     /// From now on, a call is read by the bodies `bodies` says, and by each where
     /// it is none.
     pub fn read_by(&mut self, bodies: Option<&Bodies<'m>>) {
@@ -1881,7 +2023,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether the goal is asked with the rules it names, as [`Bodies::Named`] says.
     pub(super) const fn is_by_named(&self) -> bool {
-        matches!(self.bodies, Some(Bodies::Named(_)))
+        matches!(
+            self.bodies,
+            Some(Bodies::Named(_) | Bodies::NamedInTypes(_))
+        )
     }
 
     /// The rules given of a call of `of` in place of its body: none where the
@@ -1893,14 +2038,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let is_read = !symbols.is_design(of.symbol()) || definition.sym() == of.symbol();
                 (!is_read).then(Vec::new)
             }
-            Bodies::But(rules) | Bodies::Named(rules) => {
+            bodies @ (Bodies::But(rules) | Bodies::Named(rules) | Bodies::NamedInTypes(rules)) => {
                 let under = |rule: &&Declared<'m, kind::Rule>| {
                     (rule.callable()).is_some_and(|under| under.sym() == of.symbol())
                 };
                 let given: Vec<RuleId> = rules.iter().filter(under).map(Declared::id).collect();
-                // What a type asks of a value stands as it is named.
                 let symbols = self.model.signed().names().symbols();
-                let is_of_a_type = !self.refining.is_empty() && symbols.is_design(of.symbol());
+                let is_of_a_type = !matches!(bodies, Bodies::NamedInTypes(_))
+                    && !self.refining.is_empty()
+                    && symbols.is_design(of.symbol());
                 (!given.is_empty() || is_of_a_type).then_some(given)
             }
         }
@@ -2052,6 +2198,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// That the rule `rule` holds, read before any step: its condition,
     /// where it has one, implies what it states.
     pub fn rule_truth(&mut self, rule: Contract<'m>, w: &mut W) -> W::Truth {
+        self.shows = Some(GoalOf::Claim(rule.then().body().owner()));
         let holds = self.implied(rule, w);
         self.truth_or_failed(holds, w)
     }
@@ -2065,15 +2212,16 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
 
     /// A plan for each part of a rule that reads no state, which holds where each
     /// does: each conjunct, at each member of a written set a leading `∀` ranges
-    /// over. None where it is one goal.
+    /// over. Empty where it is one goal.
     #[must_use]
     pub fn part_plans(rule: Contract<'m>) -> Vec<SkolemPlan<'m>> {
-        super::forms::part_plans(rule)
+        super::forms::part_plans(rule, Vec::new())
     }
 
     /// That a skolemized pure rule holds, lowering peeled variables as
     /// goal-level atoms and peeled guards as top-level givens.
     pub fn rule_truth_skolem(&mut self, plan: &SkolemPlan<'m>, w: &mut W) -> W::Truth {
+        self.shows = Some(GoalOf::Claim(plan.body.body().owner()));
         let holds = self.skolem_rule_truth(plan, w);
         self.truth_or_failed(holds, w)
     }
@@ -2094,6 +2242,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         inputs: Option<&[EvalValue]>,
         w: &mut W,
     ) -> W::Truth {
+        self.shows = Some(GoalOf::Claim(plan.body.body().owner()));
         let holds = self.stated_rule_truth(plan, inputs, w);
         self.truth_or_failed(holds, w)
     }
@@ -2149,20 +2298,26 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// of those.
     pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
         self.alone = alone;
-        self.shows = Shows::APromise;
+        self.shows = Some(GoalOf::Types(owed.owner().sym()));
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }
 
-    /// That the rule of `trial` holds of each input its function takes,
-    /// with what the type of each input asks given, and, for a rule under
-    /// the function, the rule given at each call its body makes of itself.
-    pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
-        if trial.is_on_an_op() {
-            self.shows = Shows::APromise;
+    /// That the rule of `trial`, or `part` of it where that is some, holds of
+    /// each input its function takes, with what the type of each input asks
+    /// given, and, for a rule under the function, the rule given at each call
+    /// its body makes of itself.
+    pub fn inputs(
+        &mut self,
+        trial: &Trial<'m>,
+        part: Option<&SkolemPlan<'m>>,
+        w: &mut W,
+    ) -> W::Truth {
+        self.shows = Some(trial.shows());
+        match self.trial_apart((trial, part), w) {
+            Some(truth) => truth,
+            None => self.trial_outcome(trial, part, w).0,
         }
-        let (truth, _) = self.trial_outcome(trial, w);
-        truth
     }
 }
 

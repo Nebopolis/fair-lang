@@ -571,14 +571,8 @@ impl<'m, K: Kind> Declared<'m, K> {
         // What shows a rule of a contract shows the answer to it.
         let under = on.and_then(|on| on.callable().filter(Declared::is_stated_alone));
         if let Some(of) = callable.or(under.map(|under| under.id())) {
-            let stated = self.model.handle::<kind::CallableDecl>(of);
-            // An answer shows a promise only where that rests on what is stated here.
-            if stated.is_stated_alone() {
-                let calls = each.clone().flat_map(Declared::called).collect();
-                if self.model.promises_rest_on(calls, of) {
-                    return Some(Misnamed::ByAPromiseOnThis);
-                }
-            } else if rule.rests_on_a_promise() {
+            let calls = each.clone().flat_map(Declared::called).collect();
+            if self.model.promises_rest_on(calls, of) {
                 return Some(Misnamed::ByAPromise);
             }
         }
@@ -622,12 +616,9 @@ pub enum Misnamed {
     /// It is under the function that what carries it is under too, and nothing there calls
     /// that function: both are about what one call gives.
     OfTheSameResult,
-    /// It rests on what an interface promises, and what carries it shows a type or
-    /// such a promise.
+    /// It rests on what an interface promises, and that promise rests on what is stated or
+    /// shown of what carries it.
     ByAPromise,
-    /// It rests on what an interface promises, and that promise rests on what is stated of
-    /// what carries it, which its answer is to meet.
-    ByAPromiseOnThis,
     /// It rests on what carries it.
     RestsOnThis,
 }
@@ -2250,6 +2241,16 @@ impl<'m> ObligationRef<'m> {
         Declared::of(self.model, self.owed.value.body().owner())
     }
 
+    /// Whether it is in the text of a contract, which `via holds_by` beside that says nothing
+    /// of: the rules it names show the answer stated there.
+    #[must_use]
+    pub fn is_in_a_contract(&self) -> bool {
+        let text = self.owed.value.body();
+        let of = Callable::of(text.owner()).filter(|of| self.model.is_left_open(of.symbol()));
+        let contract = of.and_then(|of| self.model.bodies().view(of));
+        contract.is_some_and(|contract| std::ptr::eq(contract.built(), text))
+    }
+
     /// The callable whose body owns this obligation, if any.
     #[must_use]
     pub fn owner_callable(&self) -> Option<Declared<'m, kind::CallableDecl>> {
@@ -2269,19 +2270,6 @@ impl Modelled {
                 .owed()
                 .filter_map(move |owed| ObligationRef::asked(self, owed))
         })
-    }
-
-    /// Each obligation in the sound body of `of`, or `None` when `of` has no sound body.
-    #[must_use]
-    pub fn body_obligations<K: crate::term::Opens>(&self, of: K) -> Option<Vec<ObligationRef<'_>>> {
-        let opened = self.bodies().sound(of)?;
-        Some(
-            opened
-                .terms
-                .owed()
-                .filter_map(|owed| ObligationRef::asked(self, owed))
-                .collect(),
-        )
     }
 
     /// Each body of the own layer as written, whatever its state.

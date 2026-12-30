@@ -1200,6 +1200,44 @@ fn a_law_over_a_time_point_holds_of_the_point_it_is_stated_at() -> Tested {
     })
 }
 
+/// Each instance makes the call the next one matches, so some are always past the bound.
+#[test]
+fn what_a_law_past_its_bound_leaves_open_is_still_ruled_out_by_the_rest() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let family = e.family();
+        let text = e.text_sort();
+        let f = e.function(family, &[Sort::INT], text.sort());
+        let (law, ()) = Engine::law(e, &[], Unfolds::Every, &[Sort::INT], |e, vars| {
+            let n = vars[0].narrow::<Sx<'_, IntS>>().expect("an int");
+            let one = e.int(1);
+            let next = e.add(n, one)?;
+            let (own, then) = (e.apply(f, &[n.into()])?, e.apply(f, &[next.into()])?);
+            let holds = e.same(own, then)?;
+            Ok::<_, Failed>((
+                Stated {
+                    holds,
+                    triggers: vec![vec![own]],
+                },
+                (),
+            ))
+        })?;
+        let (k, zero) = (e.var(IntS, Key::Most), e.int(0));
+        let (at_k, at_zero) = (e.apply(f, &[k.into()])?, e.apply(f, &[zero.into()])?);
+        let [a, b] = ["a", "b"].map(|written| Term::from(e.text(written)));
+        let (is_a, above) = (e.same(at_zero, a)?, e.le(zero, k)?);
+        let (is_b, is_zero) = (e.same(at_k, b)?, e.le(k, zero)?);
+        let never = e.truth(false);
+        let answer = ask(e, &asks, &[law, is_a, above, is_b, is_zero], never, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        let answer = ask(e, &asks, &[law, is_a, above, is_b], never, &mut ())?;
+        assert!(
+            matches!(answer, Answer::Unanswered(why) if why.withheld_by_laws()),
+            "{answer:?}"
+        );
+        Ok(())
+    })
+}
+
 /// The condition of the instance is of no term the goal reads, so a model
 /// that leaves it open keeps no fact of the law.
 #[test]
@@ -1358,7 +1396,7 @@ fn a_law_tells_a_call_with_a_wrong_value_by_the_values_of_its_arguments() -> Tes
 #[test]
 fn lists_joined_of_known_lists_are_one_whatever_the_order() -> Tested {
     /// Little enough that no two lists are compared by the places of their elements.
-    const WORK: u64 = 6_000;
+    const WORK: u64 = 1_000;
     Engine::<Key>::with(|e, asks| {
         let ints = e.seq_sort(Sort::INT);
         let [a, b] = [0, 1].map(|n| e.var(ints, Key::Job(n)));
@@ -1414,7 +1452,8 @@ fn a_statement_over_a_type_is_told_of_the_values_its_calls_have() -> Tested {
         let int_sets = e.set_sort(Sort::INT);
         let of_type = e.var(int_sets, Key::Jobs);
         let yes = e.truth(true);
-        let (of, ()) = Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
+        let (of_type, of, ()) =
+            Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
         let families = [e.family(), e.family()];
         let first = e.function(families[0], &[Sort::INT, Sort::INT], Sort::INT);
         let meets = e.function(families[1], &[Sort::INT], Sort::BOOL);

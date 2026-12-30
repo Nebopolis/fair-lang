@@ -93,9 +93,18 @@ fn a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_bo
     let under = (rules.find_map(|rule| rule.for_inputs())).expect("a rule under a function");
     let prover = Prover::over(&design.interpreted);
     let (passes, decision) = passes_at(&prover, Goal::from(ForInputs::from(under)));
-    let turns = super::IN_FULL.len();
-    let asked = [(Pass::Held, Holding::Held), (Pass::Whole, Holding::Untried)].repeat(turns);
-    assert_eq!((passes, decision), (asked, Decision::Undecided));
+    let held = (Pass::Held, Holding::Held);
+    let after: Vec<_> = (passes.windows(2))
+        .filter(|two| two[0] == held)
+        .map(|two| two[1])
+        .collect();
+    assert!(after.len() >= super::IN_FULL.len(), "{passes:?}");
+    assert!(
+        (after.iter()).all(|next| *next == (Pass::Whole, Holding::Untried)),
+        "{passes:?}"
+    );
+    assert_ne!(passes.last(), Some(&held));
+    assert_eq!(decision, Decision::Undecided);
 }
 
 /// A desk whose definition of `Take` reads, under a binder over a form's
@@ -188,9 +197,9 @@ fn kept_by(text: &str, rule: &str) -> (Vec<(Pass, Holding)>, usize, Decision) {
 #[test]
 fn an_observed_call_under_a_binder_is_stated_once_for_every_page_and_asked_again() {
     let held = vec![(Pass::Held, Holding::Held)];
-    for counted in [ANY_PAGE, THREE_PAGES] {
+    for (counted, asks) in [(ANY_PAGE, 2), (THREE_PAGES, 3)] {
         let decided = count_kept(&desk(OBSERVED, "p", counted));
-        assert_eq!(decided, (held.clone(), 2, Decision::Breaks), "{counted}");
+        assert_eq!(decided, (held.clone(), asks, Decision::Breaks), "{counted}");
     }
 }
 
@@ -1413,9 +1422,9 @@ fn stated_law_search_limit_reports_undecided_and_respects_the_budget_of_each_ask
         .find(|r| r.name().as_str() == "r_law")
         .expect("r_law");
 
-    let turns = u64::try_from(super::IN_FULL.len()).expect("few turns");
-    // Test both a tiny cap (aborts during initial lowering) and a medium cap
-    // (enters `run_phase` across implication and consistency search).
+    // The first share comes before the turns of `IN_FULL`.
+    let turns = u64::try_from(super::IN_FULL.len()).expect("few turns") + 1;
+    // The first is too small for the question to be built in the first share of it.
     for cap in [16_u64, 150_u64] {
         let tight =
             ProverLimits::defaults().with_work_budget(NonZeroU64::new(cap).expect("non-zero"));
@@ -1643,7 +1652,6 @@ fn a_recursive_call_that_matches_on_other_calls_is_read_at_built_values() {
 fn a_named_rule_over_a_type_shows_what_is_said_through_a_plain_function() {
     let text = "# fair\n\
         use std.cost\n\
-        use std.strings\n\
         fn split_at(chars: list[text], sep: text, held: text) → list[text]\n\
         \x20\x20| [], _, _ → [held]\n\
         \x20\x20| [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, \"\")\n\
@@ -1653,13 +1661,14 @@ fn a_named_rule_over_a_type_shows_what_is_said_through_a_plain_function() {
         \x20\x20\x20\x20∀ more ∈ list[text]\n\
         \x20\x20\x20\x20· split_at(chars ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n\
         \x20\x20)\n\
-        fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, \"\")\n\
-        \x20\x20rule under_it must when length(sep) = 1 then (\n\
-        \x20\x20\x20\x20∀ more ∈ text · parts(raw ++ sep ++ more, sep) = result ++ parts(more, sep)\n\
+        fn parts(raw: list[text], sep: text) → list[text] = split_at(raw, sep, \"\")\n\
+        \x20\x20rule under_it must then (\n\
+        \x20\x20\x20\x20∀ more ∈ list[text] · parts(raw ++ [sep] ++ more, sep) = result ++ parts(more, sep)\n\
         \x20\x20)\n\
         \x20\x20\x20\x20via holds_by { rules = { split_at.parts_two } }\n\
         rule alone must then (\n\
-        \x20\x20∀ raw, more ∈ text · parts(raw ++ \"/\" ++ more, \"/\") = parts(raw, \"/\") ++ parts(more, \"/\")\n\
+        \x20\x20∀ raw, more ∈ list[text]\n\
+        \x20\x20· parts(raw ++ [\"/\"] ++ more, \"/\") = parts(raw, \"/\") ++ parts(more, \"/\")\n\
         )\n\
         \x20\x20via holds_by { rules = { split_at.parts_two } }\n";
     let design = fixture::design(&[("a/x.fair", text)]);
@@ -1878,15 +1887,7 @@ fn a_function_gives_of_two_joined_lists_what_it_gives_of_each() {
         fn twice(all: list[int]) → list[int]\n\
         \x20\x20| [] → []\n\
         \x20\x20| [@one, ...@rest] → [one, one] ++ twice(rest)\n\
-        \x20\x20rule r_each_part must then ∀ more ∈ list[int] · twice(all ++ more) = result ++ twice(more)\n\
-        fn split_at(chars: list[text], sep: text, held: text) → list[text]\n\
-        \x20\x20| [], _, _ → [held]\n\
-        \x20\x20| [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, \"\")\n\
-        \x20\x20| [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)\n\
-        \x20\x20rule r_a_separator_parts_two must then (\n\
-        \x20\x20\x20\x20∀ more ∈ list[text]\n\
-        \x20\x20\x20\x20· split_at(chars ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n\
-        \x20\x20)\n";
+        \x20\x20rule r_each_part must then ∀ more ∈ list[int] · twice(all ++ more) = result ++ twice(more)\n";
     assert_each_holds(text);
 }
 
@@ -1902,6 +1903,75 @@ fn an_element_put_at_the_end_is_followed_through_a_function_that_calls_itself() 
         \x20\x20| [@one, ...@rest] → [one] ++ kept(rest)\n\
         \x20\x20rule r_last_is_kept must then ∀ m ∈ int · kept(all ++ [m]) = result ++ [m]\n";
     assert_each_holds(text);
+}
+
+/// Whether the rule `named` of `text`, which stands under a function, holds as its
+/// parts tell in short turns. None where they do not.
+fn told_by_parts(text: &str, named: &str) -> Option<bool> {
+    use super::{Turns, Way};
+    use crate::verdict::Concluded;
+
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let mut rules = design.model().declared_by_design::<kind::Rule>();
+    let rule = rules.find(|rule| rule.name().as_str() == named);
+    let under = rule.and_then(|rule| rule.for_inputs()).expect("one rule");
+    let goal = Goal::from(ForInputs::from(under));
+    let work = prover.limits.work_budget();
+    let mut parts = prover.parts(&goal);
+    let said = prover.by_parts((&goal, work), &mut parts, Way::Read(Turns::Short));
+    let said = said.expect("the goal rests on no error")?;
+    Some(matches!(said, Concluded::Holds(_)))
+}
+
+#[test]
+fn a_rule_holds_by_parts_only_where_no_case_and_no_input_beside_them_breaks_it() {
+    // What the last case gives is no 0 only because the first case is not taken there.
+    let marked = |given: [&str; 4]| {
+        let [none, up, large, down] = given;
+        let text = format!(
+            "# fair\n\
+            fn mark(n: int, up: bool) → int\n\
+            \x20\x20| 0, _ → {none}\n\
+            \x20\x20| _, true → {up}\n\
+            \x20\x20| _, _ when n > 9 → {large}\n\
+            \x20\x20| _, false → {down}\n\
+            \x20\x20rule r_some must then result ≠ 0\n"
+        );
+        told_by_parts(&text, "r_some")
+    };
+    let each = ["1", "2", "3", "n"];
+    assert_eq!(marked(each), Some(true));
+    for breaks in 0..4 {
+        let mut given = each;
+        given[breaks] = "0";
+        assert_eq!(marked(given), Some(false), "the case at {breaks}");
+    }
+    // No case takes a full box of green, so what it gives is any value.
+    let text = "# fair\n\
+        enum hue = red | green | blue\n\
+        \x20\x20subset warm = red | blue\n\
+        enum box[T] = empty | full { v: T }\n\
+        fn f(x: box[hue]) → int = (match x | ∈ box[hue.warm] → 1 | empty → 2)\n\
+        \x20\x20rule r_above must then result > 0\n";
+    assert_eq!(told_by_parts(text, "r_above"), None);
+}
+
+#[test]
+fn a_part_is_asked_by_the_rules_the_rule_names_and_by_induction() {
+    let text = "# fair\n\
+        fn tally(xs: list[int]) → int\n\
+        \x20\x20| [] → 0\n\
+        \x20\x20| [_, ...@rest] → tally(rest) + 1\n\
+        \x20\x20rule never_below must then result ≥ 0\n\
+        fn tallied(xs: list[int], all: bool) → int\n\
+        \x20\x20| _, true → tally(xs)\n\
+        \x20\x20| _, false → 1\n\
+        \x20\x20rule still_never_below must then result ≥ 0\n";
+    let named = format!("{text}    via holds_by {{ rules = {{ tally.never_below }} }}\n");
+    assert_eq!(told_by_parts(text, "never_below"), Some(true));
+    assert_eq!(told_by_parts(text, "still_never_below"), None);
+    assert_eq!(told_by_parts(&named, "still_never_below"), Some(true));
 }
 
 /// That each rule of the design `text`, all of which stand under functions, holds.

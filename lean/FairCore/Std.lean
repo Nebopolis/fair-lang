@@ -186,13 +186,6 @@ theorem member_key : fact.«law(std.sets.member_key)».Holds D F ρ := by
   have := lookupV_none (k := k) hl
   cases h : lookupV k ks vs <;> simp_all [optV]
 
-theorem keys_values : fact.«law(std.sets.keys_values)».Holds D F ρ := by
-  intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_map]
-  rintro _ ⟨ks, vs, rfl, hs, hl, -⟩
-  right
-  fair [lengthV, members?, hl]
-
 /-- Two lists of one length that differ have unlike values at some place. -/
 theorem unlike_pair {xs ys : List Value} (hl : xs.length = ys.length) (h : xs ≠ ys) :
     ∃ p ∈ xs.zip ys, p.1 ≠ p.2 := by
@@ -354,10 +347,9 @@ theorem laws : ∀ f ∈ facts, f.2.from_ ∈ assumed ∨ ∀ D F ρ, f.2.Holds 
     .inr fun _ _ _ => product_opposite, .inr fun _ _ _ => product_order,
     .inr fun _ _ _ => product_positive, .inr fun _ _ _ => quotient_order,
     .inr fun _ _ _ => quotient_sign, .inr fun _ _ _ => inter_bounds,
-    .inr fun _ _ _ => key_member, .inr fun _ _ _ => keys_values, .inr fun _ _ _ => member_key,
-    .inr fun _ _ _ => set_of_size, .inr fun _ _ _ => union_bounds,
-    .inr fun _ _ _ => without_bounds, .inl (by decide), .inl (by decide), .inl (by decide),
-    .inl (by decide), by simp⟩
+    .inr fun _ _ _ => key_member, .inr fun _ _ _ => member_key, .inr fun _ _ _ => set_of_size,
+    .inr fun _ _ _ => union_bounds, .inr fun _ _ _ => without_bounds, .inl (by decide),
+    .inl (by decide), .inl (by decide), .inl (by decide), by simp⟩
 
 end std
 end FairCore

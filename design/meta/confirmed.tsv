@@ -3836,6 +3836,8 @@
 
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::pairs_taken	2eded9e7
 
+3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_types_apart	320db073
+
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::add	62b34f63
 
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::everything	11712fdf
@@ -4027,6 +4029,8 @@
 3scwfpxs	46e774mr:src/__derived.rs	TypedWords	cce588f8
 
 3sph2y24	tyxavpnq:src/spelled.rs	expand_spelled::from_str	e501b854
+
+3t7qfp67	har4b06b:src/prover.rs	Prover::by_parts	3cd2478b
 
 3tfhv31v	nx80506c:src/ops.rs	Logic::left_known	5f9faa14
 
@@ -4395,6 +4399,8 @@
 47fr7wxw	har4b06b:src/goal.rs	ForInputs::trusted	467cda4a
 
 47msg530	tyxavpnq:src/alike.rs	replaced	41a5c565
+
+47x4ay2q	3w7e0emq:src/store/node.rs	Unfolds::corrects_at	4c73f65d
 
 480h2ejn	46e774mr:src/oid/kind.rs	<ObjectKind as fmt::Display>::fmt	4c7ad1c8
 
@@ -5305,8 +5311,6 @@
 5pf6trzc	har4b06b:src/progress.rs	Runs::catches_up	fdb30f84
 
 5pwp9jv8	qg8jwzjv:src/draft.rs	brings	156a973e
-
-5q3hs811	har4b06b:src/prover.rs	BySolver::is_return_verified	a7a5c02a
 
 5q8sacbk	6x2qb4ms:src/layout.rs	Layouts::field	64facac5
 
@@ -7599,14 +7603,6 @@
 828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::took	72453578
 
 828fdf75	tg5w6s9t:src/judge.rs	StepRecord	cb2c3fd2
-
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns	98a9143f
-
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::new	8daebb77
-
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::obligation	6ac7b39f
-
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	f0e52c86
 
 829fsknw	k9fnwmfc:src/expr.rs	Elab::two_ways	24dca22a
 
@@ -9961,8 +9957,6 @@ bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as PartialEq>::eq	50c37c8
 bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as std::fmt::Debug>::fmt	618ca067
 
 bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as std::hash::Hash>::hash	a4137d06
-
-bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::body_obligations	231a8d0d
 
 bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::obligations	72e1a371
 
@@ -14450,8 +14444,6 @@ fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::step_makes	fb055acd
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::under_known_path	4ef5f849
 
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::verified_param_ok	63dc94e6
-
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Sorted	31f51122
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	args_as_read	e96954bc
@@ -15053,8 +15045,6 @@ g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::before_of_every	8ec4e715
 g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::of_each_instance	75485a7c
 
 g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::rule_before	db20e7bc
-
-g34n4gfh	har4b06b:src/prover.rs	VerifiedReturns	98a9143f
 
 g3ed2k8z	qg8jwzjv:src/says.rs	SaysParam	9f28aba3
 
@@ -16447,8 +16437,6 @@ hfdb9efq	s8an18b8:src/model/instance_of.rs	Whose::of_machine	7508386b
 hfdb9efq	s8an18b8:src/model/instance_of.rs	Whose::ty	34523312
 
 hfsrzrhq	z01p8b9c:src/app/tests.rs	every_command_that_reads_a_design_refuses_a_folder_that_holds_none	c06e16c0
-
-hg0hqadp	har4b06b:src/prover.rs	is_unconditionally_verified	ab58f9ff
 
 hgakhtn4	qg8jwzjv:src/draft.rs	Draft::take	9a39fd81
 
@@ -19140,12 +19128,6 @@ m14vx204	har4b06b:src/profile.rs	collect	6a7b2f60
 
 m14vx204	har4b06b:src/profile.rs	is_active	0e3e3cf1
 
-m14vx204	har4b06b:src/profile.rs	pause	cbec8dff
-
-m14vx204	har4b06b:src/profile.rs	pause::<Restore as Drop>::drop	3c20e2a6
-
-m14vx204	har4b06b:src/profile.rs	pause::Restore	5c7f53da
-
 m14vx204	har4b06b:src/profile.rs	record_attempt	74edf1ae
 
 m14vx204	har4b06b:src/profile.rs	record_lowering	01391b2f
@@ -19430,6 +19412,8 @@ m6ekmpw5	46e774mr:src/design.rs	<FolderPath as FromStr>::from_str	bf48aeb5
 
 m6tgdcwm	z0ys07xq:src/run.rs	Run::leaving	da4aa082
 
+m7az9d6m	n7ntmxj9:src/interp/session.rs	Session::takes_passed_in	496fe1cc
+
 m7h4tnzx	brwbsx4t:src/cost.rs	Judged::worst	46f28c80
 
 m7h4tnzx	brwbsx4t:src/cost.rs	Reading::breach	26e48924
@@ -19605,8 +19589,6 @@ m8d981vj	s8an18b8:src/lib.rs	HasTypes::signed	9c1481e8
 m8kc7dq2	s8an18b8:src/model/effects.rs	Site	8709c685
 
 m8kc7dq2	s8an18b8:src/model/effects.rs	Site::callee	6724091e
-
-m8qkbwpg	har4b06b:src/prover.rs	is_unconditionally_verified	ab58f9ff
 
 m92h1q3e	46e774mr:src/oid.rs	<Blob as IdKind>::KIND	8609d935
 
@@ -20676,6 +20658,8 @@ ns3m31dp	46e774mr:src/tie.rs	<Cell as FromStr>::from_str	33b82cc5
 
 ns3vbryy	46e774mr:src/words.rs	CitedText::text	6da441b4
 
+nsdxcy5f	har4b06b:src/prover.rs	Prover::by_its_own	98875752
+
 nt8pb9h3	a4v9xr0s:src/format.rs	<Printout as io::Read>::read	c34b1768
 
 nv2y1z1a	fpyqczw9:src/record.rs	hold	bfe47634
@@ -21355,8 +21339,6 @@ pst1ff3c	har4b06b:src/prover.rs	BySolver::for_inputs	bf7d1066
 pst1ff3c	har4b06b:src/prover.rs	BySolver::left_within	35575ee3
 
 pst1ff3c	har4b06b:src/prover.rs	BySolver::meets	60c49524
-
-pst1ff3c	har4b06b:src/prover.rs	BySolver::meets_with_active	d1ce45db
 
 pst1ff3c	har4b06b:src/prover.rs	BySolver::on_machine	30c46a26
 
@@ -26546,8 +26528,6 @@ wvwh57js	szc3skfa:src/lib.rs	SignedFiles::said_of	9bae321c
 
 wwdq71t2	qg8jwzjv:src/file.rs	Language::write	779a87a9
 
-wwh407mz	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	f0e52c86
-
 wwvf4gpa	qg8jwzjv:src/token.rs	Punct::leading	7267dcb3
 
 wxg6j46x	46e774mr:src/base_tests.rs	words_read_back_from_their_marked_form_with_each_reference_typed	68a448af
@@ -27186,6 +27166,8 @@ xhbbg9gk	m18fgyva:src/probes/runner.rs	run_probe	32cdd4d0
 
 xhbbg9gk	m18fgyva:src/probes/runner.rs	run_probes_dir	480ed509
 
+xhk6vkn8	s8an18b8:src/model/rests.rs	Edges::reads	a83e4581
+
 xhqgvycj	brwbsx4t:src/refinement.rs	check	c774c94a
 
 xhs83ws2	s8an18b8:src/model/flow.rs	DataFlow::sent	baed3a82
@@ -27484,7 +27466,11 @@ xn67hvct	vmsscg2n:src/lib.rs	Value::templated	d8932810
 
 xn67hvct	vmsscg2n:src/lib.rs	Value::text	28fd0a20
 
+xnmkyy49	s8an18b8:src/model/rests.rs	Edges::promised	a2296aea
+
 xnmnybty	46e774mr:src/stated.rs	RowKey::of	6b2f3abe
+
+xp5687k7	s8an18b8:src/model/rests.rs	Edges::texts	5f66e75e
 
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum	faf4d635
 
@@ -27766,6 +27752,8 @@ y27f9bqn	har4b06b:src/timeline.rs	out_of_range	062ad865
 
 y2fvvvt3	a4v9xr0s:src/format.rs	Json::write_line	d302c527
 
+y2nmrqb6	s8an18b8:src/model/rests.rs	On	9e6c42b9
+
 y31ga74g	qg8jwzjv:src/handle.rs	<InStore as Clone>::clone	c59ad1d6
 
 y31ga74g	qg8jwzjv:src/handle.rs	<InStore as fmt::Debug>::fmt	a4faad67
@@ -27915,6 +27903,8 @@ y7v830na	fpyqczw9:src/write.rs	SortOf	46396d14
 y7v830na	fpyqczw9:src/write.rs	said_sort	e235e20d
 
 y7v830na	fpyqczw9:src/write.rs	sort_data	d55494f1
+
+y84t2bv0	s8an18b8:src/model/rests.rs	Edges	a425d6e0
 
 y8cb7ce9	z0ys07xq:src/beside.rs	on_each_core	8a6cabbc
 
@@ -28107,8 +28097,6 @@ yhksn084	ym64b9sr:src/plain.rs	plain_word	0699e418
 yj80fmnd	z0ys07xq:src/end.rs	Printed::excerpt	001dbe89
 
 yj80fmnd	z0ys07xq:src/end.rs	PrintedExcerpt	280b0779
-
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::assume_verified_return_refinements	849badde
 
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::call_contract	c47777e0
 
@@ -28441,6 +28429,10 @@ z0mmtfcw	nx80506c:src/called.rs	Callee::generic	c384f794
 z0yj9e6w	k9fnwmfc:src/build.rs	ItemsGiven	ef41dada
 
 z21shzzv	46e774mr:src/is.rs	IsUnit::VALUE	5781ec9f
+
+z21th1bj	har4b06b:src/prover.rs	Prover::by_named	92add0a6
+
+z21th1bj	har4b06b:src/prover.rs	Prover::by_names	d0759bc6
 
 z269v3cj	qg8jwzjv:src/print.rs	Printer	8a3d6913
 
@@ -30550,8 +30542,6 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 5pwp9jv8	a31734af
 
-5q3hs811	c7930982
-
 5qd8d2qw	fb3e61b7
 
 5qva220c	41269d6a
@@ -30989,8 +30979,6 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 809ff8x4	90f9de4a
 
 80rb67hv	f5ad3364
-
-828fsjfv	5cdd6286
 
 829fsknw	85d55d02
 
@@ -32392,8 +32380,6 @@ g2tz8cg2	3af9dd81
 
 g31hnkxc	7fc2032e
 
-g34n4gfh	3da9b03a
-
 g3ed2k8z	e66f5337
 
 g3h5jx5y	55a39554
@@ -32611,8 +32597,6 @@ hezbmybq	93419a55
 hfdb9efq	4de1c800
 
 hfsrzrhq	bc339022
-
-hg0hqadp	51e870c3
 
 hgakhtn4	fd2e9c50
 
@@ -33069,8 +33053,6 @@ m7v2bj60	b0a0ef8c
 m872sdw8	0818ca95
 
 m89r9r77	db69c526
-
-m8qkbwpg	d8d208fb
 
 m8wzhbce	62585f22
 
@@ -34567,8 +34549,6 @@ wv217p0b	37959918
 wv4czw5m	98b324d5
 
 wwdq71t2	a4788210
-
-wwh407mz	c5494d07
 
 wwvf4gpa	faa85ab6
 

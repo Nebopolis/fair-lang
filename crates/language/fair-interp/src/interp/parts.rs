@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 
 use fair_names::symbols::{Callable, FieldId, Group as _, SymbolKind, VariantId};
 use fair_terms::{Logic, ReadBy};
-use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said};
+use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said, Tested};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim, NoValue, Value};
 
@@ -18,7 +18,7 @@ use super::handles::{ArmAt, ArmOf, AskedOfText, GivenOf, PartAt, PartOf, Why};
 use super::session::{Meaning, Meant, ReadAt, Session, Truthful};
 use super::sorts::{FamilyFailed, FamilyOf, Shape};
 use super::theory::{Theory, World};
-use super::truths;
+use super::truths::{self, Reach};
 
 /// Each part an ask reaches, with the truth that what is asked holds of it.
 pub(super) type AskedParts<'m, W> = Vec<(Meant<'m, W>, <W as Theory<'m>>::Truth)>;
@@ -767,11 +767,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// read, whose reading would ask it again. Of a part that is of a type it
     /// stands inside a value of, it tells nothing: [`Session::says_all`] asks
     /// that of a known value, which has an end. A domain that tests a value for such a
-    /// type is told of each part that is of one.
+    /// type is told of each part that is of one, and where the goal is asked with the
+    /// rules it names, of each part of any type the design names.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
         let signed = self.model.signed();
         let (Said { among, refines }, tested) = if self.tests_types(ty) {
-            signed.said_first(ty)
+            let is_by_named = self.is_by_named();
+            let tested = if is_by_named {
+                Tested::Named
+            } else {
+                Tested::Circular
+            };
+            signed.said_up_to(ty, tested)
         } else {
             (signed.said_of(ty), Vec::new())
         };
@@ -780,6 +787,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .chain(asks.map(Says::Asks))
             .chain(tested.into_iter().map(Says::Again))
             .collect()
+    }
+
+    /// That a value is of `ty`, as the one thing said of it, where the goal is asked with
+    /// the rules it names and `ty` is a type the design names that says something.
+    pub(super) fn says_by_name(&self, ty: TyId) -> Option<Says> {
+        let is_named = self.is_by_named()
+            && self.tests_types(ty)
+            && self.model.signed().is_tested(ty, Tested::Named);
+        let path = Vec::new();
+        is_named.then_some(Says::Again(Again { ty, path }))
+    }
+
+    /// What has to hold of a value for it to be of `ty`: that it is, where
+    /// [`Self::says_by_name`] has it, and else each thing `ty` says.
+    pub(super) fn says_at_once(&self, ty: TyId) -> Vec<Says> {
+        (self.says_by_name(ty)).map_or_else(|| self.says(ty), |one| vec![one])
     }
 
     /// Whether what `ty` says is told of a part of a type that holds itself by a test.
@@ -942,14 +965,54 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let (among, asks): (Vec<Says>, Vec<Says>) =
             (said.into_iter()).partition(|says| matches!(says, Says::Among(_)));
-        let every = |s: &mut Self, said: &[Says], w: &mut W| {
-            let each = (said.iter()).map(|says| s.says_of(value, ty, says, at, w));
-            let each = each.collect::<Result<Vec<_>, Why>>()?;
-            Meant::answer_truth(truths::all(each, w), truth_ty, w)
-        };
+        let among = (among.iter())
+            .map(|says| self.says_of(value, ty, says, at, w))
+            .collect::<Result<Vec<_>, Why>>()
+            .and_then(|each| Meant::answer_truth(truths::all(each, w), truth_ty, w));
         // A refinement is asked of a value of the variants the type holds.
-        let among = every(self, &among, w);
-        self.joined(Logic::And, among, |s, w| every(s, &asks, w), truth_ty, w)
+        let asks = |s: &mut Self, w: &mut W| s.asked_in_turn(value, ty, &asks, at, w);
+        self.joined(Logic::And, among, asks, truth_ty, w)
+    }
+
+    /// That each of `asks` that `ty` says holds of `value`, each asked of a value that
+    /// meets those that its own condition rests on.
+    fn asked_in_turn(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        asks: &[Says],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let in_turn = self.model.signed().asks_in_turn(ty);
+        let turn = |says: &Says| match says {
+            Says::Asks(ask) => in_turn.iter().position(|one| one == ask),
+            Says::Among(_) | Says::Again(_) => None,
+        };
+        let mut turns: Vec<(usize, &Says)> = asks.iter().enumerate().collect();
+        turns.sort_by_key(|(_, says)| turn(says).unwrap_or(in_turn.len()));
+        let mut before: Option<W::Truth> = None;
+        let mut each = Vec::with_capacity(asks.len());
+        for (nth, says) in turns {
+            let read = |s: &mut Self, w: &mut W| s.asking(|s| s.says_of(value, ty, says, at, w));
+            let holds = match &before {
+                Some(before) => self.reached_by(Reach::Opening(before.clone()), w, read)?,
+                None => read(self, w)?,
+            };
+            let said = Meant::answer_truth(holds.clone(), truth_ty, w)?;
+            if said.known_truth()? == Some(false) {
+                return Ok(said);
+            }
+            before = Some(match before {
+                Some(before) => truths::both(before, &holds, w),
+                None => holds.clone(),
+            });
+            each.push((nth, holds));
+        }
+        each.sort_by_key(|(nth, _)| *nth);
+        let each = each.into_iter().map(|(_, holds)| holds).collect();
+        Meant::answer_truth(truths::all(each, w), truth_ty, w)
     }
 
     /// Every truth of `parts`.

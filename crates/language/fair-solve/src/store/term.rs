@@ -88,6 +88,16 @@ pub(crate) struct SortUniverse {
     pub(crate) holds: TermId,
 }
 
+/// A variable of a statement over a type.
+#[derive(Clone, Copy, Debug)]
+struct OverType {
+    var: TermId,
+    /// The number of its binder.
+    at: usize,
+    /// That it is no value of the type.
+    is_none: TermId,
+}
+
 /// That `image` is the image of another set, as [`Engine::image_of`] was told:
 /// `back` states each of its members to be the value of a member of `from`,
 /// one that `takes`, a truth about its variable, holds of where there is one.
@@ -181,8 +191,13 @@ pub(crate) struct Store<K> {
     /// What each application with a held definition is: a truth a
     /// question enters only once a model needs it.
     held: HashMap<TermId, TermId>,
+    /// The application that each truth stating what one is, or some of it, is about.
+    defines: HashMap<TermId, TermId>,
     /// Ground sort-universe sets registered by `Engine::sort_universe`.
     universes: HashMap<TermId, SortUniverse>,
+    /// The one set of the values of a sort that meet a condition, by the set's sort and
+    /// what is given and holds of the variable of an outermost binder.
+    type_sets: HashMap<(Sort, TermId, TermId), TermId>,
     /// The sets noted as images of others.
     images: HashMap<TermId, SetImage>,
     /// Sequence element-count specifications registered by `Engine::seq_count`.
@@ -250,7 +265,13 @@ impl<K: Clone + Eq + Hash> Store<K> {
     pub(crate) fn back_to(&mut self, mark: StoreMark) {
         self.terms.truncate(mark.terms);
         self.index.retain(|_, id| id.index() < mark.terms);
+        (self.defines).retain(|id, app| [*id, *app].iter().all(|id| id.index() < mark.terms));
         self.universes.retain(|id, _| id.index() < mark.terms);
+        (self.type_sets).retain(|(_, given, holds), set| {
+            [*given, *holds, *set]
+                .iter()
+                .all(|id| id.index() < mark.terms)
+        });
         self.images.retain(|id, _| id.index() < mark.terms);
         self.seq_counts.retain(|f, _| f.at < mark.fns);
         self.seq_count_fns.retain(|_, f| f.at < mark.fns);
@@ -305,7 +326,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
             sorts: 0,
             open: 0,
             held: HashMap::new(),
+            defines: HashMap::new(),
             universes: HashMap::new(),
+            type_sets: HashMap::new(),
             images: HashMap::new(),
             seq_counts: HashMap::new(),
             seq_count_fns: HashMap::new(),
@@ -326,6 +349,25 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// Registers `univ` as the ground sort-universe specification for `univ.set`.
     pub(crate) fn register_universe(&mut self, univ: SortUniverse) {
         self.universes.insert(univ.set, univ);
+    }
+
+    /// The set of every value `univ` describes: the one registered first of all that ask
+    /// the same of their values, so that what is said of each value of a type is one term
+    /// wherever it is said.
+    pub(crate) fn one_universe(&mut self, univ: SortUniverse) -> Checked<SortUniverse> {
+        let var = self.local(self.sort(univ.var), 1);
+        let given = self.subst(univ.given, univ.var, var)?;
+        let holds = self.subst(univ.holds, univ.var, var)?;
+        let asked = (self.sort(univ.set), given, holds);
+        let set = *self.type_sets.entry(asked).or_insert(univ.set);
+        let univ = SortUniverse {
+            set,
+            var,
+            given,
+            holds,
+        };
+        self.register_universe(univ);
+        Ok(univ)
     }
 
     /// The registered sort-universe specification for `set`, if any.
@@ -1247,7 +1289,18 @@ impl<K: Clone + Eq + Hash> Store<K> {
 
     pub(crate) fn implies(&mut self, a: TermId, b: TermId) -> TermId {
         let not_a = self.not(a);
-        self.or([not_a, b])
+        let implied = self.or([not_a, b]);
+        if let Some(&app) = self.defines.get(&b) {
+            self.defines.insert(implied, app);
+        }
+        implied
+    }
+
+    /// Notes that each part of `holds` states what the application `app` is.
+    pub(crate) fn note_definition(&mut self, app: TermId, holds: TermId) {
+        let parts = self.conjuncts(holds);
+        self.defines
+            .extend(parts.into_iter().map(|part| (part, app)));
     }
 
     pub(crate) fn iff(&mut self, a: TermId, b: TermId) -> TermId {
@@ -1598,6 +1651,14 @@ impl<K: Clone + Eq + Hash> Store<K> {
             Piece::Element(_) => None,
         });
         parts.collect()
+    }
+
+    /// The two sequences that `t` joins, where it is theirs joined.
+    pub(crate) fn joins(&self, t: TermId) -> Option<[TermId; 2]> {
+        match self.seq_app(t)? {
+            (SeqOp::Moves(Moving::Join), &[a, b]) => Some([a, b]),
+            _ => None,
+        }
     }
 
     /// Whether `t` is joined as [`Self::joined_as`] joins its parts.
@@ -2108,6 +2169,10 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
         let rebuilt = self.rebuilt(t, how)?;
         how.done().insert(t, rebuilt);
+        if let Some(&app) = self.defines.get(&t) {
+            let app = self.rewrite(app, how)?;
+            self.note_definition(app, rebuilt);
+        }
         Ok(rebuilt)
     }
 
@@ -2231,46 +2296,131 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }))
     }
 
-    /// What `every`, which is of each value of a type, says, as a law of its
-    /// variable and of those of each such statement right inside it. Its
-    /// triggers are the calls that read each of them. None where there are none.
-    pub(crate) fn law_over_types(&mut self, every: TermId) -> Option<TermId> {
-        let (mut vars, mut either, mut says) = (Vec::new(), Vec::new(), every);
+    /// What `every`, which is of each value of a type, says, as laws of its variable and
+    /// of those of each such statement right inside it. A part that states what an
+    /// application is, wherever it stands in them, is a law of its own over what it
+    /// reads, told where that application is. The rest is one law, told where a call
+    /// that reads each variable is. None where the rest has no such call.
+    pub(crate) fn laws_over_types(&mut self, every: TermId) -> Option<Vec<TermId>> {
+        let (mut over, mut unless, mut says) = (Vec::new(), Vec::new(), every);
         loop {
-            let of_a_type = |t: TermId| match &self.get(t).node {
-                Node::Every(one) => self.universes.contains_key(&one.set),
-                _ => false,
-            };
-            match &self.get(says).node {
-                Node::Every(one) if of_a_type(says) => {
-                    let forms::Every { set, var, body } = *one;
-                    let is_one = self.in_set(var, set);
-                    either.push(self.not(is_one));
-                    vars.push(var);
-                    says = body;
-                }
-                Node::Or(forms::Or(parts)) => {
-                    let parts = parts.clone();
-                    let Some(at) = parts.iter().position(|&part| of_a_type(part)) else {
-                        break;
-                    };
-                    either.extend(parts.iter().copied().filter(|&part| part != parts[at]));
-                    says = parts[at];
-                }
-                _ => break,
+            if let Some((one, body)) = self.of_each_value(says) {
+                over.push(one);
+                says = body;
+                continue;
             }
+            let Node::Or(forms::Or(parts)) = &self.get(says).node else {
+                break;
+            };
+            let mut parts = parts.to_vec();
+            let of_a_type = |&part: &TermId| self.is_of_each_value(part);
+            let Some(at) = parts.iter().position(of_a_type) else {
+                break;
+            };
+            says = parts.remove(at);
+            unless.extend(parts);
         }
-        let reads: Vec<usize> = (vars.iter())
-            .filter_map(|&var| self.get(var).free.first().copied())
-            .collect();
-        let calls = self.calls_of(says, &reads);
+        if over.is_empty() {
+            return None;
+        }
+        let mut laws = Vec::new();
+        let rest = self.but_definitions(says, &mut over, &unless, &mut laws);
+        if self.truth_of(rest) != Some(true) {
+            let reads: Vec<usize> = over.iter().map(|one| one.at).collect();
+            let triggers =
+                (self.triggers_of(rest, &reads)).or_else(|| self.triggers_of(says, &reads))?;
+            unless.push(rest);
+            laws.push(self.law_over(&over, unless, triggers));
+        }
+        Some(laws)
+    }
+
+    /// Whether `t` says something of each value of a type.
+    fn is_of_each_value(&self, t: TermId) -> bool {
+        matches!(&self.get(t).node, Node::Every(one) if self.universes.contains_key(&one.set))
+    }
+
+    /// The variable of a statement of each value of a type, and what it says of it.
+    fn of_each_value(&mut self, t: TermId) -> Option<(OverType, TermId)> {
+        let Node::Every(forms::Every { set, var, body }) = self.get(t).node else {
+            return None;
+        };
+        let univ = self.universe_of(set)?;
+        let given = self.subst(univ.given, univ.var, var).ok()?;
+        let holds = self.subst(univ.holds, univ.var, var).ok()?;
+        let meets_it = self.and([given, holds]);
+        let is_member = self.in_set(var, set);
+        let is_of_type = self.or([is_member, meets_it]);
+        let at = self.local_of(var)?;
+        let is_none = self.not(is_of_type);
+        Some((OverType { var, at, is_none }, body))
+    }
+
+    /// `says` without the parts that state what an application is, each of which is put
+    /// in `laws`. What an application is holds at any values, so such a law is over the
+    /// variables it reads alone.
+    fn but_definitions(
+        &mut self,
+        says: TermId,
+        over: &mut Vec<OverType>,
+        unless: &[TermId],
+        laws: &mut Vec<TermId>,
+    ) -> TermId {
+        let mut rest = Vec::new();
+        for part in self.conjuncts(says) {
+            if let Some((one, body)) = self.of_each_value(part) {
+                over.push(one);
+                let body = self.but_definitions(body, over, unless, laws);
+                over.pop();
+                if let Node::Every(forms::Every { set, var, .. }) = self.get(part).node {
+                    rest.push(self.every(set, var, body));
+                }
+                continue;
+            }
+            let Some(&app) = self.defines.get(&part) else {
+                rest.push(part);
+                continue;
+            };
+            let is_read =
+                |at: usize| (unless.iter().chain([&part])).any(|&t| self.get(t).free.contains(&at));
+            let read: Vec<OverType> = over.iter().copied().filter(|one| is_read(one.at)).collect();
+            if read.iter().any(|one| !self.get(app).free.contains(&one.at)) {
+                rest.push(part);
+                continue;
+            }
+            let says = unless.iter().copied().chain([part]).collect();
+            laws.push(self.law_over(&read, says, vec![Box::from([app])]));
+        }
+        self.and(rest)
+    }
+
+    /// That one of `says` holds of each values of the types `over` is of, told where a
+    /// trigger is. The bare truth where it is over none.
+    fn law_over(
+        &mut self,
+        over: &[OverType],
+        says: Vec<TermId>,
+        triggers: Vec<Box<[TermId]>>,
+    ) -> TermId {
+        let body = self.or(over.iter().map(|one| one.is_none).chain(says));
+        if over.is_empty() {
+            return body;
+        }
+        let vars = over.iter().map(|one| one.var).collect();
+        self.forall([].into(), vars, body, triggers.into(), Unfolds::Said)
+    }
+
+    /// Each call in `says` that reads every variable of `reads`, or where none does, a
+    /// few calls that do together. None where no calls do.
+    fn triggers_of(&self, says: TermId, reads: &[usize]) -> Option<Vec<Box<[TermId]>>> {
+        let calls = self.calls_of(says, reads);
         let of_all = |t: TermId| reads.iter().all(|at| self.get(t).free.contains(at));
         let mut triggers: Vec<Box<[TermId]>> = (calls.iter())
             .filter(|&&call| of_all(call))
             .map(|&call| Box::from([call]))
             .collect();
         if triggers.is_empty() {
-            let (mut left, mut some) = (reads.clone(), Vec::new());
+            let (mut left, mut some) = (reads.to_vec(), Vec::new());
             for call in calls {
                 let had = left.len();
                 left.retain(|at| !self.get(call).free.contains(at));
@@ -2283,15 +2433,20 @@ impl<K: Clone + Eq + Hash> Store<K> {
             }
             triggers.push(some.into());
         }
-        either.push(says);
-        let body = self.or(either);
-        Some(self.forall(
-            [].into(),
-            vars.into(),
-            body,
-            triggers.into(),
-            Unfolds::Reached,
-        ))
+        Some(triggers)
+    }
+
+    /// The arguments of the triggers of `law` that read no variable.
+    pub(crate) fn fixed_in_triggers(&self, law: &forms::Forall) -> Vec<TermId> {
+        let calls = law
+            .triggers
+            .iter()
+            .flatten()
+            .filter_map(|&call| self.app(call));
+        let parts = calls.flat_map(|app| app.args().iter().copied());
+        parts
+            .filter(|&part| self.get(part).free.is_empty())
+            .collect()
     }
 
     /// The calls in `t` that read a variable of `reads` and none bound inside `t`,

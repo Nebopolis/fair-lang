@@ -106,6 +106,7 @@ fn is_under(p: text, q: text) → bool = (
   rule a_step_below_a_path_is_under_it must then (
     q ≠ "" ∧ ¬ strings.ends_with(q, "/") ∧ p = q ++ "/a" ⇒ result
   )
+    via holds_by { rules = { strings.without_end.leaves_a_text_that_does_not_end_in_it } }
   rule nothing_else_is_under_the_empty_path must then q = "" ∧ p ≠ "" ⇒ ¬ result
 fn read_from(p: text, q: text) → text = (
   match starts_with(q, "/") ∨ p = "" | true → q | false → unslashed(p) ++ "/" ++ q

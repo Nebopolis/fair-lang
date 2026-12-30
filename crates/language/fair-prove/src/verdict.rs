@@ -329,7 +329,7 @@ impl<'m> Decided<'m> {
     /// states no answer.
     #[must_use]
     pub fn leaves_a_contract_open(&self) -> bool {
-        let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(_)));
+        let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(..)));
         let states_an_answer = match &self.goal.0 {
             GoalForms::CanGive(asked) => asked.states_an_answer(),
             _ => false,
@@ -436,6 +436,22 @@ impl<'m> Evidence<'m> {
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
+        }
+    }
+
+    /// The functions, definitions and ops whose contracts a proof of the goal used.
+    pub(crate) fn contracts(&self) -> &[Declared<'m, Any>] {
+        match self {
+            Evidence::Proved { contracts, .. } => contracts,
+            Evidence::Computed
+            | Evidence::Vacuous { .. }
+            | Evidence::Satisfied
+            | Evidence::Unstated
+            | Evidence::Unwritten
+            | Evidence::Kept
+            | Evidence::Runs
+            | Evidence::Stated { .. }
+            | Evidence::UpTo(_) => &[],
         }
     }
 }
@@ -913,6 +929,8 @@ pub(crate) enum Evidence<'m> {
         assumed: Vec<Declared<'m, kind::Rule>>,
         /// The laws the design states of ops with no body the proof used.
         stated: Vec<Declared<'m, kind::Rule>>,
+        /// The functions, definitions and ops whose contracts the proof used.
+        contracts: Vec<Declared<'m, Any>>,
     },
     /// The solver found values under which what it asks all holds.
     Satisfied,
@@ -1352,6 +1370,7 @@ impl<'m> Evidence<'m> {
             laws: by.iter().flat_map(Evidence::laws).collect(),
             assumed: by.iter().flat_map(Evidence::assumed).collect(),
             stated: by.iter().flat_map(Evidence::stated).collect(),
+            contracts: by.iter().flat_map(Evidence::contracts).copied().collect(),
         }
     }
 
@@ -1365,6 +1384,7 @@ impl<'m> Evidence<'m> {
             laws: used.iter().filter_map(Source::law_of).collect(),
             assumed,
             stated,
+            contracts: used.iter().filter_map(Source::contract_of).collect(),
         }
     }
 }

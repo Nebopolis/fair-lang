@@ -16,6 +16,7 @@ pub mod machine;
 mod none;
 pub mod place;
 mod reach;
+pub mod rests;
 pub mod roles;
 pub mod start;
 pub mod surface;
@@ -153,6 +154,8 @@ pub struct Modelled {
     law_marks: OnceLock<LawMarks>,
     /// The rules `via holds_by` names, built on the first ask.
     reasons: OnceLock<BTreeSet<RuleId>>,
+    /// The circles of what is shown of each declaration, built on the first ask.
+    circles: OnceLock<rests::Circles>,
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
     promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
@@ -229,6 +232,7 @@ impl Modelled {
             rules_under: OnceLock::new(),
             law_marks: OnceLock::new(),
             reasons: OnceLock::new(),
+            circles: OnceLock::new(),
             promises: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
@@ -608,6 +612,26 @@ impl Modelled {
         })
     }
 
+    /// Whether `goal` may take that what the body of `of` gives, and what its text passes to
+    /// each call, is of its type: that rests on nothing that `goal` shows, by the rules named
+    /// and by what those and the bodies called read in turn.
+    #[must_use]
+    pub fn are_types_apart(&self, of: Sym, goal: rests::GoalOf) -> bool {
+        self.circles().are_types_apart(of, goal)
+    }
+
+    /// Whether that comes back to itself, where it does, through the calls that bodies make,
+    /// which the check of a recursion finds to end, and through no const, declared value or
+    /// default.
+    #[must_use]
+    pub fn are_types_by_calls(&self, of: Sym) -> bool {
+        self.circles().are_types_by_calls(of)
+    }
+
+    fn circles(&self) -> &rests::Circles {
+        self.circles.get_or_init(|| rests::Circles::of(self))
+    }
+
     /// Every promise of every layer's rules, indexed by the target it holds on,
     /// read once of the model.
     pub(crate) fn promises(&self) -> &std::collections::BTreeMap<ReadBy, Vec<Promise>> {
@@ -694,6 +718,12 @@ impl Modelled {
     /// Every callable (`fn`, inherent `op`, or `provides` answer) reachable from `of` through calls.
     pub fn callables_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + '_ {
         self.model.elaborated.calls().callables_reached(of)
+    }
+
+    /// Each callable whose body the value of `of` rests on, `of` first: what its body calls
+    /// and what those bodies do, and nothing that a rule alone calls.
+    pub fn bodies_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + '_ {
+        self.model.elaborated.calls().bodies_reached(of)
     }
 
     /// Each function, definition and op of the design whose value `terms`
