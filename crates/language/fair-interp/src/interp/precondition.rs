@@ -40,7 +40,7 @@ use super::session::{
 use super::sorts::Shape;
 use super::step::{Argued, bind_result};
 use super::theory::{Readout, World};
-use super::truths::{self, both, either, then};
+use super::truths::{self, Reach, both, either, then};
 use super::turns::Done;
 
 /// Maximum nesting depth when inlining rule-named call preconditions.
@@ -153,11 +153,20 @@ impl<'m, W: World<'m>> PreScope<'m, W> {
             rels: Vec::new(),
         }
     }
+
+    fn extend(&mut self, other: Self) {
+        self.truths.extend(other.truths);
+        self.defs.extend(other.defs);
+        self.neqs.extend(other.neqs);
+        self.lowers.extend(other.lowers);
+        self.uppers.extend(other.uppers);
+        self.rels.extend(other.rels);
+    }
 }
 
-/// Whether `w` knows `truth` to be true.
-fn is_known<'m, W: World<'m>>(truth: &W::Truth, w: &W) -> bool {
-    matches!(w.answered_truth(truth), Readout::Known(true))
+/// Whether `w` knows `truth` to be `holds`.
+fn is_known<'m, W: World<'m>>(truth: &W::Truth, holds: bool, w: &W) -> bool {
+    matches!(w.answered_truth(truth), Readout::Known(known) if known == holds)
 }
 
 /// Whether `t`, as a rule that holds makes it, names a call of the step
@@ -671,7 +680,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .collect();
         let mut scope = PreScope::new();
         self.collect_rules(&mut scope, None, rules, &done, 0, w)?;
-        self.finish_pre_scope(scope, w)
+        self.finish_pre_scope(&mut scope, w)
     }
 
     /// Collects what `rules`, those of one call, ask where `guard` holds. Its
@@ -697,21 +706,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             self.framed(frame, rule.bound, |session| -> Result<(), Why> {
                 session.settle(&mut post, contract, done);
-                let mut guard = guard.cloned();
-                if let Some(when) = contract.when() {
-                    if term_touches_post(when, &post, false) {
-                        return Ok(());
+                let (guard, then) = (guard.cloned(), contract.then());
+                match contract.when() {
+                    Some(when) => {
+                        session.collect_implied(scope, guard, (when, then), &post, depth, w)
                     }
-                    let meant = session.meant(when, w)?;
-                    if matches!(
-                        meant.held,
-                        Repr::Known(ref k) if k.whole() == Some(&Value::Truth(false))
-                    ) {
-                        return Ok(());
-                    }
-                    guard = join_guard(guard, Some(meant.into_truth(w)?), w);
+                    None => session.collect_positive(scope, guard, then, &post, depth, w),
                 }
-                session.collect_positive(scope, guard, contract.then(), &post, depth, w)
             })?;
         }
         Ok(())
@@ -747,7 +748,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         if let Some(when) = contract.when() {
             let holds = self.truth_term(when, w);
-            if !holds.is_ok_and(|holds| is_known(&holds, w)) {
+            if !holds.is_ok_and(|holds| is_known(&holds, true, w)) {
                 return Vec::new();
             }
         }
@@ -755,7 +756,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // What it says beside a part that does not read stands.
         let _ = self.collect_said(&mut scope, contract.then(), &post, w);
         let known = scope.defs.into_iter().filter_map(|def| {
-            if def.guard.is_some_and(|guard| !is_known(&guard, w)) {
+            if def.guard.is_some_and(|guard| !is_known(&guard, true, w)) {
                 return None;
             }
             let value = def.val.whole()?.clone().leave().ok()?;
@@ -781,7 +782,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             Form::Op(Operation::Logic(Logic::Implies, [when, then])) => {
                 let holds = self.truth_term(when, w)?;
-                if is_known(&holds, w) {
+                if is_known(&holds, true, w) {
                     self.collect_said(scope, then, post, w)?;
                 }
                 Ok(())
@@ -858,9 +859,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
-        let makes = post.makes_calls();
-        let states = term_touches_post(t, post, makes) || (makes && names_calls(self.model, t));
-        if !states {
+        if !self.reads_left(t, post) {
             if matches!(t.form(), Form::Known(Written::Truth(true))) {
                 return Ok(());
             }
@@ -871,33 +870,33 @@ impl<'m, W: World<'m>> Session<'m, W> {
         match t.form() {
             Form::Narrowed(inner) => self.collect_positive(scope, guard, inner, post, depth, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
-                self.collect_positive(scope, guard.clone(), a, post, depth, w)?;
-                self.collect_positive(scope, guard, b, post, depth, w)
+                let mut left = PreScope::new();
+                self.collect_positive(&mut left, guard.clone(), a, post, depth, w)?;
+                let asked = self.finish_pre_scope(&mut left, w)?;
+                scope.extend(left);
+                if (asked.as_ref()).is_some_and(|asked| is_known(asked, false, w)) {
+                    return Ok(());
+                }
+                let beside = self.beside(a, asked, post, w);
+                self.reached_where(beside, w, |s, w| {
+                    s.collect_positive(scope, guard, b, post, depth, w)
+                })
             }
             Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
-                if term_touches_post(ant, post, false) {
-                    return Ok(());
-                }
-                let ant_m = self.meant(ant, w)?;
-                if matches!(
-                    ant_m.held,
-                    Repr::Known(ref k) if k.whole() == Some(&Value::Truth(false))
-                ) {
-                    return Ok(());
-                }
-                let ant_t = ant_m.into_truth(w)?;
-                let sub = join_guard(guard, Some(ant_t), w);
-                self.collect_positive(scope, sub, cons, post, depth, w)
+                self.collect_implied(scope, guard, (ant, cons), post, depth, w)
             }
             Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
-                let mut left_scope = PreScope::new();
-                self.collect_positive(&mut left_scope, None, a, post, depth, w)?;
-                let Some(left_t) = self.finish_pre_scope(left_scope, w)? else {
+                let Some(left_t) = self.asks_alone(a, post, depth, w)? else {
                     return Ok(());
                 };
-                let mut right_scope = PreScope::new();
-                self.collect_positive(&mut right_scope, None, b, post, depth, w)?;
-                let Some(right_t) = self.finish_pre_scope(right_scope, w)? else {
+                if is_known(&left_t, true, w) {
+                    return Ok(());
+                }
+                let fails = Some(w.not(left_t.clone()));
+                let beside = self.beside(a, fails, post, w);
+                let right_t =
+                    self.reached_where(beside, w, |s, w| s.asks_alone(b, post, depth, w))?;
+                let Some(right_t) = right_t else {
                     return Ok(());
                 };
                 let both_or = either(left_t, &right_t, w);
@@ -917,6 +916,83 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.collect_members(scope, guard, (t, &binder), post, depth, w)
             }
             _ => self.collect_left(scope, guard, t, post, w),
+        }
+    }
+
+    /// Collects what `then` asks where `when` holds, beside `guard`. One whose `when` reads
+    /// what the call leaves asks nothing here.
+    fn collect_implied(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        (when, then): (TermRef<'m>, TermRef<'m>),
+        post: &Post<'m>,
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        if term_touches_post(when, post, false) {
+            return Ok(());
+        }
+        let when = self.meant(when, w)?;
+        if matches!(
+            when.held,
+            Repr::Known(ref k) if k.whole() == Some(&Value::Truth(false))
+        ) {
+            return Ok(());
+        }
+        let when = when.into_truth(w)?;
+        let guard = join_guard(guard, Some(when.clone()), w);
+        self.reached_by(Reach::Opening(when), w, |s, w| {
+            s.collect_positive(scope, guard, then, post, depth, w)
+        })
+    }
+
+    /// What `t` asks where it holds, alone: none where it asks nothing.
+    fn asks_alone(
+        &mut self,
+        t: TermRef<'m>,
+        post: &Post<'m>,
+        depth: usize,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let mut own = PreScope::new();
+        self.collect_positive(&mut own, None, t, post, depth, w)?;
+        self.finish_pre_scope(&mut own, w)
+    }
+
+    /// Whether `t` reads what the call leaves, or names a call that it makes.
+    fn reads_left(&self, t: TermRef<'m>, post: &Post<'m>) -> bool {
+        let makes = post.makes_calls();
+        term_touches_post(t, post, makes) || (makes && names_calls(self.model, t))
+    }
+
+    /// What reaches the part beside `t`, where `there` is what `t` asks of the state before
+    /// the call so that the part is read: none where it asks nothing.
+    fn beside(
+        &self,
+        t: TermRef<'m>,
+        there: Option<W::Truth>,
+        post: &Post<'m>,
+        w: &mut W,
+    ) -> Option<Reach<W::Truth>> {
+        if self.reads_left(t, post) {
+            let there = there.unwrap_or_else(|| w.truth_of(true));
+            Some(Reach::Asked(there))
+        } else {
+            there.map(Reach::Opening)
+        }
+    }
+
+    /// What `read` gives of a part that `reach` reaches, wherever it is where that is none.
+    fn reached_where<T>(
+        &mut self,
+        reach: Option<Reach<W::Truth>>,
+        w: &mut W,
+        read: impl FnOnce(&mut Self, &mut W) -> T,
+    ) -> T {
+        match reach {
+            Some(reach) => self.reached_by(reach, w, read),
+            None => read(self, w),
         }
     }
 
@@ -1038,7 +1114,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         there: Option<W::Truth>,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
-        let is_made = there.as_ref().is_none_or(|there| is_known(there, w));
+        let is_made = there.as_ref().is_none_or(|there| is_known(there, true, w));
         let stays = self.stay(done, (to, at), is_made, w);
         let stays = truths::all_truthful(stays, w)?;
         let mut places = done.writes.places().into_iter().flatten();
@@ -1063,7 +1139,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<Option<W::Truth>, Why> {
         let mut scope = PreScope::new();
         self.collect_call(&mut scope, None, call, moments, depth, w)?;
-        self.finish_pre_scope(scope, w)
+        self.finish_pre_scope(&mut scope, w)
     }
 
     /// Gives what `call` says, made where `there` holds.
@@ -1181,13 +1257,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     .map(|filter| session.truth_term(filter, w))
                     .transpose()?;
                 if every {
-                    let guard = join_guard(guard.clone(), taken, w);
-                    session.collect_positive(scope, guard, *body, post, depth, w)?;
+                    let guard = join_guard(guard.clone(), taken.clone(), w);
+                    session.reached_where(taken.map(Reach::Opening), w, |s, w| {
+                        s.collect_positive(scope, guard, *body, post, depth, w)
+                    })?;
                     return Ok(None);
                 }
-                let mut own = PreScope::new();
-                session.collect_positive(&mut own, None, *body, post, depth, w)?;
-                let asked = session.finish_pre_scope(own, w)?;
+                let reach = taken.clone().map(Reach::Opening);
+                let asked =
+                    session.reached_where(reach, w, |s, w| s.asks_alone(*body, post, depth, w))?;
                 Ok(join_guard(taken, asked, w))
             })?;
             match asked {
@@ -1269,13 +1347,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 subjects,
                 arms,
                 truth_ty,
-                |session, body, w| {
-                    let mut arm_scope = PreScope::new();
-                    session.collect_positive(&mut arm_scope, None, body, post, depth, w)?;
-                    match session.finish_pre_scope(arm_scope, w)? {
-                        Some(truth) => Meant::answer_truth(truth, truth_ty, w),
-                        None => Ok(Meant::known(Interim::from(Value::Truth(true)), truth_ty)),
-                    }
+                |session, body, w| match session.asks_alone(body, post, depth, w)? {
+                    Some(truth) => Meant::answer_truth(truth, truth_ty, w),
+                    None => Ok(Meant::known(Interim::from(Value::Truth(true)), truth_ty)),
                 },
                 w,
             )?;
@@ -1294,9 +1368,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut disjuncts = Vec::with_capacity(arms.len());
         for arm in arms {
             let arm_post = post.with(arm.pats.iter().flat_map(|pat| pat.binds()));
-            let mut arm_scope = PreScope::new();
-            self.collect_positive(&mut arm_scope, None, arm.value, &arm_post, depth, w)?;
-            let Some(arm_t) = self.finish_pre_scope(arm_scope, w)? else {
+            let taken = Reach::Asked(w.truth_of(true));
+            let arm_t = self.reached_by(taken, w, |s, w| {
+                s.asks_alone(arm.value, &arm_post, depth, w)
+            })?;
+            let Some(arm_t) = arm_t else {
                 return Ok(());
             };
             disjuncts.push(arm_t);
@@ -1456,12 +1532,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(())
     }
 
+    /// What the parts collected in `scope` ask together, which stay as they were: none
+    /// where they ask nothing.
     fn finish_pre_scope(
         &mut self,
-        mut scope: PreScope<'m, W>,
+        scope: &mut PreScope<'m, W>,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
-        let mut out = std::mem::take(&mut scope.truths);
+        let (lowers, uppers) = (scope.lowers.len(), scope.uppers.len());
+        let mut out = scope.truths.clone();
         // 1. Multiple defining equalities on the same post-variable must agree.
         for i in 0..scope.defs.len() {
             for j in (i + 1)..scope.defs.len() {
@@ -1490,7 +1569,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 out.push(guard_truth(g, neq_t, w));
             }
         }
-        self.promote_defs_to_bounds(&mut scope);
+        self.promote_defs_to_bounds(scope);
         propagate_lower_bounds(&mut scope.lowers, &scope.rels, w);
         // Pair every lower bound with every upper bound on the same post-variable.
         for lower in &scope.lowers {
@@ -1506,6 +1585,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 out.push(guard_truth(g, cmp, w));
             }
         }
+        scope.lowers.truncate(lowers);
+        scope.uppers.truncate(uppers);
         if out.is_empty() {
             Ok(None)
         } else {
@@ -1626,20 +1707,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 ..rule.frame.clone()
             };
             frame.reading = CallReading::Read;
-            let _ = self.framed(frame, rule.bound.clone(), |session| -> Result<(), Why> {
-                let guard = match rule.contract.when() {
-                    Some(when) => {
-                        if term_touches_post(when, &rule.post, false) {
-                            return Ok(());
-                        }
-                        Some(session.truth_term(when, w)?)
-                    }
-                    None => None,
-                };
-                session.register_made_in_term(guard, rule.contract.then(), &rule.post, w);
-                Ok(())
+            let (then, post) = (rule.contract.then(), &rule.post);
+            self.framed(frame, rule.bound.clone(), |session| {
+                match rule.contract.when() {
+                    Some(when) => session.register_made_where(None, (when, then), post, w),
+                    None => session.register_made_in_term(None, then, post, w),
+                }
             });
         }
+    }
+
+    /// Registers the calls that `then` makes where `when` holds, beside `guard`: none
+    /// where `when` reads what the call leaves, or does not read.
+    fn register_made_where(
+        &mut self,
+        guard: Option<W::Truth>,
+        (when, then): (TermRef<'m>, TermRef<'m>),
+        post: &Post<'m>,
+        w: &mut W,
+    ) {
+        if term_touches_post(when, post, false) {
+            return;
+        }
+        let Ok(when) = self.truth_term(when, w) else {
+            return;
+        };
+        let guard = join_guard(guard, Some(when.clone()), w);
+        self.reached_by(Reach::Opening(when), w, |s, w| {
+            s.register_made_in_term(guard, then, post, w);
+        });
     }
 
     fn register_made_in_term(
@@ -1653,16 +1749,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Narrowed(inner) => self.register_made_in_term(guard, inner, post, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
                 self.register_made_in_term(guard.clone(), a, post, w);
-                self.register_made_in_term(guard, b, post, w);
+                let is_before = !term_touches_post(a, post, true) && !names_calls(self.model, a);
+                let left = is_before.then(|| self.truth_term(a, w).ok()).flatten();
+                let reach = match left {
+                    Some(left) => Reach::Opening(left),
+                    None => Reach::Asked(w.truth_of(true)),
+                };
+                self.reached_by(reach, w, |s, w| {
+                    s.register_made_in_term(guard, b, post, w);
+                });
             }
             Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
-                if term_touches_post(ant, post, false) {
-                    return;
-                }
-                if let Ok(ant_t) = self.truth_term(ant, w) {
-                    let sub = join_guard(guard, Some(ant_t), w);
-                    self.register_made_in_term(sub, cons, post, w);
-                }
+                self.register_made_where(guard, (ant, cons), post, w);
             }
             // A call of a body with a `do` is made by that.
             Form::Call(..) if !post.makes_calls() => {}

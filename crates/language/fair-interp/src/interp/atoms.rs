@@ -158,7 +158,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if !layer.atoms.iter().any(|(one, ..)| one == atom) {
             layer.atoms.push((atom.clone(), value.clone(), ty));
         }
-        World::whole(w, |w| self.tied(atom, value, ty, at, w));
+        self.whole(w, |s, w| s.tied(atom, value, ty, at, w));
     }
 
     /// Gives that `value`, kept for `atom`, is the field of the atom it is
@@ -209,7 +209,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(found) = of(&mut self.memo).get(&key) {
             return Ok(found.clone());
         }
-        let found = World::whole(w, |w| read(self, w))?;
+        let found = self.whole(w, read)?;
         of(&mut self.memo).insert(key, found.clone());
         Ok(found)
     }
