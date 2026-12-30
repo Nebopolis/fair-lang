@@ -1069,6 +1069,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok((applied.clone(), applied));
         }
         if in_place.is_some() {
+            // What a rule says in place of a body leaves what that computes of known values.
+            if let Some(known) = self.declarative_call(of, &bound, at) {
+                let (value, made) = (known?, self.application(t, callee, args, &values, w)?);
+                let made = Meant::answer(made, ty, w)?;
+                let same = self.equal(made.clone(), value.clone(), at, w)?;
+                self.assume(Ok(same), Given::new(GivenOf::Built, None, model), w);
+                return Ok((value, made));
+            }
             let value = self.applied(t, callee, args, &values, w)?;
             self.give_type_beside((of, t), args, &value, w);
             return Ok((value.clone(), value));
@@ -1795,14 +1803,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let ty = self.resolved(t.ty());
         let meaning = match target {
             CallTarget::Computed(op) => self.computed_known(op, &known, ty, t.at()),
-            // What stands in place of a body leaves what it computes of known values as it is.
-            CallTarget::Callable(of) if self.in_place_of(of).is_some() => {
-                let bound = self.model.bodies().sound(of).map(|body| bound_to(&body.params(), args, w));
-                match bound.and_then(|bound| self.declarative_call(of, &bound, t.at())) {
-                    Some(meaning) => meaning,
-                    None => return Fold::Unfolded,
-                }
-            }
+            CallTarget::Callable(of) if self.in_place_of(of).is_some() => return Fold::Unfolded,
             CallTarget::Callable(of) => {
                 match self.known_callable_target(of, Some(&known), Some(ty), t.at(), w) {
                     Some(KnownTarget::Direct(meaning)) => meaning,
@@ -1871,14 +1872,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The meaning of a call of `of` at `bound`, where `of` is declarative
     /// and each argument is known whole, as the interpretation computes it.
-    /// None where it is not such a call or the computation knows no value.
+    /// None where it is not such a call or the computation knows no value, or
+    /// where it makes a call that a named rule says something of.
     fn declarative_call(
         &mut self,
         of: Callable,
         bound: &BoundLocals<'m, W>,
         at: NodeRef,
     ) -> Option<Meaning<'m, W>> {
-        if !self.within.laws().declarative(of) {
+        if !self.within.laws().declarative(of) || self.makes_a_named_call(of) {
             return None;
         }
         let mut args = Vec::with_capacity(bound.len());
@@ -1889,6 +1891,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             args.push(arg.known_as()?);
         }
         self.computed_once(Once::Call(of, args.into()), at)
+    }
+
+    /// Whether the value of `of` rests on the call of another callable of which the rules
+    /// that the goal is asked by say something.
+    fn makes_a_named_call(&self, of: Callable) -> bool {
+        let is_named = |one: Callable| {
+            one != of && (self.in_place_of(one)).is_some_and(|rules| !rules.is_empty())
+        };
+        self.is_by_named() && self.model.bodies_reached(of).any(is_named)
     }
 
     /// The meaning of `once` as the interpretation computes it once,
