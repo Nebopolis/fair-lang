@@ -1,6 +1,6 @@
 # fair
 via deliver.code { path = "../crates/language/fair-edit", adopted = true, lang = rust }
-use language.base { DesignHome, DesignPath, FolderPath, Name, NodeKey, NodePath, PathChange }
+use language.base { DesignHome, DesignPath, Name, NodeKey, NodePath, PathChange }
 use std.observed { observed }
 use std.sets
 
@@ -39,26 +39,11 @@ pub opaque record Keyed {
   table: IdsRead,
   parts: map[NodeKey, NodePart],
   doubted: set[Doubted]
-} where table.version_bad ⇒ sets.keys(parts) = {}
+} where is_a_reading(files, nodes, table, parts, doubted)
   pub op read(files: DesignFiles) → Keyed
     rule read_keys_by_the_table must then (
       result.files = files
-      ∧ result.table = read_ids(files.ids)
-      ∧ result.nodes = nodes_of(files)
-      ∧ (
-        ¬ result.table.version_bad
-        ⇒ (
-          ∀ k ∈ NodeKey
-          · is_held_at(k, lookup(result.parts, k), files, result.nodes, result.follows().keys)
-        )
-      )
-      ∧ (∀ k ∈ sets.keys(result.parts) · ∃ r ∈ result.table.rows · r.id = k)
-      ∧ (∀ one ∈ result.doubted · ∃ at ∈ result.follows().doubted · one.meta = at.meta)
-      ∧ (
-        match result.table.version_bad
-        | true → result.doubted = {}
-        | false → (∀ at ∈ result.follows().doubted · ∃ one ∈ result.doubted · one.meta = at.meta)
-      )
+      ∧ is_a_reading(files, result.nodes, result.table, result.parts, result.doubted)
     )
     rule read_tells_each_file_that_does_not_read must then (
       ∀ p ∈ DesignPath
@@ -78,15 +63,13 @@ pub opaque record Keyed {
         nodes = nodes_of(files),
         table = read_ids(files.ids),
         parts = parts_by_table(files, read_ids(files.ids).rows, nodes_of(files)),
-        doubted = doubts_by_table(files, read_ids(files.ids), nodes_of(files))
+        doubted = doubts_by_table(read_ids(files.ids), nodes_of(files))
       }
     }
     via holds_by {
       rules = {
         parts_by_table.have_each_an_id_of_the_table,
-        parts_by_table.are_each_of_a_node_with_that_key,
-        doubts_by_table.are_of_the_nodes_in_doubt,
-        doubts_by_table.leave_out_no_node_in_doubt
+        parts_by_table.are_each_of_a_node_with_that_key
       }
     }
   pub op sheet(self, path: DesignPath) → Sheet? = (
@@ -111,6 +94,23 @@ pub opaque record Keyed {
     rule doubted_at_finds_the_node_of_a_line must when target is at { @file, @line } then (
       result ≠ none ⇔ doubted_at(self.doubted, file, line) ≠ none
     )
+    via met_by {
+      answer = (
+        match target
+        | DoubtedTarget.at { @file, @line } → (
+          match doubted_at(self.doubted, file, line) | none → none | _ → (file, line)
+        )
+        | DoubtedTarget.named { @name } → (
+          match sole(each one ∈ self.doubted where is_called(one, last_asked(name)) · one)
+          | none → none
+          | @one → (
+            match doubted_at(self.doubted, one.file, one.line)
+            | none → none
+            | _ → (one.file, one.line)
+          )
+        )
+      )
+    }
   pub op followed(self) → set[Followed]
     rule followed_tells_what_the_table_leaves_unsure must then (
       (self.table.unread ≠ [] ⇔ Followed.unread_row ∈ result)
@@ -230,13 +230,13 @@ pub opaque record Keyed {
     Refusal
   ]
     rule edit_is_whole_or_refused must then edit_matches(self, namers, request, result)
+    rule edit_is_refused_only_where_no_files_do_what_is_asked must then (
+      result is ok ∨ may_be_refused(self, namers, request)
+    )
     rule edit_writes_only_the_files_it_touches must then (
       match result
       | Result.err { etc } → true
-      | Result.ok { @value } → (
-        ∀ p ∈ DesignPath
-        · p ∉ touched(self, namers, request) ⇒ lookup(value.fair, p) = lookup(self.files.fair, p)
-      )
+      | Result.ok { @value } → writes_only_what_it_touches(self, namers, request, value)
     )
     rule edit_takes_along_what_goes_with_the_node must when (
       request is EditRequest.move
@@ -246,17 +246,28 @@ pub opaque record Keyed {
     ) then (
       match result
       | Result.err { etc } → true
-      | Result.ok { @value } → (
-        is_settled_after(self, request, value) ⇒ went_where_asked(self, request, Keyed.read(value))
-      )
+      | Result.ok { @value } → takes_along(self, request, value)
     )
     rule edit_leaves_each_other_node_as_it_was must then (
       match result
       | Result.err { etc } → true
-      | Result.ok { @value } → (
-        is_settled_after(self, request, value) ⇒ leaves_the_others(self, request, Keyed.read(value))
-      )
+      | Result.ok { @value } → leaves_each_other_node(self, request, value)
     )
+    via met_by { answer = edited(self, namers, request) }
+    via holds_by {
+      rules = {
+        edited.gives_files_that_do_what_is_asked,
+        edited.is_refused_for_a_reason,
+        edited.is_refused_only_where_no_files_do_what_is_asked,
+        may_be_refused.is_so_while_a_file_does_not_read,
+        refusal_of.is_never_one_of_the_draft,
+        is_a_reading.holds_no_part_by_a_table_of_another_version,
+        is_whole.leaves_the_design_where_it_lies,
+        writes_only_what_it_touches.writes_nothing_where_each_file_is_as_it_was,
+        takes_along.asks_nothing_of_a_change_in_place,
+        leaves_each_other_node.asks_nothing_of_a_design_with_no_part
+      }
+    }
   pub op changes(self, was: Keyed) → set[Described] = sets.union_all(
     each k ∈ sets.keys(was.parts) ∪ sets.keys(self.parts)
     · described(k, change_of(lookup(was.parts, k), lookup(self.parts, k)))
@@ -294,22 +305,41 @@ fn last_asked(name: NodeName) → Name? = (
 
 section one_reading_of_a_design
 
-fn file_in(files: DesignFiles, folder: FolderPath) → DesignPath = (
-  match sets.one_of(each p ∈ sets.keys(files.fair) where p.folder = folder · p)
-  | none → DesignPath.of(folder, Name { text = "project" })
-  | @held → held
+fn is_a_reading(
+  files: DesignFiles,
+  nodes: set[NodeAt],
+  table: IdsRead,
+  parts: map[NodeKey, NodePart],
+  doubted: set[Doubted]
+) → bool = (
+  table = read_ids(files.ids)
+  ∧ nodes = nodes_of(files)
+  ∧ doubted = doubts_by_table(table, nodes)
+  ∧ (table.version_bad ⇒ sets.keys(parts) = {})
+  ∧ (∀ k ∈ sets.keys(parts) · ∃ r ∈ table.rows · r.id = k)
+  ∧ (
+    ¬ table.version_bad
+    ⇒ (
+      ∀ k ∈ NodeKey
+      · is_held_at(k, lookup(parts, k), files, nodes, follow_table(table.rows, nodes).keys)
+    )
+  )
 )
-  rule is_in_that_folder must then result.folder = folder
-    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
+  rule holds_no_part_by_a_table_of_another_version must when result ∧ table.version_bad then (
+    sets.keys(parts) = {}
+  )
 
-fn part_at(files: DesignFiles, at: NodeAt) → NodePart = NodePart {
+fn part_at(
+  files: DesignFiles,
+  at: NodeAt,
+  nodes: set[NodeAt],
+  keys: map[NodeAt, NodeKey]
+) → NodePart = NodePart {
   kind = at.meta.kind,
-  path = (
-    match at.meta.name | none → none | @name → NodePath { steps = at.meta.folder.names ++ [name] }
-  ),
-  file = file_in(files, at.meta.folder),
+  path = path_in_folder(at),
+  file = at.file,
   parent = at.meta.parent,
-  in_section = none,
+  in_section = section_over(at, nodes, keys),
   text = own_text(files, at),
   own = own_text(files, at),
   members = {},
@@ -317,8 +347,12 @@ fn part_at(files: DesignFiles, at: NodeAt) → NodePart = NodePart {
   hole = false,
   is_case_or_via = false
 }
-  rule is_the_part_of_its_node must then is_part_of(result, at) ∧ result.own = own_text(files, at)
-    via holds_by { rules = { file_in.is_in_that_folder } }
+  rule is_the_part_of_its_node must then (
+    is_part_of(result, at)
+    ∧ result.in_section = section_over(at, nodes, keys)
+    ∧ result.own = own_text(files, at)
+  )
+    via holds_by { rules = { path_in_folder.ends_in_the_name } }
 
 fn is_held_at(
   key: NodeKey,
@@ -330,9 +364,18 @@ fn is_held_at(
   match part
   | none → (∀ at ∈ nodes · lookup(keys, at) ≠ key)
   | @held → (
-    ∃ at ∈ nodes · lookup(keys, at) = key ∧ is_part_of(held, at) ∧ held.own = own_text(files, at)
+    ∃ at ∈ nodes
+    · (
+      lookup(keys, at) = key
+      ∧ is_part_of(held, at)
+      ∧ held.in_section = section_over(at, nodes, keys)
+      ∧ held.own = own_text(files, at)
+    )
   )
 )
+  rule holds_nothing_of_a_key_no_node_has must when (
+    part = none ∧ (∀ at ∈ nodes · lookup(keys, at) ≠ key)
+  ) then result
 
 fn part_held_at(
   key: NodeKey,
@@ -340,41 +383,149 @@ fn part_held_at(
   nodes: set[NodeAt],
   keys: map[NodeAt, NodeKey]
 ) → NodePart? = (
-  match (max at ∈ nodes where lookup(keys, at) = key by at.place)
+  match (max at ∈ nodes where lookup(keys, at) = key by at.line)
   | none → none
-  | @last → part_at(files, last)
+  | @last → part_at(files, last, nodes, keys)
 )
   rule is_of_a_node_with_the_key must then is_held_at(key, result, files, nodes, keys)
     via holds_by { rules = { part_at.is_the_part_of_its_node } }
 
+fn parts_by_key(
+  files: DesignFiles,
+  nodes: set[NodeAt],
+  keys: map[NodeAt, NodeKey],
+  among: set[NodeKey]
+) → map[NodeKey, NodePart] = each k ∈ among · (k, part_held_at(k, files, nodes, keys))
+  rule are_each_of_a_node_with_that_key must when (
+    ∀ at ∈ nodes · lookup(keys, at) = none ∨ lookup(keys, at) ∈ among
+  ) then ∀ k ∈ NodeKey · is_held_at(k, lookup(result, k), files, nodes, keys)
+    via holds_by {
+      rules = {
+        part_held_at.is_of_a_node_with_the_key,
+        is_held_at.holds_nothing_of_a_key_no_node_has
+      }
+    }
+
 fn parts_by_table(files: DesignFiles, rows: set[IdsRow], nodes: set[NodeAt]) → map[
   NodeKey,
   NodePart
-] = each k ∈ ids_of(rows) · (k, part_held_at(k, files, nodes, follow_table(rows, nodes).keys))
+] = parts_by_key(files, nodes, follow_table(rows, nodes).keys, ids_of(rows))
   rule have_each_an_id_of_the_table must then ∀ k ∈ sets.keys(result) · ∃ r ∈ rows · r.id = k
   rule are_each_of_a_node_with_that_key must then (
     ∀ k ∈ NodeKey · is_held_at(k, lookup(result, k), files, nodes, follow_table(rows, nodes).keys)
   )
     via holds_by {
-      rules = { part_held_at.is_of_a_node_with_the_key, follow_table.gives_each_key_from_the_table }
+      rules = {
+        parts_by_key.are_each_of_a_node_with_that_key,
+        follow_table.gives_each_key_from_the_table
+      }
     }
 
-fn doubts_by_table(files: DesignFiles, table: IdsRead, nodes: set[NodeAt]) → set[Doubted] = (
+fn doubts_by_table(table: IdsRead, nodes: set[NodeAt]) → set[Doubted] = (
   match table.version_bad
   | true → {}
   | false → (
     each at ∈ follow_table(table.rows, nodes).doubted
-    · Doubted { file = file_in(files, at.meta.folder), line = at.place, meta = at.meta }
+    · Doubted { file = at.file, line = at.line, meta = at.meta }
   )
 )
-  rule are_of_the_nodes_in_doubt must then (
-    ∀ one ∈ result · ∃ at ∈ follow_table(table.rows, nodes).doubted · one.meta = at.meta
+
+section one_answer_to_an_edit
+
+fn files_that_do(
+  d: Keyed,
+  namers: map[NodeName, set[DesignPath]],
+  request: EditRequest
+) → DesignFiles? = sets.one_of(
+  each value ∈ DesignFiles where does_what_is_asked(d, namers, request, value) · value
+)
+  rule do_each_part_of_what_is_asked must when result ≠ none then (
+    is_whole(d, namers, request, result)
+    ∧ writes_only_what_it_touches(d, namers, request, result)
+    ∧ takes_along(d, request, result)
+    ∧ leaves_each_other_node(d, request, result)
   )
-  rule leave_out_no_node_in_doubt must then (
-    match table.version_bad
-    | true → result = {}
-    | false → (∀ at ∈ follow_table(table.rows, nodes).doubted · ∃ one ∈ result · one.meta = at.meta)
+    via holds_by {
+      rules = {
+        sets.one_of.is_a_member_where_there_is_one,
+        is_whole.leaves_the_design_where_it_lies,
+        writes_only_what_it_touches.writes_nothing_where_each_file_is_as_it_was,
+        takes_along.asks_nothing_of_a_change_in_place,
+        leaves_each_other_node.asks_nothing_of_a_design_with_no_part
+      }
+    }
+  rule are_missing_only_where_none_do must when result = none then no_files_do(d, namers, request)
+    via holds_by {
+      rules = {
+        sets.one_of.is_a_member_where_there_is_one,
+        does_what_is_asked.leaves_the_design_where_it_lies
+      }
+    }
+
+fn edited(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditRequest) → Result[
+  DesignFiles,
+  Refusal
+] = (
+  match refusal_of(d, request)
+  | @why when why ≠ none → Result.err { error = why }
+  | _ → (
+    match files_that_do(d, namers, request)
+    | none → Result.err { error = unmade(request) }
+    | @value → Result.ok { value }
   )
+)
+  rule gives_files_that_do_what_is_asked must then (
+    match result
+    | Result.err { etc } → true
+    | Result.ok { @value } → (
+      refusal_of(d, request) = none
+      ∧ is_whole(d, namers, request, value)
+      ∧ writes_only_what_it_touches(d, namers, request, value)
+      ∧ takes_along(d, request, value)
+      ∧ leaves_each_other_node(d, request, value)
+    )
+  )
+    via holds_by {
+      rules = {
+        files_that_do.do_each_part_of_what_is_asked,
+        refusal_of.is_never_one_of_the_draft,
+        is_whole.leaves_the_design_where_it_lies,
+        writes_only_what_it_touches.writes_nothing_where_each_file_is_as_it_was,
+        takes_along.asks_nothing_of_a_change_in_place,
+        leaves_each_other_node.asks_nothing_of_a_design_with_no_part
+      }
+    }
+  rule is_refused_for_a_reason must then (
+    match result
+    | Result.err { @error } → (
+      match refusal_of(d, request) | none → fits_the_request(request, error) | @why → error = why
+    )
+    | Result.ok { etc } → true
+  )
+    via holds_by {
+      rules = {
+        unmade.is_fit_for_the_request,
+        refusal_of.is_never_one_of_the_draft,
+        is_a_reading.holds_no_part_by_a_table_of_another_version
+      }
+    }
+  rule is_refused_only_where_no_files_do_what_is_asked must then (
+    result is ok ∨ may_be_refused(d, namers, request)
+  )
+    via holds_by {
+      rules = {
+        files_that_do.are_missing_only_where_none_do,
+        does_what_is_asked.leaves_the_design_where_it_lies,
+        refusal_of.is_never_one_of_the_draft,
+        is_a_reading.holds_no_part_by_a_table_of_another_version,
+        may_be_refused.is_so_where_the_design_says_why_or_no_files_do
+      }
+    }
+
+fn unmade(request: EditRequest) → Refusal = (
+  match request | EditRequest.settle { etc } → Refusal.reads_as_another | _ → Refusal.unread
+)
+  rule is_fit_for_the_request must then fits_the_request(request, result)
 
 section what_a_caller_can_rely_on
 
@@ -460,25 +611,31 @@ pub rule r_what_the_design_does_not_refuse_fails_in_its_draft_or_reads_as_anothe
   )
 )
 
-pub rule r_a_removal_keeps_the_key_of_each_other_top_level_node must then (
+pub rule r_an_edit_keeps_the_key_of_each_other_top_level_node must then (
   ∀ d ∈ Keyed
   · (
-    ∀ node ∈ NodeName
+    ∀ request ∈ EditRequest
     · (
-      ∀ key ∈ sets.keys(d.parts)
+      ∀ key ∈ NodeKey
       · (
-        match d.edit({}, EditRequest.remove { node })
-        | Result.err { etc } → true
-        | Result.ok { @value } → (
-          d.named(node) = key
+        loses_a_key(d, request, key)
+        ⇒ (
+          key ∉ sets.keys(d.parts)
+          ∨ key_named(d, request.asks_of()) = key
           ∨ ¬ is_top(lookup(d.parts, key))
-          ∨ key ∈ ids_of(read_ids(value.ids).rows)
         )
       )
     )
   )
 )
-  via holds_by { rules = { is_below.a_top_level_node_is_below_none } }
+  via holds_by {
+    rules = {
+      loses_a_key.only_what_may_go_loses_its_key,
+      may_lose_its_key.may_lose_its_key_only_as_asked,
+      Keyed.named.named_is_a_key_of_the_design,
+      is_a_reading.holds_no_part_by_a_table_of_another_version
+    }
+  }
 
 pub rule r_a_part_as_it_was_is_no_change must then ∀ p ∈ NodePart? · change_of(p, p) = none
 
@@ -520,3 +677,14 @@ pub rule r_an_edit_that_renames_a_node_leaves_it_so_named must then (
     )
   )
 )
+  via holds_by {
+    rules = {
+      Keyed.edit.edit_is_whole_or_refused,
+      refusal_of.is_never_one_of_the_draft,
+      keeps_each_key.asks_nothing_of_a_design_with_no_part,
+      renames_the_member.asks_nothing_of_another_request,
+      takes_a_name_in_use.is_so_only_of_a_rename_or_a_move,
+      Keyed.named.named_is_a_key_of_the_design,
+      is_a_reading.holds_no_part_by_a_table_of_another_version
+    }
+  }

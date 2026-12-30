@@ -26,6 +26,9 @@ record Start { first: set[TokClass], nullable: bool }
     | false → self
   )
   op optional(self) → Start = Start { ...self, nullable = true }
+  op lies_within(self, other: Start) → bool = (
+    self.first ⊆ other.first ∧ (self.nullable ⇒ other.nullable)
+  )
 
 enum Gram =
   | tok { class: TokClass }
@@ -43,22 +46,45 @@ const no_start: Start = Start { first = {}, nullable = false }
 fn start_of(part: Gram, known: map[text, Start]) → Start = (
   match part
   | Gram.tok { @class } → Start { first = { class }, nullable = false }
-  | Gram.seq { @a, @b } → start_of(a, known).then(start_of(b, known))
+  | Gram.seq { @a, @b } → start_of_two(a, b, known)
   | Gram.choice { @arms } → start_of_any(arms, known)
   | Gram.opt { part = @inner } → start_of(inner, known).optional()
   | Gram.rep { part = @inner } → start_of(inner, known).optional()
   | Gram.items { @item, last = none, etc } → start_of(item, known)
   | Gram.items { @item, last = @end ∈ Gram, etc } → start_of(item, known).or(start_of(end, known))
-  | Gram.named { @entry } → (match lookup(known, entry) | none → no_start | @start → start)
+  | Gram.named { @entry } → start_in(known, entry)
   | Gram.block { @head, etc } → Start { ...start_of(head, known), nullable = false }
-  | Gram.fork { @head, @tail, etc } → Start {
-    ...start_of(head, known).then(start_of(tail, known)),
-    nullable = false
-  }
+  | Gram.fork { @head, @tail, etc } → Start { ...start_of_two(head, tail, known), nullable = false }
 )
+  rule knowing_more_takes_no_token_away must then (
+    ∀ more ∈ map[text, Start]
+    · knows_all_of(more, known) ⇒ result.first ⊆ start_of(part, more).first
+  )
+  rule knowing_more_leaves_it_nullable must then (
+    ∀ more ∈ map[text, Start]
+    · knows_all_of(more, known) ∧ result.nullable ⇒ start_of(part, more).nullable
+  )
+fn start_of_two(a: Gram, b: Gram, known: map[text, Start]) → Start = start_of(a, known).then(
+  start_of(b, known)
+)
+  rule knowing_more_takes_nothing_away must then (
+    ∀ more ∈ map[text, Start]
+    · knows_all_of(more, known) ⇒ result.lies_within(start_of_two(a, b, more))
+  )
 fn start_of_any(arms: list[Gram], known: map[text, Start]) → Start
   | [], _ → no_start
   | [@arm, ...@rest], @known → start_of(arm, known).or(start_of_any(rest, known))
+  rule knowing_more_takes_nothing_away must then (
+    ∀ more ∈ map[text, Start]
+    · knows_all_of(more, known) ⇒ result.lies_within(start_of_any(arms, more))
+  )
+
+fn start_in(known: map[text, Start], entry: text) → Start = (
+  match lookup(known, entry) | none → no_start | @start → start
+)
+fn knows_all_of(more: map[text, Start], known: map[text, Start]) → bool = (
+  ∀ entry ∈ sets.keys(known) · start_in(known, entry).lies_within(start_in(more, entry))
+)
 
 section a_grammar_reads_one_way
 
@@ -127,6 +153,77 @@ fn starts_of(rules: map[text, Gram]) → map[text, Start] ∈ map[text, Start] w
   ∀ entry ∈ sets.keys(rules)
   · match lookup(rules, entry) | none → true | @part → lookup(self, entry) = start_of(part, self)
 )
+  via met_by { answer = least_starts(rules) }
+  via holds_by {
+    rules = {
+      least_start.it_holds_all_that_follows_from_the_least_starts,
+      least_start.it_holds_no_more_than_follows_from_them
+    }
+  }
+fn starts_from(rules: map[text, Gram], known: map[text, Start]) → map[text, Start] = (
+  each entry ∈ sets.keys(rules)
+  · (entry, match lookup(rules, entry) | none → no_start | @part → start_of(part, known))
+)
+  rule knowing_more_takes_nothing_away must then (
+    ∀ more ∈ map[text, Start]
+    · knows_all_of(more, known) ⇒ knows_all_of(starts_from(rules, more), result)
+  )
+    via holds_by {
+      rules = {
+        start_of.knowing_more_takes_no_token_away,
+        start_of.knowing_more_leaves_it_nullable
+      }
+    }
+fn holds_what_follows(known: map[text, Start], rules: map[text, Gram]) → bool = knows_all_of(
+  known,
+  starts_from(rules, known)
+)
+fn least_starts(rules: map[text, Gram]) → map[text, Start] = (
+  each entry ∈ sets.keys(rules) · (entry, least_start(rules, entry))
+)
+  rule each_map_that_holds_what_follows_knows_all_of_it must then (
+    ∀ known ∈ map[text, Start] · holds_what_follows(known, rules) ⇒ knows_all_of(known, result)
+  )
+    via holds_by { rules = { least_start.it_lies_within_each_map_that_holds_what_follows } }
+  rule it_holds_what_follows_itself must then holds_what_follows(result, rules)
+    via holds_by { rules = { least_start.it_holds_all_that_follows_from_the_least_starts } }
+fn least_start(rules: map[text, Gram], entry: text) → Start = Start {
+  first = (
+    each class ∈ TokClass
+    where (
+      ∀ known ∈ map[text, Start]
+      · holds_what_follows(known, rules) ⇒ class ∈ start_in(known, entry).first
+    )
+    · class
+  ),
+  nullable = (
+    ∀ known ∈ map[text, Start] · holds_what_follows(known, rules) ⇒ start_in(known, entry).nullable
+  )
+}
+  rule it_lies_within_each_map_that_holds_what_follows must then (
+    ∀ known ∈ map[text, Start]
+    · holds_what_follows(known, rules) ⇒ result.lies_within(start_in(known, entry))
+  )
+  rule it_holds_all_that_follows_from_the_least_starts must then start_in(
+    starts_from(rules, least_starts(rules)),
+    entry
+  ).lies_within(result)
+    via holds_by {
+      rules = {
+        least_starts.each_map_that_holds_what_follows_knows_all_of_it,
+        starts_from.knowing_more_takes_nothing_away
+      }
+    }
+  rule it_holds_no_more_than_follows_from_them must when (
+    entry ∈ sets.keys(rules)
+  ) then result.lies_within(start_in(starts_from(rules, least_starts(rules)), entry))
+    via holds_by {
+      rules = {
+        least_start.it_lies_within_each_map_that_holds_what_follows,
+        least_starts.it_holds_what_follows_itself,
+        starts_from.knowing_more_takes_nothing_away
+      }
+    }
 fn conflicts_of(rules: map[text, Gram]) → set[Conflict] ∈ set[Conflict] where (
   ∀ part ∈ sets.values(rules)
   · (
