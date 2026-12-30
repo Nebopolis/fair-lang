@@ -848,6 +848,12 @@ impl SignedFiles {
         asks::Asking::again_of(self.records(), self.types(), ty)
     }
 
+    /// Whether `ty` is a type that `tested` takes, asked of a finished design.
+    #[must_use]
+    pub fn is_tested(&self, ty: TyId, tested: asks::Tested) -> bool {
+        self.records().is_tested(self.types(), ty, tested)
+    }
+
     /// What `ty` says of a value of it up to each part that `tested` takes, and those
     /// parts, asked of a finished design. Each such type then has what it says to be
     /// stated once, where [`SignedFiles::said_of`] writes it at every way into the type.

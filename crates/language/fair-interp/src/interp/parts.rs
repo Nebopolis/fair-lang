@@ -785,6 +785,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .collect()
     }
 
+    /// That a value is of `ty`, as the one thing said of it, where the goal is asked with
+    /// the rules it names and `ty` is a type the design names that says something.
+    pub(super) fn says_by_name(&self, ty: TyId) -> Option<Says> {
+        let is_named = self.is_by_named()
+            && self.tests_types(ty)
+            && self.model.signed().is_tested(ty, Tested::Named);
+        let path = Vec::new();
+        is_named.then_some(Says::Again(Again { ty, path }))
+    }
+
+    /// What has to hold of a value for it to be of `ty`: that it is, where
+    /// [`Self::says_by_name`] has it, and else each thing `ty` says.
+    pub(super) fn says_at_once(&self, ty: TyId) -> Vec<Says> {
+        (self.says_by_name(ty)).map_or_else(|| self.says(ty), |one| vec![one])
+    }
+
     /// Whether what `ty` says is told of a part of a type that holds itself by a test.
     /// The sorts of a law's own type parameters are not those a test is of.
     fn tests_types(&self, ty: TyId) -> bool {

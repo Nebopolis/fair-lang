@@ -346,6 +346,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (self.truth_or_failed(truth, w), result)
     }
 
+    /// That the rule of `trial` holds at its inputs, where that turns on nothing that the
+    /// function gives for them: the rule reads no such value, and assumes nothing of the
+    /// calls the body makes. None where it does.
+    pub(super) fn trial_apart(&mut self, trial: &Trial<'m>, w: &mut W) -> Option<W::Truth> {
+        let is_read = trial.result.is_some() || trial.inducting.is_some();
+        if is_read || !matches!(trial.gives, Gives::Body(_)) {
+            return None;
+        }
+        let none = LocalBound::Place(Atom::of(AtomOf::Undecided(trial.at())));
+        let truth = self.rule_at(trial, none, w);
+        Some(self.truth_or_failed(truth, w))
+    }
+
     /// That the rule of `trial` holds, with `result` the function's value
     /// read in the goal's own frame, so an input both read is one value,
     /// and each input a value of its own of what its type asks.

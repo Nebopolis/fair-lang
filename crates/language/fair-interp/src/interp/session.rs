@@ -2197,8 +2197,10 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// the function, the rule given at each call its body makes of itself.
     pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
         self.shows = trial.shows();
-        let (truth, _) = self.trial_outcome(trial, w);
-        truth
+        match self.trial_apart(trial, w) {
+            Some(truth) => truth,
+            None => self.trial_outcome(trial, w).0,
+        }
     }
 }
 

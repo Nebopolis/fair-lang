@@ -386,7 +386,7 @@ impl<'a> Records<'a> {
 
     /// Whether `ty` is a record or an enum that says something of a value of it or of a
     /// part of one, and `of` takes it: each, or one whose values may hold others of it.
-    fn is_tested(self, types: &Types, ty: TyId, of: Tested) -> bool {
+    pub(crate) fn is_tested(self, types: &Types, ty: TyId, of: Tested) -> bool {
         let holder = |ty: TyId| {
             let ty = types.ty(ty);
             let record = ty.as_record().map(|held| Generic::Record(held.of));

@@ -1228,7 +1228,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) {
         let (at, ty) = (t.at(), self.resolved(t.ty()));
-        let each = self.says(ty);
+        let each = self.says_at_once(ty);
         if each.is_empty() {
             return;
         }
@@ -1304,7 +1304,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 if let Some(unique) = s.unique_in(arg.clone(), p_ty, at, w) {
                     reqs.push(unique.ok()?);
                 }
-                for says in s.says(p_ty) {
+                for says in s.says_at_once(p_ty) {
                     reqs.push(s.says_of(arg, p_ty, &says, at, w).ok()?);
                 }
             }

@@ -304,7 +304,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.assume(holds, given, w);
             return;
         }
-        for says in &asks {
+        for says in self.says_by_name(ty).iter().chain(&asks) {
             give(self, says, w);
         }
     }
