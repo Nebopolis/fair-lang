@@ -720,6 +720,12 @@ impl Modelled {
         self.model.elaborated.calls().callables_reached(of)
     }
 
+    /// Each callable whose body the value of `of` rests on, `of` first: what its body calls
+    /// and what those bodies do, and nothing that a rule alone calls.
+    pub fn bodies_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + '_ {
+        self.model.elaborated.calls().bodies_reached(of)
+    }
+
     /// Each function, definition and op of the design whose value `terms`
     /// read that no body of the design gives, directly or through the
     /// bodies they call: one with no body, one whose body leaves its value

@@ -825,7 +825,7 @@ impl LawTable {
             .filter(|of| !layer.comes_back(*of))
             .collect();
         let reading = reading(layer);
-        let declarative = declarative(layer, &recursive, &reading, &observed);
+        let declarative = declarative(layer, &reading, &observed);
         LawTable {
             matched: laws,
             stated,
@@ -2308,7 +2308,6 @@ fn bodied(layer: &Modelled) -> Vec<Callable> {
 /// interface, reaches itself, or is one whose value the world or the run gives.
 fn declarative(
     layer: &Modelled,
-    recursive: &[Callable],
     reading: &BTreeSet<Callable>,
     observed: &[Callable],
 ) -> BTreeSet<Callable> {
@@ -2330,7 +2329,7 @@ fn declarative(
         });
         !reading.contains(&of)
             && !observed.contains(&of)
-            && !recursive.contains(&of)
+            && !layer.comes_back(of)
             && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))
             && body_declared
     };
@@ -2338,7 +2337,7 @@ fn declarative(
         .filter(|of| {
             bodies.sound(*of).is_some()
                 && symbols.type_params_of(Generic::from(*of)).is_empty()
-                && layer.callables_reached(*of).all(reads_declared)
+                && layer.bodies_reached(*of).all(reads_declared)
         })
         .collect()
 }
