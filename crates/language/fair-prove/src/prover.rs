@@ -385,10 +385,13 @@ struct VerifiedReturns<'a> {
     /// Whether bodies and contracts show each rule asked so far of what no
     /// body gives.
     rules: Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>,
-    /// The contracts that what each function states was met by, of those asked so far:
-    /// none for one that fails at some input.
-    met: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, Option<Vec<Declared<'a, Any>>>>>,
+    /// What meets the contract of each function asked so far.
+    met: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, MetBy<'a>>>,
 }
+
+/// The contracts by which some value meets that of a function where nothing rules an input
+/// out, as far as that is found: none where it fails at some.
+type MetBy<'a> = Option<Vec<Declared<'a, Any>>>;
 
 impl<'a> VerifiedReturns<'a> {
     const fn new() -> Self {
@@ -463,6 +466,19 @@ fn at_once_then_alone<'a, T: Copy>(
         }
     }
     Ok(Concluded::Holds(Evidence::all(&by)))
+}
+
+/// That each part of a goal holds, by all that shows one, or what the first that does not
+/// says.
+fn all_hold<'a>(parts: impl Iterator<Item = Concluding<'a>>) -> Concluding<'a> {
+    let mut shown = vec![Evidence::proved(&[])];
+    for part in parts {
+        match part? {
+            Concluded::Holds(by) => shown.push(by),
+            breaks @ Concluded::Breaks(_) => return Ok(breaks),
+        }
+    }
+    Ok(Concluded::Holds(Evidence::all(&shown)))
 }
 
 /// A rule's truth confirmed by evaluation under the model the solver found:
@@ -742,9 +758,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
         by.is_none_or(|by| by.into_iter().any(|by| self.fails(by, asked)))
     }
 
-    /// The contracts by which some value meets what `of` promises where nothing rules an
-    /// input out, as far as that is found: none where it fails at some.
-    fn met_by(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Vec<Declared<'a, Any>>> {
+    /// What meets the contract of `of`.
+    fn met_by(&self, of: Declared<'a, kind::CallableDecl>) -> MetBy<'a> {
         // As much work as where it is asked itself, so both find the same.
         let budget = Cell::new((self.limit / ANSWER_SHARE).max(1));
         let asking = BySolver {
@@ -844,22 +859,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 None
             };
             if let Some(each) = read {
-                let mut shown = vec![Evidence::proved(&[])];
-                let mut stopped = None;
-                for part in each {
-                    match w.decide(&mut s, part, |read, _| confirmed(read)) {
-                        Ok(Concluded::Holds(by)) => shown.push(by),
-                        said => {
-                            stopped = Some(said);
-                            break;
-                        }
-                    }
-                }
-                match stopped {
-                    None => return Ok(Concluded::Holds(Evidence::all(&shown))),
-                    Some(Ok(Concluded::Breaks(Witness::Choices(takes)))) => fails_at = Some(takes),
-                    Some(Ok(said)) => return Ok(said),
-                    Some(Err(_)) => {}
+                let parts = each.into_iter();
+                match all_hold(parts.map(|part| w.decide(&mut s, part, |read, _| confirmed(read))))
+                {
+                    Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
+                    Ok(said) => return Ok(said),
+                    Err(_) => {}
                 }
             }
             for _ in 0..TIMES {
