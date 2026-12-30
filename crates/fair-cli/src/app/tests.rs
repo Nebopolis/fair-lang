@@ -30,6 +30,8 @@ const READERS: &[&[&str]] = &[
     &["same", "@", "--base", "@"],
     &["poke", "@"],
     &["walk", "@"],
+    &["map", "@"],
+    &["map", "@", "--unproved"],
     &["blind", "@", "copy-of-no-design"],
     &["open", "@"],
     &["explain", "m", "--dir", "@"],

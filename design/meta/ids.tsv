@@ -1653,6 +1653,7 @@
 5td94gq7	record	language/base		PathRefused	90f89feb
 5tg0vd5y	rule	language/sema		r_a_crash_may_come_after_each_call_of_a_case	a8866107
 5tgamvas	fn	language/edits		is_held_at	4f6fc386
+5th0gz62	fn	language		map_of	618b3d98
 5tmmreqp	fn	language/base		distance	a30e47b0
 5tntwnqf	transition	foundation/os	2e860xs6		423a2d5b
 5tp2f3ce	record	language/names		Around	d1f807e2
@@ -1768,6 +1769,7 @@
 65ymd35p	provided	foundation/os	5ykb4bm5		1a4be815
 660txjv4	fn	language		code_of_an_unread_file	a1ab9ed5
 666xt2jz	case	language/names	w9tm6x7s		3c91456b
+66k1hb0q	fn	language		standing_of	abce198e
 66vmzazm	enum	language		ObligationDischarge	26cc14f5
 66xn08at	section	language/solve		solve_few_givens	a2facb69
 670g0bz9	case	language/types	0jme3b95		1717f20a
@@ -2395,6 +2397,7 @@
 8cswrcaq	fn	language/lang_base		diags_of_run	505bfb5e
 8cvq2adk	case	language/terms	72gh7mn5		b85a7e3b
 8cx3j116	fn	language/edits		is_untouched	8d422733
+8d6b81jc	record	language		DesignMap	3ecd5aae
 8dans5fa	case	language/interp	bczq4hvf		eec59bc6
 8daq6rpn	provided	language/base	a4dvmdyx		5a87a184
 8df8gpe9	rule	language/prove	nejtj5js	no_wait_is_longer_than_the_slowest	f54e1e9d
@@ -2575,6 +2578,7 @@
 91tknchv	rule	language/compare	ghrgmb8s	read_more_costs_a_step	a5381a39
 91ya167e	enum	language/prove		TimerWait	26353da9
 925gexg6	case	language/terms	7v7prqpm		596a8f2b
+92836fxs	section	language		a_design_as_one_value	a2facb69
 92e0gm33	rule	language/sema	g5z88s7h	no_condition_on_an_answer_shows_another	92154e0e
 92g2a3xv	fn	language/compare		rests_on	26ca680e
 92jntdb4	enum	language/check		Rate	63701048
@@ -2903,6 +2907,7 @@ a5p1nn3a	fn	language/check		lies_in_the_repository	fa911ad1
 a638rc5c	op	language/sema	p91gbwct	comes	79dcbbe3
 a63dxbjb	fn	language/syntax		first_stop	56ccde65
 a67wt622	case	language/types	jz8bj1v1		dd4b5476
+a68j98cr	case	docs/usage	vy11sgre		89a71c91
 a6e174a5	rule	foundation/form		r_a_holder_that_fails_gives_its_own_failure	c39764e6
 a6hxrc1n	rule	language/base	dg70wwk3	holds_both	5a122241
 a6tmxgjy	rule	language/solve	b52vt6d0	one_of_a_gap_and_its_negation_holds	e351c3cc
@@ -3102,7 +3107,7 @@ avjrgmz2	section	language/value		set_operators	a2facb69
 avn867ck	enum	language/prove		SaidAtStart	adefea5f
 avnpjk2z	case	language/check	vthzztzw		ef58989e
 avvqgbx1	case	language/syntax	qensyh6d		84c7bedc
-avxm5nvx	enum	cli		Command	c3987d5b
+avxm5nvx	enum	cli		Command	6b6cdd87
 avys2tzy	case	language/check	dz5g157r		7b39964c
 avys4xcr	case	language/value	thw5j14m		7311be01
 avz5qm1w	case	language/value	a5b94yb0		13a54a0e
@@ -5181,7 +5186,7 @@ j4v2994s	case	language/names	geyfncsy		58900d0c
 j4xh92qa	fn	language/lang_derive		extended	ab48c1b6
 j4zzm72z	case	language/lang_base	8cswrcaq		d9e808f9
 j58n6q84	case	docs/crates_map	dv9b33mx		f1a298ce
-j5gajrzj	fn	language		obligations	08daeb05
+j5gajrzj	fn	language		obligations	bc61ce54
 j5m6yqfj	op	language/syntax	p5nxmmv4	phrase	cdfa86e1
 j5nb7gyn	case	language/types	tde8jnvn		12d5fe10
 j5nvkj5b	op	language/names	7ve54k0s	found	c289d619
@@ -5950,6 +5955,7 @@ mx8ym2na	type	language/types		VarId	b4834b65
 mxn2s0qt	fn	language/elab		binder_gives	9e6d762b
 mxn5rq1a	op	language/core	7azc4gd2	body_fault	5efbebf2
 mxpmd67d	rule	language/interp	yrkngy3m	within_is_never_wrongly_said	7fa7149a
+mxv4p3sd	op	language	x4t569z6	map	bac0031d
 mxv55bra	record	language/derive		CodesVariant	68b914f4
 mxxpecgm	case	language/solve	b28s52zp		ee7a27f5
 mxxq8fq6	record	language/syntax		Target	36d342ed
@@ -7211,7 +7217,7 @@ s7hvhn7b	case	language/base	9z6j49f6		dcbc5ae6
 s7k03hha	enum	language/elab		Fault	c93cc6fc
 s7sewq05	case	language/check	32axxhkq		035778ad
 s7stbab1	record	language/syntax		Says	de10bc63
-s7yctk59	enum	language		ObligationStatus	7042ac38
+s7yctk59	enum	language		ObligationStatus	8562d663
 s81n81dm	case	language/terms	wjmjdyx5		b47da611
 s8an18b8	via	language/sema			9c819e98
 s8h3tjaf	enum	language/base		ReadKind	b9084e3e
@@ -7969,6 +7975,7 @@ vv0dnc5h	op	language/base	rqv2ckep	covers	dbbcb673
 vv64b2ah	section	language/value		crossing_the_evaluators_edge	a2facb69
 vv9eph92	op	language/sema	pghewhgn	touches_beside	af471ceb
 vvnbhccm	const	language/solve		values_a_unit	840afeab
+vvqr3d88	rule	language		r_a_map_asks_nothing_of_a_design_that_was_not_checked	e16aad80
 vvyh9mm6	case	language/terms	06e3efv7		ba57ca38
 vvz4y3ms	fn	language/syntax		binds_tighter	1b0cf9ce
 vw0ac5sn	case	docs/first_steps	gkp7adbq		952b6eab

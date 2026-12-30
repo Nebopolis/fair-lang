@@ -59,6 +59,8 @@ mod judge;
 mod kept;
 /// The language and std, read once over what the crates above declare.
 mod language;
+/// A design as one value for a program that shows it.
+mod map;
 /// Whether a folder given as a design folder holds a design to read.
 mod no_design;
 /// What a caller adds to a view from what it knows beside the design.
@@ -125,6 +127,7 @@ pub use checked::{Checked, Finding};
 pub use fair_check::{Became, EachBelow, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use kept::{KeepsChecks, Shown, TextSums};
+pub use map::DesignMap;
 pub use open::OpenKind;
 pub use poke::{Met, Poked, Pokes, Poking};
 pub use same::{SameNode, Sameness};
