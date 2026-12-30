@@ -1262,6 +1262,7 @@ impl<'t, V: TyVar> Ty<'t, V> {
     }
 
     /// Each type parameter that stands in it, in order, as often as it does.
+    #[must_use]
     pub fn params(self) -> Vec<TypeParamId> {
         if let Some(param) = self.as_param() {
             return vec![param];
