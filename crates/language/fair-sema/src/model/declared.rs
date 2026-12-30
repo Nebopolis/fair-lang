@@ -2301,7 +2301,8 @@ impl Modelled {
     }
 
     /// Whether the obligations of the body of `of` show that what it gives is of its type at an
-    /// optional too, where some call gives it one.
+    /// optional too. Those of a body that tells `none` apart are asked again there. Those of any
+    /// other are not, as what is shown of it where each value is something is so of an optional.
     #[must_use]
     pub fn shows_type_at_optional(&self, of: Callable) -> bool {
         self.signed().names().symbols().is_design(of.symbol())

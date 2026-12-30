@@ -484,14 +484,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
     pub(super) fn sort_of(&mut self, ty: TyId, w: &mut W) -> Result<W::Sort, Why> {
         let ty = self.resolved(ty);
         let shape = self.shape(ty)?;
-        // A type parameter a law's body or a family binds to a sort is that sort.
-        if let Shape::Opaque(OpaqueOf::Param(param)) = *shape
-            && let Some(TypeIs::Sort(sort)) = self.type_is(param)
-        {
-            return Ok(sort);
-        }
         // A type that reads no type parameter has one sort in every frame.
-        let by = if self.model.signed().types().ty(ty).reads_param() {
+        let by = if self.generic(ty) {
+            // A type parameter a law's body or a family binds to a sort is that sort.
+            if let Shape::Opaque(OpaqueOf::Param(param)) = *shape
+                && let Some(TypeIs::Sort(sort)) = self.type_is(param)
+            {
+                return Ok(sort);
+            }
             self.sorts_by()
         } else {
             None

@@ -99,6 +99,24 @@ fn a_text_read_at_an_optional_owes_there_what_it_passes_and_gives() {
     assert_eq!(found(&provides), [(owed, "size".to_owned())]);
 }
 
+/// Where `made` gives `nests` an optional, its body still calls it at the int `y`.
+#[test]
+fn a_text_read_at_an_optional_reads_a_call_at_the_type_given_there() {
+    let nests = |given: &str| {
+        format!(
+            "{HALF}type few = int where 0 ≤ self ∧ self ≤ 3\n\
+            fn nests[T](x: T, ys: list[int], n: few) → int\n  | _, _, 0 → weight(x)\n\
+            \x20 | _, _, _ → (\n    match n = 1\n    | true → half(\n\
+            \x20     match (∀ y ∈ ys · nests({given}, ys, n - 1) = 1) | true → 1 | false → 0\n\
+            \x20   )\n    | false → 2\n  )\n\
+            fn made(x: int?) → int = nests(x, [], 1)\n"
+        )
+    };
+    assert_eq!(found(&nests("y")), []);
+    let told: Vec<_> = (found(&nests("x")).into_iter().map(|(code, _)| code)).collect();
+    assert_eq!(told, [TypesCode::Refinement.declared()]);
+}
+
 #[test]
 fn what_a_body_gives_at_an_optional_is_taken_to_be_of_its_type() {
     let text = "type nat = int where self ≥ 0\n\

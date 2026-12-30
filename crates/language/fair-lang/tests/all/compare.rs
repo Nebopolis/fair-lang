@@ -2639,6 +2639,27 @@ fn an_optional_that_a_function_comes_to_be_given_is_asked_of_its_body() {
     assert!(has_file(&cleared, "kinds/kinds.fair"), "{cleared:?}");
 }
 
+/// `used` takes no rule of a call that gives an optional, so it rests on the body alone.
+#[test]
+fn a_call_at_an_optional_is_asked_again_where_its_callee_loses_its_body() {
+    let kinds = |body: &str| {
+        format!(
+            "# fair\npub type plus = int where self > 0\npub fn half(n: plus) → int = n\n\
+             pub fn weight[T](x: T) → int{body}\n  rule is_one must when x = none then result = 1\n"
+        )
+    };
+    let using = "# fair\nuse kinds { half, weight }\nfn used(x: int?) → int = half(weight(x))\n";
+    let whole = kinds(" = (match x = none | true → 1 | false → 2)");
+    let before = keyed_of(&[("kinds/kinds.fair", &whole), ("use/use.fair", using)]);
+    for open in ["", " = ?"] {
+        let after = apply_written(&before, &[("kinds/kinds.fair", &kinds(open))]);
+        let refused = assert_scoped(&before, &after).refused;
+        assert!(has_file(&refused, "use/use.fair"), "{open}{refused:?}");
+        let cleared = assert_scoped(&after, &before).cleared;
+        assert!(has_file(&cleared, "use/use.fair"), "{open}{cleared:?}");
+    }
+}
+
 #[test]
 fn an_edit_of_one_machine_asks_nothing_more_of_a_design_with_more_beside_it() {
     // Each reads `f.x` where it steps and in no rule of its own.

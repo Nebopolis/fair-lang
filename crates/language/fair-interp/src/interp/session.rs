@@ -310,7 +310,9 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
 pub(super) struct Rests {
     /// The number of each truth that reaches them and shows it.
     pub(super) reach: Vec<usize>,
-    /// Whether no other goal shows it that the goal asked may take as shown.
+    /// Whether the goal asked may not take it as shown elsewhere: a goal that shows it may rest
+    /// on what this one shows, or it is read where a type parameter that tells `none` apart
+    /// stands for an optional.
     pub(super) is_unshown: bool,
 }
 
@@ -1873,8 +1875,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         rests
     }
 
-    /// Whether the goals of the text read now show it at the types that its type parameters
-    /// stand for here, and so for each text around it that reads it.
+    /// Whether no type parameter that tells `none` apart stands for an optional here, in the
+    /// text read now or in one around it that reads it.
     fn is_read_as_shown(&self) -> bool {
         (self.env.heads()).all(|head| self.model.unshown_at(types_given(&head.types)).is_none())
     }
@@ -2096,21 +2098,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.model.signed().types().ty(ty).reads_param()
     }
 
-    /// `ty` with each type parameter a frame binds to a type replaced by it.
+    /// `ty` with each type parameter that the innermost frame to bind it binds to a type
+    /// replaced by that. One bound to a sort stays.
     pub(super) fn resolved(&self, ty: TyId) -> TyId {
         if !self.generic(ty) {
             return ty;
         }
-        let mut params = Vec::new();
-        let mut args = Vec::new();
-        for head in self.env.heads() {
-            for (param, is) in &head.types {
-                if let (TypeIs::Ty(arg), false) = (is, params.contains(param)) {
-                    params.push(*param);
-                    args.push(*arg);
-                }
+        let mut bound: Vec<(TypeParamId, Option<TyId>)> = Vec::new();
+        for (param, is) in self.env.heads().flat_map(|head| &head.types) {
+            if bound.iter().all(|(one, _)| one != param) {
+                let ty = match is {
+                    TypeIs::Ty(ty) => Some(*ty),
+                    TypeIs::Sort(_) => None,
+                };
+                bound.push((*param, ty));
             }
         }
+        let given = bound
+            .into_iter()
+            .filter_map(|(param, ty)| Some((param, ty?)));
+        let (params, args): (Vec<_>, Vec<_>) = given.unzip();
         self.model.signed().types().filled(ty, &params, &args)
     }
 
@@ -2325,9 +2332,10 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         self.alone = alone;
         self.shows = Some(GoalOf::Types(owed.owner().sym()));
         let head = self.head().at_types(owed.types());
-        self.env.swap_head(head);
-        let holds = self.met(owed.owed(), w);
-        self.truth_or_failed(holds, w)
+        self.reheaded(head, |session| {
+            let holds = session.met(owed.owed(), w);
+            session.truth_or_failed(holds, w)
+        })
     }
 
     /// That the rule of `trial`, or `part` of it where that is some, holds of
