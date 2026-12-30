@@ -105,6 +105,21 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
         self.truth_read(truth, w)
     }
 
+    /// Whether `value` is of `ty`, as all that `ty` says of it computes.
+    ///
+    /// # Errors
+    /// Why that has no truth.
+    pub(super) fn said_of_type(
+        &mut self,
+        value: &Meant<'m, Evaluator<'m, V>>,
+        (ty, at): (TyId, NodeRef),
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let of_type = self.of_type(value, ty, at, w);
+        let of_type = of_type.and_then(|of_type| of_type.into_truth(w));
+        self.said_truth(of_type, w)
+    }
+
     /// The truth `truth` of the type `ty`, as a meaning.
     fn truthful(
         truth: Truthful<'m, Evaluator<'m, V>>,

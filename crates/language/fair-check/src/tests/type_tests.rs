@@ -442,6 +442,43 @@ fn a_value_of_a_type_that_holds_itself_is_of_a_narrower_one_where_each_part_howe
 }
 
 #[test]
+fn a_value_that_the_type_of_an_input_does_not_admit_breaks_nothing() {
+    // The solver takes what `trim` gives of a text it does not know to be any text.
+    let bare = "type bare = text where ¬ starts_with(trim(self), \"Fair-\")\n";
+    let lined = "use std.strings { split }\ntype bare = text where (\n  \
+         ∀ line ∈ split(self, \"\\n\") · ¬ starts_with(trim(line), \"Fair-\")\n)\n";
+    let rule = "fn starts_none(one: bare) → bool = ¬ starts_with(one, SOUGHT)\n  \
+         rule r must then result\n";
+    let field = "record held { one: bare, n: int }\n\
+         fn starts_none(h: held) → bool = ¬ starts_with(h.one, SOUGHT)\n  \
+         rule r must then result\n";
+    let given = "type wanted = text where ¬ starts_with(self, SOUGHT)\n\
+         fn same(one: bare) → wanted = one\n";
+    for (declared, asked, broken) in [
+        (bare, rule, "steps.breaks"),
+        (lined, rule, "steps.breaks"),
+        (bare, field, "steps.breaks"),
+        (bare, given, "types.refinement"),
+    ] {
+        let breaks = |sought: &str| {
+            let found = found(&format!("{declared}{}", asked.replace("SOUGHT", sought)));
+            found.iter().any(|(code, _)| code.to_string() == broken)
+        };
+        assert!(!breaks("\"Fair-Cause: \""), "{declared}{asked}");
+        assert!(breaks("\"Cause: \""), "{declared}{asked}");
+    }
+}
+
+#[test]
+fn a_break_is_named_beside_a_part_whose_type_asks_what_the_design_says_nothing_of() {
+    let found = found(
+        "fn is_known(n: int) → bool\nrecord part { m: (int where is_known(self)) }\n\
+         fn f(p: part, n: int) → bool = n ≠ 3\n  rule r must then result\n",
+    );
+    assert!(found.contains(&breaking(&["r"])[0]), "{found:?}");
+}
+
+#[test]
 fn a_case_for_a_generic_type_leaves_the_values_its_arguments_rule_out() {
     // The first case does not take a `full` of `hue.green`, and the second is reached.
     let text =

@@ -856,6 +856,8 @@ impl<'m, W: Theory<'m>> StepGiven<'m, W> {
 pub(super) struct Layer<'m, W: Theory<'m>> {
     /// What each atom stands for, by the atom.
     pub(super) atoms: Vec<(Atom, W::Value, TyId)>,
+    /// Each value of an atom that was given to be of this type, read at this node.
+    pub(super) typed: Vec<(W::Value, TyId, NodeRef)>,
     /// Each call read by its body.
     pub(super) inlined: Vec<Inlined<'m, W>>,
     /// Each call read by its contract alone, which a readback reads.
@@ -878,6 +880,7 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
     pub(super) const fn new(inside: bool) -> Self {
         Layer {
             atoms: Vec::new(),
+            typed: Vec::new(),
             inlined: Vec::new(),
             applied: Vec::new(),
             made: Vec::new(),
