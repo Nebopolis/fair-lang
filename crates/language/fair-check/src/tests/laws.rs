@@ -335,6 +335,23 @@ fn a_rule_the_solver_is_not_given_at_a_call_shows_what_comparing_reads_from_it()
     }
 }
 
+#[test]
+fn a_goal_that_calls_one_function_at_two_types_is_compared() {
+    let design = |gives: &str| {
+        Design::load(&format!(
+            "use std.sets\n\
+             fn told(n: int) → int ∈ int\n\
+             rule r_stated must then ∀ n ∈ int · told(n + n) ≥ 0\n\
+             fn f(n: int, names: set[text], ids: set[int]) → int = {gives}\n  \
+             rule r_f must when sets.listed(names) = [] ∧ sets.listed(ids) = [] then result ≥ 0\n    \
+             via holds_by {{ rules = {{ sets.listed.lists_each_of_them }} }}\n"
+        ))
+    };
+    let decided = |gives| decided_under(&design(gives), "r_f");
+    assert_eq!(decided("told(n + n)"), Decision::Holds);
+    assert_eq!(decided("told(n)"), Decision::Undecided);
+}
+
 /// How many findings of `design` say a goal reads what `r_stated` gives.
 fn naming_the_stated(design: &Design) -> usize {
     let checked = design.checked();
