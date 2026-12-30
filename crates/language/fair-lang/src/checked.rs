@@ -927,19 +927,25 @@ impl LedgerRow {
             Where::Std(_) => None,
         }
     }
+
+    /// `[step ...] what became of it[: reason]`.
+    pub(crate) fn said(&self) -> String {
+        let step = (self.step.as_ref()).map(|step| format!("{} ", fair_base::Plainly(step)));
+        let reason =
+            (self.reason.as_ref()).map(|reason| format!(": {}", fair_base::Plainly(reason)));
+        let became = &self.became;
+        format!(
+            "{}{became}{}",
+            step.unwrap_or_default(),
+            reason.unwrap_or_default()
+        )
+    }
 }
 
 impl fmt::Display for LedgerRow {
-    /// `path:line [step ...] what became of it[: reason]`, and `; by` and the laws a proof used.
+    /// `path:line`, [`LedgerRow::said`], and `; by` and the laws a proof used.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.at)?;
-        if let Some(step) = &self.step {
-            write!(f, " {}", fair_base::Plainly(step))?;
-        }
-        write!(f, " {}", self.became)?;
-        if let Some(reason) = &self.reason {
-            write!(f, ": {}", fair_base::Plainly(reason))?;
-        }
+        write!(f, "{} {}", self.at, self.said())?;
         let mut laws = self.laws.iter();
         if let Some(first) = laws.next() {
             write!(f, "; by {first}")?;
