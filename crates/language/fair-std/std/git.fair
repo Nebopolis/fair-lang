@@ -66,11 +66,11 @@ fn takes_branch(name: text) → bool
     ∨ (∃ end ∈ [".lock", ".", "/"] · strings.ends_with(name, end))
     ∨ (∃ sign ∈ no_branch_holds · strings.contains(name, sign))
   ) then ¬ result
-    via fact { of = git, source = "git-check-ref-format(1), Description" }
+    via fact { of = git, source = "git-check-ref-format(1) --branch, Description" }
   rule a_plain_name_is_taken must when (
     plain_steps(name) ∧ ¬ starts_with(name, "-") ∧ name ≠ "HEAD"
   ) then result
-    via fact { of = git, source = "git-check-ref-format(1), Description" }
+    via fact { of = git, source = "git-check-ref-format(1) --branch, Description" }
 fn dashed(name: text, next: text) → text = name ++ "-" ++ next
   rule it_is_taken_where_both_are must when (
     takes_branch(name) ∧ takes_branch(next)

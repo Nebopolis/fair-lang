@@ -36,7 +36,7 @@ fn json_text[T](value: T) → text
   )
     via fact {
       of = json,
-      source = "RFC 8259, sections 3, 6 and 7, written with no space between its parts"
+      source = "RFC 8259, sections 3 to 7, written with no space between its parts"
     }
   rule each_value_has_its_own must then ∀ other ∈ T · json_text(other) = result ⇒ other = value
     via fact {
