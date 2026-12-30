@@ -845,7 +845,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
                 'ask: loop {
                     let tried: Vec<Lit> = assume.iter().chain(&kept).copied().collect();
                     let next = match search.run(&mut sat, (&tried, &kept)) {
-                        Err(why) => break 'ask Err(why),
+                        Err(why) | Ok(Run::Last(_, why)) => break 'ask Err(why),
                         Ok(Run::Model(model)) => break 'ask Ok(Some(model)),
                         Ok(Run::NoModel) => break 'ask Ok(None),
                         Ok(Run::Unkept) => {
@@ -1413,6 +1413,11 @@ impl<'s> Question<'s> {
                     }
                     res
                 }
+                Ok(Run::Last(facts, why)) => {
+                    let res = search.state(&mut self.sat, facts);
+                    lower_aborted = res.is_err();
+                    break Err(res.err().unwrap_or(why));
+                }
                 Ok(Run::Woken(woken)) => {
                     let res = search.enter(&mut self.sat, woken);
                     if res.is_err() {
@@ -1660,10 +1665,13 @@ fn finish_stats<K: Clone + Eq + Hash>(
 pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
 
-    use crate::answer::Unanswered;
+    use crate::answer::{Answer, Unanswered};
     use crate::axiom::Axiom;
+    use crate::build::Caller;
     use crate::model::{Owing, Valuation};
     use crate::store::term::StoreMark;
+    use crate::theory::DEFAULT_BUDGET;
+    use crate::{Data, Engine, Sort};
 
     /// One search of a question: what it owed, the facts it stated in
     /// order, the store after it, and how it ended.
@@ -1708,5 +1716,25 @@ pub(crate) mod tests {
             ended,
         };
         SEARCHES.with(|all| all.borrow_mut().push(one));
+    }
+
+    #[test]
+    fn a_question_out_of_rounds_goes_on_from_what_its_last_round_stated() {
+        Engine::<u8>::with(|e, _| {
+            let records = e.opaque_sort();
+            let family = e.family();
+            let field = e.function(family, &[Sort::from(records)], Sort::INT);
+            e.data(records, &Data::Record(vec![field])).unwrap();
+            let [a, b] = [0, 1].map(|key| e.var(records, key));
+            let [of_a, of_b] = [a, b].map(|one| e.apply(field, &[one.into()]).unwrap());
+            let (given, goal) = (e.same(of_a, of_b).unwrap(), e.same(a, b).unwrap());
+            let mut question = (e.open_question(&[given.id()], goal.id(), DEFAULT_BUDGET)).unwrap();
+            // That two records of equal fields are one is stated once.
+            let ended = question.run_phase(e, &mut Caller(&mut ()), Owing::Read, 0, DEFAULT_BUDGET);
+            assert!(matches!(ended, Err(Unanswered::Withheld(_))), "{ended:?}");
+            question.owe(Owing::Every);
+            let ended = question.check_budgeted(e, &mut Caller(&mut ()), None);
+            assert!(matches!(ended, Ok(Answer::Proved(_))), "{ended:?}");
+        });
     }
 }

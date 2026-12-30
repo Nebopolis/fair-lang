@@ -166,7 +166,7 @@ fn an_undecided_goal_tells_what_the_solver_found_and_whether_it_was_evaluated() 
     let evaluated = "fn doubled(held: list[int]) → int\n  via met_by { answer = sum n ∈ held · n + n }\n\
         \x20 rule is_twice_the_sum must then result = (sum n ∈ held · n) + (sum n ∈ held · n)\n";
     let at_a_few = "fn low(n: int) → int ∈ int where self < n\n\
-        rule each_is_low must then ∀ n ∈ int · ∀ k ∈ int · low(n) > k ∨ (∃ m ∈ int · m > k ∧ low(m) > n)\n";
+        rule gives_five must then ∃ n ∈ int · low(n) = 5\n";
     let told_of: [(&str, &[&str]); 2] = [
         (
             evaluated,
