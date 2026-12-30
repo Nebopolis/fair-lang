@@ -2902,7 +2902,7 @@ a5p1nn3a	fn	language/check		lies_in_the_repository	fa911ad1
 a638rc5c	op	language/sema	p91gbwct	comes	79dcbbe3
 a63dxbjb	fn	language/syntax		first_stop	56ccde65
 a67wt622	case	language/types	jz8bj1v1		dd4b5476
-a68j98cr	case	docs/usage	vy11sgre		a41fb188
+a68j98cr	case	docs/usage	vy11sgre		89a71c91
 a6e174a5	rule	foundation/form		r_a_holder_that_fails_gives_its_own_failure	c39764e6
 a6hxrc1n	rule	language/base	dg70wwk3	holds_both	5a122241
 a6tmxgjy	rule	language/solve	b52vt6d0	one_of_a_gap_and_its_negation_holds	e351c3cc
