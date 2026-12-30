@@ -25,10 +25,13 @@ fn ends(text: &str) -> Vec<(&'static str, String)> {
     each.collect()
 }
 
-/// A desk that starts in `a`, with the machine line's end and its `lines`.
+/// A desk that starts in `a`, with the machine line's end and its `lines`, beside a
+/// function that gives what it takes and one that may give less, neither with a body.
 fn desk(end: &str, lines: &str) -> String {
     format!(
         "use std.observed\nenum st = a | b | c | d\n\
+         fn same(n: int) → int\n  rule same_is_same must then result = n\n\
+         fn low(n: int) → int\n  rule low_is_no_more must then result ≤ n\n\
          enum ev = go | shut | asked {{ yes: bool }} | told {{ n: int }}\n\
          record box {{ s: st, open: bool, n: int }}\n\
          component user\n  via observed.outside\n\
@@ -162,7 +165,7 @@ fn a_state_no_transition_leaves_is_no_second_finding() {
 #[test]
 fn what_runs_do_not_settle_is_an_error_that_names_the_states_and_what_settles_them() {
     let lines = "    a on told { @n } → b do hold(n)\n    b on told { @n }\n      \
-                 | n > own.n → d\n      | else → stay\n";
+                 | low(n) > own.n → d\n      | else → stay\n";
     let found = ends(&desk(" terminal d", lines));
     let [("undecided", words)] = found.as_slice() else {
         panic!("one that is not decided, not {found:?}");
@@ -203,7 +206,7 @@ fn a_loop_that_never_comes_back_to_where_it_may_rest_is_found() {
 }
 
 #[test]
-fn an_event_that_brings_what_a_guard_compares_it_with_is_a_way_on() {
+fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
     let told = |guard: &str| {
         format!(
             "    a on told {{ @n }} → b do hold(n)\n    b on told {{ @n }}\n      \
@@ -213,6 +216,11 @@ fn an_event_that_brings_what_a_guard_compares_it_with_is_a_way_on() {
     all_end(&told("n = own.n"));
     all_end(&told("own.n = n"));
     all_end(&told("n = own.n + 1"));
+    all_end(&told("n > own.n"));
+    all_end(&told("same(n) ≥ 1"));
+    all_end(&told("same(n) > own.n"));
+    // One event leads on from some states, and another from the rest.
+    all_end(&told("n > 3 ∧ own.open → d\n      | n < 3 ∧ ¬ own.open"));
     held(&told("n = own.n ∧ own.open"));
     let small = desk(" terminal d", &told("n = own.n"))
         .replace("{ n: int }", "{ n: (int where self > 0) }");

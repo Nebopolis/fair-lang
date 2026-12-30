@@ -16,8 +16,9 @@ use fair_sema::model::handles::{
 use fair_terms::TermRef;
 use strum::VariantArray as _;
 
-use super::scope::Satisfied;
-use super::{Asking, Concluding, Fault, KeepsCalls, NoTerm, Solving, Truth};
+use super::readout::ModelRead;
+use super::scope::{ANSWERS, Guessed, Satisfied};
+use super::{Asking, Concluding, Fault, KeepsCalls, NoTerm, Solving, Truth, Value};
 use crate::asked::{PairsTaken, all_of, any_of, apart, in_state, one_taken};
 use crate::goal::{ReachAsked, ReachKind};
 use crate::verdict::{
@@ -719,19 +720,56 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         })
     }
 
-    /// Asks the solver whether `taker`, of a pair of `state`, is taken
-    /// whatever holds in it by an event that brings what its guard compares
-    /// its fields with.
-    pub(crate) fn taken_as_compared(
+    /// Asks the solver whether, whatever holds in `state`, some event takes one of
+    /// `takers`, each of a pair of it. Each event looked for is one that takes a case where
+    /// none before it does, written as a term of what holds there.
+    pub(crate) fn some_event_takes(
         mut self,
         state: Own<'b, State<'m>>,
-        taker: Own<'b, Taker<'m>>,
+        takers: Vec<Own<'b, Taker<'m>>>,
     ) -> Concluding<'m> {
-        let pair = *taker.pair();
         let Solves { w, s } = &mut self.x;
-        let holds = s.taken_as_compared(taker, w.domain());
-        let holds = holds.ok_or(NoTerm::NO_TACTIC)?;
-        let asked = in_state(*s, state, holds, w.domain());
-        w.decide(s, asked, |read, _| Ok(Witness::Pair(pair, read.named())))
+        let mut each = Vec::with_capacity(takers.len());
+        for taker in takers {
+            s.taken(taker, w.domain());
+            let own = s.brought(taker);
+            let taken = s.taken_by(taker, &own, w.domain());
+            // One that does not read says nothing of the others.
+            if taken.is_ok() {
+                each.push((taker, own, taken));
+            }
+        }
+        let held: Vec<_> = each.iter().map(|(.., taken)| taken.clone()).collect();
+        let can_be = any_of(w.domain(), &held);
+        let mut is_taken = w.domain().truth_of(false);
+        for _ in 0..ANSWERS {
+            let there = in_state(*s, state, is_taken.clone(), w.domain());
+            let there = w.domain().not(there);
+            let asked = w.domain().and(there, can_be.clone());
+            let Guessed::Model(model) = w.guess(s, asked)? else {
+                break;
+            };
+            let found = {
+                let read = ModelRead::of(w.domain(), &model);
+                (each.iter()).find(|(.., taken)| read.holds(taken) == Some(true))
+            };
+            let Some((taker, own, _)) = found else {
+                break;
+            };
+            let mut brings: Vec<Value<'m, 's>> = Vec::with_capacity(own.len());
+            for value in own {
+                let rest = own.iter().skip(brings.len());
+                let each: Vec<_> = brings.iter().chain(rest).cloned().collect();
+                let asked = s.taken_by(*taker, &each, w.domain());
+                brings.extend((w.domain()).answer(&model, (value, &asked), (&[], None))?);
+            }
+            if brings.len() < own.len() {
+                break;
+            }
+            let taken = s.taken_by(*taker, &brings, w.domain());
+            is_taken = w.domain().or(is_taken, taken);
+        }
+        let asked = in_state(*s, state, is_taken, w.domain());
+        w.decide(s, asked, |_, _| Err(NoTerm::NO_TACTIC))
     }
 }

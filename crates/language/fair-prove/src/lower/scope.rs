@@ -527,6 +527,9 @@ fn computes(native: &Native<'_, '_>) -> CitedText<Cited> {
     }
 }
 
+/// How often a value that answers a question is looked for.
+pub(crate) const ANSWERS: usize = 12;
+
 /// What a search for a model finds.
 pub(crate) enum Guessed<'s> {
     Model(Model<'s>),
