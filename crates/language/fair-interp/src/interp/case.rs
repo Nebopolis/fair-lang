@@ -24,7 +24,7 @@ use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 
 use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
-use super::interpreted::{Computed, Interpreted, Once};
+use super::interpreted::{Computed, Interpreted, Once, Told};
 use super::laws::{Beside, Linked};
 use super::readback::BreakingInputs;
 use super::session::{Interpreting, Session, Trusted};
@@ -620,8 +620,9 @@ pub enum Asked<'q, 'm> {
     /// Whether all else that is stated of them does.
     TableBesides(RuleId),
     /// Whether all that is stated of these calls no body gives does, each with
-    /// what it gave, but for this rule and what these promise.
-    Calls(&'q [Gave], Option<RuleId>, &'q BTreeSet<Sym>),
+    /// what it gave, but for this rule and what these promise, as far as this
+    /// does not tell that a promise rules nothing out.
+    Calls(&'q [Gave], Option<RuleId>, &'q BTreeSet<Sym>, &'q Told),
     /// This, of runs that start in an initial state and take at most this
     /// many steps before the one asked last.
     Run(OfRuns<'q, 'm>, Far),
@@ -636,26 +637,25 @@ pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 /// `unsaid` promises, is left out.
 ///
 /// # Errors
-/// What this function promises of them may rule it out, and it was not asked whether it can.
+/// What this function promises of them may rule it out, and `told` does not say whether it can.
 pub(super) fn are_allowed(
     within: &Interpreted,
     gave: &[Gave],
     of_state: &[Sym],
-    (but, unsaid): (Option<RuleId>, &BTreeSet<Sym>),
+    (but, unsaid, told): (Option<RuleId>, &BTreeSet<Sym>, &Told),
 ) -> Result<bool, Callable> {
-    let is_apart = |by| within.is_apart(by);
+    let is_apart = |by| told.is_apart(by);
     let beside = Beside {
         but,
         unsaid,
         is_apart: &is_apart,
     };
-    let is_asked = |by| within.is_asked_apart(by);
     let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
     of.extend(of_state);
-    if let Some(by) = within.laws().waits_on(&of, beside, is_asked) {
+    if let Some(by) = within.laws().waits_on(&of, beside, told) {
         return Err(by);
     }
-    let asked = Asked::Calls(gave, but, unsaid);
+    let asked = Asked::Calls(gave, but, unsaid, told);
     Ok(!within.laws().are_stated(of_state, beside) && are_found(within, asked))
 }
 
@@ -851,14 +851,14 @@ impl<'q, 'm> Cases<'q, 'm> {
                 let linked = laws.linked(laws.stated_of(rule), Beside::rule(but));
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
-            Asked::Calls(gave, but, unsaid) => {
+            Asked::Calls(gave, but, unsaid, told) => {
                 let mut values = self.values.borrow_mut();
                 for (of, args, value) in gave {
                     values.give(Input::Call(*of, args.as_slice().into()), value);
                 }
                 drop(values);
                 let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-                let is_apart = |by| self.within.is_apart(by);
+                let is_apart = |by| told.is_apart(by);
                 let beside = Beside {
                     but,
                     unsaid,
@@ -1059,7 +1059,10 @@ impl<'q, 'm> Cases<'q, 'm> {
             }
             told = calls.len();
             for (of, one) in linked.iter().enumerate() {
-                let apart = |of| self.within.known_apart(of);
+                let apart = |of| match self.asked {
+                    Asked::Calls(.., told_of) => told_of.of(of),
+                    _ => None,
+                };
                 let Some(each) = self.within.laws().values_read(*one, &calls, &apart, MOST) else {
                     return Said::Unread;
                 };
@@ -1082,7 +1085,7 @@ impl<'q, 'm> Cases<'q, 'm> {
                     continue;
                 };
                 let is_linked = |one: &Linked<'_>| matches!(one, Linked::Promise(of) if *of == by);
-                let is_unsaid = matches!(self.asked, Asked::Calls(_, _, unsaid)
+                let is_unsaid = matches!(self.asked, Asked::Calls(_, _, unsaid, _)
                     if unsaid.contains(&Sym::from(*of)));
                 if is_unsaid || linked.iter().any(is_linked) {
                     continue;

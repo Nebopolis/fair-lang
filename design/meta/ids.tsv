@@ -2382,6 +2382,7 @@
 8gfeehkx	rule	language/prove	vmj5y4qh	a_passing_stands_whatever_an_open_guard_turns_out	cc7051ee
 8gmmm0vc	record	language/sema		Starter	d97c7b96
 8gnc0wfj	const	language/base		kept_design	49117676
+8gs2h6y2	rule	language/interp	rf1x2zp8	the_first_value_found_is_the_value_of_every_goal_with_the_room	d6e92b30
 8gs4b3ft	fn	language/base		mark_of	4f1f992a
 8gv23z8d	case	language/check	ahsf0mqm		bc967366
 8gw53wtn	section	language/deliverables		what_a_scope_holds	a2facb69
@@ -2789,7 +2790,6 @@ a0rfvnf4	fn	language/derive		walked_fields	41a43366
 a0xd2xm6	const	language/compare		written_most	3a79a83b
 a153fbyn	provided	language/base	86p1yc4c		cc67fb3c
 a193tere	case	language/value	qrehhskq		eeaa3058
-a1h14rf1	rule	language/interp	rf1x2zp8	the_first_value_found_is_every_goals_value	c56726d2
 a1h2ftsh	op	language/sema	bjw2pytx	known	06e97fbd
 a1j2zw8c	fn	language/syntax		spelled	b352ce93
 a1jdfk5a	op	language	x4t569z6	check	7779648a
@@ -3791,6 +3791,7 @@ dmy1w493	case	language/elab	2j80tcs5		71056cad
 dn00mjay	fn	language/deliverables		stands_above	4d5676e6
 dn22132m	record	language/base		Commit	20b56a7a
 dn29d1jb	case	language/terms	0j2gyxye		d2ac0e13
+dnb62tn8	record	language/interp		InRoom	e6d15a15
 dnf4n719	rule	foundation/os		r_a_mounted_folder_hides_what_the_root_holds_there	cd8fb25d
 dnmthnxa	op	language/solve	9wkfe3dh	instance	de1f7796
 dnp94868	fn	language/edits		rows_onto	bea4c358
@@ -4321,6 +4322,7 @@ fgzepd5d	const	language/std_lib		cases_in_order	3958a62f
 fh1htgd4	case	language/types	vyy5rd95		7b5be301
 fh315jgt	provision	language/check	24anent4		288b2be3
 fh8q6jkz	case	language/base	e7ffc4vf		505efa63
+fhbq7afz	record	language/interp		Found	72295041
 fhrcmcq4	rule	language/elab	f1rkeayt	r_what_an_argument_owes_the_call_owes	e99f34be
 fhrd7psh	fn	language/derive		unless_refused	a5913cd8
 fhsbdrkd	op	language/edits	b37sypyc	code	938c250a
@@ -5738,6 +5740,7 @@ mkn3cpjc	fn	language/syntax		had_already	bc6324b5
 mknz5ptw	rule	language/sema		r_a_body_keeps_only_its_own_checked_rules	2a3a808a
 mkt8d6yk	rule	language/sema		r_what_nothing_asks_promises_only_by_assumption	b95746fb
 mkvywtxv	section	language/types		what_the_relation_promises	a2facb69
+mkz696es	fn	language/interp		kept_at	b285f49a
 mm2n3gvr	section	language/types		the_one_form_of_each_type	a2facb69
 mm2pmfw0	record	language/sema		DoEntry	91f427f5
 mm5f0p7h	record	language/base		PlainPath	6b31c404
@@ -5981,7 +5984,6 @@ nettnma6	fn	language/syntax		errors_of	70296e3e
 nf21exmh	const			fair_core_test	621a5f7b
 nf28xg17	case	language/syntax	raapqjhp		d1a524cc
 nf5wgsx5	fn	language		is_unread_row	70b6e613
-nf74g3ej	type	language/interp		Found	d3e07f56
 nfe2pxtg	enum	language/core		Unstated	06e3405b
 nfe9habb	enum	model		ProbeTable	aa44d314
 nfehzs4y	rule	language/syntax		a_name_reads_back_as_it_is_spelled	30fe270e
@@ -6338,6 +6340,7 @@ ppbg0m6y	case	language/interp	je6fcs6w		7f558738
 ppbpwhtk	case	language/solve	d0dr67gp		cf23e0d8
 ppnn8f43	rule	language/edits	2bawewc9	doubted_at_gives_a_node_in_doubt	e7025f38
 pppqv9xn	case	language/names	kpry1571		56762504
+ppq8ntpw	op	language/interp	r3q1y34g	found_before	c4ba1f65
 pq2kfmnf	fn	language		verdict_word	0d8f9425
 pq7yr516	record	language/check		Arc	8dfca218
 pqb60cah	case	language/terms	eanvvt4q		21570c60
@@ -6750,7 +6753,7 @@ r3evc641	rule	language/interp/stepping	4ta4ddqn	a_tied_read_stays_tied	21e3009d
 r3g6qhad	op	language/base	8wwdkdt2	lies_in	c0f99ef7
 r3gb721f	rule	language/interp		widths_are_one_order	7276e3e2
 r3gm8edj	section	language/solve		solve_terms	a2facb69
-r3q1y34g	record	language/interp		Memo	ceab0405
+r3q1y34g	record	language/interp		Memo	fabd6f85
 r3qbgen3	case	language/sema	22ftrdn1		481cf839
 r3r30t8p	enum	foundation/os		Change	f68bef20
 r3vdk3k6	rule	language/base		r_a_dir_is_there_where_it_lists_a_file	ea508995
@@ -6866,7 +6869,7 @@ reht5w9m	rule	cli		r_fair_view_passes_only_where_nothing_misfits	b6d0b048
 rejqhpt9	type	language/check		Op	d3e07f56
 rep25kvt	record	language/std_lib		FolderFacts	5a7fd746
 rep47m1n	record	language/std_lib		ImportedProject	76ade240
-rf1x2zp8	op	language/interp	r3q1y34g	computed_once	79f9aa64
+rf1x2zp8	op	language/interp	r3q1y34g	computed_once	fc722346
 rf23npfz	op	language	0d04fv32	after	e3b73f36
 rf3s14dj	fn	cli		findings_of	ec5a1682
 rfaj2jpm	fn	language/syntax		takes_a_mark	c5242597
