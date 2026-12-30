@@ -103,6 +103,12 @@ impl NodePart {
         self.in_prose
     }
 
+    /// Whether it leaves a value or definition of its own as a hole.
+    #[must_use]
+    pub const fn leaves_hole(&self) -> bool {
+        self.hole
+    }
+
     /// Whether the node sits directly in `group` (its section or folder).
     #[must_use]
     pub fn in_group(&self, group: &PartKey) -> bool {
