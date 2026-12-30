@@ -831,8 +831,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Shape::Opaque(of) => {
                 // A value of an interface, provided or not, is a token too, and so is the
                 // number that stands for a value of a type parameter.
-                let is_of_param = matches!(of, OpaqueOf::Param(_));
-                if !is_of_param && !value.compares_by_identity() {
+                let stands_for_one = matches!((of, value), (OpaqueOf::Param(_), EvalValue::Num(_)));
+                if !stands_for_one && !value.compares_by_identity() {
                     return Err(unwritten());
                 }
                 w.opaque(&sort, Token::new(value.clone()))

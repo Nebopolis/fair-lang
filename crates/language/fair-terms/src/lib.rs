@@ -195,7 +195,7 @@ macro_rules! computed_call {
     };
 }
 
-/// Whether a computed operation reads the first word given, from its row.
+/// Whether the row of a computed operation says that it reads what the first word names.
 macro_rules! computed_reads {
     (symbols symbols) => {
         true

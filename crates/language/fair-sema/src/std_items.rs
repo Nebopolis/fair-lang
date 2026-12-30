@@ -386,12 +386,12 @@ impl Vocab {
             )
     }
 
-    /// Whether the checker gives the value of `function`, and the same one whatever
-    /// its type parameters stand for.
+    /// Whether the checker computes `function` or reads it off the design, and to the same
+    /// value whatever its type parameters stand for.
     #[must_use]
     pub fn gives_at_any_type(&self, function: FnId) -> bool {
-        self.fn_op(function)
-            .map_or_else(|| self.given_fn(function).is_some(), |op| !op.reads_type())
+        let reads_type = self.fn_op(function).is_some_and(Op::reads_type);
+        !reads_type && (self.computes(function) || self.reads_model(function))
     }
 
     /// Whether `function` reads the design being evaluated: a computed
