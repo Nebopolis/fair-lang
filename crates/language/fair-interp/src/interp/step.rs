@@ -620,7 +620,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             None => events,
         };
         let mut each = Vec::with_capacity(events.len());
-        let mut whole: Vec<Parts<'m, W>> = Vec::with_capacity(events.len());
+        let mut whole = Vec::with_capacity(events.len());
         let mut event_asks: Vec<(W::Truth, Option<Truthful<'m, W>>)> =
             Vec::with_capacity(events.len());
         // A step that takes several events takes one of them.
@@ -647,7 +647,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             let mut parts: Parts<'m, W> = vec![(GivenOf::Step, left.clone())];
             let mut taken: Vec<Truthful<'m, W>> = vec![left];
-            taken.extend(tag.map(Ok));
+            taken.extend(tag.clone().map(Ok));
             let mut calls = Vec::new();
             let goal = self
                 .head()
@@ -689,7 +689,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 holds,
                 calls,
             });
-            whole.push(parts);
+            whole.push((tag, parts));
         }
         self.assume_events(whole, w);
         let asked = combine_event_asks(event_asks, w);
@@ -804,34 +804,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         touched_post
     }
 
-    /// Takes what the step says of each event as given: the parts of the
-    /// one event, or that some event's parts hold.
-    fn assume_events(&mut self, mut whole: Vec<Parts<'m, W>>, w: &mut W) {
-        if whole.len() == 1 {
-            for (of, part) in whole.remove(0) {
+    /// Takes each part of what the step says of each event as given, where
+    /// the event's tag holds if the step takes several.
+    fn assume_events(&mut self, whole: Vec<(Option<W::Truth>, Parts<'m, W>)>, w: &mut W) {
+        for (tag, parts) in whole {
+            for (of, part) in parts {
+                let part = part.map(|holds| match &tag {
+                    Some(tag) => then(tag.clone(), &holds, w),
+                    None => holds,
+                });
                 let given = Given::new(of, None, self.model);
                 self.assume(part, given, w);
             }
-            return;
         }
-        // An event's part that does not read is left out of what it says.
-        let mut any = Vec::with_capacity(whole.len());
-        for parts in whole {
-            let mut all = Vec::with_capacity(parts.len());
-            for (of, part) in parts {
-                match part {
-                    Ok(holds) => all.push(holds),
-                    Err(why) => {
-                        let given = Given::new(of, None, self.model);
-                        self.assume(Err(why), given, w);
-                    }
-                }
-            }
-            any.push(truths::all(all, w));
-        }
-        let any = truths::any(any, w);
-        let given = Given::new(GivenOf::Step, None, self.model);
-        self.assume(Ok(any), given, w);
     }
 
     /// That the state after the step is one its target names.
@@ -1493,6 +1478,16 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// effect, a rule that serves its op, or a call a rule of those names.
     pub fn states_calls(&mut self, w: &mut W) -> bool {
         self.session.states_calls(w)
+    }
+
+    /// That the step is taken on each event it takes: true for the only one,
+    /// as what the step gives says it is.
+    pub fn taken_on_each(&mut self, w: &mut W) -> Vec<W::Truth> {
+        self.session.ensure_taking(w);
+        match self.session.given.takings() {
+            [] | [_] => vec![w.truth_of(true)],
+            each => each.iter().map(|one| one.holds.clone()).collect(),
+        }
     }
 
     /// Every call site of this step whose rules may impose a precondition.

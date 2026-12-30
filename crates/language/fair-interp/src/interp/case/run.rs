@@ -50,8 +50,9 @@ pub enum OfRuns<'q, 'm> {
     /// Whether a rule that reads a run beyond one step holds along each run of
     /// the machine it stands on.
     Along(Contract<'m>, MachineRef<'m>),
-    /// Whether a run takes this step, as every rule that says what it does has it.
-    Takes(StepRef<'m>),
+    /// Whether a run takes this step, as every rule that says what it does has
+    /// it, on the event of this number among its own, where one is given.
+    Takes(StepRef<'m>, Option<usize>),
     /// Whether each run of this machine can go on from these states to another
     /// or out of the machine, or, where it has no end, out of each of them.
     Ends(MachineRef<'m>, &'q [State<'m>]),
@@ -64,7 +65,7 @@ impl<'m> OfRuns<'_, 'm> {
             OfRuns::Step(goal) => goal.step().machine(),
             OfRuns::Member(goal) => goal.step().machine(),
             OfRuns::Along(_, machine) | OfRuns::Ends(machine, _) => *machine,
-            OfRuns::Takes(step) => step.machine(),
+            OfRuns::Takes(step, _) => step.machine(),
         }
     }
 
@@ -73,7 +74,7 @@ impl<'m> OfRuns<'_, 'm> {
         match self {
             OfRuns::Step(goal) => Some(goal.step()),
             OfRuns::Member(goal) => Some(goal.step()),
-            OfRuns::Takes(step) => Some(*step),
+            OfRuns::Takes(step, _) => Some(*step),
             OfRuns::Along(..) | OfRuns::Ends(..) => None,
         }
     }
@@ -88,7 +89,7 @@ impl<'m> OfRuns<'_, 'm> {
         match self {
             OfRuns::Along(contract, _) => Along::of(*contract),
             OfRuns::Ends(machine, from) => Some(Along::to_end(*machine, from)),
-            OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_) => None,
+            OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(..) => None,
         }
     }
 }
@@ -823,13 +824,13 @@ impl<'m> Cases<'_, 'm> {
             return Ok(match asked {
                 OfRuns::Step(goal) => self.asks(goal, &machines),
                 OfRuns::Member(goal) => self.asks(goal, &machines),
-                OfRuns::Takes(step) => self.is_taken((step, *member), all, &machines)?,
+                OfRuns::Takes(step, on) => self.is_taken((step, on, *member), all, &machines)?,
                 OfRuns::Along(..) | OfRuns::Ends(..) => Said::Refused,
             });
         }
         let (nth, step) = steps[next - goals.len()];
         self.seats(step.machine(), nth.member)?;
-        self.takes((nth, step), all, &machines, along.as_ref())?;
+        self.takes((nth, step, None), all, &machines, along.as_ref())?;
         self.arrives(asked, &machines, given)
     }
 
@@ -1053,8 +1054,9 @@ impl<'m> Cases<'_, 'm> {
         Some((nth, was.into_iter().nth(nth)?))
     }
 
-    /// Chooses the event and the state `step` is taken on and goes to.
-    fn sets_out(&self, step: StepRef<'m>) -> Result<(), Said> {
+    /// Chooses the event and the state `step` is taken on and goes to: the
+    /// `on`th of its events, where one is given.
+    fn sets_out(&self, step: StepRef<'m>, on: Option<usize>) -> Result<(), Said> {
         let unread = || self.no_answer(None);
         let events = step.on_events().map_err(|_| unread())?;
         let targets = step.target_states().map_err(|_| unread())?;
@@ -1063,6 +1065,9 @@ impl<'m> Cases<'_, 'm> {
         let is_timed = self.values.borrow().is_timed();
         let when = is_timed.then(|| self.time()).transpose()?;
         let event = self.values.borrow_mut().choose(events.len());
+        if on.is_some_and(|on| on != event) {
+            return Err(Said::Refused);
+        }
         let brought = self.brings(machine, events.get(event).map(|on| on.guard))?;
         let mut values = self.values.borrow_mut();
         let target = values.choose(targets.len());
@@ -1208,9 +1213,14 @@ impl<'m> Cases<'_, 'm> {
     }
 
     /// A session across the step `of` is asked of, from where the run stands,
-    /// that was given all the step says.
-    fn crossing<H: Stepping<'m>>(&self, of: &H) -> Result<Crossing<'m, H>, Said> {
-        self.sets_out(of.step())?;
+    /// that was given all the step says: on the `on`th of its events, where one
+    /// is given.
+    fn crossing<H: Stepping<'m>>(
+        &self,
+        of: &H,
+        on: Option<usize>,
+    ) -> Result<Crossing<'m, H>, Said> {
+        self.sets_out(of.step(), on)?;
         loop {
             let found = self.running(|run| {
                 run.wants = false;
@@ -1285,7 +1295,7 @@ impl<'m> Cases<'_, 'm> {
     /// take, stands: a state that each rule of a state of theirs allows.
     fn is_taken(
         &self,
-        (step, member): (StepRef<'m>, Option<usize>),
+        (step, on, member): (StepRef<'m>, Option<usize>, Option<usize>),
         all: &[Runs<'m>],
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<Said, Said> {
@@ -1300,16 +1310,16 @@ impl<'m> Cases<'_, 'm> {
                 .ok_or_else(|| self.no_answer(None))?,
             member,
         };
-        self.takes((nth, step), all, machines, None)?;
+        self.takes((nth, step, on), all, machines, None)?;
         Ok(Said::Held)
     }
 
-    /// Takes `step`, which is `nth`, from where the run stands, and asks of it
-    /// what the rule asked along the run says of its steps. `all` are the
-    /// machines of the design.
+    /// Takes `step`, which is `nth`, from where the run stands, on the `on`th
+    /// of its events where one is given, and asks of it what the rule asked
+    /// along the run says of its steps. `all` are the machines of the design.
     fn takes(
         &self,
-        (nth, step): (Taken, StepRef<'m>),
+        (nth, step, on): (Taken, StepRef<'m>, Option<usize>),
         all: &[Runs<'m>],
         machines: &[(usize, MachineRef<'m>)],
         along: Option<&Along<'m>>,
@@ -1318,7 +1328,7 @@ impl<'m> Cases<'_, 'm> {
             return Err(self.no_answer(None));
         };
         self.running(|run| run.loose = false);
-        let (mut s, mut w) = self.crossing(&step)?;
+        let (mut s, mut w) = self.crossing(&step, on)?;
         s.give_laws(&mut w);
         match w.given_holds() {
             _ if self.refused() => return Err(Said::Refused),
@@ -1480,7 +1490,7 @@ impl<'m> Cases<'_, 'm> {
     /// What evaluation says of whether the step of `goal` keeps its rule from
     /// where the run, whose steps `machines` take, stands.
     fn asks<H: KeptBy<'m>>(&self, goal: H, machines: &[(usize, MachineRef<'m>)]) -> Said {
-        let (mut s, mut w) = match self.crossing(&goal) {
+        let (mut s, mut w) = match self.crossing(&goal, None) {
             Ok(crossing) => crossing,
             Err(said) => return said,
         };

@@ -4,6 +4,8 @@
 //! writing definition, the step of its op. The interpreter's session over the step says what
 //! each means; the goal asks the solver and confirms its model.
 
+use std::collections::BTreeSet;
+
 use fair_interp::interp::handles::CallCheck;
 use fair_interp::interp::readback::ReadBack;
 use fair_interp::interp::recorded::Recorded;
@@ -103,18 +105,49 @@ pub(crate) fn left_within<'m, 'e, 's>(
 }
 
 /// Asks the solver whether the rules of the step's calls can all hold
-/// where the step is taken. A step that is never taken holds.
+/// where the step is taken, on each event it takes. They can on the events
+/// `by_runs`, by number, that a run takes it on, where the solver leaves it open.
 pub(crate) fn can_take<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, StepRef<'m>>,
+    by_runs: &BTreeSet<usize>,
 ) -> Concluding<'m> {
-    let kept = calls_hold(w, s, Witness::contradicts)?;
+    if !s.states_calls(w.domain()) {
+        return Ok(Concluded::Holds(Evidence::Unstated));
+    }
+    let (mut by, mut open) = (Vec::new(), None);
+    for (nth, taken) in s.taken_on_each(w.domain()).into_iter().enumerate() {
+        match can_take_where(w, s, taken) {
+            Ok(Concluded::Holds(evidence)) => by.push(evidence),
+            Ok(broken) => return Ok(broken),
+            Err(NoTerm::Undecided(_)) if by_runs.contains(&nth) => by.push(Evidence::Satisfied),
+            Err(why) => open = open.or(Some(why)),
+        }
+    }
+    if let Some(why) = open {
+        return Err(why);
+    }
+    let is_taken = by.iter().any(|one| matches!(one, Evidence::Satisfied));
+    Ok(Concluded::Holds(if is_taken {
+        Evidence::Satisfied
+    } else {
+        Evidence::all(&by)
+    }))
+}
+
+/// Asks the solver whether the rules of the step's calls can all hold where
+/// `taken` does. Where the step is never taken so, it holds.
+fn can_take_where<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, StepRef<'m>>,
+    taken: Truth<'m, 's>,
+) -> Concluding<'m> {
+    let kept = calls_hold(w, s, taken.clone(), Witness::contradicts)?;
     let Concluded::Breaks(contradicts) = kept else {
         return Ok(kept);
     };
     // Where they cannot, the step is never taken or its calls' rules contradict.
-    let always = w.domain().truth_of(true);
-    let left = w.satisfy(s, always, KeepsCalls::Left, |read, _| {
+    let left = w.satisfy(s, taken, KeepsCalls::Left, |read, _| {
         confirmed_taking(read.taken(false)).map(drop)
     })?;
     Ok(match left {
@@ -155,7 +188,11 @@ pub(crate) fn definition_can_take<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, Declared<'m, kind::Answer>>,
 ) -> Concluding<'m> {
-    calls_hold(w, s, Witness::contradicts_stated)
+    if !s.states_calls(w.domain()) {
+        return Ok(Concluded::Holds(Evidence::Unstated));
+    }
+    let always = w.domain().truth_of(true);
+    calls_hold(w, s, always, Witness::contradicts_stated)
 }
 
 /// Asks the solver whether the preconditions extracted for `check` hold in
@@ -199,19 +236,15 @@ pub(crate) fn in_order<'m, 'e, 's, H: Clone>(
 }
 
 /// Whether the rules of the calls of the step the session was opened
-/// across can all hold with its taking, or break as `cannot` says of the
-/// givens that cannot.
+/// across can all hold with its taking where `taken` does, or break as
+/// `cannot` says of the givens that cannot.
 fn calls_hold<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
+    taken: Truth<'m, 's>,
     cannot: fn(&[Source<'m>]) -> Witness<'m>,
 ) -> Concluding<'m> {
-    // A step whose calls state nothing can be taken whatever it reads.
-    if !s.states_calls(w.domain()) {
-        return Ok(Concluded::Holds(Evidence::Unstated));
-    }
-    let always = w.domain().truth_of(true);
-    let kept = w.satisfy(s, always, KeepsCalls::Kept, |read, _| {
+    let kept = w.satisfy(s, taken, KeepsCalls::Kept, |read, _| {
         confirmed_taking(read.can_be_taken(true)).map(drop)
     })?;
     Ok(match kept {
