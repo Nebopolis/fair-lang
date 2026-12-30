@@ -3,7 +3,7 @@
 //! with them. A readback reads the finished session through a shared
 //! borrow, so it gives the domain nothing and cannot change the question.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use fair_base::{Cited, CitedText};
 
@@ -227,12 +227,16 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             Some(Trusted::Besides(rule)) => Some(rule),
             Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
-        self.are_allowed(but)
+        self.are_allowed(but, &self.session.unsaid)
     }
 
-    /// The same, by all that is stated of them but the rule `but` and what the goal may not
-    /// rest on.
-    fn are_allowed(&self, but: Option<RuleId>) -> Result<Allowed<'m>, Unmeant<'m>> {
+    /// The same, by all that is stated of them but the rule `but` and what each of `unsaid`
+    /// promises.
+    fn are_allowed(
+        &self,
+        but: Option<RuleId>,
+        unsaid: &BTreeSet<Sym>,
+    ) -> Result<Allowed<'m>, Unmeant<'m>> {
         let within = self.session.within;
         let is_of_state = |(of, args, value): &Gave| {
             let reads_state = |of| within.laws().reads_state(of);
@@ -245,7 +249,6 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        let unsaid = &self.session.unsaid;
         let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid));
         if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
             return Ok(Allowed::Found);
@@ -528,7 +531,8 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
 
     /// The value the model gives each input of `of`, as a message names it, where it gives
     /// each one, and one of its type, and whether functions the design allows are found
-    /// that give the calls that its type makes what they give there.
+    /// that give the calls that its type makes what they give there. What `of` promises is
+    /// what is asked there, so it is no reason against that.
     ///
     /// # Errors
     /// As [`ReadBack::calls_are_allowed`] says.
@@ -538,7 +542,10 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     ) -> Result<Option<(Taken<'m>, Allowed<'m>)>, Unmeant<'m>> {
         let gave = std::mem::take(&mut self.gave);
         let taken = self.inputs_of_type(of);
-        let allowed = taken.as_ref().map(|_| self.are_allowed(None)).transpose()?;
+        let mut unsaid = self.session.unsaid.clone();
+        unsaid.insert(of.sym());
+        let allowed = (taken.as_ref()).map(|_| self.are_allowed(None, &unsaid));
+        let allowed = allowed.transpose()?;
         self.gave.extend(gave);
         Ok(taken.zip(allowed))
     }

@@ -380,9 +380,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
-    /// That each function `gave` holds to a value may give that value at any input. False
-    /// where it holds an op to one, or a function to something other than one value.
+    /// That each function `gave` holds to a value may give that value at any input, each
+    /// call of one read as its value. False where it holds an op of an interface to one, or
+    /// a function to something other than one value.
     pub fn may_all_give(&mut self, gave: &OpenValues, w: &mut W) -> W::Truth {
+        self.pins.clone_from(&gave.0);
+        // What these promise is what is asked.
+        self.unsaid = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
         let mut all = w.truth_of(true);
         for (by, pin) in &gave.0 {
             let one = match (by.callable(), pin) {

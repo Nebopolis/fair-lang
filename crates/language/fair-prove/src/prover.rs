@@ -766,7 +766,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget: &budget,
             ..*self
         };
-        match asking.is_answered(of, Trusted::Shown, &[]) {
+        let mut said = asking.is_answered(of, Trusted::Shown, &[]);
+        while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
+            && !self.within.is_asked_apart(by.sym())
+        {
+            self.finds_apart(*by);
+            said = asking.is_answered(of, Trusted::Shown, &[]);
+        }
+        match said {
             Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
             Ok(Concluded::Breaks(_))
             | Err(NoTerm::Undecided(Blocker::Unshown(..) | Blocker::Unmet(_))) => None,

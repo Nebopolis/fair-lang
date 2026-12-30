@@ -360,8 +360,9 @@ impl Interpreted {
     }
 
     /// The design's rules that state something of what `gave` holds to a value, and of what
-    /// those do in turn. None where the contract of another function than those of `unsaid`
-    /// states something of it too, and is not known to be met whatever that gives.
+    /// those do in turn. None where one reads a function of `unsaid`, whose contract would
+    /// show it, and where the contract of another that `gave` holds to nothing states
+    /// something of those too, and is not known to be met whatever they give.
     pub(super) fn facts_of(
         &self,
         gave: &OpenValues,
@@ -375,11 +376,19 @@ impl Interpreted {
             is_apart: &is_apart,
         };
         let linked = self.laws().linked(&of, beside)?;
-        let facts = linked.into_iter().map(|one| match one {
-            Linked::Law(law) => Some(self.model.handle(law.rule)),
-            Linked::Promise(_) => None,
-        });
-        facts.collect()
+        let reads_unsaid =
+            |rule| (self.laws().stated_of(rule).iter()).any(|by| unsaid.contains(by));
+        let mut facts = Vec::with_capacity(linked.len());
+        for one in linked {
+            match one {
+                Linked::Law(law) if !reads_unsaid(law.rule) => {
+                    facts.push(self.model.handle(law.rule));
+                }
+                Linked::Promise(by) if of.contains(&by.symbol()) => {}
+                Linked::Law(_) | Linked::Promise(_) => return None,
+            }
+        }
+        Some(facts)
     }
 
     /// What a search for values under which `facts` hold starts from, most likely first:
