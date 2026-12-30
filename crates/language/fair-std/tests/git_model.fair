@@ -1,0 +1,208 @@
+# fair
+use std.strings { chars, contains, ends_with, repeated, split }
+enum object = a_blob { holds: text } | a_tree { entries: list[entry] } | a_commit {
+  parents: list[object_id],
+  tree: object_id,
+  message: text
+}
+record entry { name: text, at: object_id }
+record object_id { of: object }
+record ref_name { text: text }
+record branch { text: text }
+record patched { path: text, lines: list[text] }
+type T = object
+type C = object_id
+type H = text
+type F = patched
+
+fn object_id_of(content: object) → object_id = object_id { of = content }
+fn object_id_text(o: object_id) → text = (
+  match o.of
+  | a_blob { @holds } → "1" ++ spelled(holds)
+  | a_tree { @entries } → (
+    "2" ++ counted(entries) ++ strings.join(each one ∈ entries · spelled(one.name) ++ object_id_text(one.at), "")
+  )
+  | a_commit { @parents, @tree, @message } → (
+    "3"
+    ++ counted(parents)
+    ++ strings.join(each one ∈ parents · object_id_text(one), "")
+    ++ object_id_text(tree)
+    ++ spelled(message)
+  )
+)
+fn counted[X](l: list[X]) → text = repeated("a", length(l)) ++ "0"
+const letters: list[text] = chars("abcdefghijklmnopqrstuvwxyz -")
+fn spelled(t: text) → text = (
+  counted(chars(t)) ++ strings.join(each c ∈ chars(t) · repeated("a", place_of(c)) ++ "0", "")
+)
+fn place_of(c: text) → int = match index(letters, c) | none → length(letters) | @at → at
+
+fn head_ref → ref_name = ref_name { text = "HEAD" }
+fn branch_ref(b: branch) → ref_name = ref_name { text = "refs/heads/" ++ b.text }
+fn takes_steps(name: text) → bool = (
+  ¬ ends_with(name, ".") ∧ (∀ step ∈ split(name, "/") · takes_step(step))
+)
+fn takes_step(step: text) → bool = (
+  step ≠ ""
+  ∧ ¬ starts_with(step, ".")
+  ∧ ¬ ends_with(step, ".lock")
+  ∧ (
+    ∀ sign ∈ ["..", "@{{", " ", "\t", "\n", "~", "^", ":", "?", "*", "[", "\\"]
+    · ¬ contains(step, sign)
+  )
+)
+fn takes_branch(name: text) → bool = (
+  takes_steps(name) ∧ ¬ starts_with(name, "-") ∧ name ≠ "HEAD"
+)
+fn takes_ref(name: text) → bool = contains(name, "/") ∧ takes_steps(name)
+fn takes_ref_step(step: text) → bool = ¬ contains(step, "/") ∧ takes_steps(step)
+
+fn commit_at(id: object_id) → commit? = (
+  match id.of
+  | a_commit { @parents, @tree, @message } → (
+    commit { id = id, parents = parents, tree = tree, message = message }
+  )
+  | _ → none
+)
+fn ancestor(a: object_id, b: object_id) → bool = (
+  a = b ∨ (match b.of | a_commit { @parents, etc } → (∃ p ∈ parents · ancestor(a, p)) | _ → false)
+)
+fn line_of(id: object_id) → list[object_id] = (
+  match id.of
+  | a_commit { @parents, etc } → sets.dedupe(flatten(each p ∈ parents · line_of(p)) ++ [id])
+  | _ → [id]
+)
+fn merge_base(a: object_id, b: object_id) → object_id? = first(
+  each c ∈ line_of(a)
+  where ancestor(c, b) ∧ ¬ (∃ d ∈ line_of(a) · d ≠ c ∧ ancestor(d, b) ∧ ancestor(c, d))
+  · c
+)
+fn commit_on(parents: list[object_id], held: text) → object_id = object_id {
+  of = a_commit { parents = parents, tree = no_files, message = held }
+}
+fn commits_past(from: object_id?, to: object_id) → list[object_id] = (
+  each c ∈ line_of(to) where (match from | none → true | @f → ¬ ancestor(c, f)) · c
+)
+fn first_parents(from: object_id, to: object_id) → list[object_id] = (
+  match ancestor(to, from)
+  | true → []
+  | false → (
+    match to.of
+    | a_commit { parents = [@p, etc], etc } → [to] ++ first_parents(from, p)
+    | _ → [to]
+  )
+)
+
+fn patch_of(files: list[patched]) → text = strings.join(
+  each file ∈ files
+  · "--- " ++ file.path ++ "\n" ++ strings.join(each line ∈ file.lines · "+" ++ line ++ "\n", ""),
+  ""
+)
+fn is_patch_of(raw: text, files: list[patched]) → bool = raw = patch_of(files)
+fn switch_keeps_edits → (bool where self) = true
+fn two_way_checkout_keeps_edits → (bool where self) = true
+fn update_ref_leaves_r(r: ref, to: object_id, expected_old: object_id?) → ref = (
+  match r.at = expected_old | true → ref { name = r.name, at = to } | false → r
+)
+fn update_refs_leaves_a(
+  a: ref,
+  a_to: object_id,
+  a_old: object_id?,
+  b: ref,
+  b_to: object_id,
+  b_old: object_id?
+) → ref = (
+  match a.at = a_old ∧ b.at = b_old | true → ref { name = a.name, at = a_to } | false → a
+)
+fn update_refs_leaves_b(
+  a: ref,
+  a_to: object_id,
+  a_old: object_id?,
+  b: ref,
+  b_to: object_id,
+  b_old: object_id?
+) → ref = (
+  match a.at = a_old ∧ b.at = b_old | true → ref { name = b.name, at = b_to } | false → b
+)
+fn trailers(message: text) → list[trailer] = flatten(
+  each line ∈ split_lines(message)
+  · (
+    match split_once(line, ":")
+    | none → []
+    | ("", _) → []
+    | (@key, @value) → [trailer { key = key, value = trim(value) }]
+  )
+)
+
+const kinds: map[path, store.entry_kind] = {
+  "/main/.git": directory,
+  "/linked/.git": regular,
+  "/bare": directory
+}
+fn kind_at(p: path) → store.entry_kind = match lookup(kinds, p) | none → missing | @kind → kind
+fn gitdir_of(root: path) → path? = (
+  match kind_at(join_path(root, ".git")) | regular → "/main/.git/worktrees/linked" | _ → none
+)
+fn linked_common_dir(root: path) → path? = (
+  match gitdir_of(root) | none → none | _ → "/main/.git"
+)
+fn common_root(common: path) → path = (
+  match base_name(common) = ".git" | true → parent(common) | false → common
+)
+
+const a_file: object_id = object_id_of(a_blob { holds = "a line" })
+const no_files: object_id = object_id_of(a_tree { entries = [] })
+const files: object_id = object_id_of(a_tree { entries = [entry { name = "notes", at = a_file }] })
+const start: object_id = commit_on([], "start")
+const left: object_id = commit_on([start], "left")
+const right: object_id = object_id_of(
+  a_commit { parents = [start], tree = files, message = "right" }
+)
+const met: object_id = commit_on([left, right], "met")
+const crossed: object_id = commit_on([right, left], "met")
+const past_both: object_id = commit_on([met], "past both")
+const apart: object_id = commit_on([], "apart")
+const commits: list[object_id] = [start, left, right, met, crossed, past_both, apart]
+const ids: list[object_id] = [a_file, no_files, files] ++ commits
+const objects: list[object] = each id ∈ ids · id.of
+const maybe_ids: list[object_id?] = [none] ++ (each id ∈ commits · id)
+const parent_lists: list[list[object_id]] = [
+  [],
+  [start],
+  [left],
+  [left, right],
+  [right, left],
+  [met, crossed, apart]
+]
+const messages: list[text] = ["", "start", "met", "Fix it\n\nCloses: 4\n: no key\nAsked by:  one \n"]
+fn commit_sets(l: list[object_id]) → list[set[object_id]]
+  | [] → [{}]
+  | [@one, ...@rest] → commit_sets(rest) ++ (each s ∈ commit_sets(rest) · s ∪ { one })
+const steps: list[text] = [
+  "",
+  "a",
+  "B-1",
+  "refs",
+  "HEAD",
+  "-",
+  ".",
+  "/",
+  ".lock",
+  "@{{",
+  "a/b",
+  "refs/x",
+  " ",
+  "\\"
+]
+const names: list[text] = flatten(each a ∈ steps · each b ∈ steps · a ++ b)
+const branches: list[branch] = each name ∈ names where takes_branch(name) · branch { text = name }
+const patches: list[list[patched]] = [
+  [],
+  [patched { path = "a", lines = [] }],
+  [patched { path = "a", lines = ["-- b"] }],
+  [patched { path = "a", lines = [] }, patched { path = "b", lines = [] }],
+  [patched { path = "b", lines = ["one", ""] }]
+]
+const patch_texts: list[text] = ["", "a line\n"] ++ (each files ∈ patches · patch_of(files))
+const refs: list[ref] = each at ∈ maybe_ids · ref { name = head_ref, at = at }
+const folders: list[path] = ["/", "/main", "/main/.git", "/linked", "/bare", ".git", ""]
