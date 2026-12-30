@@ -649,16 +649,11 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         // one that fails ties the views that differ too. Terms of one value
         // that equality holds apart are tied only where nothing else is
         // stated against the model.
-        let mut apart = data;
-        if !confirmed {
-            apart.extend(views);
-        }
-        let tied = &self.tree.tied;
-        apart.retain(|pair| !tied.contains(pair));
+        let views = views.into_iter().filter(|_| !confirmed);
+        let mut apart = self.tree.untied(data.into_iter().chain(views));
         if apart.is_empty() && refined.facts.is_empty() && computed.is_empty() {
             if broken_made.is_empty() {
-                apart = values;
-                apart.retain(|pair| !tied.contains(pair));
+                apart = self.tree.untied(values);
                 if apart.is_empty()
                     && let Some(model) = &self.state.last_read
                 {

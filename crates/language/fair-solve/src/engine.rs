@@ -129,7 +129,7 @@ pub(crate) struct QuestionTree {
     /// The equalities the search tries true first.
     tried: HashSet<TermId>,
     /// The pairs of terms tied: a tie stated again says nothing.
-    pub(crate) tied: HashSet<(TermId, TermId)>,
+    tied: HashSet<(TermId, TermId)>,
     /// The parts that enter only once the search holds their guard.
     pub(crate) waits: Waits,
     /// What the assignment leaves open of the clauses.
@@ -163,6 +163,15 @@ impl QuestionTree {
 
     pub(crate) fn equality(&self) -> &Equality {
         self.theories.theory()
+    }
+
+    /// Those of `pairs` that no tie holds yet.
+    pub(crate) fn untied(
+        &self,
+        pairs: impl IntoIterator<Item = (TermId, TermId)>,
+    ) -> Vec<(TermId, TermId)> {
+        let pairs = pairs.into_iter();
+        pairs.filter(|pair| !self.tied.contains(pair)).collect()
     }
 }
 

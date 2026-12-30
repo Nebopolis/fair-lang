@@ -13,6 +13,7 @@ use crate::laws::{Binding, Instance, Over, Quantified};
 use crate::model::{Eval, Model, Reader, Wrong};
 use crate::store::head::{Moving, SeqOp, Symbol};
 use crate::store::node::Unfolds;
+use crate::store::node::forms::App;
 use crate::store::sort::TermId;
 use crate::store::sort::held::Sort;
 use crate::store::term::Store;
@@ -98,7 +99,7 @@ impl<'a, K: Clone + Eq + Hash> AtValues<'a, K> {
         for trigger in stated.law.triggers() {
             let mut bound = vec![over.unbound()];
             for &pattern in trigger {
-                let Some(patterns) = self.store.app(pattern).map(|app| app.args()) else {
+                let Some(patterns) = self.store.app(pattern).map(App::args) else {
                     bound.clear();
                     break;
                 };

@@ -1068,23 +1068,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let applied = self.call_contract((t, of, args), &values, root, bound, limits, w)?;
             return Ok((applied.clone(), applied));
         }
+        let binding = CallBinding {
+            args,
+            values: &values,
+            bound: &bound,
+        };
         if let Some(rules) = &in_place {
-            // What a rule says in place of a body leaves what that computes of known values. A
-            // rule of a function that takes none stands in for its one value.
-            let known = (!args.is_empty()).then(|| self.declarative_call(of, &bound, at));
-            if let Some(known) = known.flatten() {
-                let (value, made) = (known?, self.application(t, callee, args, &values, w)?);
-                let made = Meant::answer(made, ty, w)?;
-                let same = self.equal(made.clone(), value.clone(), at, w)?;
-                self.assume(Ok(same), Given::new(GivenOf::Built, None, model), w);
-                return Ok((value, made));
-            }
-            let value = self.applied(t, callee, args, &values, w)?;
-            // Of a call whose body is left closed, nothing is said.
-            if !rules.is_empty() {
-                self.give_type_beside((of, t), args, &value, w);
-            }
-            return Ok((value.clone(), value));
+            return self.called_by_rules((t, of, callee, ty), &binding, rules, w);
         }
         if self.reads_by_law(of, w) && is_stated.is_ok() {
             self.ask_law(Defined::Call(of, None));
@@ -1133,16 +1123,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let call_reads = self.call_reads;
-        let value = self.call_body_or_contract(
-            (t, of, callee, ty),
-            &CallBinding {
-                args,
-                values: &values,
-                bound: &bound,
-            },
-            root,
-            w,
-        )?;
+        let value = self.call_body_or_contract((t, of, callee, ty), &binding, root, w)?;
         let inlined = Inlined {
             of,
             args: read_at,
@@ -1165,6 +1146,38 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if self.call_reads == call_reads && !layer.inlined.iter().any(known) {
             self.innermost_mut().inlined.push(inlined);
         }
+    }
+
+    /// The value of a call whose body `rules` stand in place of, with the term a law's
+    /// trigger matches it by. No rule leaves the call closed: nothing is said of it.
+    ///
+    /// What a rule says in place of a body leaves what that computes of known values. A
+    /// rule of a function that takes none stands in for its one value.
+    fn called_by_rules(
+        &mut self,
+        (t, of, callee, ty): (TermRef<'m>, Callable, ReadBy, TyId),
+        binding: &CallBinding<'_, 'm, W>,
+        rules: &[RuleId],
+        w: &mut W,
+    ) -> Result<(Meant<'m, W>, Meant<'m, W>), Why> {
+        let CallBinding {
+            args,
+            values,
+            bound,
+        } = *binding;
+        let known = (!args.is_empty()).then(|| self.declarative_call(of, bound, t.at()));
+        if let Some(known) = known.flatten() {
+            let (value, made) = (known?, self.application(t, callee, args, values, w)?);
+            let made = Meant::answer(made, ty, w)?;
+            let same = self.equal(made.clone(), value.clone(), t.at(), w)?;
+            self.assume(Ok(same), Given::new(GivenOf::Built, None, self.model), w);
+            return Ok((value, made));
+        }
+        let value = self.applied(t, callee, args, values, w)?;
+        if !rules.is_empty() {
+            self.give_type_beside((of, t), args, &value, w);
+        }
+        Ok((value.clone(), value))
     }
 
     fn call_body_or_contract(

@@ -72,7 +72,9 @@ mod theory;
 mod waits;
 
 pub use answer::{Answer, Defect, Error, NotBuilt, Unanswered, Unknown, WrongSort};
-pub use build::{Builds, Closed, Computes, Diagram, SeqCounted, SetFiltered, Stated, TimeUnit};
+pub use build::{
+    Builds, Closed, Computes, Diagram, SeqCounted, SetFiltered, Stated, TimeUnit, Universe,
+};
 pub use engine::{Asks, Engine, Question};
 pub use model::Model;
 pub use profile::{SearchStats, SearchTrace};

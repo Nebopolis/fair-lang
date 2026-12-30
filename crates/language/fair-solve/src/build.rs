@@ -611,6 +611,10 @@ pub struct SeqCounted<'s, R> {
     pub rest: R,
 }
 
+/// Result of [`Engine::sort_universe`]: the set, what each of its values is given and
+/// meets, and what the body gave beside them.
+pub type Universe<'s, R> = (Sx<'s, SetS>, [Sx<'s, BoolS>; 2], R);
+
 /// Result of [`Engine::set_filter`]: element-scoped givens, filter axioms, and filtered set.
 pub struct SetFiltered<'s, R> {
     /// Core givens (`∀ x ∈ set · core_given`).
@@ -726,7 +730,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         holder: &mut H,
         set: Sx<'s, SetS>,
         body: F,
-    ) -> Result<(Sx<'s, SetS>, [Sx<'s, BoolS>; 2], R), E>
+    ) -> Result<Universe<'s, R>, E>
     where
         H: Builds<'s, K>,
         E: From<OutOfRange>,
@@ -736,7 +740,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         let of = engine.store.member_of(set.sort());
         let var = engine.store.open(of);
         let built = body(holder, Term::of(var, of));
-        let store = &mut holder.engine().store;
+        let store = &mut *holder.engine().store;
         store.close();
         let ([given, holds], rest) = built?;
         let mut univ = crate::store::term::SortUniverse {

@@ -1,5 +1,6 @@
 //! Integration tests for `fair-solve` E-matching late laws and arithmetic invariants.
 
+use fair_base::OutOfRange;
 use fair_lang_base::Rational;
 use fair_solve::{
     Answer, BoolS, DEFAULT_BUDGET, Engine, Error, IntS, NotBuilt, Sort, Stated, TimeUnit,
@@ -35,6 +36,12 @@ impl From<Unknown> for TestErr {
 
 impl From<Unanswered> for TestErr {
     fn from(e: Unanswered) -> Self {
+        Self(format!("{e:?}"))
+    }
+}
+
+impl From<OutOfRange> for TestErr {
+    fn from(e: OutOfRange) -> Self {
         Self(format!("{e:?}"))
     }
 }

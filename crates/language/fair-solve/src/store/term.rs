@@ -2348,11 +2348,11 @@ impl<K: Clone + Eq + Hash> Store<K> {
         let univ = self.universe_of(set)?;
         let given = self.subst(univ.given, univ.var, var).ok()?;
         let holds = self.subst(univ.holds, univ.var, var).ok()?;
-        let is_of_it = self.and([given, holds]);
+        let meets_it = self.and([given, holds]);
         let is_member = self.in_set(var, set);
-        let is_one = self.or([is_member, is_of_it]);
+        let is_of_type = self.or([is_member, meets_it]);
         let at = self.local_of(var)?;
-        let is_none = self.not(is_one);
+        let is_none = self.not(is_of_type);
         Some((OverType { var, at, is_none }, body))
     }
 
