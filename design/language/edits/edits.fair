@@ -1,6 +1,6 @@
 # fair
 via deliver.code { path = "../crates/language/fair-edit", adopted = true, lang = rust }
-use language.base { DesignHome, DesignPath, Name, NodeKey, PathChange }
+use language.base { DesignHome, DesignPath, FolderPath, Name, NodeKey, NodePath, PathChange }
 use std.observed { observed }
 use std.sets
 
@@ -49,23 +49,16 @@ pub opaque record Keyed {
         ¬ result.table.version_bad
         ⇒ (
           ∀ k ∈ NodeKey
-          · (
-            match lookup(result.parts, k)
-            | none → (∀ at ∈ result.nodes · lookup(result.follows().keys, at) ≠ k)
-            | @held → (
-              ∃ at ∈ result.nodes
-              · (
-                lookup(result.follows().keys, at) = k
-                ∧ is_part_of(held, at)
-                ∧ held.own = own_text(files, at)
-              )
-            )
-          )
+          · is_held_at(k, lookup(result.parts, k), files, result.nodes, result.follows().keys)
         )
       )
       ∧ (∀ k ∈ sets.keys(result.parts) · ∃ r ∈ result.table.rows · r.id = k)
       ∧ (∀ one ∈ result.doubted · ∃ at ∈ result.follows().doubted · one.meta = at.meta)
-      ∧ (result.doubted = {} ⇔ result.follows().doubted = {} ∨ result.table.version_bad)
+      ∧ (
+        match result.table.version_bad
+        | true → result.doubted = {}
+        | false → (∀ at ∈ result.follows().doubted · ∃ one ∈ result.doubted · one.meta = at.meta)
+      )
     )
     rule read_tells_each_file_that_does_not_read must then (
       ∀ p ∈ DesignPath
@@ -74,10 +67,32 @@ pub opaque record Keyed {
         ⇔ (match lookup(files.fair, p) | none → false | @held → spelled(held) = none)
       )
     )
+    via met_by {
+      answer = Keyed {
+        files,
+        unread = (
+          each p ∈ sets.keys(files.fair)
+          where (match lookup(files.fair, p) | none → false | @held → spelled(held) = none)
+          · p
+        ),
+        nodes = nodes_of(files),
+        table = read_ids(files.ids),
+        parts = parts_by_table(files, read_ids(files.ids).rows, nodes_of(files)),
+        doubted = doubts_by_table(files, read_ids(files.ids), nodes_of(files))
+      }
+    }
+    via holds_by {
+      rules = {
+        parts_by_table.have_each_an_id_of_the_table,
+        parts_by_table.are_each_of_a_node_with_that_key,
+        doubts_by_table.are_of_the_nodes_in_doubt,
+        doubts_by_table.leave_out_no_node_in_doubt
+      }
+    }
   pub op sheet(self, path: DesignPath) → Sheet? = (
     match lookup(self.files.fair, path) | none → none | @held → Sheet { path, text = held.text }
   )
-  op follows(self) → Follow = follow(self.table.rows, self.nodes, none, none, none)
+  op follows(self) → Follow = follow_table(self.table.rows, self.nodes)
   pub op named(self, name: NodeName) → NodeKey? = (
     match name.pick(each k ∈ sets.keys(self.parts) · named_node(k, lookup(self.parts, k)))
     | none → none
@@ -276,6 +291,90 @@ fn last_asked(name: NodeName) → Name? = (
   | NodeName.last { @name } → name
   | NodeName.key_or_last { @name, etc } → name
 )
+
+section one_reading_of_a_design
+
+fn file_in(files: DesignFiles, folder: FolderPath) → DesignPath = (
+  match sets.one_of(each p ∈ sets.keys(files.fair) where p.folder = folder · p)
+  | none → DesignPath.of(folder, Name { text = "project" })
+  | @held → held
+)
+  rule is_in_that_folder must then result.folder = folder
+    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
+
+fn part_at(files: DesignFiles, at: NodeAt) → NodePart = NodePart {
+  kind = at.meta.kind,
+  path = (
+    match at.meta.name | none → none | @name → NodePath { steps = at.meta.folder.names ++ [name] }
+  ),
+  file = file_in(files, at.meta.folder),
+  parent = at.meta.parent,
+  in_section = none,
+  text = own_text(files, at),
+  own = own_text(files, at),
+  members = {},
+  exported = false,
+  hole = false,
+  is_case_or_via = false
+}
+  rule is_the_part_of_its_node must then is_part_of(result, at) ∧ result.own = own_text(files, at)
+    via holds_by { rules = { file_in.is_in_that_folder } }
+
+fn is_held_at(
+  key: NodeKey,
+  part: NodePart?,
+  files: DesignFiles,
+  nodes: set[NodeAt],
+  keys: map[NodeAt, NodeKey]
+) → bool = (
+  match part
+  | none → (∀ at ∈ nodes · lookup(keys, at) ≠ key)
+  | @held → (
+    ∃ at ∈ nodes · lookup(keys, at) = key ∧ is_part_of(held, at) ∧ held.own = own_text(files, at)
+  )
+)
+
+fn part_held_at(
+  key: NodeKey,
+  files: DesignFiles,
+  nodes: set[NodeAt],
+  keys: map[NodeAt, NodeKey]
+) → NodePart? = (
+  match (max at ∈ nodes where lookup(keys, at) = key by at.place)
+  | none → none
+  | @last → part_at(files, last)
+)
+  rule is_of_a_node_with_the_key must then is_held_at(key, result, files, nodes, keys)
+    via holds_by { rules = { part_at.is_the_part_of_its_node } }
+
+fn parts_by_table(files: DesignFiles, rows: set[IdsRow], nodes: set[NodeAt]) → map[
+  NodeKey,
+  NodePart
+] = each k ∈ ids_of(rows) · (k, part_held_at(k, files, nodes, follow_table(rows, nodes).keys))
+  rule have_each_an_id_of_the_table must then ∀ k ∈ sets.keys(result) · ∃ r ∈ rows · r.id = k
+  rule are_each_of_a_node_with_that_key must then (
+    ∀ k ∈ NodeKey · is_held_at(k, lookup(result, k), files, nodes, follow_table(rows, nodes).keys)
+  )
+    via holds_by {
+      rules = { part_held_at.is_of_a_node_with_the_key, follow_table.gives_each_key_from_the_table }
+    }
+
+fn doubts_by_table(files: DesignFiles, table: IdsRead, nodes: set[NodeAt]) → set[Doubted] = (
+  match table.version_bad
+  | true → {}
+  | false → (
+    each at ∈ follow_table(table.rows, nodes).doubted
+    · Doubted { file = file_in(files, at.meta.folder), line = at.place, meta = at.meta }
+  )
+)
+  rule are_of_the_nodes_in_doubt must then (
+    ∀ one ∈ result · ∃ at ∈ follow_table(table.rows, nodes).doubted · one.meta = at.meta
+  )
+  rule leave_out_no_node_in_doubt must then (
+    match table.version_bad
+    | true → result = {}
+    | false → (∀ at ∈ follow_table(table.rows, nodes).doubted · ∃ one ∈ result · one.meta = at.meta)
+  )
 
 section what_a_caller_can_rely_on
 

@@ -2,6 +2,7 @@
 use std.cost
 use std.num
 use std.observed { fact, outside }
+use std.sets
 use std.strings
 use std.tables
 
@@ -128,7 +129,9 @@ pub opaque record KeyMint { seed: Digest, minted: NonNeg, taken: set[NodeKey] }
   via cost.table
   pub op seeded(seed: Digest, taken: set[NodeKey]) → KeyMint = KeyMint { seed, minted = 0, taken }
   pub op mint(self) → NodeKey writes self.minted, self.taken
-    rule mint_takes_the_next_free_key must then (
+    rule mint_takes_the_next_free_key must when (
+      next_free(self.seed, self.minted, self.taken) ≠ none
+    ) then (
       self.minted' = next_free(self.seed, self.minted, self.taken)
       ∧ result = sequence_key(self.seed, self.minted')
       ∧ self.taken' = self.taken ∪ { result }
@@ -139,11 +142,18 @@ fn sequence_key(seed: Digest, at: NonNeg) → NodeKey ∈ NodeKey where (
   ∧ (seed.hex = "f3158283461f6d87" ∧ at = 2 ⇒ self = "6fmtakry")
 )
 
-fn next_free(seed: Digest, minted: NonNeg, taken: set[NodeKey]) → NonNeg ∈ NonNeg where (
-  self > minted
-  ∧ sequence_key(seed, self) ∉ taken
-  ∧ (∀ at ∈ minted + 1 .. self - 1 · sequence_key(seed, at) ∈ taken)
+fn free_places(seed: Digest, minted: NonNeg, taken: set[NodeKey]) → set[NonNeg] = (
+  each at ∈ NonNeg where minted < at ∧ sequence_key(seed, at) ∉ taken · at
 )
+fn next_free(seed: Digest, minted: NonNeg, taken: set[NodeKey]) → NonNeg? = sets.least(
+  free_places(seed, minted, taken)
+)
+  rule passes_only_keys_that_are_taken must when result ≠ none then (
+    minted < result
+    ∧ sequence_key(seed, result) ∉ taken
+    ∧ (∀ at ∈ minted + 1 .. result - 1 · sequence_key(seed, at) ∈ taken)
+  )
+    via holds_by { rules = { sets.least.is_one_of_them_and_before_the_others } }
 
 section written_numbers
 

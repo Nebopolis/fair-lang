@@ -49,6 +49,15 @@ fn lengthened(p: path, ending: text) → path = path_of(path_text(p) ++ ending)
   rule lies_in_the_same_folder must when (
     ¬ contains(ending, "/") ∧ base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
   ) then parent(result) = parent(p)
+fn folder_of(p: path) → path = parent(p)
+  rule is_written_shorter must when p ∉ { "", "/" } then (
+    length(path_text(result)) < length(path_text(p))
+  )
+  rule is_plain_too must when plain(p) ∧ result ≠ "" then plain(result)
+fn in_folder(folder: path, name: path) → path = join_path(folder, name)
+  rule lies_right_in_it must when plain(folder) ∧ plain(name) ∧ parent(name) = "" then (
+    parent(result) = folder ∧ base_name(result) = name
+  )
 fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] where (
   join(self, s) = t
   ∧ self = (match split_once(t, s) | none → [t] | (@part, @rest) → [part] ++ split(rest, s))

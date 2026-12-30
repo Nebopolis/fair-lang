@@ -8,8 +8,7 @@ use std.strings
 
 section std_as_a_design_reads_it
 
-pub opaque record Std { modules: list[StdModule] } where sets.distinct(each m ∈ modules · m.at)
-record StdModule { at: MountedAt, texts: list[text] }
+pub opaque record Std { modules: map[MountedAt, list[text]] }
 enum MountedAt = std_module { name: text } | extra_module { name: text } | bare_deliver
 pub record ImportedProject { name: Name, files: list[text] }
 
@@ -23,24 +22,51 @@ pub fn read_std(deliver: DeliverModule, imports: list[ImportedProject]) → Resu
     ∧ reads_clean(value.modules)
     ∧ sets.distinct(extra_names(imports))
   )
-  | err { error = StdError.duplicate_module { @name } } → (
-    (count taken ∈ extra_names(imports) · taken = name) ≥ 2
-  )
+  | err { error = StdError.duplicate_module { @name } } → name ∈ sets.repeated(extra_names(imports))
   | err { etc } → sets.distinct(extra_names(imports)) ∧ ¬ reads_clean(laid_out(deliver, imports))
 )
-fn extra_names(imports: list[ImportedProject]) → list[text] = (
+  via met_by {
+    answer = (
+      match sets.one_of(sets.repeated(extra_names(imports)))
+      | none → (
+        match reads_clean(laid_out(deliver, imports))
+        | true → Result.ok { value = Std { modules = laid_out(deliver, imports) } }
+        | false → Result.err {
+          error = StdError.faults { faults = ["a module does not read clean"] }
+        }
+      )
+      | @name → Result.err { error = StdError.duplicate_module { name } }
+    )
+  }
+  via holds_by {
+    rules = {
+      sets.one_of.is_a_member_where_there_is_one,
+      extra_names.are_never_empty,
+      sets.repeated.holds_no_other,
+      sets.repeated.is_empty_only_where_no_two_are_alike
+    }
+  }
+fn extra_names(imports: list[ImportedProject]) → list[Name] = (
   (each m ∈ extra_modules · m.name) ++ (each i ∈ imports · i.name)
 )
-fn reads_clean(modules: list[StdModule]) → bool ∈ bool
+  rule are_never_empty must then ∀ name ∈ result · name ≠ ""
+fn reads_clean(modules: map[MountedAt, list[text]]) → bool ∈ bool
   via observed.observed
-fn laid_out(deliver: DeliverModule, imports: list[ImportedProject]) → list[StdModule] = (
-  own_modules
-  ++ (
-    each m ∈ extra_modules · StdModule { at = extra_module { name = m.name }, texts = [m.source] }
+fn laid_out(deliver: DeliverModule, imports: list[ImportedProject]) → map[MountedAt, list[text]] = (
+  each at ∈ (
+    (each name ∈ sets.set_of(module_names) · std_module { name })
+    ∪ (each name ∈ sets.set_of(extra_names(imports)) · extra_module { name })
+    ∪ { bare_deliver }
   )
-  ++ (each i ∈ imports · StdModule { at = extra_module { name = i.name }, texts = i.files })
-  ++ [StdModule { at = bare_deliver, texts = [module_text(deliver)] }]
+  · (at, texts_at(at, deliver, imports))
 )
+fn texts_at(at: MountedAt, deliver: DeliverModule, imports: list[ImportedProject]) → list[text]?
+  | std_module { @name }, _, _ → [shipped_text(name)]
+  | extra_module { @name }, _, _ → first(
+    (each m ∈ extra_modules where m.name = name · [m.source])
+    ++ (each i ∈ imports where i.name = name · i.files)
+  )
+  | bare_deliver, _, _ → [module_text(deliver)]
 const module_names: list[text] = [
   "cli",
   "clock",
@@ -56,6 +82,7 @@ const module_names: list[text] = [
   "latch",
   "load",
   "lock",
+  "markdown",
   "num",
   "observed",
   "process",
@@ -70,13 +97,13 @@ const module_names: list[text] = [
   "world"
 ]
 rule no_two_modules_of_std_share_a_name must then sets.distinct(module_names)
-fn own_modules → list[StdModule] = (
-  each name ∈ module_names · StdModule { at = std_module { name }, texts = [shipped_text(name)] }
-)
 fn shipped_text(name: text) → text ∈ text where (
   name = "core" ⇒ strings.contains(self, "enum wire_case")
 )
   via met_by { answer = "enum wire_case" }
 pub fn module_texts(std_read: Std) → list[text] = flatten(
-  each m ∈ std_read.modules where ¬ (m.at is extra_module) · m.texts
+  each at ∈ sets.keys(std_read.modules)
+  where ¬ (at is extra_module)
+  by at
+  · match lookup(std_read.modules, at) | none → [] | @texts → texts
 )

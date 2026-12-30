@@ -255,12 +255,8 @@ fn is_text_of(raw: text, tree: FileTree) → bool = (
   = tree_of(tree.file, below_the_first_line(raw), length(raw) - length(below_the_first_line(raw)))
 )
 fn reads_back_as(was: FileTree, now: FileTree) → bool = (
-  length(now.lines) = length(was.lines)
+  seen(now.lines, now.store) = seen(was.lines, was.store)
   ∧ now.tail = was.tail
-  ∧ (
-    ∀ k ∈ 0 .. length(was.lines) - 1
-    · same_line(nth(was.lines, k), was.store, nth(now.lines, k), now.store)
-  )
   ∧ (was.is_read ⇒ same_but_places(was, now))
 )
 fn unread_in(tree: FileTree) → set[Reported] = (

@@ -205,7 +205,18 @@ pub record RepoDir { steps: list[PathStep] }
     | Result.ok { value = RepoDir { @steps } } when steps ≠ [] → RepoPath { steps }
     | _ → none
   )
-  pub op written_from(self, from: RepoDir) → text = written_between(from.steps, self.steps)
+  pub op written_from(self, from: RepoDir) → text = parted(from.steps, self.steps).written()
+    rule reads_back_from_there_as_the_dir must then (
+      from.resolve(result) = Result.ok { value = self }
+    )
+      via holds_by {
+        rules = {
+          Parting.written.leads_from_one_to_the_other,
+          Parting.written.is_not_absolute,
+          parted.holds_both,
+          walked.a_dot_stays_there
+        }
+      }
 
 fn dir_at(steps: list[PathStep]) → RepoDir = RepoDir { steps }
 
@@ -237,11 +248,68 @@ fn walked(at: list[PathStep], past: list[text], written: list[text]) → Result[
     | StepKind.up when at = [] → walked(at, past ++ [".."], rest)
     | StepKind.up → walked(but_last(at), past, rest)
   )
+  rule plain_steps_lead_down_from_there must when (
+    past = [] ∧ (∀ step ∈ written · is_plain_step(step))
+  ) then result = Result.ok { value = RepoDir { steps = at ++ written } }
+  rule a_step_up_leaves_the_last_one must when at ≠ [] then (
+    match written | ["..", ...@rest] → result = walked(but_last(at), past, rest) | _ → true
+  )
+  rule a_dot_stays_there must then (
+    match written | [".", ...@rest] → result = walked(at, past, rest) | _ → true
+  )
 
-fn written_between(from: list[text], to: list[text]) → text
-  | [@a, ...@froms], [@b, ...@tos] when a = b → written_between(froms, tos)
-  | [], [] → "."
-  | _, _ → strings.join((each step ∈ from · "..") ++ to, "/")
+record Parting { shared: list[PathStep], up: list[PathStep], down: list[PathStep] }
+  op steps(self) → list[text] = climb(self.shared ++ self.up, length(self.up), self.down)
+    rule lead_from_one_to_the_other must then (
+      walked(self.shared ++ self.up, [], result)
+      = Result.ok { value = RepoDir { steps = self.shared ++ self.down } }
+    )
+      via holds_by {
+        rules = { climb.leaves_that_many_steps, walked.plain_steps_lead_down_from_there }
+      }
+    rule go_up_or_down_a_plain_step must then ∀ step ∈ result · step = ".." ∨ is_plain_step(step)
+      via holds_by { rules = { climb.goes_up_or_down_a_plain_step } }
+  op written(self) → text = match self.steps() | [] → "." | @steps → strings.listing(steps, "/")
+    rule leads_from_one_to_the_other must then (
+      walked(self.shared ++ self.up, [], strings.split(result, "/"))
+      = Result.ok { value = RepoDir { steps = self.shared ++ self.down } }
+    )
+      via holds_by {
+        rules = {
+          strings.listing.cuts_back_into_its_parts,
+          Parting.steps.go_up_or_down_a_plain_step,
+          Parting.steps.lead_from_one_to_the_other,
+          walked.a_dot_stays_there,
+          is_plain_step.it_holds_no_slash
+        }
+      }
+    rule is_not_absolute must then ¬ starts_with(result, "/")
+      via holds_by {
+        rules = {
+          strings.listing.cuts_back_into_its_parts,
+          Parting.steps.go_up_or_down_a_plain_step
+        }
+      }
+
+fn parted(from: list[PathStep], to: list[PathStep]) → Parting
+  | [@a, ...@froms], [@b, ...@tos] when a = b → (
+    match parted(froms, tos)
+    | Parting { @shared, @up, @down } → Parting { shared = [a] ++ shared, up, down }
+  )
+  | _, _ → Parting { shared = [], up = from, down = to }
+  rule holds_both must then from = result.shared ++ result.up ∧ to = result.shared ++ result.down
+
+fn climb(at: list[PathStep], levels: (int where self ≥ 0), onward: list[PathStep]) → list[text] = (
+  match (at, levels)
+  | ([], _) → onward
+  | (_, 0) → onward
+  | _ → [".."] ++ climb(but_last(at), levels - 1, onward)
+)
+  rule leaves_that_many_steps must then (
+    walked(at, [], result) = walked(take(at, length(at) - levels), [], onward)
+  )
+    via holds_by { rules = { walked.a_step_up_leaves_the_last_one } }
+  rule goes_up_or_down_a_plain_step must then ∀ step ∈ result · step = ".." ∨ is_plain_step(step)
 
 const crate_dir: RepoDir = dir_at(["crates", "base"])
 const crate_file: RepoPath = RepoPath { steps = ["crates", "base", "src", "lib.rs"] }
@@ -264,14 +332,6 @@ rule r_a_written_path_resolves_or_says_why must then (
 
 fn why_refused(written: text) → text = (
   match crate_dir.resolve(written) | Result.err { @error } → error.word() | _ → ""
-)
-
-rule r_a_path_written_from_a_dir_resolves_from_it must then (
-  ∀ from ∈ [crate_dir, RepoDir.top(), dir_at(["crates", "form", "src"])]
-  · (
-    ∀ to ∈ [crate_dir, RepoDir.top(), dir_at(["docs"])]
-    · from.resolve(to.written_from(from)) = Result.ok { value = to }
-  )
 )
 
 rule r_a_folder_holds_what_starts_with_its_whole_name must then (
