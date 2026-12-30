@@ -828,9 +828,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let arm = self.arm_at(ty, arm)?;
                 w.make(&sort, arm, each)
             }
-            Shape::Opaque(_) => {
-                // A value of an interface, provided or not, is a token too.
-                if !value.compares_by_identity() {
+            Shape::Opaque(of) => {
+                // A value of an interface, provided or not, is a token too, and so is the
+                // number that stands for a value of a type parameter.
+                let is_of_param = matches!(of, OpaqueOf::Param(_));
+                if !is_of_param && !value.compares_by_identity() {
                     return Err(unwritten());
                 }
                 w.opaque(&sort, Token::new(value.clone()))
