@@ -1,7 +1,7 @@
 # fair
 use language.lang_base { Reported }
 use language.names { AnswerId, Callable, Discharge, Doer, EffectId, MachineId, MethodId, OpId }
-use language.names { RecordId, RuleId, SubsetId, VariantId }
+use language.names { RuleId, SubsetId, VariantId }
 use language.syntax { Grade }
 use language.terms { PatId, ReadBy, ReadDepth }
 
@@ -61,15 +61,15 @@ pub record KeptRule {
 
 pub enum Asked = no | plain | matching { pat: PatId }
 
-pub enum RuleReads = model | declared { of: RecordId } | values
+pub enum RuleReads = model | declared | values
 
 fn rule_reads(
   bare: bool,
   stands: RuleStands,
-  over_declared: RecordId?,
+  over_declared: bool,
   reflects_design: bool
 ) → RuleReads
-  | true, RuleStands.design, @`of`, _ when `of` ≠ none → RuleReads.declared { `of` }
+  | true, RuleStands.design, true, _ → RuleReads.declared
   | _, _, _, true → RuleReads.model
   | _, _, _, false → RuleReads.values
 
@@ -77,7 +77,7 @@ section the_one_check_that_asks_it
 
 enum AskingCheck =
   | model
-  | declared { of: RecordId }
+  | declared
   | function { of: Callable }
   | doer { of: Doer }
   | `op` { depth: ReadDepth, machine: MachineId? }
@@ -90,7 +90,7 @@ pub record Route { rule: KeptRule }
     | (RuleStands.writes { @`of` }, _) → AskingCheck.doer { of = Doer.answer { id = `of` } }
     | (RuleStands.method_frame { @`of` }, _) → AskingCheck.doer { of = Doer.method { id = `of` } }
     | (_, RuleReads.model) → AskingCheck.model
-    | (_, RuleReads.declared { @`of` }) → AskingCheck.declared { `of` }
+    | (_, RuleReads.declared) → AskingCheck.declared
     | (RuleStands.effect { @`of` }, _) → AskingCheck.doer { of = Doer.effect { id = `of` } }
     | (RuleStands.machine { @`of` }, _) → self.over_steps(`of`)
     | (RuleStands.design, _) → self.over_steps(none)
@@ -121,10 +121,7 @@ pub record Route { rule: KeptRule }
   )
   pub op over_run(self) → bool = self.held_depth() = ReadDepth.run
   pub op over_model(self) → bool = (
-    match self.asked_by()
-    | AskingCheck.model → true
-    | AskingCheck.declared { etc } → true
-    | _ → false
+    match self.asked_by() | AskingCheck.model → true | AskingCheck.declared → true | _ → false
   )
   pub op says_of_a_call(self) → bool = (
     match self.asked_by()
@@ -262,15 +259,12 @@ pub rule r_a_rule_of_no_event_is_asked_on_each must then (
   ∀ one ∈ KeptRule · ∀ event ∈ Event · one.on = [] ⇒ one.asked_on(event, {}) = Asked.plain
 )
 rule r_only_a_bare_rule_of_the_design_ranges_over_declared_values must then (
-  ∀ bare, reflects ∈ bool
+  ∀ bare, over_declared, reflects ∈ bool
   · (
     ∀ stands ∈ RuleStands
     · (
-      ∀ `of` ∈ RecordId?
-      · (
-        rule_reads(bare, stands, `of`, reflects) is declared
-        ⇒ bare ∧ stands = RuleStands.design ∧ `of` ≠ none
-      )
+      rule_reads(bare, stands, over_declared, reflects) = RuleReads.declared
+      ⇒ bare ∧ stands = RuleStands.design ∧ over_declared
     )
   )
 )

@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::eval::Eval;
@@ -42,14 +43,37 @@ pub struct Interpreted {
     /// interpretation: the map built on the first ask, each record's values
     /// on the first ask for that record. `design` starts it empty.
     ranges: OnceLock<BTreeMap<RecordId, OnceLock<Box<[RangeValue]>>>>,
-    /// What each computation made once in this interpretation found.
-    computed: Mutex<HashMap<Once, Computed>>,
+    /// What each computation made once in this interpretation found. One that came past the
+    /// frames it had room for is kept with that room, since with more it finds more.
+    computed: Mutex<HashMap<(Once, Option<usize>), Computed>>,
     /// The picks of each field of each known collection a binder read.
     picks: Mutex<HashMap<PicksOf, Arc<Picks>>>,
-    /// Whether each function asked so far answers for its own contract.
-    apart: Mutex<BTreeMap<Sym, Apart>>,
     /// The sample values of each type asked for so far.
     samples: Mutex<HashMap<TyId, Arc<[EvalValue]>>>,
+}
+
+/// What one question was told of the functions whose promises may keep it from an answer:
+/// of each, whether it answers for its own contract. No other question adds to it.
+#[derive(Clone, Default, Debug)]
+pub struct Told(Rc<BTreeMap<Sym, Apart>>);
+
+impl Told {
+    /// Whether it was told of `of`.
+    #[must_use]
+    pub fn has(&self, of: Sym) -> bool {
+        self.0.contains_key(&of)
+    }
+
+    /// Whether it was told that `of` answers for its own contract.
+    #[must_use]
+    pub fn is_apart(&self, of: Sym) -> bool {
+        self.of(of) == Some(Apart::Yes)
+    }
+
+    /// What it was told of `of`.
+    pub(super) fn of(&self, of: Sym) -> Option<Apart> {
+        self.0.get(&of).copied()
+    }
 }
 
 /// A value known whole, with its type and the declaration it came from.
@@ -77,6 +101,8 @@ pub(super) enum Once {
 #[derive(Clone, Debug)]
 pub(super) struct Computed {
     pub(super) known: Option<KnownAs>,
+    /// How many frames it opened over those of what read it, at most.
+    pub(super) frames: usize,
     pub(super) bodies: usize,
     pub(super) kept: Box<[(Kept, usize)]>,
 }
@@ -106,7 +132,6 @@ impl Interpreted {
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
-            apart: Mutex::default(),
             samples: Mutex::default(),
         })
     }
@@ -123,7 +148,6 @@ impl Interpreted {
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
-            apart: Mutex::default(),
             samples: Mutex::default(),
         }
     }
@@ -141,7 +165,6 @@ impl Interpreted {
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
-            apart: Mutex::default(),
             samples: Mutex::default(),
         }
     }
@@ -202,7 +225,6 @@ impl Interpreted {
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
-            apart: Mutex::default(),
             samples: Mutex::default(),
         }
     }
@@ -214,11 +236,13 @@ impl Interpreted {
         files.is_design().then_some(Folders { files })
     }
 
-    /// Whether a function or a definition no body gives promises something of
-    /// what `of`, another, gives.
-    #[must_use]
-    pub fn is_promised(&self, of: Sym) -> bool {
-        self.laws().is_promised(of, &|by| self.is_apart(by))
+    /// Each function or definition no body gives that promises something of what `of`,
+    /// another, gives.
+    pub fn promising(
+        &self,
+        of: Sym,
+    ) -> impl Iterator<Item = Declared<'_, kind::CallableDecl>> + use<'_> {
+        self.laws().promising(of).map(|by| self.model.handle(by))
     }
 
     /// The other rules, and the functions, that state something of what the
@@ -239,6 +263,17 @@ impl Interpreted {
             }
         }
         beside
+    }
+
+    /// The functions that promise something of their own calls, of those that state something
+    /// of what the design's rule `rule` states something of, or of what one of them does.
+    pub fn of_themselves_beside<'m>(
+        &'m self,
+        rule: Declared<'m, kind::Rule>,
+    ) -> impl Iterator<Item = Declared<'m, kind::CallableDecl>> {
+        let laws = self.laws();
+        let of_themselves = laws.of_themselves(laws.stated_of(rule.id()));
+        of_themselves.map(|by| self.model.handle(by))
     }
 
     /// What each call of the functions and ops no body gives that `rule`
@@ -307,14 +342,16 @@ impl Interpreted {
     /// The design's rules that state something of what `gave` holds to a value, and of what
     /// those do in turn. None where one reads a function of `unsaid`, whose contract would
     /// show it, and where the contract of another that `gave` holds to nothing states
-    /// something of those too, and is not known to be met whatever they give.
+    /// something of those too, and the question was not `told` that it is met whatever they
+    /// give.
     pub(super) fn facts_of(
         &self,
         gave: &OpenValues,
         unsaid: &BTreeSet<Sym>,
+        told: &Told,
     ) -> Option<Vec<Declared<'_, kind::Rule>>> {
         let of: Vec<Sym> = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
-        let is_apart = |by| self.is_apart(by);
+        let is_apart = |by| told.is_apart(by);
         let beside = Beside {
             but: None,
             unsaid,
@@ -409,48 +446,29 @@ impl Interpreted {
         beside.map(|other| self.model.handle(other)).collect()
     }
 
-    /// Whether the contract of `of` leaves what it reads free, found once:
-    /// `meets` says whether some value always meets the contract of a function,
-    /// and `shows` whether bodies and contracts show a rule. Where it does, no
-    /// session over this waits on what `of` promises.
-    pub fn finds_apart<'m>(
+    /// Tells `told` whether the contract of `of` leaves what it reads free, and the same of
+    /// each function that this turns on: `meets` says whether some value always meets the
+    /// contract of a function, and `shows` whether bodies and contracts show a rule. Where
+    /// it does, no session that is told so waits on what `of` promises.
+    pub fn tells<'m>(
         &'m self,
+        told: &mut Told,
         of: Declared<'m, kind::CallableDecl>,
         meets: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
         shows: &dyn Fn(Declared<'m, kind::Rule>) -> bool,
-    ) -> bool {
-        let known = || self.apart.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut found = known().clone();
+    ) {
         let mut asks = |of: Sym| match (Callable::of(of), RuleId::of(of)) {
             (Some(of), _) => meets(self.model.handle(of)),
             (None, Some(rule)) => shows(self.model.handle(rule)),
             (None, None) => false,
         };
-        let is_apart = self.laws().apart(of.id(), &mut found, &mut asks);
-        known().extend(found);
-        is_apart
+        (self.laws()).apart(of.id(), Rc::make_mut(&mut told.0), &mut asks);
     }
 
     /// Whether what `of` promises turns on what `of` gives, by its own calls or by what the
     /// functions it reads promise.
     pub fn is_in_a_round(&self, of: Declared<'_, kind::CallableDecl>) -> bool {
         !self.laws().round_of(of.id()).is_empty()
-    }
-
-    /// Whether `of` was found to answer for its own contract.
-    pub fn is_apart(&self, of: Sym) -> bool {
-        self.known_apart(of) == Some(Apart::Yes)
-    }
-
-    /// Whether it was asked whether `of` answers for its own contract.
-    pub fn is_asked_apart(&self, of: Sym) -> bool {
-        self.known_apart(of).is_some()
-    }
-
-    /// Whether `of` answers for its own contract, none where that was not asked.
-    pub(super) fn known_apart(&self, of: Sym) -> Option<Apart> {
-        let apart = self.apart.lock().unwrap_or_else(PoisonError::into_inner);
-        apart.get(&of).copied()
     }
 
     /// The law table of its model, which every session over it reads.
@@ -517,21 +535,30 @@ impl Interpreted {
         values.map_or(&[][..], |values| &values[..])
     }
 
-    /// What `once` computes, by `compute` the first time any session of this
-    /// interpretation asks it.
+    /// What `once` computes with room for `room` more frames, by `compute` the first time
+    /// any session of this interpretation asks it so.
     pub(super) fn computed_once(
         &self,
         once: Once,
+        room: usize,
         compute: impl FnOnce(&Once) -> Computed,
     ) -> Computed {
         let computed = || self.computed.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = computed().get(&once) {
+        let mut key = (once, None);
+        if let Some(found) = computed().get(&key).filter(|found| found.frames <= room) {
+            return found.clone();
+        }
+        key.1 = Some(room);
+        if let Some(found) = computed().get(&key) {
             return found.clone();
         }
         // The lock is not held while computing, since the computation asks
         // what it reads of this map too.
-        let found = compute(&once);
-        computed().entry(once).or_insert(found).clone()
+        let found = compute(&key.0);
+        if found.frames <= room {
+            key.1 = None;
+        }
+        computed().entry(key).or_insert(found).clone()
     }
 
     /// The picks `of` names, made by `make` the first time any session of

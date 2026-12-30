@@ -34,6 +34,7 @@ use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
+use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
 use super::session::{
@@ -1010,14 +1011,9 @@ impl LawTable {
     }
 
     /// A function that promises something of `of`, or of what is linked to those, that none
-    /// of them reads or that reads its own calls, and of which `is_asked` does not say that
-    /// it was asked whether it is apart: where it is, `beside` leaves out what it promises.
-    pub(super) fn waits_on(
-        &self,
-        of: &[Sym],
-        beside: Beside<'_>,
-        is_asked: impl Fn(Sym) -> bool,
-    ) -> Option<Callable> {
+    /// of them reads or that reads its own calls, and of which `told` does not say whether
+    /// it is apart: where it is, `beside` leaves out what it promises.
+    pub(super) fn waits_on(&self, of: &[Sym], beside: Beside<'_>, told: &Told) -> Option<Callable> {
         let mut read: BTreeSet<Sym> = of.iter().copied().collect();
         let mut todo = of.to_vec();
         while let Some(one) = todo.pop() {
@@ -1032,9 +1028,16 @@ impl LawTable {
         let (_, promises) = self.bound(of, beside);
         let asks = |promise: &&&PromiseOfOthers| {
             let by = promise.by.symbol();
-            (!read.contains(&by) || promise.is_of_itself) && !is_asked(by)
+            (!read.contains(&by) || promise.is_of_itself) && !told.has(by)
         };
         promises.iter().find(asks).map(|promise| promise.by)
+    }
+
+    /// Each function that promises something of its own calls, among those linked to `of`.
+    pub(super) fn of_themselves(&self, of: &[Sym]) -> impl Iterator<Item = Callable> {
+        let (_, promises) = self.bound(of, Beside::rule(None));
+        let of_themselves = promises.into_iter().filter(|promise| promise.is_of_itself);
+        of_themselves.map(|promise| promise.by)
     }
 
     /// Whether anything is stated of `of`, but for what `beside` leaves out and what each
@@ -1078,21 +1081,20 @@ impl LawTable {
     fn states_no_more(&self, of: ReadBy, given: &[RuleId]) -> bool {
         let of = Sym::from(of);
         (self.stated.iter().filter(|law| law.of.contains(&of))).all(|law| given.contains(&law.rule))
-            && !self.is_promised(of, &|_| false)
+            && self.promising(of).next().is_none()
     }
 
     /// Whether some rule outside `of`, or what no body gives by a promise of
     /// its own, states something of what it gives.
     pub(super) fn states(&self, of: ReadBy) -> bool {
         let of = Sym::from(of);
-        self.stated_outside.contains(&of) || self.is_promised(of, &|_| false)
+        self.stated_outside.contains(&of) || self.promising(of).next().is_some()
     }
 
-    /// Whether another function or definition no body gives, none of those
-    /// `but` takes, promises something of `of`.
-    pub(super) fn is_promised(&self, of: Sym, but: &dyn Fn(Sym) -> bool) -> bool {
-        let promises = self.promises.iter().filter(|one| !but(one.by.symbol()));
-        promises.into_iter().any(|one| one.of.contains(&of))
+    /// Each other function or definition no body gives that promises something of `of`.
+    pub(super) fn promising(&self, of: Sym) -> impl Iterator<Item = Callable> {
+        let promises = self.promises.iter().filter(move |one| one.of.contains(&of));
+        promises.map(|one| one.by)
     }
 
     /// Whether the contract of `of` leaves what it reads free: some value of it
@@ -1332,8 +1334,8 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             return;
         }
         // What is said of a function found apart, which the goal does not read, rules nothing out.
-        let applied = &self.memo.applied;
-        let is_free = |of: Sym| within.is_apart(of) && !applied.contains(&of);
+        let (told, applied) = (&self.told, &self.memo.applied);
+        let is_free = |of: Sym| told.is_apart(of) && !applied.contains(&of);
         let laws = within.laws().stated.iter().filter(asked);
         let laws = laws.filter(|law| !law.under.is_some_and(is_free));
         let laws: Vec<_> = laws.collect();
@@ -2363,21 +2365,22 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 }
 
 /// Each callable of `layer` with a type parameter whose body, or that of a
-/// callable it calls, ranges over every value of a type that reads one.
+/// callable it calls, ranges over every value of a type that reads one or
+/// gives such a type to a call.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
-    let ranges = |of: Callable| {
+    let writes_one = |of: Callable| {
         let body = bodies.sound(of).filter(|_| gives_value(bodies, of));
         body.is_some_and(|body| {
-            let mut over = body.root().body().domain_types();
-            over.any(|ty| types.ty(ty).reads_param())
+            let mut written = body.root().body().types_written();
+            written.any(|ty| types.ty(ty).reads_param())
         })
     };
     (bodied(layer).into_iter())
         .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
-        .filter(|of| layer.callables_reached(*of).any(ranges))
+        .filter(|of| layer.callables_reached(*of).any(writes_one))
         .collect()
 }
 
