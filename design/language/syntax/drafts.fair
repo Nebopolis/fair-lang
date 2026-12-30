@@ -468,7 +468,7 @@ fn seen(lines: list[Line[Top]], store: Store) → list[SeenLine] = (
     before = line.before,
     comment = line.comment,
     unread = unread_why(line),
-    says = line_text(store, line)
+    says = line_text(store.names, store.forms, line)
   }
 )
 fn same_lines(tree: FileTree, at: set[int], taken: Lines) → bool = (
