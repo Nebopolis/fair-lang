@@ -812,7 +812,8 @@ impl<'m> Given<'m> {
 
     /// Whether it is what a type asks of the value it is of: an input's
     /// refinement or its record's invariant, and not what a call states.
-    pub(crate) const fn asked(&self) -> bool {
+    #[must_use]
+    pub const fn asked(&self) -> bool {
         matches!(
             self.of,
             GivenOf::Asks(..) | GivenOf::Held(_) | GivenOf::Typed

@@ -1608,6 +1608,12 @@ impl<'s> Question<'s> {
         self.leading = places.into_iter().collect();
     }
 
+    /// Has the givens at `places` told after each other one that a model breaks, where few
+    /// of the givens are told.
+    pub fn trail_with(&mut self, places: impl IntoIterator<Item = usize>) {
+        self.trailing = places.into_iter().collect();
+    }
+
     /// Checks the current incremental session for at most `step_cap` work units
     /// (bounded by remaining shared budget). What its own search does not
     /// answer in the first part of that work is asked of few of the givens

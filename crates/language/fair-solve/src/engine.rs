@@ -1068,6 +1068,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
             lower_aborted: false,
             fell_short: false,
             leading: Vec::new(),
+            trailing: Vec::new(),
             pending_lower_work: lower_work,
             scope: PhantomData,
         })
@@ -1102,6 +1103,8 @@ pub struct Question<'s> {
     pub(crate) fell_short: bool,
     /// The places of the givens told first where few are told.
     pub(crate) leading: Vec<usize>,
+    /// The places of the givens told after each other one that a model breaks.
+    pub(crate) trailing: Vec<usize>,
     /// Lowering work already deducted from `budget` since the last search
     /// phase reported `SearchStats`, folded into the next phase's stats.
     pending_lower_work: u64,

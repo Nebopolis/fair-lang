@@ -182,10 +182,17 @@ impl<'s> Question<'s> {
                     (last, false)
                 }
             };
-            let (broken, unvalued) = match &model {
+            let (mut broken, unvalued) = match &model {
                 Some(model) => failing(engine.store, &untold, model),
                 None => (Vec::new(), Vec::new()),
             };
+            let trails = |at: &usize| {
+                let place = untold[*at].place;
+                place.is_some_and(|at| self.trailing.contains(&at))
+            };
+            if !broken.iter().all(trails) {
+                broken.retain(|at| !trails(at));
+            }
             let of_wrong = |at: &usize| {
                 let cone = cone(engine.store, untold[*at].holds);
                 wrong.iter().any(|app| cone.contains(app))
