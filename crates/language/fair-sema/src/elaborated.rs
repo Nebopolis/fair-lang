@@ -15,9 +15,10 @@ use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
 use fair_names::symbols::{AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, RecordId};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Op, Operation, Terms};
+use fair_terms::{CallRef, Callee, Op, Operation, TermRef, Terms};
 use fair_types::SignedFiles;
 use fair_types::fit::Coercion;
+use fair_types::kind::TyId;
 use fair_types::read::Reader;
 
 use crate::HasTypes;
@@ -314,6 +315,25 @@ pub(crate) trait HasTerms: HasTypes {
 
     fn calls(&self) -> &Calls {
         &self.elaborated().calls
+    }
+
+    /// The condition of each type that `said` names, and of each that those name. It passes
+    /// over the types in `read`, and adds each it reads to them.
+    fn conditions_named(&self, said: TermRef<'_>, read: &mut BTreeSet<TyId>) -> Vec<TermRef<'_>> {
+        let mut conditions = Vec::new();
+        let mut types = said.types_named();
+        while let Some(ty) = types.pop() {
+            if !read.insert(ty) {
+                continue;
+            }
+            for asked in self.signed().asks(ty) {
+                if let Some(condition) = self.bodies().sound(asked.refine) {
+                    types.extend(condition.root().types_named());
+                    conditions.push(condition.root());
+                }
+            }
+        }
+        conditions
     }
 }
 

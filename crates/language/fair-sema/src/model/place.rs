@@ -113,6 +113,9 @@ pub fn said_through(
 pub struct Place {
     root: Root,
     path: Box<[FieldId]>,
+    /// Whether only the value a call passes there is read, and not what the
+    /// store holds under a file, dir or log it names.
+    value_alone: bool,
 }
 
 impl Place {
@@ -202,12 +205,22 @@ impl Place {
         Place {
             root,
             path: kept.into(),
+            value_alone: false,
+        }
+    }
+
+    /// The place, where what reads it reads the value there alone. Only what a
+    /// call passes may name a thing of the store, so any other is as it was.
+    pub(crate) fn by_value(self) -> Place {
+        Place {
+            value_alone: self.root.given_by_call(),
+            ..self
         }
     }
 
     /// The place as a call made where the instance is `doer` and the
     /// arguments are `args` reaches it: none where it is of a parameter
-    /// whose argument names no place.
+    /// whose argument names no place, or a value the design declares.
     pub(crate) fn called(&self, doer: &Place, args: &[(Passed, Option<Place>)]) -> Called {
         if self.root.is_doer() {
             return Called::At(doer.under(&self.path));
@@ -216,7 +229,9 @@ impl Place {
             return Called::At(self.clone());
         };
         match args.iter().find(|(of, _)| *of == given) {
-            Some((_, Some(arg))) => Called::At(arg.under(&self.path)),
+            Some((_, Some(arg))) if !self.value_alone => Called::At(arg.under(&self.path)),
+            Some((_, Some(arg))) if arg.is_stored() => Called::Declared,
+            Some((_, Some(arg))) => Called::At(arg.under(&self.path).by_value()),
             Some((_, None)) => Called::NoPlace,
             None => Called::NoArg,
         }
@@ -247,16 +262,22 @@ impl Place {
         &self.path
     }
 
-    /// Whether this place is `other` or holds it.
+    /// Whether this place is `other` or holds it. The value alone holds
+    /// nothing of what the store holds under it.
     #[must_use]
     pub fn holds(&self, other: &Place) -> bool {
-        self.root == other.root && other.path.starts_with(&self.path)
+        self.leads_to(other) && (other.value_alone || !self.value_alone)
     }
 
     /// Whether writing one of the two changes what the other holds.
     #[must_use]
     pub fn meets(&self, other: &Place) -> bool {
-        self.holds(other) || other.holds(self)
+        self.leads_to(other) || other.leads_to(self)
+    }
+
+    /// Whether the path of `other` goes on from this one's, or is it.
+    fn leads_to(&self, other: &Place) -> bool {
+        self.root == other.root && other.path.starts_with(&self.path)
     }
 }
 
