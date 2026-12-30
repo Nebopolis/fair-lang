@@ -19,11 +19,6 @@ use std::collections::BTreeSet;
 const UNSETTLED: &[&str] = &[
     "std.formats.read_stored",
     "std.formats.stored",
-    "std.graph.cycles",
-    "std.graph.most_without_a_cycle",
-    "std.graph.reach",
-    "std.graph.shortest_path",
-    "std.graph.topo_order",
     "std.num.denominator",
     "std.num.floor",
     "std.num.percent_of",
@@ -45,8 +40,6 @@ const UNSETTLED: &[&str] = &[
 /// The rules of std that are not shown yet. A design takes them as settled, and
 /// so does the proof of each other rule of std that names one of them.
 const UNSHOWN: &[&str] = &[
-    "std.graph.heads.has_one steps.undecided",
-    "std.graph.steady_order.puts_one_later_only_where_it_waits steps.undecided",
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.at_places.holds_each_in_its_turn steps.undecided",
     "std.sets.distinct.holds_unlike_values_at_two_places steps.undecided",
