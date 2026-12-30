@@ -95,11 +95,21 @@ pub struct OpenValues(pub(super) Vec<(ReadBy, Pin)>);
 
 /// Whether functions the design allows are found that give some calls what a model gave them.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Allowed {
+pub enum Allowed<'m> {
     /// They are.
     Found,
-    /// None are. This is what each thing called gave, where each gave one value alone.
-    Unfound(Option<OpenValues>),
+    /// None are. With what each thing called gave, where each gave one value alone.
+    Unfound(Option<OneEach<'m>>),
+}
+
+/// The one value that each thing called gave in a model, and all else that a function which
+/// gives it everywhere has to hold with.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct OneEach<'m> {
+    /// What each gave.
+    pub gave: OpenValues,
+    /// Each rule that states something of those, or of what one of these reads in turn.
+    pub facts: Vec<Declared<'m, kind::Rule>>,
 }
 
 impl OpenValues {
@@ -211,7 +221,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     /// # Errors
     /// What another function promises of them may rule that out, and it was not asked
     /// whether it can.
-    pub fn calls_are_allowed(&self) -> Result<Allowed, Unmeant<'m>> {
+    pub fn calls_are_allowed(&self) -> Result<Allowed<'m>, Unmeant<'m>> {
         let but = match self.session.trusted {
             None | Some(Trusted::Shown) => return Ok(Allowed::Found),
             Some(Trusted::Besides(rule)) => Some(rule),
@@ -220,8 +230,9 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         self.are_allowed(but)
     }
 
-    /// The same, by all that is stated of them but the rule `but`.
-    fn are_allowed(&self, but: Option<RuleId>) -> Result<Allowed, Unmeant<'m>> {
+    /// The same, by all that is stated of them but the rule `but` and what the goal may not
+    /// rest on.
+    fn are_allowed(&self, but: Option<RuleId>) -> Result<Allowed<'m>, Unmeant<'m>> {
         let within = self.session.within;
         let is_of_state = |(of, args, value): &Gave| {
             let reads_state = |of| within.laws().reads_state(of);
@@ -234,13 +245,17 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        let are_allowed = super::case::are_allowed(within, &gave, &of_state, but);
+        let unsaid = &self.session.unsaid;
+        let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid));
         if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
             return Ok(Allowed::Found);
         }
         let is_of_all = but.is_none() && of_state.is_empty();
-        let each = is_of_all.then(|| OpenValues::of_each(&gave)).flatten();
-        Ok(Allowed::Unfound(each))
+        let gave = is_of_all.then(|| OpenValues::of_each(&gave)).flatten();
+        Ok(Allowed::Unfound(gave.and_then(|gave| {
+            let facts = within.facts_of(&gave, unsaid)?;
+            Some(OneEach { gave, facts })
+        })))
     }
 
     /// Why the values the reads so far evaluated break nothing, where one is what an op
@@ -520,7 +535,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     pub fn taken_by(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
-    ) -> Result<Option<(Taken<'m>, Allowed)>, Unmeant<'m>> {
+    ) -> Result<Option<(Taken<'m>, Allowed<'m>)>, Unmeant<'m>> {
         let gave = std::mem::take(&mut self.gave);
         let taken = self.inputs_of_type(of);
         let allowed = taken.as_ref().map(|_| self.are_allowed(None)).transpose()?;

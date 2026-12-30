@@ -360,14 +360,18 @@ impl Interpreted {
     }
 
     /// The design's rules that state something of what `gave` holds to a value, and of what
-    /// those do in turn. None where the contract of another function states something of it
-    /// too, and is not known to be met whatever that gives.
-    #[must_use]
-    pub fn facts_of(&self, gave: &OpenValues) -> Option<Vec<Declared<'_, kind::Rule>>> {
+    /// those do in turn. None where the contract of another function than those of `unsaid`
+    /// states something of it too, and is not known to be met whatever that gives.
+    pub(super) fn facts_of(
+        &self,
+        gave: &OpenValues,
+        unsaid: &BTreeSet<Sym>,
+    ) -> Option<Vec<Declared<'_, kind::Rule>>> {
         let of: Vec<Sym> = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
         let is_apart = |by| self.is_apart(by);
         let beside = Beside {
             but: None,
+            unsaid,
             is_apart: &is_apart,
         };
         let linked = self.laws().linked(&of, beside)?;

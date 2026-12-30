@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use fair_base::{Cited, CitedText};
-use fair_interp::interp::readback::{OpenValues, TakingParts, Unconfirmed};
+use fair_interp::interp::readback::{OneEach, TakingParts, Unconfirmed};
 use fair_interp::interp::session::Condition;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::State;
@@ -117,7 +117,7 @@ pub(crate) enum Blocker<'m> {
     /// This breaks it, if functions that meet all that the design states may give the
     /// calls no body gives what they give there, and none are found that do. With what
     /// each gave there, where each gave one value alone.
-    Unshown(Box<Witness<'m>>, Option<OpenValues>),
+    Unshown(Box<Witness<'m>>, Option<OneEach<'m>>),
     /// No answer that was tried is shown to meet a contract, or each fails at these
     /// inputs.
     NoAnswer(Option<Box<Witness<'m>>>),

@@ -946,6 +946,56 @@ fn a_contract_is_no_break_at_an_input_that_another_contract_rules_out() {
     }
 }
 
+#[test]
+fn no_contract_rules_out_the_input_at_which_it_fails_itself() {
+    let (kept, held) = ("`a.kept.n` = 20", "`a.held.n` = 20");
+    let seven = "(int where g(self) = 7)";
+    for (gives, (takes, says), breaks) in [
+        ("self ≥ 0", ("int", "self = (n < 20)"), &[kept][..]),
+        // Each would rule the input of the other out.
+        ("self ≥ 0", (seven, "g(n) = 1 ∨ n < 20"), &[kept, held]),
+        (
+            "self ≥ 0",
+            ("int", "self = (g(n) = 7) ∧ n < 20"),
+            &[kept, held],
+        ),
+        // The other is met only by what the first states.
+        (
+            "self ≥ 0",
+            (seven, "(kept(n) ∧ g(n) = 0) ∨ n < 20"),
+            &[kept],
+        ),
+        // What the first states leaves the other no input at all.
+        (
+            "n < 20 ⇒ self = 0",
+            (seven, "kept(n) ∧ (g(n) = 1 ∨ n < 20)"),
+            &[kept],
+        ),
+    ] {
+        let other = format!("fn held(n: {takes}) → bool ∈ bool where {says}\n");
+        let found = told(&format!(
+            "fn g(n: int) → int ∈ int where {gives}\n\
+             fn kept(n: {seven}) → bool ∈ bool where g(n) = 0 ∨ n < 20\n{other}"
+        ));
+        assert_eq!(found.len(), breaks.len(), "{other}: {found:?}");
+        for ((code, words), at) in found.iter().zip(breaks) {
+            assert_eq!(code, "steps.breaks", "{other}: {words}");
+            assert!(words.contains(at), "{other}: {words}");
+        }
+    }
+}
+
+#[test]
+fn a_contract_that_a_rule_reads_does_not_rule_out_the_input_at_which_it_fails() {
+    let found = told(
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         fn kept(n: (int where g(self) = 7)) → int ∈ int where self = g(n) ∧ (n < 20 ∨ self = 0)\n\
+         rule r_seven must then ∀ n ∈ (int where g(self) = 7) · kept(n) = 7\n",
+    );
+    let named = |(_, words): &(String, String)| words.contains("`a.kept.n` = ");
+    assert!(found.iter().any(named), "{found:?}");
+}
+
 /// Whether a number is even, by whether the one before it is.
 const EVEN: &str = "fn even(n: int) → bool ∈ bool where (\n  \
     (n = 0 ⇒ self) ∧ (n > 0 ⇒ (self ⇔ ¬ even(n - 1)))\n)\n\
@@ -1167,6 +1217,11 @@ fn a_break_is_named_where_each_function_may_give_one_value_at_every_input() {
         (
             plus,
             "rule kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41",
+        ),
+        // What the contract asked says of `g` is no reason against it.
+        (
+            "rule r_same must then ∀ n ∈ int · g(n + 1) = g(n)",
+            "fn kept(n: (int where g(self) = 7)) → bool ∈ bool where g(n) = 0 ∨ n < 41",
         ),
     ] {
         let g = "fn g(n: int) → int ∈ int where self ≥ 0";
