@@ -165,7 +165,7 @@ pub(crate) fn ends<'m>(
 }
 
 /// Each of the events of `step`, by number, that a run over small values takes
-/// it on, found in as many `steps` of evaluation as [`taking`] is given.
+/// it on, each sought in as many `steps` of evaluation.
 pub(crate) fn taken_on(step: StepRef<'_>, within: &Interpreted, steps: u64) -> BTreeSet<usize> {
     let events = step.on_events().map_or(0, <[_]>::len);
     (0..events)

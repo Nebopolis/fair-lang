@@ -1480,8 +1480,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         self.session.states_calls(w)
     }
 
-    /// That the step is taken on each event it takes: true for the only one,
-    /// as what the step gives says it is.
+    /// For each event the step takes, that it is taken on it: true where it
+    /// takes one alone, on which the givens have it taken.
     pub fn taken_on_each(&mut self, w: &mut W) -> Vec<W::Truth> {
         self.session.ensure_taking(w);
         match self.session.given.takings() {

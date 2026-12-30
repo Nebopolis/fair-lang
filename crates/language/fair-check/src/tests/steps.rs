@@ -314,11 +314,20 @@ fn a_step_whose_calls_rules_contradict_on_an_event_it_takes_cannot_be_taken() {
     let check = "effect check writes n\n  rule r_check must then m = 2\n";
     let check_on_stop =
         "effect check(e: event) writes n\n  rule r_check must then e = event.stop ⇒ m = 2\n";
-    for (step, check) in [
-        ("idle on go → busy do put, check", check),
-        ("idle on _ → busy do put, check", check),
-        ("idle on @e when e = event.stop → busy do put, check", check),
-        ("idle on @e → busy do put, check(e)", check_on_stop),
+    for (step, check, breaks) in [
+        ("idle on go → busy do put, check", check, true),
+        ("idle on _ → busy do put, check", check, true),
+        (
+            "idle on @e when e = event.stop → busy do put, check",
+            check,
+            true,
+        ),
+        ("idle on @e → busy do put, check(e)", check_on_stop, true),
+        (
+            "idle on @e when e = event.go → busy do put, check(e)",
+            check_on_stop,
+            false,
+        ),
     ] {
         let design = Design::load(&format!("{machine}  {step}\n{put}{check}"));
         let checked = design.checked();
@@ -328,11 +337,13 @@ fn a_step_whose_calls_rules_contradict_on_an_event_it_takes_cannot_be_taken() {
             let asked = decided_of(&checked.ledger, &Goal::from(CanTake { step }));
             taken.extend(asked.into_iter().filter_map(Read::shown));
         }
-        let [shown] = taken.as_slice() else {
-            panic!("`{step}` cannot be taken, not {taken:?}");
-        };
         let words = "the rules of its calls cannot all hold: `a.put.r_set`, `a.check.r_check`";
-        assert!(shown.contains(words), "`{step}`: {shown}");
+        let found: Vec<bool> = taken.iter().map(|shown| shown.contains(words)).collect();
+        assert_eq!(
+            found,
+            vec![true; usize::from(breaks)],
+            "`{step}`: {taken:?}"
+        );
     }
 }
 

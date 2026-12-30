@@ -16,7 +16,7 @@ use fair_sema::model::handles::{DefinitionRefinement, Kept, Refinement, StepRef}
 
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking};
-use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source};
+use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source, Truth};
 use crate::goal::KeepsLimit;
 use crate::verdict::{Concluded, Evidence, UnmetCall, Witness};
 
