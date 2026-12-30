@@ -62,6 +62,7 @@ const UNSETTLED: &[&str] = &[
     "std.strings.words",
     "std.tables.cell_of",
     "std.tables.escaped",
+    "std.uris.percent_encoded",
 ];
 
 /// The rules of std that are not shown yet. A design takes them as settled.

@@ -72,12 +72,13 @@ fn part_named(d: Keyed, name: NodeName?) → NodePart? = (
   match key_named(d, name) | none → none | @k → lookup(d.parts, k)
 )
 
-fn owner_of(d: Keyed, name: NodeName?) → NodePart? = (
+fn owner_of(d: Keyed, name: NodeName?) → NodePart? = part_named(d, owner_name(name))
+
+fn owner_name(name: NodeName?) → NodeName? = (
   match name
-  | NodeName.path { path = @path } when length(path.steps) > 1 → part_named(
-    d,
-    NodeName.path { path = NodePath { steps = take(path.steps, length(path.steps) - 1) } }
-  )
+  | NodeName.path { path = @path } when length(path.steps) > 1 → NodeName.path {
+    path = NodePath { steps = take(path.steps, length(path.steps) - 1) }
+  }
   | _ → none
 )
 
@@ -123,6 +124,7 @@ fn refusal_of(d: Keyed, request: EditRequest) → Refusal?
   )
   | _, EditRequest.settle { @file, @line, @row } → why_not_settled(d, file, line, row)
   | _, _ → why_not_addressed(part_named(d, request.asks_of()))
+  rule is_never_one_of_the_draft must then result = none ∨ result ∉ Refusal.by_the_draft
 
 fn why_not_addressed(part: NodePart?) → Refusal? = (
   match part
@@ -383,6 +385,9 @@ fn takes_a_name_in_use(d: Keyed, request: EditRequest) → bool = (
   )
   | _ → false
 )
+  rule is_so_only_of_a_rename_or_a_move must when result then (
+    request is EditRequest.rename ∨ request is EditRequest.move
+  )
 
 fn stands_beside(one: NodePart?, other: NodePart?) → bool = (
   one ≠ none
@@ -541,10 +546,130 @@ fn is_done(request: EditRequest, node: NodePart?, after: DesignFiles, now: NodeP
     ∧ sets.keys(node.members) ⊆ sets.keys(now.members)
     ∧ holds_as_written(now, member)
   )
-  | EditRequest.settle { @file, @row, etc } → (
-    row ≠ none ⇒ is_in(part_of_key(Keyed.read(after), row), file)
+  | EditRequest.settle { @file, @line, @row } → (
+    (∀ one ∈ Keyed.read(after).doubted · one.file ≠ file ∨ one.line ≠ line)
+    ∧ (row ≠ none ⇒ is_in(part_of_key(Keyed.read(after), row), file))
   )
   | _ → now ≠ none
+)
+
+fn does_what_is_asked(
+  d: Keyed,
+  namers: map[NodeName, set[DesignPath]],
+  request: EditRequest,
+  value: DesignFiles
+) → bool = (
+  is_whole(d, namers, request, value)
+  ∧ writes_only_what_it_touches(d, namers, request, value)
+  ∧ takes_along(d, request, value)
+  ∧ leaves_each_other_node(d, request, value)
+)
+  rule leaves_the_design_where_it_lies must when result then value.home = d.files.home
+
+fn is_whole(
+  d: Keyed,
+  namers: map[NodeName, set[DesignPath]],
+  request: EditRequest,
+  value: DesignFiles
+) → bool = (
+  value.home = d.files.home
+  ∧ is_done_to_the_design(d, request, value)
+  ∧ keeps_each_key(d, namers, request, value)
+)
+  rule leaves_the_design_where_it_lies must when result then value.home = d.files.home
+
+fn is_done_to_the_design(d: Keyed, request: EditRequest, value: DesignFiles) → bool = (
+  renames_the_member(d, request, Keyed.read(value))
+  ∧ (
+    match key_named(d, request.asks_of())
+    | none → is_done(request, none, value, none)
+    | @key → (
+      is_done(request, lookup(d.parts, key), value, lookup(Keyed.read(value).parts, key))
+      ∨ (request is EditRequest.rename ∧ takes_a_name_in_use(d, request))
+    )
+  )
+)
+  rule a_merged_file_is_gone must when result ∧ request is EditRequest.merge_files { @from } then (
+    from ∉ sets.keys(value.fair)
+  )
+
+fn renames_the_member(d: Keyed, request: EditRequest, now: Keyed) → bool = (
+  match request
+  | EditRequest.rename { @node, @to } → (
+    own_name(part_named(d, node), none) ≠ none
+    ∨ has_renamed(part_of_key(now, key_named(d, owner_name(node))), member_named(d, node), to)
+  )
+  | _ → true
+)
+  rule asks_nothing_of_another_request must when ¬ (request is EditRequest.rename) then result
+
+fn has_renamed(owner: NodePart?, member: Name?, to: Name) → bool = (
+  member = none ∨ (owner ≠ none ∧ to ∈ sets.keys(owner.members) ∧ member ∉ sets.keys(owner.members))
+)
+
+fn keeps_each_key(
+  d: Keyed,
+  namers: map[NodeName, set[DesignPath]],
+  request: EditRequest,
+  value: DesignFiles
+) → bool = (
+  ∀ k ∈ sets.keys(d.parts)
+  · (
+    ¬ may_lose_its_key(d, namers, request, k)
+    ⇒ (
+      k ∈ ids_of(read_ids(value.ids).rows)
+      ∧ (Keyed.read(value).doubted = {} ⇒ k ∈ sets.keys(Keyed.read(value).parts))
+    )
+  )
+)
+  rule asks_nothing_of_a_design_with_no_part must when sets.keys(d.parts) = {} then result
+
+fn writes_only_what_it_touches(
+  d: Keyed,
+  namers: map[NodeName, set[DesignPath]],
+  request: EditRequest,
+  value: DesignFiles
+) → bool = (
+  ∀ p ∈ DesignPath
+  · p ∉ touched(d, namers, request) ⇒ lookup(value.fair, p) = lookup(d.files.fair, p)
+)
+  rule writes_nothing_where_each_file_is_as_it_was must when value.fair = d.files.fair then result
+
+fn takes_along(d: Keyed, request: EditRequest, value: DesignFiles) → bool = (
+  is_settled_after(d, request, value) ⇒ went_where_asked(d, request, Keyed.read(value))
+)
+  rule asks_nothing_of_a_change_in_place must when (
+    request is EditRequest.set_value
+    ∨ request is EditRequest.add
+    ∨ request is EditRequest.export
+    ∨ request is EditRequest.unexport
+  ) then result
+
+fn leaves_each_other_node(d: Keyed, request: EditRequest, value: DesignFiles) → bool = (
+  is_settled_after(d, request, value) ⇒ leaves_the_others(d, request, Keyed.read(value))
+)
+  rule asks_nothing_of_a_design_with_no_part must when sets.keys(d.parts) = {} then result
+
+fn no_files_do(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditRequest) → bool = (
+  ∀ value ∈ DesignFiles · ¬ does_what_is_asked(d, namers, request, value)
+)
+
+fn fits_the_request(request: EditRequest, error: Refusal) → bool = (
+  match request
+  | EditRequest.settle { etc } → error = Refusal.reads_as_another
+  | _ → (
+    error ∈ Refusal.by_the_draft
+    ∧ (
+      error = Refusal.drafted
+      ⇒ (
+        request is EditRequest.add
+        ∨ request is EditRequest.export
+        ∨ request is EditRequest.unexport
+        ∨ request is EditRequest.resolve
+        ∨ request is EditRequest.set_value
+      )
+    )
+  )
 )
 
 fn edit_matches(
@@ -555,47 +680,28 @@ fn edit_matches(
 ) → bool = (
   match out
   | Result.err { @error } → (
-    match refusal_of(d, request)
-    | none when error = Refusal.reads_as_another → may_read_as_another(d, request)
-    | none → (
-      error ∈ Refusal.by_the_draft
-      ∧ ¬ (request is EditRequest.settle)
-      ∧ (
-        error = Refusal.drafted
-        ⇒ (
-          request is EditRequest.add
-          ∨ request is EditRequest.export
-          ∨ request is EditRequest.unexport
-          ∨ request is EditRequest.resolve
-          ∨ request is EditRequest.set_value
-        )
-      )
-    )
-    | @why → error = why
+    match refusal_of(d, request) | none → fits_the_request(request, error) | @why → error = why
   )
-  | Result.ok { @value } → (
-    refusal_of(d, request) = none
-    ∧ value.home = d.files.home
-    ∧ (
-      match key_named(d, request.asks_of())
-      | none → is_done(request, none, value, none) ∨ request is EditRequest.rename
-      | @key → (
-        is_done(request, lookup(d.parts, key), value, lookup(Keyed.read(value).parts, key))
-        ∨ (request is EditRequest.rename ∧ takes_a_name_in_use(d, request))
-      )
-    )
-    ∧ (
-      ∀ k ∈ sets.keys(d.parts)
-      · (
-        ¬ may_lose_its_key(d, namers, request, k)
-        ⇒ (
-          k ∈ ids_of(read_ids(value.ids).rows)
-          ∧ (Keyed.read(value).doubted = {} ⇒ k ∈ sets.keys(Keyed.read(value).parts))
-        )
-      )
-    )
+  | Result.ok { @value } → refusal_of(d, request) = none ∧ is_whole(d, namers, request, value)
+)
+
+fn may_be_refused(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditRequest) → bool = (
+  refusal_of(d, request) ≠ none
+  ∨ no_files_do(d, namers, request)
+  ∨ (
+    match request
+    | EditRequest.settle { etc } → may_read_as_another(d, request)
+    | _ → ¬ reads_whole(d)
   )
 )
+  rule is_so_where_the_design_says_why_or_no_files_do must when (
+    refusal_of(d, request) ≠ none ∨ no_files_do(d, namers, request)
+  ) then result
+  rule is_so_while_a_file_does_not_read must when (
+    ¬ reads_whole(d) ∧ ¬ (request is EditRequest.settle)
+  ) then result
+
+fn reads_whole(d: Keyed) → bool = d.unread = {} ∧ d.table.unread = []
 
 fn nodes_since(since: Keyed?) → set[NodeAt]? = match since | none → none | @last → last.nodes
 

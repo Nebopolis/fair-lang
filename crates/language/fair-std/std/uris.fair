@@ -1,0 +1,16 @@
+# fair
+use std.observed { fact, outside }
+use std.strings { contains }
+
+component uris
+  via outside { version = "RFC 3986" }
+
+fn percent_decoded(t: text) → text ∈ text where ¬ contains(t, "%") ⇒ self = t
+  via fact { of = uris, source = "RFC 3986, section 2.1" }
+fn percent_encoded(t: text, marks: set[text]) → text
+  rule reads_back must then percent_decoded(result) = t
+    via fact { of = uris, source = "RFC 3986, section 2.1" }
+  rule holds_no_mark must when (
+    ∀ mark ∈ marks · length(mark) = 1 ∧ ¬ contains("%0123456789ABCDEF", mark)
+  ) then (∀ mark ∈ marks · ¬ contains(result, mark))
+    via fact { of = uris, source = "RFC 3986, section 2.1" }

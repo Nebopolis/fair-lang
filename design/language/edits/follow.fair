@@ -1,11 +1,11 @@
 # fair
-use language.base { Name, NodeKey }
+use language.base { DesignPath, Name, NodeKey }
 use std.observed { observed }
 use std.sets
 
 section the_row_a_node_takes
 
-record NodeAt { meta: RowMeta, place: int }
+record NodeAt { file: DesignPath, line: int, meta: RowMeta } where file.folder = meta.folder
 
 enum Pass =
   | in_place
@@ -363,8 +363,21 @@ fn kept_places(d: Keyed, base: Keyed) → map[NodeAt, NodeKey] = follow(
   none
 ).keys
 
-fn nodes_of(files: DesignFiles) → set[NodeAt] ∈ set[NodeAt]
+fn nodes_of(files: DesignFiles) → set[NodeAt] ∈ set[NodeAt] where (
+  (∀ at ∈ self · with_no_parent(at) ∈ nodes_written(files.fair))
+  ∧ (∀ at ∈ nodes_written(files.fair) · ∃ one ∈ self · with_no_parent(one) = at)
+)
+  via met_by { answer = nodes_written(files.fair) }
+
+fn nodes_written(fair: map[DesignPath, DesignText]) → set[NodeAt] ∈ set[NodeAt] where (
+  ∀ at ∈ self · at.meta.parent = none
+)
   via observed
+
+fn with_no_parent(at: NodeAt) → NodeAt = NodeAt {
+  ...at,
+  meta = RowMeta { ...at.meta, parent = none }
+}
 
 fn key_after_fmt(d: Keyed, at: NodeAt) → NodeKey? = lookup(
   follow(d.table.rows, d.nodes, none, d.files, none).keys,

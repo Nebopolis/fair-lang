@@ -93,6 +93,7 @@ const module_names: list[text] = [
   "store",
   "strings",
   "tables",
+  "uris",
   "view",
   "world"
 ]
