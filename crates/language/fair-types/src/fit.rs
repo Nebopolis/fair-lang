@@ -978,9 +978,7 @@ impl<'a, V: TyVar> Relation<'a, V> {
                 }
             }
             TyForm::Tuple(kinds::Tuple(had)) => self.tuple(have, had, want, asked),
-            TyForm::Param(had) => {
-                same_if(matches!(asked, TyForm::Param(asked) if had == asked))
-            }
+            TyForm::Param(had) => same_if(matches!(asked, TyForm::Param(asked) if had == asked)),
             TyForm::Ref(had) => self.reference(have, had, want),
             // A value of an interface stands nowhere its providers are asked,
             // and a rule above takes each of the others.
