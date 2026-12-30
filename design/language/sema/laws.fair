@@ -545,20 +545,20 @@ rule r_a_step_rule_of_no_event_is_asked_across_each_step must then (
 rule r_a_footprint_covers_what_its_own_line_names must then (
   ∀ drafts ∈ Drafts
   · (
-    ∀ callee ∈ sets.keys(drafts.own)
+    ∀ routine ∈ sets.keys(drafts.own)
     · (
-      ∀ place ∈ Place
+      ∀ `writes` ∈ bool
       · (
-        match (lookup(drafts.own, callee), lookup(effects_of(drafts), callee))
-        | (@draft, @print) when draft ≠ none ∧ print ≠ none → (
-          (draft.writes.covers(place) ⇒ print.writes.covers(place))
-          ∧ (draft.reads.covers(place) ⇒ print.reads.covers(place))
+        ∀ place ∈ Place
+        · (
+          drafts.reach_alone(routine, `writes`).covers(place)
+          ⇒ drafts.reach_in(effects_of(drafts), routine, `writes`).covers(place)
         )
-        | _ → false
       )
     )
   )
 )
+  via holds_by { rules = { effects_of.holds_what_follows_from_it } }
 rule r_a_line_that_says_nothing_otherwise_answers_nothing must then (
   ∀ model ∈ MachineModel
   · (

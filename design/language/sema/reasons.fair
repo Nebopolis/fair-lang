@@ -6,10 +6,16 @@ use std.graph { edge }
 
 section what_a_hint_may_name
 
-enum Misnamed = on_a_promise | not_must | of_no_call | by_a_promise | rests_on_this
+enum Misnamed =
+  | on_a_promise
+  | not_must
+  | of_no_call
+  | of_the_same_contract
+  | by_a_promise
+  | rests_on_this
 
-record Hinted { at: Sym, is_a_promise: bool, shows_a_promise: bool }
-record Reason { at: Sym, grade: Grade, says_of_a_call: bool, promises_it_rests_on: set[Sym] }
+record Hinted { at: Sym, is_a_promise: bool, shows_a_promise: bool, contract_of: Sym? }
+record Reason { at: Sym, grade: Grade, gives_of: Sym?, promises_it_rests_on: set[Sym] }
 
 fn misnamed(
   hinted: Hinted,
@@ -20,7 +26,8 @@ fn misnamed(
   match hinted.is_a_promise
   | true → Misnamed.on_a_promise
   | false when reason.grade ≠ Grade.must → Misnamed.not_must
-  | false when ¬ reason.says_of_a_call → Misnamed.of_no_call
+  | false when reason.gives_of = none → Misnamed.of_no_call
+  | false when reason.gives_of = hinted.contract_of → Misnamed.of_the_same_contract
   | false when (
     hinted.shows_a_promise ∧ hinted.at ∈ graph.reach(rests_on, reason.promises_it_rests_on)
   ) → Misnamed.by_a_promise
@@ -34,6 +41,9 @@ fn misnamed(
   rule nothing_is_a_reason_for_itself must then (
     result = none ⇒ hinted.at ≠ reason.at ∧ hinted.at ∉ graph.reach(names, { reason.at })
   )
+  rule no_condition_on_an_answer_shows_another must when (
+    hinted.contract_of ≠ none ∧ reason.gives_of = hinted.contract_of
+  ) then result ≠ none
   rule a_reason_is_never_one_that_may_be_false must then result = none ⇒ reason.grade = Grade.must
 
 fn is_an_induction_step(rule_at: Sym, of_the_recursion: set[Sym], names: set[edge[Sym]]) → bool = (
