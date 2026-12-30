@@ -345,7 +345,7 @@ impl Interpreted {
         let laws = self.laws();
         let signed = self.model.signed();
         let (types, sigs) = (signed.types(), signed.sigs());
-        let mut truths: Vec<ReadBy> = Vec::new();
+        let mut truths: Vec<(ReadBy, fn(bool) -> Pin)> = Vec::new();
         let mut empty: Vec<(ReadBy, Pin)> = Vec::new();
         for of in facts.iter().flat_map(|fact| laws.stated_of(fact.id())) {
             let Some(callable) = Callable::of(*of) else {
@@ -357,7 +357,16 @@ impl Interpreted {
             let by = ReadBy::from(callable);
             let gives = sig.gives().map(|ty| types.unrefined(ty));
             if gives.is_none_or(|ty| Some(ty) == types.truth_ty()) {
-                truths.push(by);
+                // What its contract allows is no answer where that turns on what it gives.
+                let is_in_a_round = !laws.round_of(callable).is_empty();
+                truths.push((
+                    by,
+                    if is_in_a_round {
+                        |answer| Pin::Value(EvalValue::Truth(answer))
+                    } else {
+                        Pin::Allowed
+                    },
+                ));
             } else if gives.is_some_and(|ty| {
                 matches!(
                     types.kind(ty),
@@ -380,7 +389,7 @@ impl Interpreted {
             let mut each = OpenValues::default();
             let answers = answer
                 .into_iter()
-                .flat_map(|answer| (truths.iter()).map(move |by| (*by, Pin::Allowed(answer))));
+                .flat_map(|answer| (truths.iter()).map(move |(by, pin)| (*by, pin(answer))));
             each.complete(OpenValues(answers.collect()));
             if is_empty {
                 each.complete(OpenValues(empty.clone()));

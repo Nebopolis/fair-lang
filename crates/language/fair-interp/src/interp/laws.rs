@@ -602,8 +602,9 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
     let bodies = layer.bodies();
     let symbols = layer.signed().names().symbols();
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));
+    let methods = (layer.every::<kind::Method>()).map(|of| Callable::Method(of.id()));
     let answers = (symbols.ids().filter_map(AnswerId::of)).map(Callable::Answer);
-    let each = functions.chain(answers);
+    let each = functions.chain(methods).chain(answers);
     let each = each.filter(|by| symbols.is_design(by.symbol()));
     let said = each.filter_map(|by| {
         let mut said: Vec<(Box<[LocalRef<'_>]>, TermRef<'_>)> = Vec::new();
