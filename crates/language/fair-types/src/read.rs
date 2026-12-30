@@ -22,7 +22,7 @@ use fair_syntax::{
 use crate::codes::TypesCode;
 use fair_names::codes::NamesCode;
 use fair_names::cycle::{Cycles, Graph, said};
-use fair_names::declare::{PathLookup, ReachedScopes, ToSign};
+use fair_names::declare::{PathLookup, ReachedScopes};
 use fair_names::layer::{DeclaredFiles, Files};
 use fair_names::layout::Unlaid;
 use fair_names::marks::NameRole;
@@ -220,6 +220,7 @@ impl<'a, S> TypeFold<'a> for AsWritten<'_, 'a, S> {
             .own_mut()
             .refines
             .alloc(Refine {
+                of,
                 pred: pred.at(),
                 scope: ctx.scope,
                 stated_by: ctx.owner,
@@ -1114,18 +1115,9 @@ impl<'p, S> TypeFold<'p> for Looking<'_, '_, S> {
 
 // Each declaration's own types, read once and stored by its symbol.
 impl<'a> Reader<'a, Signing> {
-    /// Reads the types of every declaration of the layer's own files,
-    /// then resolves the paths and states declaring `left`, and links
-    /// each scope it left.
-    pub(crate) fn sign_all(&mut self, left: ToSign) {
-        let ToSign {
-            answers,
-            paths,
-            states,
-            machines,
-            components,
-            rules,
-        } = left;
+    /// Reads the types of every declaration of the layer's own files, and
+    /// the op each of `answers`, a provider's definition, defines.
+    pub(crate) fn sign_all(&mut self, answers: &[(AnswerId, NodeId<Id<Name>>)]) {
         self.sign_units();
         self.sign_aliases();
         self.sign_includes();
@@ -1133,11 +1125,10 @@ impl<'a> Reader<'a, Signing> {
         for decl in &own {
             self.sign_declared(*decl);
         }
-        self.sign_answers(&answers);
+        self.sign_answers(answers);
         self.check_provisions(&own);
         self.share_arms(&own);
         self.sign_spread_fields(&own);
-        self.place_all(paths, states, machines, components, rules);
     }
 
     /// Reads the type of each field a variant of `own` takes through a
@@ -1493,15 +1484,6 @@ impl<'a> Reader<'a, Signing> {
                 .signed
                 .names
                 .reads_in(file, self.signed.names.scopes().inside(symbol));
-            let shapes = self.signed.typing.shapes.0.own_mut();
-            let refine = shapes.refines.alloc(Refine {
-                pred: pred.at(),
-                scope,
-                stated_by: symbol,
-            });
-            shapes.invariants.insert(of, refine);
-            // The record over its own parameters is a type, so its invariant
-            // is read even where no other line names the record.
             let params = self
                 .signed
                 .names
@@ -1512,7 +1494,15 @@ impl<'a> Reader<'a, Signing> {
                 .into_iter()
                 .map(|param| self.signed.typing.types.param(param))
                 .collect();
-            self.signed.typing.types.record(of, own);
+            let whole = self.signed.typing.types.record(of, own);
+            let shapes = self.signed.typing.shapes.0.own_mut();
+            let refine = shapes.refines.alloc(Refine {
+                of: whole,
+                pred: pred.at(),
+                scope,
+                stated_by: symbol,
+            });
+            shapes.invariants.insert(of, refine);
         }
     }
 

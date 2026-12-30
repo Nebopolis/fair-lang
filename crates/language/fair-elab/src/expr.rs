@@ -238,7 +238,11 @@ impl<'a> Elab<'_, 'a> {
             return Ok(None);
         };
         let ty = self.types.peel_refined(self.draft.build.local_ty(itself));
-        let Some(record) = self.types.tables().1.ty(ty).laid_out_by() else {
+        let ty = self.types.tables().1.ty(ty);
+        if let Some(why) = ty.rests_on() {
+            return Err(why.clone());
+        }
+        let Some(record) = ty.laid_out_by() else {
             return Ok(None);
         };
         self.types

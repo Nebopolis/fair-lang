@@ -717,34 +717,13 @@ impl SignedFiles {
     }
 
     /// The type each refinement of the layer refines: the type a `where`
-    /// follows, or the record whose invariant it is, over its own
-    /// parameters where that is interned.
+    /// follows, an error among them, or the record whose invariant it is,
+    /// over its own parameters.
     #[must_use]
     pub fn refined_types(&self) -> BTreeMap<RefineId, TyId> {
-        let (types, shapes) = (self.types(), self.shapes());
-        let mut refined: BTreeMap<RefineId, TyId> = BTreeMap::new();
-        for ty in types.ids() {
-            if let Some(refined_ty) = types.ty(ty).as_refined() {
-                refined.entry(refined_ty.by).or_insert(refined_ty.of);
-            }
-        }
-        for ty in types.ids() {
-            let Some(record) = types.ty(ty).as_record() else {
-                continue;
-            };
-            let (of, args) = (record.of, &record.args);
-            let Some(refine) = shapes.invariant(of) else {
-                continue;
-            };
-            // The record over its own type parameters is read first.
-            let params = self.names.symbols().under::<TypeParamId>(of);
-            let own = |arg: &TyId| types.ty(*arg).as_param().is_some();
-            let whole = args.len() == params.len() && args.iter().all(own);
-            if whole || !refined.contains_key(&refine) {
-                refined.insert(refine, ty);
-            }
-        }
-        refined
+        let layers = self.shapes().0.kept();
+        let each = layers.flat_map(|layer| layer.refines.ids().map(|id| (id, &layer.refines)));
+        each.map(|(id, refines)| (id, refines.get(id).of)).collect()
     }
 
     /// Whether no declaration or type holds an error, as std's must not.
@@ -780,14 +759,35 @@ impl SignedFiles {
         (roles, base): (Arc<TypeRoles>, TableBase<TypesGround>),
         to_sign: ToSign,
     ) -> SignedFiles {
-        let typing = Typing::start(&base, roles);
-        let mut signed = SignedFiles {
-            names: declared.on(),
-            typing,
-            base,
-            lifted: Lifted::default(),
+        let ToSign {
+            answers,
+            paths,
+            states,
+            machines,
+            components,
+            rules,
+        } = to_sign;
+        let sign = |names: DeclaredFiles| {
+            let mut signed = SignedFiles {
+                names,
+                typing: Typing::start(&base, Arc::clone(&roles)),
+                base: base.clone(),
+                lifted: Lifted::default(),
+            };
+            signed.reading::<Signing>(files).sign_all(&answers);
+            signed
         };
-        signed.reading::<Signing>(files).sign_all(to_sign);
+        let mut names = declared.on();
+        let mut signed = sign(names.clone());
+        let valueless = ways::valued::valueless(&signed);
+        if !valueless.is_empty() {
+            for (of, why) in valueless {
+                names.break_symbol(of.symbol(), why);
+            }
+            // Read again, each type that names one of them is its error.
+            signed = sign(names);
+        }
+        (signed.reading::<Signing>(files)).place_all(paths, states, machines, components, rules);
         signed
     }
 

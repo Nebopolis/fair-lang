@@ -32,6 +32,9 @@ pub type RefineId = Id<Refine>;
 /// of it before it is any other name.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed)]
 pub struct Refine {
+    /// The type the `where` follows, or the record whose invariant it is over
+    /// its own type parameters.
+    pub(crate) of: TyId,
     /// The condition, an expression the stage that types expressions reads.
     pub(crate) pred: NodeRef,
     /// The scope its names read in.
@@ -348,13 +351,7 @@ impl<'a> Records<'a> {
             while let Some(ty) = open.pop() {
                 let parts: Vec<TyId> = types.kind(ty).all_parts();
                 open.extend(parts);
-                let ty = types.ty(ty);
-                let record = (ty.as_record()).map(|held| (Generic::Record(held.of), &held.args));
-                let held = record.or_else(|| {
-                    let held = ty.as_enum()?;
-                    Some((Generic::Enum(held.of), &held.args))
-                });
-                let Some((of, args)) = held else {
+                let Some((of, args)) = types.ty(ty).declared_at() else {
                     continue;
                 };
                 if !seen.contains(&of) {
@@ -387,11 +384,7 @@ impl<'a> Records<'a> {
     /// Whether `ty` is a record or an enum whose values may hold others of it, and says
     /// something of a value of it or of a part of one.
     pub(crate) fn recurs(self, types: &Types, ty: TyId) -> bool {
-        let holder = |ty: TyId| {
-            let ty = types.ty(ty);
-            let record = ty.as_record().map(|held| Generic::Record(held.of));
-            record.or_else(|| ty.as_enum().map(|held| Generic::Enum(held.of)))
-        };
+        let holder = |ty: TyId| types.ty(ty).declared_at().map(|(of, _)| of);
         let Some(own) = holder(ty) else {
             return false;
         };
