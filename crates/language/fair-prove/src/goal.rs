@@ -298,7 +298,7 @@ pub struct OverModel<'m> {
     pub rule: Declared<'m, kind::Rule>,
 }
 
-/// A rule over the values the design declares of a std record, for each
+/// A rule over the values the design declares of a record, for each
 /// tuple of them whose latest-declared member is `at`'s last, or, where
 /// that is none, each tuple of values no line declares.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

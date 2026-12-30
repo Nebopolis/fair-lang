@@ -7185,16 +7185,6 @@ dfkfg6ys	46e774mr:src/whose.rs	Whose	carries	worker	e37b13fd.78bb3369
 dfp43gxy	vmsscg2n:src/lib.rs	Culprit	carries	worker	48ba20a9.b2c8e4dd
 dg0k72n2	ym64b9sr:src/scope.rs	LeftOutWhy	carries	worker	e3ce6adf.1304114d
 dg70wwk3	46e774mr:src/repo.rs	RepoDir::written_from	carries	worker
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed	carries	worker	a1348f1c.c25c6777
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::Error	carries	worker	a1348f1c.ee03f108
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::Output	carries	worker	a1348f1c.a53f75c0
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::broken	carries	worker	a1348f1c.255da072
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::combine	carries	worker	a1348f1c.33eaa40d
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::declared	carries	worker	a1348f1c.d7bc5e5d
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::open	carries	worker	a1348f1c.f0843a1f
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::refine	carries	worker	a1348f1c.e9c7530a
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::whole	carries	worker	a1348f1c.d3ad745d
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::Declared	carries	worker	a1348f1c.997aa3d4
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::holds_ints	carries	worker	a1348f1c.a3227eb9
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::list_values	carries	worker	a1348f1c.33320438
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values	carries	worker	a1348f1c.f84536ca
@@ -7202,7 +7192,6 @@ dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListVal
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::Output	carries	worker	a1348f1c.a53f75c0
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::broken	carries	worker	a1348f1c.ead168ce
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::combine	carries	worker	a1348f1c.33eaa40d
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::declared	carries	worker	a1348f1c.7730887e
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::open	carries	worker	a1348f1c.0916ed35
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::refine	carries	worker	a1348f1c.36e223ca
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::whole	carries	worker	a1348f1c.3491e097
@@ -7212,7 +7201,6 @@ dghx5ss0	szc3skfa:src/ways.rs	ListValues::Error	carries	worker	a1348f1c.581a276c
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::Output	carries	worker	a1348f1c.5e4f2f2c
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::broken	carries	worker	a1348f1c.2fc950e2
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::combine	carries	worker	a1348f1c.06366a1c
-dghx5ss0	szc3skfa:src/ways.rs	ListValues::declared	carries	worker	a1348f1c.af8f3896
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::open	carries	worker	a1348f1c.93891a3e
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::refine	carries	worker	a1348f1c.f13df496
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::whole	carries	worker	a1348f1c.0280e994
@@ -8467,7 +8455,6 @@ fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValu
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::Output	carries	worker	a86d8e81.cbe0832e	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::broken	carries	worker	a86d8e81.d83e430d	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::combine	carries	worker	a86d8e81.56765706	the meaning of binders, patterns, coercions and membership
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::declared	carries	worker	a86d8e81.5906de37	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::open	carries	worker	a86d8e81.5d31edec	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::refine	carries	worker	a86d8e81.df452647	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::whole	carries	worker	a86d8e81.7855e470	the meaning of binders, patterns, coercions and membership
@@ -10191,7 +10178,6 @@ j939wf52	nx80506c:src/handles.rs	Terms::calls	carries	worker	363aefcb.ba209968
 j939wf52	nx80506c:src/handles.rs	Terms::calls_written	carries	worker	363aefcb.360274d2
 j939wf52	nx80506c:src/handles.rs	Terms::computed_ops	carries	worker	363aefcb.701e1309
 j939wf52	nx80506c:src/handles.rs	Terms::const_refs	carries	worker	363aefcb.199de6b0
-j939wf52	nx80506c:src/handles.rs	Terms::domain_types	carries	worker	363aefcb.9041f706
 j939wf52	nx80506c:src/handles.rs	Terms::fields_read	carries	worker	363aefcb.057670f1
 j939wf52	nx80506c:src/handles.rs	Terms::form_local	carries	worker	363aefcb.5737371c
 j939wf52	nx80506c:src/handles.rs	Terms::local	carries	worker	363aefcb.e91cefb2
@@ -10202,6 +10188,7 @@ j939wf52	nx80506c:src/handles.rs	Terms::owner	carries	worker	363aefcb.4c63535b
 j939wf52	nx80506c:src/handles.rs	Terms::pat	carries	worker	363aefcb.ffe797a9
 j939wf52	nx80506c:src/handles.rs	Terms::roots	carries	worker	363aefcb.8d4dceb7
 j939wf52	nx80506c:src/handles.rs	Terms::term	carries	worker	363aefcb.4fc88b0d
+j939wf52	nx80506c:src/handles.rs	Terms::types_written	carries	worker	363aefcb.9041f706
 j94cs571	s8an18b8:src/model/effects.rs	Effects::lists_calls	carries	worker	83979682.62d69043
 j94cs571	s8an18b8:src/model/effects.rs	Effects::lists_calls_of	carries	worker	83979682.c921fd18
 j94cs571	s8an18b8:src/model/effects.rs	Footprint::lists_calls	carries	worker	83979682.15e48be1
@@ -10228,7 +10215,6 @@ ja4q9jp9	n7ntmxj9:src/interp/session.rs	Session::uses_induction	carries	worker	a
 jah0b89c	s8an18b8:src/elaborated.rs	enum_named	carries	worker	47a8cfc2.30dfd157
 jah0b89c	s8an18b8:src/model/impact.rs	ImpactGraph::attribute_targets	carries	worker	47a8cfc2.59684557
 jah0b89c	s8an18b8:src/model/impact.rs	ImpactGraph::index_unnamed_reads	carries	worker	47a8cfc2.6aa97bfd
-jah0b89c	s8an18b8:src/model/impact.rs	declared_values	carries	worker	47a8cfc2.8406b812
 jah0b89c	s8an18b8:src/model/impact.rs	reflecting_syms	carries	worker	47a8cfc2.7af4c595
 jah0b89c	s8an18b8:src/model/impact.rs	unnamed_reads	carries	worker	47a8cfc2.86680f6e
 jate7j1y	kz9hhsqm:src/lib.rs	choice	carries	worker	eb6807d7.3896308e

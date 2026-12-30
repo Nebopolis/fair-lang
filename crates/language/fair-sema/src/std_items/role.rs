@@ -27,6 +27,9 @@ pub enum ModelFn {
     /// Every rule carrying `observed.fact`.
     #[role(optional)]
     WorldFacts,
+    /// The values the design declares of a record type.
+    #[role(optional)]
+    Declared,
     /// The fields of a record.
     Fields,
     /// The states of a machine.

@@ -11880,26 +11880,6 @@ dg0k72n2	ym64b9sr:src/scope.rs	LeftOutWhy	a39641ba
 
 dg70wwk3	46e774mr:src/repo.rs	RepoDir::written_from	c9023f70
 
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed	9ba26ed3
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::Error	563bd208
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::Output	c274657d
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::broken	551d98f0
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::combine	6aaefc53
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::declared	75f9d6c7
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::open	03acf77e
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::refine	f3be22fd
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::<Declared as ways::ListValues>::whole	64f9ff41
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::declared_records_listed::Declared	f79cc0fb
-
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::holds_ints	7e796c4d
 
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::list_values	0ef61391
@@ -11913,8 +11893,6 @@ dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListVal
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::broken	97605d64
 
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::combine	6aaefc53
-
-dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::declared	edf2e84c
 
 dghx5ss0	szc3skfa:src/lib.rs	SignedFiles::lists_values::<Listed as ways::ListValues>::open	2e51c946
 
@@ -11933,8 +11911,6 @@ dghx5ss0	szc3skfa:src/ways.rs	ListValues::Output	08a49440
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::broken	758d3263
 
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::combine	dd30c3e0
-
-dghx5ss0	szc3skfa:src/ways.rs	ListValues::declared	1e8d8eaf
 
 dghx5ss0	szc3skfa:src/ways.rs	ListValues::open	be125aea
 
@@ -14313,8 +14289,6 @@ fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValu
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::broken	9b31c29d
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::combine	2c6df388
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::declared	e951a41c
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::open	a15a47fc
 
@@ -17572,8 +17546,6 @@ j939wf52	nx80506c:src/handles.rs	Terms::computed_ops	486ae731
 
 j939wf52	nx80506c:src/handles.rs	Terms::const_refs	761c17b4
 
-j939wf52	nx80506c:src/handles.rs	Terms::domain_types	362bdbe1
-
 j939wf52	nx80506c:src/handles.rs	Terms::fields_read	0fbe5645
 
 j939wf52	nx80506c:src/handles.rs	Terms::form_local	3d65d971
@@ -17593,6 +17565,8 @@ j939wf52	nx80506c:src/handles.rs	Terms::pat	b1552d99
 j939wf52	nx80506c:src/handles.rs	Terms::roots	2744e5cf
 
 j939wf52	nx80506c:src/handles.rs	Terms::term	488c863b
+
+j939wf52	nx80506c:src/handles.rs	Terms::types_written	362bdbe1
 
 j94cs571	s8an18b8:src/model/effects.rs	Effects::lists_calls	bd60ef03
 
@@ -17645,8 +17619,6 @@ jah0b89c	s8an18b8:src/elaborated.rs	enum_named	fc252316
 jah0b89c	s8an18b8:src/model/impact.rs	ImpactGraph::attribute_targets	62579218
 
 jah0b89c	s8an18b8:src/model/impact.rs	ImpactGraph::index_unnamed_reads	85df755a
-
-jah0b89c	s8an18b8:src/model/impact.rs	declared_values	de593b64
 
 jah0b89c	s8an18b8:src/model/impact.rs	reflecting_syms	6f82cb2d
 

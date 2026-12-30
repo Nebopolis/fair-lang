@@ -133,7 +133,7 @@ impl<'a> ByEval<'a> {
         })
     }
 
-    /// The rule over a std record's declared values, for each tuple of
+    /// The rule over a record's declared values, for each tuple of
     /// them whose latest-declared member is `goal.at`'s last: it breaks on the
     /// first false tuple, else is not decided on the first that does not
     /// compute, else rests on the error of the first member whose line
