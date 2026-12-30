@@ -116,6 +116,12 @@ pub(crate) enum Differs {
     /// The sequence held not to contain another equals `join`, which has the
     /// other's parts in a row.
     ContainsJoined { contains: Contained, join: TermId },
+    /// The sequence held not to contain another contains, as `outer` says, one that does.
+    ContainsThrough {
+        contains: Contained,
+        outer: Contained,
+        inner: Contained,
+    },
     /// The decimal text holds at the place what stands there in no text of an
     /// int.
     Figure { text: TermId, place: Holder },
@@ -877,6 +883,35 @@ fn known_as<K: Clone + Eq + Hash>(
     (!known.is_empty() || !store.is_flat(t)).then_some(Differs::JoinedAs { seq: t, known })
 }
 
+/// Two of `stated` that the model holds true and that have the whole of `contains` hold its
+/// part: it contains the whole of one, which contains that part.
+fn contained_through<K: Clone + Eq + Hash>(
+    held: &Reader<'_, K>,
+    stated: &[Contained],
+    contains: Contained,
+) -> Result<Option<Differs>, Unanswered> {
+    let (mut outers, mut inners) = (Vec::new(), Vec::new());
+    for &one in stated {
+        let (is_outer, is_inner) = (
+            held.one(one.whole, contains.whole),
+            held.one(one.part, contains.part),
+        );
+        if (is_outer || is_inner) && held.held(one.contains)? == Value::Bool(true) {
+            outers.extend(is_outer.then_some(one));
+            inners.extend(is_inner.then_some(one));
+        }
+    }
+    let through = outers.into_iter().find_map(|outer| {
+        let inner = inners.iter().find(|inner| held.one(outer.part, inner.whole))?;
+        Some(Differs::ContainsThrough {
+            contains,
+            outer,
+            inner: *inner,
+        })
+    });
+    Ok(through)
+}
+
 /// The place of a view: the term an `at` reads it by, or the int.
 fn place(view: &View, at: usize) -> Holder {
     match view.places.get(&at) {
@@ -1257,8 +1292,13 @@ impl Refines for Sequences {
                 .alike(contains.whole)
                 .find(|&join| store.is_joined_from(join, contains.part))
                 .map(|join| Differs::ContainsJoined { contains, join });
-            if let Some(joined) = joined.filter(|one| !self.done.contains(one)) {
-                out.push(joined);
+            let is_new = |one: &Differs| !self.done.contains(one);
+            let known = match joined.filter(is_new) {
+                Some(joined) => Some(joined),
+                None => contained_through(held, &self.contains, contains)?.filter(is_new),
+            };
+            if let Some(known) = known {
+                out.push(known);
                 continue;
             }
             let (whole, part) = (eval.value(contains.whole)?, eval.value(contains.part)?);
@@ -1350,6 +1390,15 @@ impl Refines for Sequences {
             Differs::ContainsJoined { contains, join } => {
                 Axiom::SeqContainsJoined { contains, join }
             }
+            Differs::ContainsThrough {
+                contains,
+                outer,
+                inner,
+            } => Axiom::SeqContainsThrough {
+                contains,
+                outer,
+                inner,
+            },
             Differs::Figure { text, place } => Axiom::DecimalFigure {
                 text,
                 place: place.term(store)?,

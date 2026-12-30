@@ -303,14 +303,15 @@ impl Refines for Instances {
             }
         }
         for wrong in held.wrong() {
+            let generation = self.generations.get(&wrong.app()).map_or(1, |at| at + 1);
             let found = (self.laws.iter().enumerate())
                 .filter(|(_, stated)| told.contains(&stated.leaf))
+                .filter(|(_, stated)| stated.law.unfolds().corrects_at(generation))
                 .find_map(|(place, stated)| {
                     let instance = at.contradicts(stated, wrong, |one| self.done.contains(one))?;
                     Some((place, instance))
                 });
             if let Some((place, instance)) = found {
-                let generation = self.generations.get(&wrong.app()).map_or(1, |at| at + 1);
                 out.push(Contradicted {
                     place,
                     instance,

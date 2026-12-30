@@ -16,11 +16,13 @@ const AMONG: &str = "\
 const texts: list[text] = [\"\", \"a\", \"b\", \"ab\", \"ba\", \"aab\", \"aba\", \"a b\", \" a \", \"a\\nb\", \"a\r\\nb\\n\", \"\\n\", \"a\r\", \"a.b.a\", \"..\", \"é/é\", \"Ab É\"]
 const lists: list[list[int]] = [[], [1], [1, 1], [1, 2], [2, 1], [1, 2, 1], [2, 2, 1], [3, 1, 2], [1, 2, 3, 1]]
 const few: list[set[int]] = [{}, {0}, {1}, {2}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2}]
+const alike: list[map[int, int]] = each s ∈ few · (each k ∈ s · (k, 1))
+const unlike: list[map[int, int]] = each s ∈ few · (each k ∈ s · (k, k + 1))
 ";
 
 /// Each function std states something of with no proof, and the members each
 /// of its parameters takes.
-const INPUTS: [(&str, &[(&str, &str)]); 18] = [
+const INPUTS: [(&str, &[(&str, &str)]); 20] = [
     ("zip", &[("a", "lists"), ("b", "lists")]),
     ("split_once", &[("t", "texts"), ("s", "texts")]),
     (
@@ -41,6 +43,8 @@ const INPUTS: [(&str, &[(&str, &str)]); 18] = [
         "union_all",
         &[("ss", "[{}, {{}}, {{0}, {1, 2}}, {{0, 1}, {1}}]")],
     ),
+    ("values", &[("m", "alike ++ unlike")]),
+    ("entries", &[("m", "alike ++ unlike")]),
     ("fresh", &[("s", "few")]),
     ("median", &[("l", "lists")]),
     ("reach", &[("es", "graphs"), ("from", "few")]),

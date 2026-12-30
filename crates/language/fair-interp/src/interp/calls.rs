@@ -1224,9 +1224,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((body_val, structured)) if body_val == value => structured.retyped(ty),
             _ => Meant::answer(value, ty, w)?,
         };
-        // A body that is read says of what type its value is, which only the rules named may
-        // not say where they stand in for what it calls.
-        if self.is_by_named() {
+        // The body of an op, and one read inside a "for every", says of what type its value
+        // is, but where rules stand in for what it calls or reading that does not end.
+        let is_apart = matches!(of, Callable::Fn(_)) && !self.inside();
+        if is_apart || self.is_by_named() || self.within.laws().is_unending(of) {
             self.give_type_beside((of, t), args, &value, w);
         }
         Ok(value)

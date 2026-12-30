@@ -753,6 +753,9 @@ pub(crate) struct LawTable {
     /// Each of `recursive` that its own body does not come back to: a rule under it
     /// speaks of its other calls.
     called_again: Vec<Callable>,
+    /// Each callable whose body leads to one that comes back to itself: reading the
+    /// bodies does not end at what it gives.
+    unending: BTreeSet<Callable>,
     /// Each callable (`fn`, inherent `op`, or `provides` answer) whose body,
     /// or one it calls, reads a place.
     reading: BTreeSet<Callable>,
@@ -833,6 +836,7 @@ impl LawTable {
             steps,
             recursive,
             called_again,
+            unending: unending(layer),
             reading,
             typed: typed(layer),
             declarative,
@@ -890,6 +894,11 @@ impl LawTable {
             }
             (_, None) => false,
         }
+    }
+
+    /// Whether the body of `of` leads to one that comes back to itself.
+    pub(super) fn is_unending(&self, of: Callable) -> bool {
+        self.unending.contains(&of)
     }
 
     /// Whether the goals of the body of `of` say of what type each call of it gives: a function
@@ -2298,6 +2307,17 @@ fn bodied(layer: &Modelled) -> Vec<Callable> {
         .map(Callable::Answer)
         .filter(|of| bodies.sound(*of).is_some());
     functions.chain(methods).chain(answers).collect()
+}
+
+/// Each callable of `layer` with a body that leads to one that comes back to itself.
+fn unending(layer: &Modelled) -> BTreeSet<Callable> {
+    let bodied = bodied(layer);
+    let back: BTreeSet<Callable> = (bodied.iter().copied())
+        .filter(|of| layer.comes_back(*of))
+        .collect();
+    (bodied.into_iter())
+        .filter(|of| layer.bodies_reached(*of).any(|one| back.contains(&one)))
+        .collect()
 }
 
 /// Each function and pure op of `layer` with a body and no type parameter

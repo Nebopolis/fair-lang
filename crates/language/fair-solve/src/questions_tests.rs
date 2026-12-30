@@ -1358,7 +1358,7 @@ fn a_law_tells_a_call_with_a_wrong_value_by_the_values_of_its_arguments() -> Tes
 #[test]
 fn lists_joined_of_known_lists_are_one_whatever_the_order() -> Tested {
     /// Little enough that no two lists are compared by the places of their elements.
-    const WORK: u64 = 6_000;
+    const WORK: u64 = 1_000;
     Engine::<Key>::with(|e, asks| {
         let ints = e.seq_sort(Sort::INT);
         let [a, b] = [0, 1].map(|n| e.var(ints, Key::Job(n)));

@@ -478,6 +478,14 @@ impl Unfolds {
         }
     }
 
+    /// Whether an instance of `generation` is stated where a wrong value contradicts it.
+    /// Each step of a definition computes a value, however far it leads. What is said of
+    /// each value of a type may make a longer call of the function it is about, and is
+    /// said of that one too, without end.
+    pub(crate) const fn corrects_at(self, generation: usize) -> bool {
+        !matches!(self, Unfolds::Said) || generation <= self.generations()
+    }
+
     /// Whether each instance stated has to be true in a model.
     pub(crate) const fn keeps(self) -> bool {
         match self {

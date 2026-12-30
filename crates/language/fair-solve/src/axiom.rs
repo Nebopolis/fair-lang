@@ -163,6 +163,12 @@ pub(crate) enum Axiom {
     /// A sequence equal to `join`, whose parts are the other's in a row,
     /// contains it.
     SeqContainsJoined { contains: Contained, join: TermId },
+    /// A sequence that contains `inner`'s whole, as `outer` says, contains its part.
+    SeqContainsThrough {
+        contains: Contained,
+        outer: Contained,
+        inner: Contained,
+    },
     /// Flattening a sequence of sequences matches empty, singleton, and join forms.
     SeqFlatten { flat: TermId, lists: TermId },
     /// When `lists = a ++ b`, `flatten(lists) = flatten(a) ++ flatten(b)`.
@@ -462,6 +468,7 @@ impl Axiom {
             Axiom::SeqContains(_) => "SeqContains",
             Axiom::SeqContainsAt { .. } => "SeqContainsAt",
             Axiom::SeqContainsJoined { .. } => "SeqContainsJoined",
+            Axiom::SeqContainsThrough { .. } => "SeqContainsThrough",
             Axiom::SeqFlatten { .. } => "SeqFlatten",
             Axiom::SeqFlattenJoin(_) => "SeqFlattenJoin",
             Axiom::SeqFlattenUnroll { .. } => "SeqFlattenUnroll",
@@ -535,6 +542,7 @@ impl Axiom {
             | Axiom::SeqContains(_)
             | Axiom::SeqContainsAt { .. }
             | Axiom::SeqContainsJoined { .. }
+            | Axiom::SeqContainsThrough { .. }
             | Axiom::SeqFlatten { .. }
             | Axiom::SeqFlattenJoin(_)
             | Axiom::SeqFlattenUnroll { .. }
@@ -609,6 +617,7 @@ impl Axiom {
             | Axiom::SeqContains(_)
             | Axiom::SeqContainsAt { .. }
             | Axiom::SeqContainsJoined { .. }
+            | Axiom::SeqContainsThrough { .. }
             | Axiom::SeqFlatten { .. }
             | Axiom::SeqFlattenJoin(_)
             | Axiom::SeqFlattenUnroll { .. }
@@ -1019,6 +1028,17 @@ impl Axiom {
                 let one = store.same_leaf(contains.whole, join);
                 let both = store.and([one, of_the_join]);
                 store.implies(both, contains.contains)
+            }
+            Axiom::SeqContainsThrough {
+                contains,
+                outer,
+                inner,
+            } => {
+                let whole = store.same_leaf(contains.whole, outer.whole);
+                let between = store.same_leaf(outer.part, inner.whole);
+                let part = store.same_leaf(inner.part, contains.part);
+                let all = store.and([whole, outer.contains, between, inner.contains, part]);
+                store.implies(all, contains.contains)
             }
             Axiom::SeqFlatten { flat, lists } => seq_flatten(store, flat, lists)?,
             Axiom::SeqFlattenJoin(FlatJoin {
@@ -2670,6 +2690,19 @@ mod tests {
                 part: b,
             };
             Axiom::SeqContainsJoined { contains, join }
+        });
+        valid(|store| {
+            let (_, [a, b, c]) = int_seqs(store);
+            let mut contained = |whole, part| Contained {
+                contains: store.seq_op(SeqOp::Contains, &[whole, part]).unwrap(),
+                whole,
+                part,
+            };
+            Axiom::SeqContainsThrough {
+                contains: contained(a, c),
+                outer: contained(a, b),
+                inner: contained(b, c),
+            }
         });
         valid(|store| {
             let (_, [a, b, _]) = int_seqs(store);
