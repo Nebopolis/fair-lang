@@ -1,0 +1,10 @@
+name = "git_ref_in_each_branch_is_taken_in_a_folder"
+node = "std.git.ref_in"
+rule = "std.git.ref_in.each_branch_is_taken_in_a_folder"
+source = "git-check-ref-format(1)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "ref_in.each_branch_is_taken_in_a_folder"]
+expect_equals = "holds"
+timeout_secs = 30

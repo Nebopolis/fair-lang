@@ -1,0 +1,10 @@
+name = "git_commits_past_the_oldest_come_first"
+node = "std.git.commits_past"
+rule = "std.git.commits_past.the_oldest_come_first"
+source = "git-rev-list(1) --topo-order --reverse"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "commits_past.the_oldest_come_first"]
+expect_equals = "holds"
+timeout_secs = 30

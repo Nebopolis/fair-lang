@@ -1,0 +1,10 @@
+name = "git_object_id_of_each_content_has_its_own"
+node = "std.git.object_id_of"
+rule = "std.git.object_id_of.each_content_has_its_own"
+source = "gitdatamodel(7)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "object_id_of.each_content_has_its_own"]
+expect_equals = "holds"
+timeout_secs = 30

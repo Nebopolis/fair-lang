@@ -1,0 +1,10 @@
+name = "git_object_id_text_is_written_in_hex"
+node = "std.git.object_id_text"
+rule = "std.git.object_id_text.is_written_in_hex"
+source = "gitdatamodel(7)"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "object_id_text.is_written_in_hex"]
+expect_equals = "holds"
+timeout_secs = 30
