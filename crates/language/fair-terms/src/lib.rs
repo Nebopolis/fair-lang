@@ -32,7 +32,7 @@ pub use forms::{
     TermId, Test, TypeArg, Undecided, Version, Viewed, Written,
 };
 pub use handles::{
-    ArgRelation, CallRef, ExpandDomain, HandsOn, KnownDomain, LawHead, LocalRef, LookupCall,
+    ArgRelation, CallRef, ExpandDomain, HandsOn, KnownDomain, LawHead, Lists, LocalRef, LookupCall,
     LookupKey, Owed, PatRef, PlaceRef, PureBodyDeps, QuantifiedType, Reads, ReadsAll,
     RecursionCall, Rooted, RunClaim, TermRef, Terms, Threshold, expand_domain,
 };
