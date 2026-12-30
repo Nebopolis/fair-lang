@@ -1184,6 +1184,13 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Some(ids.iter().map(|id| Term::of(*id, elem_sort)).collect())
     }
 
+    /// The two sequences that `seq` joins, where it is written as theirs joined.
+    #[must_use]
+    pub fn seq_joins(&self, seq: Sx<'s, SeqS>) -> Option<[Sx<'s, SeqS>; 2]> {
+        let sides = self.store.joins(seq.id())?;
+        Some(sides.map(|side| Sx::of(side, seq.sort())))
+    }
+
     /// The text `term` writes out, when each element of it is a char written.
     #[must_use]
     pub fn written_text(&self, term: Term<'s>) -> Option<String> {

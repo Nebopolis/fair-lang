@@ -2142,6 +2142,17 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         {
             return self.set_image_items((items, None), set_sort, body, sort);
         }
+        // What two lists joined give is what each gives, joined.
+        if let Ranging::Places { list, ref of } = over
+            && SeqSort::try_from(sort.solver(self.engine)?).is_ok()
+            && let Some(sides) = self.engine.seq_joins(list)
+        {
+            let [first, rest] = sides.map(|list| {
+                let of = Rc::clone(of);
+                self.image(Ok(Ranging::Places { list, of }), body, sort)
+            });
+            return self.concat(first, rest, sort);
+        }
         let Some(ranged) = self.ranged(over, false)? else {
             return self.emptied(sort);
         };

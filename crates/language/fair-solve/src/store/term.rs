@@ -1650,6 +1650,14 @@ impl<K: Clone + Eq + Hash> Store<K> {
         parts.collect()
     }
 
+    /// The two sequences that `t` joins, where it is theirs joined.
+    pub(crate) fn joins(&self, t: TermId) -> Option<[TermId; 2]> {
+        match self.seq_app(t)? {
+            (SeqOp::Moves(Moving::Join), &[a, b]) => Some([a, b]),
+            _ => None,
+        }
+    }
+
     /// Whether `t` is joined as [`Self::joined_as`] joins its parts.
     pub(crate) fn is_flat(&self, t: TermId) -> bool {
         let Some((SeqOp::Moves(Moving::Join), &[a, b])) = self.seq_app(t) else {
