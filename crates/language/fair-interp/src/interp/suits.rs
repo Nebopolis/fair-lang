@@ -16,7 +16,7 @@ use super::handles::{ArmOf, Why};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
-use super::readback::Pin;
+use super::readback::{OpenValues, Pin};
 use super::session::{Keeps, LocalBound, Meaning, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
@@ -38,6 +38,8 @@ pub enum Giving<V> {
     Any,
     /// This one of the domain's.
     Of(V),
+    /// This one, written out.
+    Known(EvalValue),
 }
 
 /// One condition on what a call of a function with no body gives.
@@ -367,6 +369,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let gives = match gives {
                 Giving::Any => s.any_given(call, at, w)?,
                 Giving::Of(own) => Meant::answer(own, call.gives, w)?,
+                Giving::Known(value) => Meant::known(Interim::from(value), call.gives),
             };
             let typed = s.of_type(&gives, call.gives, at, w);
             let typed = match typed.and_then(|typed| typed.into_truth(w)) {
@@ -375,6 +378,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             s.promises(call, (args, &gives), (typed, None), w)
         })
+    }
+
+    /// That each function `gave` holds to a value may give that value at any input, each
+    /// call of one read as its value. False where it holds an op of an interface to one, or
+    /// a function to something other than one value.
+    pub fn may_all_give(&mut self, gave: &OpenValues, w: &mut W) -> W::Truth {
+        self.pins.clone_from(&gave.0);
+        // What these promise is what is asked.
+        self.unsaid = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
+        let mut all = w.truth_of(true);
+        for (by, pin) in &gave.0 {
+            let one = match (by.callable(), pin) {
+                (Some(of), Pin::Value(value)) => {
+                    self.may_give(self.model.handle(of), Giving::Known(value.clone()), w)
+                }
+                _ => w.truth_of(false),
+            };
+            all = w.and(all, one);
+        }
+        all
     }
 
     /// That the answer `via met_by` on `of` states meets what `of` promises at any input,

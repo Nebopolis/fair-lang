@@ -1117,8 +1117,9 @@ fn nothing_breaks_at_an_input_that_a_contract_rules_out_by_calling_itself() {
          fn is_low(n: int) → bool ∈ bool where down(n) = 0 ∨ ¬ self\n\
          rule r_low must then ∀ n ∈ int · n > 20 ∧ n < 30 ⇒ is_low(n)\n\
          fn kept(n: (int where down(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
-        // Each call takes one of twice the size, without end.
-        "fn grown(t: text) → int ∈ int where self = grown(t ++ \"a\" ++ t)\n\
+        // Each call takes one of twice the size, without end, and all give 3 far on.
+        "fn grown(t: text) → int ∈ int where (\n  \
+         self = grown(t ++ \"a\" ++ t) ∧ (length(t) > 1000 ⇒ self = 3)\n)\n\
          rule r must then ∀ t ∈ (text where grown(self) = 9) · t ≠ \"b\"",
     ] {
         let found = told(&format!("{EVEN}{stated}\n"));
@@ -1240,28 +1241,25 @@ fn a_contract_is_met_where_a_rule_rules_out_each_input_at_which_it_is_not() {
 
 #[test]
 fn a_break_not_shown_to_be_possible_is_an_error_that_names_the_values() {
-    for (stated, asked, values) in [
-        // The calls go on without end.
-        (
-            "rule r_up must then ∀ n ∈ int · g(n + 1) ≥ g(n)",
-            "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
-            "breaks when `a.kept.n` = 41, and whether functions",
-        ),
-        // No small number is the one another function has to give.
-        (
-            "fn both(n: int) → int ∈ int\n\
-             rule r_both must then ∀ n ∈ int · both(n) = g(n) + 1000",
-            "rule kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41",
-            "`a.kept.n` = 41",
-        ),
+    // `g` never gives 7 at 41, which no few of its calls show.
+    for late in [
+        // The rule says so itself, and the contract asked would show it there.
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         rule r_kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41 ∧ kept(n) = n",
+        "fn g(n: int) → int ∈ int where n > 1000 ⇒ self = 3",
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         rule r_late must then ∀ n ∈ (int where self > 1000) · g(n) = 3",
     ] {
-        let g = "fn g(n: int) → int ∈ int where self ≥ 0";
-        let (found, open) = told_and_open(&format!("{g}\n{stated}\n{asked}\n"));
+        let (found, open) = told_and_open(&format!(
+            "{late}\nrule r_up must then ∀ n ∈ int · g(n + 1) ≥ g(n)\n\
+             fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41\n"
+        ));
         assert!(open.is_empty(), "{open:?}");
         let [(code, words)] = &found[..] else {
-            panic!("one finding of {asked}, not {found:?}");
+            panic!("one finding beside {late}, not {found:?}");
         };
         assert_eq!(code, "steps.undecided");
+        let values = "breaks when `a.kept.n` = 41, and whether functions";
         assert!(words.contains(values), "{words}");
     }
 }
@@ -1298,6 +1296,44 @@ fn a_break_is_named_beside_a_rule_of_every_call() {
         let mut breaks = found.iter().filter(|(code, _)| code == "steps.breaks");
         let words = breaks.next().map_or("", |(_, words)| words);
         assert!(words.contains(input), "{stated}: {found:?}");
+    }
+}
+
+#[test]
+fn a_break_is_named_where_each_function_may_give_one_value_at_every_input() {
+    let kept = "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41";
+    let both = "fn both(n: int) → int ∈ int\nrule r_both must then ∀ n ∈ int · both(n) =";
+    let plus = &format!("{both} g(n) + 1000");
+    for (stated, kept) in [
+        ("rule r_up must then ∀ n ∈ int · g(n + 1) ≥ g(n)", kept),
+        (
+            "rule r_up must then ∀ a, b ∈ int · a ≤ b ⇒ g(a) ≤ g(b)",
+            kept,
+        ),
+        (&format!("{both} g(n) + g(n + 1)"), kept),
+        (plus, kept),
+        (
+            plus,
+            "rule kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41",
+        ),
+        // What the contract asked says of `g` is no reason against it.
+        (
+            "rule r_same must then ∀ n ∈ int · g(n + 1) = g(n)",
+            "fn kept(n: (int where g(self) = 7)) → bool ∈ bool where g(n) = 0 ∨ n < 41",
+        ),
+        // What a function promises may read its own calls.
+        (
+            "fn up(n: int) → int ∈ int where self ≤ up(n + 1)",
+            "fn kept(n: (int where up(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+        ),
+    ] {
+        let g = "fn g(n: int) → int ∈ int where self ≥ 0";
+        let found = told(&format!("{g}\n{stated}\n{kept}\n"));
+        let [(code, words)] = &found[..] else {
+            panic!("one finding beside {stated}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks", "{stated}: {words}");
+        assert!(words.contains("`a.kept.n` = 41"), "{stated}: {words}");
     }
 }
 
