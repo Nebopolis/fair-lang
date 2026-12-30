@@ -54,7 +54,7 @@ use fair_names::symbols::{
     AnswerId, Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, OpId,
     RecordId, Routine, RuleId, Sym,
 };
-use fair_terms::{Atom, CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
+use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::SignedFiles;
 
 /// Each function a `via law` attribute marks, in the order of the sites,
@@ -955,6 +955,17 @@ impl Modelled {
             .into_iter()
             .filter_map(|ask| self.bodies().sound(ask.refine));
         asked.flat_map(|asked| asked.roots()).collect()
+    }
+
+    /// How each member of the list or set that `call` gives stands to its arguments, by the
+    /// body of what it calls. That is not known of `within`, whose bodies are being read.
+    pub(crate) fn lists<'m>(&'m self, call: CallRef<'m>, within: &[Callable]) -> Lists {
+        let of = call.callee.callable().filter(|of| !within.contains(of));
+        let Some((of, body)) = of.and_then(|of| Some((of, self.bodies().sound(of)?))) else {
+            return Lists::new();
+        };
+        let within = [within, &[of]].concat();
+        body.lists(&|call| self.lists(call, &within))
     }
 
     /// Whether `terms` call `of`, themselves or through the bodies they call.

@@ -15,7 +15,7 @@ use fair_interp::interp::case::{Ran, Stuck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
 use crate::goal::{Goal, GoalForms, Meets, ReachGoal};
-use crate::lower::{Fault, NoTerm, Source};
+use crate::lower::{Concluding, Fault, NoTerm, Source};
 use crate::profile::GoalProfile;
 
 mod blocking;
@@ -196,23 +196,10 @@ impl<'m> Decided<'m> {
                 | GoalForms::CanGive(_)
                 | GoalForms::Reach(_) => CitedText::new().text("not decided: ").then(&why.reason()),
             }
-            .text(self.hinted(why)),
+            .text(crate::small::named_on(&self.goal).map_or("", |of| why.hint(of))),
             Verdict::Faulted(fault) => CitedText::new()
                 .text("the checker failed to ask it: ")
                 .then(fault),
-        }
-    }
-
-    /// What to write so that this goal, which is not decided for `why`, can be:
-    /// nothing where the definitions it is asked by make no difference.
-    fn hinted(&self, why: &Blocker<'m>) -> &'static str {
-        let of = crate::small::named_on(&self.goal).filter(|_| why.is_of_work());
-        match of.map(|of| of.holds_by().is_empty()) {
-            None => "",
-            Some(true) => {
-                "; state what it rests on as a rule under each function it turns on, and name those by `via holds_by { rules = { … } }` under it"
-            }
-            Some(false) => "; what `via holds_by` names does not show it",
         }
     }
 
@@ -1292,7 +1279,7 @@ impl Overrun<'_> {
 /// in the interpreter's words, bound to its model.
 pub(crate) type ModelReads<'m> = Vec<(CitedText<Cited>, ModelValue<'m>)>;
 
-impl Verdict<'_> {
+impl<'m> Verdict<'m> {
     /// Whether the goal is left open: it is not decided, or is a law the
     /// design states not shown to follow or to be able to hold.
     pub(crate) const fn is_open(&self) -> bool {
@@ -1305,6 +1292,18 @@ impl Verdict<'_> {
                     ..
                 }))
         )
+    }
+
+    /// What it concludes.
+    ///
+    /// # Errors
+    /// Why it concludes nothing.
+    pub(crate) fn concluded(self) -> Concluding<'m> {
+        match self {
+            Verdict::Concluded(said) => Ok(said),
+            Verdict::Undecided(why) => Err(why.into()),
+            Verdict::Faulted(fault) => Err(fault.into()),
+        }
     }
 
     /// Why it concludes nothing, none where it does.

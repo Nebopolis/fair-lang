@@ -9,7 +9,7 @@ pub enum PartialOf[T] =
   | `record` {
     fields: (FieldValues[RecordId, Result[PartialOf[T], NoValue]] where lacks_a_field(self))
   }
-pub type Partial = PartialOf[text]
+pub type Partial = PartialOf[WholeText]
 pub type Interim = PartialOf[HeldText]
 
 pub fn partial_record[T](

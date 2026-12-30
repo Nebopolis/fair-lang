@@ -13,6 +13,7 @@ use fair_value::{EvalValue, Interim};
 use super::calls::called_bounds;
 use super::forms::{law_plan, undecided_limits};
 use super::handles::{ArmOf, Why};
+use super::interpreted::Interpreted;
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
 use super::readback::Pin;
@@ -37,6 +38,32 @@ pub enum Giving<V> {
     Any,
     /// This one of the domain's.
     Of(V),
+}
+
+/// One condition on what a call of a function with no body gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Condition<'m> {
+    /// What the line of the function says of its result.
+    OfResult,
+    /// This rule under it.
+    Rule(Declared<'m, kind::Rule>),
+}
+
+impl Interpreted {
+    /// Each condition on what a call of `of` gives, where no body gives that: what its
+    /// line says first, then each rule under it.
+    #[must_use]
+    pub fn conditions(&self, of: Declared<'_, kind::CallableDecl>) -> Vec<Condition<'_>> {
+        let model = self.model();
+        let line = model.bodies().open(of.id()).ok().flatten();
+        let limits = line.and_then(|line| undecided_limits(line.root()));
+        let limits = limits.filter(|limits| limits.domain.is_some() || limits.holds.is_some());
+        let rules = model.promised(ReadBy::from(of.id()));
+        let rules = rules.map(|(rule, _)| Condition::Rule(model.handle(rule)));
+        (limits.map(|_| Condition::OfResult).into_iter())
+            .chain(rules)
+            .collect()
+    }
 }
 
 /// What is stated of a call did not read, though nothing told of an error there.
@@ -346,16 +373,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Err(Why::Spent(_)) if is_any => w.truth_of(true),
                 typed => typed?,
             };
-            s.promises(call, (args, &gives), typed, w)
+            s.promises(call, (args, &gives), (typed, None), w)
         })
     }
 
     /// That the answer `via met_by` on `of` states meets what `of` promises at any input,
-    /// each call of `of` itself read as what that answer gives there, and so of each other
-    /// whose promise turns on that of `of` in turn and that states one. Nothing that rests
-    /// on what these promise is given. That the answer is of the type is asked where the
-    /// design writes it, as of each value given in a place.
-    pub fn answer_meets(&mut self, of: Declared<'m, kind::CallableDecl>, w: &mut W) -> W::Truth {
+    /// or the one condition `alone` of that, each call of `of` itself read as what that
+    /// answer gives there, and so of each other whose promise turns on that of `of` in turn
+    /// and that states one. Nothing that rests on what these promise is given. That the
+    /// answer is of the type is asked where the design writes it, as of each value given in
+    /// a place.
+    pub fn answer_meets(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+        alone: Option<Condition<'m>>,
+        w: &mut W,
+    ) -> W::Truth {
         let by = ReadBy::from(of.id());
         let model = self.model;
         let mut answered = self.within.laws().round_of(of.id());
@@ -368,7 +401,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.at_any_input(of.id(), w, |s, (call, args, _), w| {
             let gives = s.answer_at(by, args, w)?.ok_or(UNREAD)?;
             let typed = w.truth_of(true);
-            s.promises(call, (args, &gives), typed, w)
+            s.promises(call, (args, &gives), (typed, alone), w)
         })
     }
 
@@ -424,15 +457,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
-    /// The least value of the type a call of `of` gives.
+    /// The least value of the type a call of `of` gives, of the sort that
+    /// [`Self::may_give`] reads it at.
     pub fn least_given(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         w: &mut W,
     ) -> Option<W::Value> {
         let gives = self.promised_call(of.id())?.gives;
-        let least = self.least(gives, DEPTH, w).into_iter().next()?;
-        self.value(least, w).ok()
+        let (head, _) = self.law_frame(Defined::Promised(of.id()), of.id(), w);
+        self.framed(head, Vec::new(), |s| {
+            let least = s.least(gives, DEPTH, w).into_iter().next()?;
+            s.value(least, w).ok()
+        })
     }
 
     /// What `ask` says of a call of `of` at any values of what it takes.
@@ -480,24 +517,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let typed = self.of_type(gives, call.gives, at, w)?.into_truth(w)?;
-        self.promises(call, (args, gives), typed, w)
+        self.promises(call, (args, gives), (typed, None), w)
     }
 
-    /// That `typed` holds, and what [`Self::meets_all`] says of `gives` beside its type.
+    /// That `typed` holds, and what [`Self::meets_all`] says of `gives` beside its type, or
+    /// the one condition `alone` of that: a rule where the limits hold.
     fn promises(
         &mut self,
         call: &PromisedCall,
         (args, gives): (&[Meant<'m, W>], &Meant<'m, W>),
-        typed: W::Truth,
+        (typed, alone): (W::Truth, Option<Condition<'m>>),
         w: &mut W,
     ) -> Truthful<'m, W> {
         let value = self.value(gives.clone(), w)?;
         let holds: Truthful<'m, W> = World::under_asked(w, (typed.clone(), &value), |w| {
             let limits = self.limits_hold(call, args, gives, w)?;
             let limits = truths::all(limits, w);
-            let promises: Vec<RuleId> = (self.model.promised(ReadBy::from(call.of)))
-                .map(|(rule, _)| rule)
-                .collect();
+            let promises: Vec<RuleId> = match alone {
+                Some(Condition::OfResult) => return Ok(limits),
+                Some(Condition::Rule(rule)) => vec![rule.id()],
+                None => (self.model.promised(ReadBy::from(call.of)))
+                    .map(|(rule, _)| rule)
+                    .collect(),
+            };
             let asked = (limits.clone(), &value);
             let ruled: Truthful<'m, W> = World::under_asked(w, asked, |w| {
                 let mut all = Vec::with_capacity(promises.len());
@@ -508,7 +550,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 Ok(truths::all(all, w))
             });
-            Ok(truths::both(limits, &ruled?, w))
+            let ruled = ruled?;
+            Ok(match alone {
+                Some(_) => truths::then(limits, &ruled, w),
+                None => truths::both(limits, &ruled, w),
+            })
         });
         Ok(truths::both(typed, &holds?, w))
     }

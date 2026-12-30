@@ -2,7 +2,7 @@
 //! first where it computes the goal, and the solver after it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -30,8 +30,8 @@ use crate::goal::{
     LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::{
-    self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied,
-    Settles as _, Solving, Source, Taken, WaysOn,
+    self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
+    Source, Taken, WaysOn,
 };
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
@@ -377,6 +377,44 @@ struct GuardsTaken<'a> {
 /// Whether bodies and contracts show each rule asked so far of what no body gives.
 type RulesShown<'a> = Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>;
 
+/// Why some of many things are not shown.
+struct Unshown<'a, T> {
+    /// What is said of all at once.
+    at_once: NoTerm<'a>,
+    /// The first not shown alone, with why. None where what is said of all is final.
+    alone: Option<(T, NoTerm<'a>)>,
+}
+
+/// What `ask` says of `each` of many things in the work it is handed: of all at once in
+/// the share of `work` that each would have, and where that does not settle, of each alone.
+fn at_once_then_alone<'a, T: Copy>(
+    each: impl ExactSizeIterator<Item = T>,
+    work: u64,
+    ask: impl Fn(Option<T>, u64) -> Concluding<'a>,
+) -> Result<Concluded<'a>, Box<Unshown<'a, T>>> {
+    let share = work / u64::try_from(each.len() + 1).unwrap_or(u64::MAX);
+    let at_once = match ask(None, share) {
+        Ok(said) => return Ok(said),
+        Err(why) => why,
+    };
+    if at_once.settles() {
+        let alone = None;
+        return Err(Box::new(Unshown { at_once, alone }));
+    }
+    let mut by = Vec::with_capacity(each.len());
+    for one in each {
+        match ask(Some(one), work) {
+            Ok(Concluded::Holds(shown)) => by.push(shown),
+            Ok(breaks @ Concluded::Breaks(_)) => return Ok(breaks),
+            Err(why) => {
+                let alone = Some((one, why));
+                return Err(Box::new(Unshown { at_once, alone }));
+            }
+        }
+    }
+    Ok(Concluded::Holds(Evidence::all(&by)))
+}
+
 /// A rule's truth confirmed by evaluation under the model the solver found:
 /// it holds where `wants` is true and breaks where it is false.
 fn rule_shown<'m, W: World<'m>>(
@@ -662,17 +700,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
-    /// Whether the answer `via met_by` on `of` states meets what `of` promises at each
-    /// input.
-    fn answer_meets(&self, of: Declared<'a, kind::CallableDecl>) -> Concluding<'a> {
+    /// Whether the answer `via met_by` on a function states meets what `goal` asks of it at
+    /// each input.
+    fn answer_meets(&self, goal: &CanGive<'a>) -> Concluding<'a> {
         self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
                 Interpreting::over(self.within, self.trusted);
             s.read_by(self.bodies);
-            let asked = s.answer_meets(of, w.domain());
+            let asked = s.answer_meets(goal.of, goal.alone, w.domain());
             w.decide(&mut s, asked, |read, _| {
                 let takes = read
-                    .answer_breaks_at(of)
+                    .answer_breaks_at(goal.of, goal.alone)
                     .map_err(|(said, reads)| Blocker::Unconfirmed(Loosely::Goal(said, reads)))?;
                 Ok(Witness::Choices(takes))
             })
@@ -901,16 +939,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// Whether the rules of the calls of a step of a machine, or of one
     /// call of a writing definition as the step of its op, can all hold from
-    /// every state where the step can make them. `is_taken` says that a run
-    /// takes it, so that they can where the solver leaves it open.
-    fn can_take(&self, goal: &CanTake<'a>, is_taken: bool) -> Concluding<'a> {
+    /// every state where the step can make them. They can on the events
+    /// `by_runs`, by number, that a run takes it on, where the solver leaves
+    /// it open.
+    fn can_take(&self, goal: &CanTake<'a>, by_runs: &BTreeSet<usize>) -> Concluding<'a> {
         let within = self.within;
         let checks = RefCell::new(Vec::new());
         let is_open = std::cell::Cell::new(false);
         let first = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
-                let decided = lower::across::can_take(w, &mut s);
+                let decided = lower::across::can_take(w, &mut s, by_runs);
                 is_open.set(s.may_be_unordered());
                 *checks.borrow_mut() = s.call_checks();
                 decided
@@ -925,11 +964,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 *checks.borrow_mut() = s.call_checks();
                 decided
             }
-        });
-        let first = match first {
-            Err(NoTerm::Undecided(_)) if is_taken => Concluded::Holds(Evidence::Satisfied),
-            first => first?,
-        };
+        })?;
         // What a step leaves says nothing where the order of its calls is not said.
         if is_open.get() {
             let ordered = self.solve(|w| match goal.step {
@@ -1001,27 +1036,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
         Ok(first)
     }
 
-    /// Whether a value meets what its type asks. Where the type says many things, they are
-    /// asked at once with the share of the work each would have, and then each alone.
+    /// Whether a value meets what its type asks, each thing the type says asked at once and
+    /// then alone.
     fn meets(&self, goal: &Meets<'a>) -> Concluding<'a> {
         let says = self.within.says(goal.obligation.asks());
         if says < 2 {
             return self.meets_said(goal, None);
         }
-        let share = self.budget.get() / u64::try_from(says + 1).unwrap_or(u64::MAX);
-        let whole = self.with_capped_budget(share, |asking| asking.meets_said(goal, None));
-        if whole.settles() {
-            return whole;
-        }
-        let mut by = Vec::with_capacity(says);
-        for nth in 0..says {
-            match self.meets_said(goal, Some(nth)) {
-                Ok(Concluded::Holds(one)) => by.push(one),
-                Ok(breaks @ Concluded::Breaks(_)) => return Ok(breaks),
-                Err(_) => return whole,
-            }
-        }
-        Ok(Concluded::Holds(Evidence::all(&by)))
+        let said = at_once_then_alone(0..says, self.budget.get(), |alone, work| {
+            self.with_capped_budget(work, |asking| asking.meets_said(goal, alone))
+        });
+        said.map_err(|unshown| unshown.at_once)
     }
 
     /// Whether a value meets all that its type asks, or the thing at `alone` of those.
@@ -1885,16 +1910,21 @@ impl<'a> Prover<'a> {
             Some(Err(why)) => Some(why),
             None => None,
         };
-        let mut verdict = self.in_turn(&goal)?;
+        let mut verdict = match &goal.0 {
+            GoalForms::CanGive(asked) if asked.states_an_answer() => self.answered(asked)?,
+            _ => self.in_turn(&goal, self.limits.work_budget())?,
+        };
         if let GoalForms::CanTake(asked) = &goal.0
             && let goal::Taken::Machine(step) = asked.step
             && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
-            && small::taking(step, self.within, self.limits.taken_steps(), |_| ()).is_some()
         {
-            let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
-                BySolver::over(self, budget, trusted).can_take(asked, true)
-            });
-            verdict = ruled?.0;
+            let by_runs = small::taken_on(step, self.within, self.limits.taken_steps());
+            if !by_runs.is_empty() {
+                let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
+                    BySolver::over(self, budget, trusted).can_take(asked, &by_runs)
+                });
+                verdict = ruled?.0;
+            }
         }
         if let Verdict::Concluded(Concluded::Holds(Evidence::Stated { fits, .. })) = &mut verdict
             && let Fits::Undecided(why) = fits
@@ -1916,7 +1946,7 @@ impl<'a> Prover<'a> {
     /// shows of it from every state the rules allow, and where it may break it
     /// from one, what the runs that reach the step show.
     fn kept(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
-        let verdict = self.in_turn(goal)?;
+        let verdict = self.in_turn(goal, self.limits.work_budget())?;
         let why = match &verdict {
             Verdict::Concluded(Concluded::Breaks(broken)) => broken.words(goal),
             Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)) => why.reason(),
@@ -1991,9 +2021,49 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// What shows `goal` by the rules `via holds_by` names, where it names some:
+    /// What is said of the answer that the design states of a function: each condition on
+    /// it asked at once, then alone with the rules that it names. Where one is not shown
+    /// so, all are asked at once in as much work as that one had, so one that is not shown
+    /// hides no break of another.
+    fn answered(&self, asked: &CanGive<'a>) -> Result<Verdict<'a>, Reported> {
+        let work = self.limits.work_budget();
+        let of = |alone| CanGive { alone, ..*asked };
+        let ask = |alone, work| self.in_turn(&Goal::from(of(alone)), work);
+        let each = self.within.conditions(asked.of);
+        let (one, said) = match *each.as_slice() {
+            [] => return ask(None, work),
+            // It names no rules but those of the function, so alone it is all that is asked.
+            [one] if of(Some(one)).named_on() == asked.of.any() => (one, ask(None, work)?),
+            _ => {
+                let said = at_once_then_alone(each.iter().copied(), work, |alone, work| {
+                    ask(alone, work).map_or_else(|why| Err(NoTerm::Failed(why)), Verdict::concluded)
+                });
+                let unshown = match said {
+                    Ok(concluded) => return Ok(Verdict::Concluded(concluded)),
+                    Err(unshown) => unshown,
+                };
+                let Some((one, why)) = unshown.alone else {
+                    return unshown.at_once.verdict();
+                };
+                let whole = ask(None, work)?;
+                if !whole.is_open() {
+                    return Ok(whole);
+                }
+                (one, why.verdict()?)
+            }
+        };
+        Ok(match said {
+            Verdict::Undecided(why) => {
+                let hint = why.hint(of(Some(one)).named_on());
+                Verdict::Undecided(Blocker::NotMet(one, Box::new(why), hint))
+            }
+            said => said,
+        })
+    }
+
+    /// What shows `goal` in `work` by the rules `via holds_by` names, where it names some:
     /// each stands in for the body of the function it is under.
-    fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
+    fn by_named(&self, goal: &Goal<'a>, work: u64) -> Result<Option<Evidence<'a>>, Reported> {
         let rules = small::named_on(goal).map_or_default(|of| of.holds_by());
         // What is shown of a function that a given rule speaks of may rest on that rule.
         let given = match &goal.0 {
@@ -2010,39 +2080,40 @@ impl<'a> Prover<'a> {
         }
         let rules: Rc<[_]> = rules.into();
         crate::profile::set_tactic("named");
-        let shown = self.by_turn(goal, &Bodies::Named(Rc::clone(&rules)), BY_NAMES)?;
+        let named = Bodies::Named(Rc::clone(&rules));
+        let shown = self.by_turn((goal, work), &named, BY_NAMES)?;
         if shown.is_some() {
             return Ok(shown);
         }
-        self.by_bodies(goal, &Bodies::But(rules), "named")
+        self.by_bodies((goal, work), &Bodies::But(rules), "named")
     }
 
-    /// What shows `goal`, which is of what one function gives, by the body of
+    /// What shows `goal`, which is of what one function gives, in `work` by the body of
     /// that function alone.
-    fn by_its_own(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
+    fn by_its_own(&self, goal: &Goal<'a>, work: u64) -> Result<Option<Evidence<'a>>, Reported> {
         let function = match &goal.0 {
             GoalForms::ForInputs(goal) => Some(goal.function()),
             GoalForms::Meets(goal) => goal.obligation.owner_callable(),
             _ => None,
         };
         if let Some(function) = function
-            && let Some(shown) = self.by_bodies(goal, &Bodies::Of(function), "own")?
+            && let Some(shown) = self.by_bodies((goal, work), &Bodies::Of(function), "own")?
         {
             return Ok(Some(shown));
         }
         match small::named_on(goal) {
-            Some(_) => self.by_bodies(goal, &Bodies::But(Rc::from([])), "closed"),
+            Some(_) => self.by_bodies((goal, work), &Bodies::But(Rc::from([])), "closed"),
             None => Ok(None),
         }
     }
 
-    /// What shows `goal` with its calls read by `bodies`, by the tactic `tactic`. A
-    /// call of a definition left unread gives any value the rest allows, in what the
+    /// What shows `goal` in `work` with its calls read by `bodies`, by the tactic `tactic`.
+    /// A call of a definition left unread gives any value the rest allows, in what the
     /// goal is given too, so a value that breaks the goal there may be one the
     /// design rules out, and says nothing.
     fn by_bodies(
         &self,
-        goal: &Goal<'a>,
+        (goal, work): (&Goal<'a>, u64),
         bodies: &Bodies<'a>,
         tactic: &'static str,
     ) -> Result<Option<Evidence<'a>>, Reported> {
@@ -2051,7 +2122,7 @@ impl<'a> Prover<'a> {
         }
         crate::profile::set_tactic(tactic);
         for turn in BY_BODIES {
-            let shown = self.by_turn(goal, bodies, turn)?;
+            let shown = self.by_turn((goal, work), bodies, turn)?;
             if shown.is_some() {
                 return Ok(shown);
             }
@@ -2059,14 +2130,15 @@ impl<'a> Prover<'a> {
         Ok(None)
     }
 
-    /// What shows `goal` with its calls read by `bodies`, in one turn of the solver.
+    /// What shows `goal` with its calls read by `bodies`, in one turn of the solver, which
+    /// has its part of `work`.
     fn by_turn(
         &self,
-        goal: &Goal<'a>,
+        (goal, work): (&Goal<'a>, u64),
         bodies: &Bodies<'a>,
         (tells, part): (lower::Tells, u64),
     ) -> Result<Option<Evidence<'a>>, Reported> {
-        let work = (self.limits.work_budget() / part).max(1);
+        let work = (work / part).max(1);
         let (verdict, _) = self.ruled(work, |budget, trusted| {
             let by = BySolver {
                 bodies: Some(bodies),
@@ -2078,7 +2150,7 @@ impl<'a> Prover<'a> {
                 GoalForms::Holds(goal) => by.holds(*goal),
                 GoalForms::ForInputs(goal) => by.for_inputs(goal),
                 GoalForms::Step(goal) => by.step(goal),
-                GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal.of),
+                GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal),
                 _ => Err(NoTerm::NO_TACTIC),
             }
         })?;
@@ -2142,13 +2214,13 @@ impl<'a> Prover<'a> {
         Some(Evidence::proved(&used))
     }
 
-    /// What the tactics say of `goal`: the solver by the definitions `via
-    /// holds_by` names, then in a share of its work by every one, then what else
-    /// shows a goal, then the solver by each part of a rule, then by the whole of
-    /// it, asked in each way of [`IN_FULL`] in turn.
-    fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
+    /// What the tactics say of `goal`, each solver's turn a part of `whole`, which is its
+    /// work: the solver by the definitions `via holds_by` names, then in a share of its
+    /// work by every one, then what else shows a goal, then the solver by each part of a
+    /// rule, then by the whole of it, asked in each way of [`IN_FULL`] in turn.
+    fn in_turn(&self, goal: &Goal<'a>, whole: u64) -> Result<Verdict<'a>, Reported> {
         let holds = |shown| Ok(Verdict::Concluded(Concluded::Holds(shown)));
-        if let Some(shown) = self.by_named(goal)? {
+        if let Some(shown) = self.by_named(goal, whole)? {
             return holds(shown);
         }
         let told_by = |tells, work: u64| {
@@ -2169,7 +2241,6 @@ impl<'a> Prover<'a> {
             }
             Ok(left_open.unwrap_or(Verdict::Undecided(Blocker::NoTactic)))
         };
-        let whole = self.limits.work_budget();
         // It is asked of each function with no body, and what rests on one asks more.
         if let GoalForms::CanGive(asked) = &goal.0
             && !asked.states_an_answer()
@@ -2202,7 +2273,7 @@ impl<'a> Prover<'a> {
         if let Some(shown) = self.compared(goal, None) {
             return holds(shown);
         }
-        if let Some(shown) = self.by_its_own(goal)? {
+        if let Some(shown) = self.by_its_own(goal, whole)? {
             return holds(shown);
         }
         if is_solved {
@@ -2343,10 +2414,10 @@ impl<'a> Prover<'a> {
             },
             GoalForms::ForInputs(goal) => solver().for_inputs(goal),
             GoalForms::Starts(goal) => solver().starts(goal),
-            GoalForms::CanGive(goal) if goal.states_an_answer() => solver().answer_meets(goal.of),
+            GoalForms::CanGive(goal) if goal.states_an_answer() => solver().answer_meets(goal),
             GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
-            GoalForms::CanTake(goal) => solver().can_take(goal, false),
+            GoalForms::CanTake(goal) => solver().can_take(goal, &BTreeSet::new()),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),
             GoalForms::Reach(goal) => solver().reach(*goal),
             GoalForms::Step(goal) => solver().step(goal),

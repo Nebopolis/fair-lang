@@ -3,6 +3,7 @@
 
 use super::{Decided, Decision, Design, Goal, Outcome, Read, decided_of};
 use crate::codes::StepsCode;
+use fair_base::{Plainly, Severity};
 use fair_prove::{CanTake, Keeps, Taken};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
@@ -334,6 +335,34 @@ fn two_calls_whose_rules_contradict_cannot_be_taken() {
         shown.contains("the rules of its calls cannot all hold"),
         "{shown}"
     );
+}
+
+#[test]
+fn a_step_of_several_events_is_asked_whether_its_calls_rules_can_hold_on_each() {
+    let machine = MACHINE.replace("event = go", "event = go | stop");
+    let on_stop = "e = event.stop ⇒ n' = 1 ∧ n' = 2";
+    for (on, then, said) in [
+        ("@e", "m = 2", Decision::Breaks),
+        ("@e when e = event.stop", "m = 2", Decision::Breaks),
+        ("@e", on_stop, Decision::Breaks),
+        ("@e when e = event.go", on_stop, Decision::Holds),
+        // A run takes it on `go`, which says nothing of `stop`.
+        ("@e", "e = event.stop ⇒ n' × n' = 7", Decision::Undecided),
+    ] {
+        let design = Design::load(&format!(
+            "{machine}  idle on {on} → busy do put, check(e)\n\
+             effect put writes m\n  rule r_set must then m' = 1\n\
+             effect check(e: event) writes n\n  rule r_check must then {then}\n"
+        ));
+        let checked = design.checked();
+        let mut taken = Vec::new();
+        for (step, _) in steps(design.modelled()) {
+            let step = Taken::Machine(step);
+            taken.extend(decided_of(&checked.ledger, &Goal::from(CanTake { step })));
+        }
+        let decisions: Vec<Decision> = taken.iter().map(|one| one.decision()).collect();
+        assert_eq!(decisions, [said], "on {on}, {then}: {taken:?}");
+    }
 }
 
 #[test]
@@ -1333,6 +1362,66 @@ component c
     assert!(
         set_meets.iter().any(|d| d.decision() == Decision::Breaks),
         "set count predicate reading written limit must break StillMeets: {set_meets:#?}"
+    );
+}
+
+/// The words of each error the check finds in `text`.
+fn errors(text: &str) -> Vec<String> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    let found = (checked.findings()).filter(|shown| shown.severity() == Severity::Error);
+    found
+        .map(|shown| Plainly(&shown.message()).to_string())
+        .collect()
+}
+
+#[test]
+fn a_name_several_events_of_a_transition_bind_is_the_value_of_the_one_taken() {
+    for on in [
+        "set { @v }, add { @v }, cut { @v }",
+        "add { @v }, cut { @v }, set { @v }",
+        "cut { @v }, set { @v }, add { @v }",
+    ] {
+        let found = errors(&format!(
+            "enum phase = open | shut\n\
+             enum tick = set {{ v: int }} | add {{ v: int, w: int }} | cut {{ v: int }}\n\
+             record desk {{ state: phase, n: int }}\n\
+             effect put(v: int) writes n\n  rule r_put must then n' = v\n\
+             machine m over desk.state on tick initial open terminal shut\n\
+             \x20 open on {on} when v > 0 → shut do put(v)\n\
+             \x20 rule r_set must when set {{ @v }} then n' = v\n\
+             \x20 rule r_add must when add {{ @w }} then n' = w\n\
+             \x20 rule r_cut must when cut {{ @v }} then n' = v ∧ n' > 0\n"
+        ));
+        assert!(
+            matches!(&found[..], [one] if one.contains("r_add")),
+            "{on}: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_an_op_and_an_event_of_a_transition_bind_is_the_input_or_the_field_of_the_one_taken() {
+    let found = errors(
+        "use std.observed\nenum phase = open | shut\nenum tick = go | set { n: int, key: int }\n\
+         record order { key: int }\n\
+         interface Desk\n  op Take(n: int)\n  op Give(n: int)\n  op Send(order)\n\
+         component outside\n  via observed.outside\n\
+         component post\n  var st: phase\n  var held: int\n\
+         \x20 effect keep(v: int) writes held\n    rule r_keep must then held' = v\n\
+         \x20 machine m over st on tick initial open terminal shut\n\
+         \x20   open on Desk.Take, Desk.Give → stay do keep(n)\n\
+         \x20   open on Desk.Send { @key }, set { @key } → stay do keep(key)\n\
+         \x20   open on go → shut\n\
+         \x20   rule r_set must when set { @key } then held' = key\n\
+         \x20 rule r_take must when Desk.Take then held' = n\n\
+         \x20 rule r_give must when Desk.Give then held' = n + 1\n\
+         \x20 rule r_send must when Desk.Send then held' = input.key\n\
+         flow outside → post { go, set, Desk.Take, Desk.Give, Desk.Send }\n",
+    );
+    assert!(
+        matches!(&found[..], [one] if one.contains("r_give")),
+        "{found:#?}"
     );
 }
 

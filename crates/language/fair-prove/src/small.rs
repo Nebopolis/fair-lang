@@ -4,6 +4,7 @@
 //! to a size.
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -163,11 +164,20 @@ pub(crate) fn ends<'m>(
     of_runs(OfRuns::Ends(machine, untold), within, bounds)
 }
 
+/// Each of the events of `step`, by number, that a run over small values takes
+/// it on, each sought in as many `steps` of evaluation.
+pub(crate) fn taken_on(step: StepRef<'_>, within: &Interpreted, steps: u64) -> BTreeSet<usize> {
+    let events = step.on_events().map_or(0, <[_]>::len);
+    (0..events)
+        .filter(|nth| taking((step, Some(*nth)), within, steps, |_| ()).is_some())
+        .collect()
+}
+
 /// What `read` reads of a run over small values that ends by taking `step`,
-/// found in as many `steps` of evaluation, so all that says what it does can
-/// hold together.
+/// on the `on`th of its events where one is given, found in as many `steps`
+/// of evaluation, so all that says what it does can hold together.
 pub(crate) fn taking<'m, T>(
-    step: StepRef<'m>,
+    (step, on): (StepRef<'m>, Option<usize>),
     within: &'m Interpreted,
     steps: u64,
     read: impl Fn(&Cases<'_, 'm>) -> T,
@@ -178,7 +188,7 @@ pub(crate) fn taking<'m, T>(
             each: size,
             most: size,
         };
-        let asked = Asked::Run(OfRuns::Takes(step), far);
+        let asked = Asked::Run(OfRuns::Takes(step, on), far);
         let mut cases = Cases::of(within, asked, size, &left);
         let mut each = std::iter::from_fn(|| cases.next_said());
         let is_found = each.any(|said| said == Said::Held);
@@ -298,7 +308,7 @@ pub(crate) fn named_on<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
     match &goal.0 {
         GoalForms::Meets(goal) => Some(goal.obligation.owner()),
         GoalForms::ForInputs(goal) if goal.promised().is_some() => Some(goal.function().any()),
-        GoalForms::CanGive(goal) => goal.states_an_answer().then(|| goal.of.any()),
+        GoalForms::CanGive(goal) => goal.states_an_answer().then(|| goal.named_on()),
         GoalForms::Holds(goal) => {
             let contract = contract(goal.rule).ok()?;
             (!reads_state(contract)).then(|| goal.rule.any())
