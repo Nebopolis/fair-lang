@@ -1,5 +1,5 @@
 //! The model check asks each rule over the model once, and each rule over a
-//! std record's declared values for each value a line declares. The prover decides them by evaluation.
+//! record's declared values for each value a line declares. The prover decides them by evaluation.
 
 use crate::codes::ModelCode;
 use fair_sema::model::declared::kind;

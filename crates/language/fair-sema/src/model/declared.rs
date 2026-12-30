@@ -1837,7 +1837,7 @@ impl<'m> Declared<'m, kind::Rule> {
         Some(Declared::of(self.model, machine.symbol()))
     }
 
-    /// The head of its `then` that ranges over a std record's declared
+    /// The head of its `then` that ranges over a record's declared
     /// values, where the model check decides it for each. None for any
     /// other rule or an unsound one.
     #[must_use]

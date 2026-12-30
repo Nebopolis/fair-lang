@@ -40,6 +40,8 @@ fn refined_by(c: KIND[`component`]) → set[KIND[`component`]]
   given refined_by
 fn world_facts → set[KIND[`rule`]]
   given world_facts
+fn declared[R](r: TYPE[R]) → set[R]
+  given declared
 const levels: check_kind = _ {}
 const refinement: check_kind = _ {}
 const journeys: check_kind = _ {}

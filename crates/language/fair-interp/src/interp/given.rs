@@ -19,7 +19,7 @@ use fair_sema::std_items::WireRoles;
 use fair_sema::std_items::role::{CoreNative, ModelFn};
 use fair_terms::{Form, Operation, TermRef};
 use fair_types::fit::Coercion;
-use fair_types::kind::TyId;
+use fair_types::kind::{TyForm, TyId};
 use fair_types::role::NodeRole;
 use fair_value::{Interim, MemberPath, NoValue, Value};
 
@@ -266,26 +266,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(Some(Meant::answer(chosen, ty, w)?))
     }
 
-    /// The value of std's model function `of`, read as `model` says, at
-    /// the known `args`: one match over `ModelFn`.
+    /// The value, of `ty`, of std's model function `of`, read as `model` says,
+    /// at the known `args`: one match over `ModelFn`.
     pub(super) fn model_call(
         &mut self,
-        of: FnId,
-        model: ModelFn,
+        (of, model): (FnId, ModelFn),
         args: &[Interim],
-        at: NodeRef,
+        (ty, at): (TyId, NodeRef),
         w: &mut W,
     ) -> Meaning<'m, W> {
         let layer = self.model;
-        let sig = layer
-            .signed()
-            .sigs()
-            .of(of)
-            .map_err(|why| Why::Error(why.clone()))?;
-        let result = sig
-            .result
-            .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
-        let ty = self.resolved(result);
+        let ty = self.resolved(ty);
         let unread = || Why::from(NoValue::Model(of.symbol()));
         let wholes: Vec<Option<Value>> = (args.iter())
             .map(|arg| arg.clone().into_whole().ok())
@@ -348,6 +339,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     RuleId::of(*sym).is_some()
                         && !layer.attr_chain(Holder::Decl(*sym), fact_record).is_empty()
                 }))
+            }
+            ModelFn::Declared => {
+                let Some(Value::Type(named)) = arg(0) else {
+                    return Err(unread());
+                };
+                let named = self.resolved(*named);
+                if !layer.signed().tells_declared(named) {
+                    return Err(unread());
+                }
+                self.declared_set(named, w)?
             }
             ModelFn::AttrOf => {
                 let (Some(Value::Node(node)), Some(Value::Type(named))) = (arg(0), arg(1)) else {
@@ -537,44 +538,54 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(found) = self.memo.records.get(&record) {
             return Rc::clone(found);
         }
-        let layer = self.model;
-        let (symbols, sigs, types) = (
-            layer.signed().names().symbols(),
-            layer.signed().sigs(),
-            layer.signed().types(),
-        );
-        let is_of = |ty: TyId| types.ty(ty).laid_out_by() == Some(record);
-        let each: Vec<(Sym, NodeRef, TyId)> = (symbols.ids())
-            .filter_map(|sym| {
-                let ty = match (ValueId::of(sym), ConstId::of(sym)) {
-                    (Some(value), _) => sigs.value(value)?,
-                    (_, Some(constant)) => *sigs.of(constant).ok()?,
-                    (None, None) => return None,
-                };
-                Some((sym, symbols.node(sym)?, ty))
-            })
-            .filter(|(_, _, ty)| is_of(*ty))
-            .collect();
-        let mut found = Vec::with_capacity(each.len());
-        for (sym, at, ty) in each {
-            let meant = if let Some(value) = ValueId::of(sym) {
-                self.declared_value(value, ty, at, w)
-            } else if let Some(constant) = ConstId::of(sym) {
-                self.constant_value(constant, ty, at, w)
-            } else {
-                Err(NoValue::Model(sym).into())
-            };
-            let value = meant.and_then(|meant| {
-                let known = meant.known_part().cloned();
-                let known = known.ok_or(Why::from(NoValue::Undecided(at)))?;
-                known
-                    .upcast(record, layer.signed().names().layouts())
-                    .map_err(Why::from)
-            });
-            found.push((sym, value));
-        }
-        let found: Rc<[DeclaredOf]> = found.into();
+        let signed = self.model.signed();
+        let is_of = |of: &Sym| {
+            let ty = signed.declared_ty(*of);
+            ty.is_some_and(|ty| signed.types().ty(ty).laid_out_by() == Some(record))
+        };
+        let each = signed.names().symbols().ids().filter(is_of);
+        let found: Rc<[DeclaredOf]> = each.map(|of| (of, self.declared_by(of, w))).collect();
         self.memo.records.insert(record, Rc::clone(&found));
         found
+    }
+
+    /// The set of the values that the design declares of the record type
+    /// `asked`, less those a refinement of it does not take.
+    fn declared_set(&mut self, asked: TyId, w: &mut W) -> Result<Value, Why> {
+        let signed = self.model.signed();
+        let mut values = BTreeSet::new();
+        for of in signed.declared_of(asked) {
+            match self.declared_by(of, w) {
+                // A value whose own line holds an error is shown as that error.
+                Err(Why::Error(_)) => {}
+                value => {
+                    values.insert(value?.into_whole()?);
+                }
+            }
+        }
+        let (mut refines, mut own) = (Vec::new(), asked);
+        while let TyForm::Refined(refined) = signed.types().kind(own) {
+            refines.push(refined.by);
+            own = refined.of;
+        }
+        let values = self.refined_values(values, (asked, own), &refines, w)?;
+        Ok(Value::Set(values))
+    }
+
+    /// The value that `of`, a value line or a const of a record type, declares.
+    fn declared_by(&mut self, of: Sym, w: &mut W) -> Result<Interim, Why> {
+        let signed = self.model.signed();
+        let unread = || Why::from(NoValue::Model(of));
+        let at = signed.names().symbols().node(of).ok_or_else(unread)?;
+        let ty = signed.declared_ty(of).ok_or_else(unread)?;
+        let meant = match (ValueId::of(of), ConstId::of(of)) {
+            (Some(value), _) => self.declared_value(value, ty, at, w)?,
+            (_, Some(constant)) => self.constant_value(constant, ty, at, w)?,
+            (None, None) => return Err(unread()),
+        };
+        let known = meant.known_part().cloned();
+        let known = known.ok_or(Why::from(NoValue::Undecided(at)))?;
+        let record = (signed.types().ty(ty).laid_out_by()).ok_or_else(unread)?;
+        Ok(known.upcast(record, signed.names().layouts())?)
     }
 }

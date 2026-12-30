@@ -219,8 +219,8 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     /// goal is asked without what is stated of those, that is not asked, and they are.
     ///
     /// # Errors
-    /// What another function promises of them may rule that out, and it was not asked
-    /// whether it can.
+    /// What another function promises of them may rule that out, and the question was not
+    /// told whether it can.
     pub fn calls_are_allowed(&self) -> Result<Allowed<'m>, Unmeant<'m>> {
         let but = match self.session.trusted {
             None | Some(Trusted::Shown) => return Ok(Allowed::Found),
@@ -249,14 +249,15 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid));
+        let told = &self.session.told;
+        let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid, told));
         if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
             return Ok(Allowed::Found);
         }
         let is_of_all = but.is_none() && of_state.is_empty();
         let gave = is_of_all.then(|| OpenValues::of_each(&gave)).flatten();
         Ok(Allowed::Unfound(gave.and_then(|gave| {
-            let facts = within.facts_of(&gave, unsaid)?;
+            let facts = within.facts_of(&gave, unsaid, told)?;
             Some(OneEach { gave, facts })
         })))
     }

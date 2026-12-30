@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use fair_interp::interp::handles::{AskedOfText, CallAt, Calling, Entity, Given, ReadOpen};
+use fair_interp::interp::interpreted::Told;
 use fair_interp::interp::theory::{Theory, World};
 use fair_solve::{
     AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, ReadsOf, SeqS, SeqSort, SetFiltered,
@@ -1613,6 +1614,10 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.around = around;
         self.cases = cases;
         read
+    }
+
+    fn told(&self) -> Told {
+        self.told.clone()
     }
 
     fn is_spent(&self) -> bool {
