@@ -1666,14 +1666,9 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         ))
     }
 
-    fn return_verified(
-        &mut self,
-        of: fair_sema::model::declared::Declared<
-            'm,
-            fair_sema::model::declared::kind::CallableDecl,
-        >,
-    ) -> bool {
-        self.pass == Pass::Held && (self.verify_return)(of)
+    fn takes_types(&self) -> bool {
+        // Bodies read in place say of what type each value is.
+        self.pass == Pass::Held
     }
 
     fn holds_back(&self) -> bool {

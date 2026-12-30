@@ -39,7 +39,7 @@ use super::precondition::{CallCheck, CallIndex, CallRule, post_of};
 use super::readback::ReadBack;
 use super::session::{
     Across, BoundLocals, CallReading, Instance, Interpreting, Layer, LocalBound, MadeAt, Meaning,
-    Meant, Opening, Opens, Session, Standing, StepGiven, Truthful, TypesAre,
+    Meant, Opening, Opens, Session, Shows, Standing, StepGiven, Truthful, TypesAre,
 };
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, both, either, then};
@@ -1703,7 +1703,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
     /// was opened from, with `this` and its input what the call is given and
     /// `answer` what it answers.
     pub fn keeps_op(&mut self, w: &mut W) -> W::Truth {
-        self.shows = super::session::Shows::APromise;
+        self.shows = Shows::APromise(self.over.of.answer().sym());
         let was_recording = self.recording;
         self.recording = false;
         self.ensure_taking(w);
@@ -1859,7 +1859,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, DefinitionRefinement<'m>>>
     /// That the part of the place the refinement it was opened from names
     /// meets the refinement as one call of the definition leaves it.
     pub fn still_meets(&mut self, w: &mut W) -> W::Truth {
-        self.shows = super::session::Shows::APromise;
+        self.shows = Shows::APromise(self.over.of.answer().sym());
         let of = &self.over.of;
         let written = of.written();
         let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());

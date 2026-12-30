@@ -16,7 +16,7 @@ use super::handles::{ArmOf, Why};
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
 use super::readback::Pin;
-use super::session::{Keeps, LocalBound, Meaning, Meant, Opens, Session, Truthful};
+use super::session::{Keeps, LocalBound, Meaning, Meant, Opens, Session, Shows, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
 use super::trial::input_atom;
@@ -442,6 +442,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
         ask: impl FnOnce(&mut Self, AtInput<'_, 'm, W>, &mut W) -> Truthful<'m, W>,
     ) -> W::Truth {
+        self.shows = Shows::AClaim(of.symbol());
         let node = self.model.signed().names().symbols().node(of.symbol());
         let read = (self.promised_call(of).zip(params_of(self.model, of))).zip(node);
         let (head, _) = self.law_frame(Defined::Promised(of), of, w);

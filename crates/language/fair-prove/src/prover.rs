@@ -2,7 +2,7 @@
 //! first where it computes the goal, and the solver after it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -17,7 +17,7 @@ use fair_interp::interp::session::{
     Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
-use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
@@ -350,12 +350,10 @@ impl Default for ProverLimits {
 struct BySolver<'p, 'a> {
     within: &'a Interpreted,
     guards: &'p GuardsTaken<'a>,
-    verified: &'p VerifiedReturns<'a>,
-    verifying: &'p [Declared<'a, kind::CallableDecl>],
-    hit_cycle: Option<&'p Cell<bool>>,
+    rules_shown: &'p RulesShown<'a>,
     /// Shared remaining work budget for the current goal across all sub-solves.
     budget: &'p Cell<u64>,
-    /// Per-goal work limit used when launching independent cached obligations.
+    /// The work limit of each goal, for what is asked once for every goal that reads it.
     limit: u64,
     /// The laws the goal rests on.
     trusted: Trusted,
@@ -376,52 +374,8 @@ struct GuardsTaken<'a> {
     asked: std::sync::atomic::AtomicUsize,
 }
 
-/// Cached unconditional verification status of pure callables and their
-/// body obligations so callers can assume verified return-type refinements
-/// without re-proving function bodies.
-struct VerifiedReturns<'a> {
-    callables: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, bool>>,
-    obligations: Mutex<Option<HashMap<ObligationRef<'a>, bool>>>,
-    /// Whether bodies and contracts show each rule asked so far of what no
-    /// body gives.
-    rules: Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>,
-}
-
-impl<'a> VerifiedReturns<'a> {
-    const fn new() -> Self {
-        VerifiedReturns {
-            callables: Mutex::new(BTreeMap::new()),
-            obligations: Mutex::new(None),
-            rules: Mutex::new(BTreeMap::new()),
-        }
-    }
-
-    fn record_obligation(&self, obligation: ObligationRef<'a>, ok: bool) {
-        let mut guard = (self.obligations.lock()).unwrap_or_else(PoisonError::into_inner);
-        guard
-            .get_or_insert_with(HashMap::new)
-            .insert(obligation, ok);
-    }
-
-    fn obligation(&self, obligation: ObligationRef<'a>) -> Option<bool> {
-        let guard = (self.obligations.lock()).unwrap_or_else(PoisonError::into_inner);
-        guard.as_ref()?.get(&obligation).copied()
-    }
-}
-
-/// Whether a `Meets` verdict is shown without any law or rule the design
-/// states and no goal shows.
-fn is_unconditionally_verified(res: &Concluding<'_>) -> bool {
-    match res {
-        Ok(Concluded::Holds(evidence)) => {
-            evidence.kind().shows()
-                && evidence.assumed().is_empty()
-                && evidence.stated().is_empty()
-                && evidence.laws().iter().all(|law| law.at_design().is_none())
-        }
-        Ok(Concluded::Breaks(_)) | Err(_) => false,
-    }
-}
+/// Whether bodies and contracts show each rule asked so far of what no body gives.
+type RulesShown<'a> = Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>;
 
 /// A rule's truth confirmed by evaluation under the model the solver found:
 /// it holds where `wants` is true and breaks where it is false.
@@ -445,9 +399,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         BySolver {
             within: prover.within,
             guards: &prover.guards,
-            verified: &prover.verified,
-            verifying: &[],
-            hit_cycle: None,
+            rules_shown: &prover.rules_shown,
             budget,
             limit: prover.limits.work_budget(),
             trusted,
@@ -473,8 +425,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
         out
     }
 
-    /// Runs `ask` in a fresh solver pass wired to this prover's verified-return oracle,
-    /// drawing from and deducting against this goal's shared budget.
+    /// Runs `ask` in a fresh solver pass, drawing from and deducting against this
+    /// goal's shared budget.
     fn solve<T: lower::Settles>(
         &self,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
@@ -499,117 +451,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             lower::Seeks::Answers => lower::Tells::Statements,
             lower::Seeks::Verdict | lower::Seeks::Proof => self.tells,
         };
-        lower::solving(
-            self.within,
-            self.budget,
-            (seeks, tells),
-            &|of| self.is_return_verified(of),
-            ask,
-        )
-    }
-
-    /// Whether `of` is a pure non-recursive callable whose transitive callees and
-    /// body/value obligations all hold unconditionally, verifying lazily on first
-    /// use and caching on `Prover`.
-    fn is_return_verified(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
-        if self.verifying.contains(&of) {
-            if let Some(hit) = self.hit_cycle {
-                hit.set(true);
-            }
-            return false;
-        }
-        {
-            let cache = (self.verified.callables.lock()).unwrap_or_else(PoisonError::into_inner);
-            if let Some(&ok) = cache.get(&of) {
-                return ok;
-            }
-        }
-        let Some(deps) = self.within.pure_return_deps(of) else {
-            let mut cache =
-                (self.verified.callables.lock()).unwrap_or_else(PoisonError::into_inner);
-            cache.insert(of, false);
-            return false;
-        };
-        let mut next_verifying = Vec::with_capacity(self.verifying.len() + 1);
-        next_verifying.extend_from_slice(self.verifying);
-        next_verifying.push(of);
-        let child_hit_cycle = Cell::new(false);
-        let all_ok = crate::profile::pause(|| {
-            let run = || {
-                let mut eval = ByEval {
-                    eval: Eval::over(self.within),
-                };
-                let dep_budget = Cell::new(self.limit);
-                let child = BySolver {
-                    within: self.within,
-                    guards: self.guards,
-                    verified: self.verified,
-                    verifying: &next_verifying,
-                    hit_cycle: Some(&child_hit_cycle),
-                    budget: &dep_budget,
-                    limit: self.limit,
-                    trusted: Trusted::All,
-                    shown: &[],
-                    bodies: None,
-                    tells: lower::Tells::Values,
-                };
-                for dep in deps.callees {
-                    if !child.is_return_verified(dep) {
-                        return false;
-                    }
-                }
-                for obligation in deps.obligations {
-                    if let Some(known) = self.verified.obligation(obligation) {
-                        if !known {
-                            return false;
-                        }
-                        continue;
-                    }
-                    let ob_hit = Cell::new(false);
-                    let ob_budget = Cell::new(self.limit);
-                    let ob_child = BySolver {
-                        hit_cycle: Some(&ob_hit),
-                        budget: &ob_budget,
-                        ..child
-                    };
-                    let goal = Meets { obligation };
-                    let res = match Concluded::of_met(eval.meets(&goal)) {
-                        Ok(decided) => Ok(decided),
-                        Err(_) => ob_child.meets_with_active(&goal),
-                    };
-                    if ob_hit.get() {
-                        child_hit_cycle.set(true);
-                    }
-                    let holds = is_unconditionally_verified(&res);
-                    if holds || !ob_hit.get() {
-                        self.verified.record_obligation(obligation, holds);
-                    }
-                    if !holds {
-                        return false;
-                    }
-                }
-                true
-            };
-            #[cfg(test)]
-            {
-                lower::tests::pause_counters(run)
-            }
-            #[cfg(not(test))]
-            {
-                run()
-            }
-        });
-        if child_hit_cycle.get()
-            && let Some(hit) = self.hit_cycle
-        {
-            hit.set(true);
-        }
-        if all_ok || !child_hit_cycle.get() {
-            let mut cache =
-                (self.verified.callables.lock()).unwrap_or_else(PoisonError::into_inner);
-            cache.insert(of, all_ok);
-        }
-        all_ok
+        lower::solving(self.within, self.budget, (seeks, tells), ask)
     }
 
     /// Whether no goal has to wait on what `of` promises, since some value
@@ -840,7 +682,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// Whether bodies and contracts show `rule`, which states something of what
     /// no body gives, so it rules nothing out. Asked once.
     fn is_shown(&self, rule: Declared<'a, kind::Rule>) -> bool {
-        let known = || (self.verified.rules.lock()).unwrap_or_else(PoisonError::into_inner);
+        let known = || (self.rules_shown.lock()).unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = known().get(&rule) {
             return *known;
         }
@@ -1159,34 +1001,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
         Ok(first)
     }
 
-    fn meets(&self, goal: &Meets<'a>) -> Concluding<'a> {
-        if let Some(owner) = goal.obligation.owner_callable()
-            && !self.verifying.contains(&owner)
-        {
-            let mut next = Vec::with_capacity(self.verifying.len() + 1);
-            next.extend_from_slice(self.verifying);
-            next.push(owner);
-            let child = BySolver {
-                within: self.within,
-                guards: self.guards,
-                verified: self.verified,
-                verifying: &next,
-                hit_cycle: self.hit_cycle,
-                budget: self.budget,
-                limit: self.limit,
-                trusted: self.trusted,
-                shown: self.shown,
-                bodies: self.bodies,
-                tells: self.tells,
-            };
-            return child.meets_with_active(goal);
-        }
-        self.meets_with_active(goal)
-    }
-
     /// Whether a value meets what its type asks. Where the type says many things, they are
     /// asked at once with the share of the work each would have, and then each alone.
-    fn meets_with_active(&self, goal: &Meets<'a>) -> Concluding<'a> {
+    fn meets(&self, goal: &Meets<'a>) -> Concluding<'a> {
         let says = self.within.says(goal.obligation.asks());
         if says < 2 {
             return self.meets_said(goal, None);
@@ -1907,8 +1724,7 @@ pub struct Prover<'a> {
     /// A guard's answer reads its case alone, so each is asked once for
     /// every goal that reads it.
     guards: GuardsTaken<'a>,
-    /// Cached verification status for pure callables and their obligations.
-    verified: VerifiedReturns<'a>,
+    rules_shown: RulesShown<'a>,
     /// Whether per-goal solver profiling and trace data is recorded.
     profiling: bool,
     /// Solver work and timeline point limits for this prover run.
@@ -1930,7 +1746,7 @@ impl<'a> Prover<'a> {
                 #[cfg(test)]
                 asked: std::sync::atomic::AtomicUsize::new(0),
             },
-            verified: VerifiedReturns::new(),
+            rules_shown: Mutex::new(BTreeMap::new()),
             profiling: false,
             limits: ProverLimits::defaults(),
             shown_by: None,
@@ -1947,7 +1763,7 @@ impl<'a> Prover<'a> {
                 #[cfg(test)]
                 asked: std::sync::atomic::AtomicUsize::new(0),
             },
-            verified: VerifiedReturns::new(),
+            rules_shown: Mutex::new(BTreeMap::new()),
             profiling: true,
             limits: ProverLimits::defaults(),
             shown_by: None,
@@ -2474,18 +2290,13 @@ impl<'a> Prover<'a> {
             Ok(decided)
         };
         match &goal.0 {
-            GoalForms::Meets(goal) => {
-                let res = match eval.meets(goal) {
-                    Met::Unreached(why) => solver().meets(goal).map_err(|no| no.or_unread(why)),
-                    met => match Concluded::of_met(met) {
-                        Ok(decided) => eval_hit(decided),
-                        Err(_) => solver().meets(goal),
-                    },
-                };
-                self.verified
-                    .record_obligation(goal.obligation, is_unconditionally_verified(&res));
-                res
-            }
+            GoalForms::Meets(goal) => match eval.meets(goal) {
+                Met::Unreached(why) => solver().meets(goal).map_err(|no| no.or_unread(why)),
+                met => match Concluded::of_met(met) {
+                    Ok(decided) => eval_hit(decided),
+                    Err(_) => solver().meets(goal),
+                },
+            },
             GoalForms::Narrows(goal) => eval.narrows(goal).map_or(Err(NoTerm::NO_TACTIC), eval_hit),
             GoalForms::Describes(goal) => {
                 crate::profile::set_tactic("eval");

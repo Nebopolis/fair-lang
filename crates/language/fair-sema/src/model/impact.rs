@@ -1239,6 +1239,12 @@ impl ImpactGraph {
                 self.design_laws.insert(Sym::from(law_fn));
             }
         }
+        // What a definition reads decides which types may show what reads its op.
+        for answer in model.declared_by_design::<kind::Answer>() {
+            for beside in model.circles().beside(answer.sym()) {
+                self.add_asked(answer.sym(), *beside);
+            }
+        }
         // What names a rule decides which laws that rule may rest on.
         for of in model.declared_by_design::<Any>() {
             for rule in of.named_reasons() {

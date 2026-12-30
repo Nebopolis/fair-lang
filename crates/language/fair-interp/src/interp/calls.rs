@@ -43,7 +43,6 @@ use super::truths::{self, then};
 
 /// Bound parameter/argument bundle passed into `call_body_or_contract`.
 struct CallBinding<'a, 'm, W: World<'m>> {
-    params: &'a [LocalRef<'m>],
     args: &'a Passed<'m, W>,
     values: &'a [W::Value],
     bound: &'a BoundLocals<'m, W>,
@@ -777,7 +776,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Option<W::Truth> {
         let contract = opened_rule(self.model, rule).ok()?;
         let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
-        self.verified_param_ok((of, t), &contract.params(), args, &bound, w)
+        self.takes_args((of, t), &contract.params(), args, &bound, w)
     }
 
     /// Notes for the case that its contract was given of the call of `of` at
@@ -1058,12 +1057,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         if in_place.is_some() {
             let value = self.applied(t, callee, args, &values, w)?;
-            self.assume_verified_return_refinements(
-                (of, callee, t, ty),
-                (&callable.params(), args, &bound),
-                &value,
-                w,
-            );
+            self.give_type_beside((of, t), args, &value, w);
             return Ok((value.clone(), value));
         }
         if self.reads_by_law(of, w) {
@@ -1104,7 +1098,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let value = self.call_body_or_contract(
             (t, of, callee, ty),
             &CallBinding {
-                params: &callable.params(),
                 args,
                 values: &values,
                 bound: &bound,
@@ -1145,7 +1138,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<Meant<'m, W>, Why> {
         let (t, of, callee, ty) = call;
         let CallBinding {
-            params,
             args,
             values,
             bound,
@@ -1181,52 +1173,81 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((body_val, structured)) if body_val == value => structured.retyped(ty),
             _ => Meant::answer(value, ty, w)?,
         };
-        self.assume_verified_return_refinements(
-            (of, callee, t, ty),
-            (params, args, bound),
-            &value,
-            w,
-        );
+        self.give_type_beside((of, t), args, &value, w);
         Ok(value)
     }
 
-    /// Carries return-type refinements and held variants across calls to pure
-    /// functions whose body obligations have already checked clean, guarded by
-    /// the parameter types' requirements on the passed arguments so invalid
-    /// arguments never falsely assume a return refinement.
-    fn assume_verified_return_refinements(
+    /// Gives the type of `value`, what the call `t` of `of` gives, beside the body or the rules
+    /// that the domain reads of the call, where that helps it and the goal may rest on it.
+    fn give_type_beside(
         &mut self,
-        (of, callee, t, ty): (Callable, ReadBy, TermRef<'m>, TyId),
-        (params, args, bound): (&[LocalRef<'m>], &Passed<'m, W>, &BoundLocals<'m, W>),
+        (of, t): (Callable, TermRef<'m>),
+        args: &Passed<'m, W>,
         value: &Meant<'m, W>,
         w: &mut W,
     ) {
-        if self.inside() || !matches!(of, Callable::Fn(_)) {
-            return;
+        let callee = ReadBy::from(of);
+        let may_help = w.takes_types() && !self.inside() && self.within.laws().typed_by_body(of);
+        if may_help && self.may_rest_on(callee) {
+            self.give_type((callee, t), args, value, w);
         }
+    }
+
+    /// Gives the domain that `value`, what the call `t` of `of` gives, is of its type. The
+    /// check of a body shows that of the inputs `of` takes, so it is given of those alone.
+    fn give_type(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
+        value: &Meant<'m, W>,
+        w: &mut W,
+    ) {
+        let (at, ty) = (t.at(), self.resolved(t.ty()));
         let each = self.says(ty);
         if each.is_empty() {
             return;
         }
-        if !w.return_verified(self.model.handle(of)) {
-            return;
-        }
-        let at = t.at();
-        let Some(arg_ok) = self.verified_param_ok((of, t), params, args, bound, w) else {
+        let Some(taken) = self.takes_at_body((of, t), args, w) else {
             return;
         };
+        if w.reads_by_law() {
+            let holds = self.of_type(value, ty, at, w);
+            let holds = holds.and_then(|holds| holds.into_truth(w));
+            let holds = holds.map(|holds| w.implies(taken, holds));
+            let given = Given::new(GivenOf::Contract(of, at), None, self.model);
+            self.assume(holds, given, w);
+            return;
+        }
         for says in each {
             let holds = self.given_of(value, ty, &says, at, w);
-            let guarded = holds.map(|h| w.implies(arg_ok.clone(), h));
-            let kind = says.given_by(callee, at);
-            self.assume(guarded, Given::new(kind, None, self.model), w);
+            let holds = holds.map(|holds| w.implies(taken.clone(), holds));
+            let given = Given::new(says.given_by(of, at), None, self.model);
+            self.assume(holds, given, w);
         }
     }
 
-    /// Conjunction of all parameter-type requirements (held variants, uniqueness,
-    /// and refinements) evaluated on `args`. Returns `None` if any requirement
-    /// fails to lower or is currently under active refinement recursion.
-    fn verified_param_ok(
+    /// That the body of `of` takes `args` at the call `t`, as [`Self::takes_args`] says. True
+    /// where there is none: what gives the value then gives one of its type for any.
+    fn takes_at_body(
+        &mut self,
+        (of, t): (ReadBy, TermRef<'m>),
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let body = (of.callable())
+            .and_then(|of| Some((of, self.model.bodies().sound(of)?)))
+            .filter(|(_, body)| undecided_limits(body.root()).is_none());
+        let Some((of, body)) = body else {
+            return Some(w.truth_of(true));
+        };
+        let bound = bound_to(&body.params(), args, w);
+        self.takes_args((of, t), &body.params(), args, &bound, w)
+    }
+
+    /// That each of `args` is of the type of its parameter in `params`, which `bound` binds at
+    /// the call `t` of `of`: none where what a type asks of one cannot be stated, or is being
+    /// read.
+    fn takes_args(
         &mut self,
         (of, t): (Callable, TermRef<'m>),
         params: &[LocalRef<'m>],
@@ -1434,7 +1455,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(when) = self.given_in_run(t, of, args, w) {
             return when;
         }
-        let at = t.at();
         // What an op on a value promises is given of each call alone.
         let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
         let may_rest = self.may_rest_on(of);
@@ -1459,18 +1479,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if by_law.is_some() || !may_rest {
             return Ok(applied);
         }
-        if w.reads_by_law() {
-            let holds = self.of_type(&applied, t.ty(), at, w);
-            let holds = holds.and_then(|holds| holds.into_truth(w));
-            let given = Given::new(GivenOf::Contract(of, at), None, self.model);
-            self.assume(holds, given, w);
-            return Ok(applied);
-        }
-        for says in self.says(t.ty()) {
-            let holds = self.given_of(&applied, t.ty(), &says, at, w);
-            let given = Given::new(says.given_by(of, at), None, self.model);
-            self.assume(holds, given, w);
-        }
+        self.give_type((of, t), args, &applied, w);
         Ok(applied)
     }
 

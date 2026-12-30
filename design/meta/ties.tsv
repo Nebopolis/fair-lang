@@ -180,10 +180,7 @@
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::is_promised	carries	worker	530752af.ffff2dc8	a model ready to interpret
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::laws	carries	worker	530752af.2f3626bc	a model ready to interpret
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::model	carries	worker	530752af.35e4bb81	a model ready to interpret
-0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::pure_return_deps	carries	worker	530752af.015efefe	a model ready to interpret
 0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	Interpreted::stated_beside	carries	worker	530752af.0fb0f91e	a model ready to interpret
-0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	PureReturnDeps	carries	worker	530752af.24f63e4f	a model ready to interpret
-0b9gkbt7	n7ntmxj9:src/interp/interpreted.rs	visit_pure_value	carries	worker	530752af.8fb7f6f6	a model ready to interpret
 0bb2f6y7	s8an18b8:src/model/fixed.rs	Fixed::covered	carries	worker	accc868b.529cc165
 0bete6fr	fyszkwej:src/diag.rs	<Message as From<T>>::from	carries	worker	5cbca219.8b797a51
 0bf99s2d	qg8jwzjv:src/draft.rs	Draft::import	carries	worker	2b74d10f.479d6f24
@@ -3142,7 +3139,6 @@
 5pd1jhex	har4b06b:src/prover/tests.rs	stated_law_search_limit_reports_undecided_and_respects_single_goal_budget	tests	worker	14970256.39ae6714	corner_case: a search that runs out of work says so
 5pf6trzc	har4b06b:src/progress.rs	Runs::catches_up	carries	worker	cbb1c4eb.fe2e2160
 5pwp9jv8	qg8jwzjv:src/draft.rs	brings	carries	worker	631da0bf.8bbd639e
-5q3hs811	har4b06b:src/prover.rs	BySolver::is_return_verified	carries	worker	adf0b288.fab39824
 5q8sacbk	6x2qb4ms:src/layout.rs	Layouts::field	carries	worker	4759b226.7f97b3f5
 5q8sacbk	6x2qb4ms:src/layout.rs	Layouts::laid_field	carries	worker	4759b226.4810a729
 5q8sacbk	6x2qb4ms:src/layout.rs	Layouts::member	carries	worker	4759b226.48f2d42b
@@ -4785,10 +4781,6 @@
 828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::taken_from	carries	worker
 828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::took	carries	worker
 828fdf75	tg5w6s9t:src/judge.rs	StepRecord	carries	worker
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns	carries	worker	d364f750.f5783574
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::new	carries	worker	d364f750.63544e58
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::obligation	carries	worker	d364f750.b93937f2
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	carries	worker	d364f750.6586a66d
 829fsknw	k9fnwmfc:src/expr.rs	Elab::two_ways	carries	worker	8e952092.c8dbb18a
 82hxtrsf	46e774mr:src/repo.rs	RepoDir::name	carries	worker	2fe869ff.c1598ad4
 82jtef0c	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	tests	worker	d0613d20.f7e3bb6f	relied_on: a taken key is skipped and the next of the sequence is given
@@ -6189,7 +6181,6 @@ bbqt1v7r	s8an18b8:src/form/shaped.rs	Form::attribute	carries	worker	84723aa0.f9f
 bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as PartialEq>::eq	carries	worker	84723aa0.b2bd467b
 bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as std::fmt::Debug>::fmt	carries	worker	84723aa0.d5454a46
 bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as std::hash::Hash>::hash	carries	worker	84723aa0.e315b8b6
-bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::body_obligations	carries	worker	84723aa0.3f6daada
 bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::obligations	carries	worker	84723aa0.67f07467
 bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::stated_by	carries	worker	84723aa0.df08ea59
 bbqt1v7r	s8an18b8:src/model/declared.rs	ObligationRef	carries	worker	84723aa0.9b08551c
@@ -8542,7 +8533,6 @@ fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::stated_at	carries	worker	a86d8e81
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::stated_at_case	carries	worker	a86d8e81.df8ebe32	the meaning of a call
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::step_makes	carries	worker	a86d8e81.be407024	the meaning of a call
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::under_known_path	carries	worker	a86d8e81.b226b1d5	the meaning of a call
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::verified_param_ok	carries	worker	a86d8e81.c6af05a3	the meaning of a call
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Sorted	carries	worker	a86d8e81.633b3335	the meaning of a call
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	args_as_read	carries	worker	a86d8e81.8b50b080	the meaning of a call
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	bound_to	carries	worker	a86d8e81.e12f52f2	the meaning of a call
@@ -8845,7 +8835,6 @@ g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::before_of_any	carries	worker	46e5b
 g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::before_of_every	carries	worker	46e5b217.b3454185
 g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::of_each_instance	carries	worker	46e5b217.0e58573f
 g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::rule_before	carries	worker	46e5b217.4de19408
-g34n4gfh	har4b06b:src/prover.rs	VerifiedReturns	carries	worker	d3e07f56.f5783574
 g3ed2k8z	qg8jwzjv:src/says.rs	SaysParam	carries	worker	ba541ecb.a7d325bd
 g3h5jx5y	46e774mr:src/base_tests.rs	a_literal_keeps_how_it_is_written	tests	worker	682b1e49.55f48807	relied_on: a written number shows its zeros, its point and its exponent as they were written
 g3m71p41	tg5w6s9t:src/judge.rs	Judging::goes	carries	worker
@@ -9624,8 +9613,6 @@ hfdb9efq	s8an18b8:src/model/instance_of.rs	Whose::is_doer	carries	worker	bda1692
 hfdb9efq	s8an18b8:src/model/instance_of.rs	Whose::of_machine	carries	worker	bda1692f.a73186f0
 hfdb9efq	s8an18b8:src/model/instance_of.rs	Whose::ty	carries	worker	bda1692f.cafdbde4
 hfsrzrhq	z01p8b9c:src/app/tests.rs	every_command_that_reads_a_design_refuses_a_folder_that_holds_none	tests	worker	e21b0825.0ecc5bff	relied_on: each command but reference and version refuses a folder with no design
-hg0hqadp	har4b06b:src/lower/quant.rs	<Solving as World<'m>>::return_verified	carries	worker	0b3dfa4e.02760dcc
-hg0hqadp	har4b06b:src/prover.rs	is_unconditionally_verified	carries	worker	0b3dfa4e.357e93fd
 hgakhtn4	qg8jwzjv:src/draft.rs	Draft::take	carries	worker	9097b383.01acd594
 hgakhtn4	qg8jwzjv:src/tests/file.rs	lines_taken_from_one_draft_go_into_another_with_their_comments	tests	worker	9097b383.35d21dd1	relied_on: a section moves with its comments, and an import the file has is not put twice
 hgc358zs	kz9hhsqm:src/own.rs	snake	carries	worker	36945ba3.a4f772b8
@@ -11306,9 +11293,6 @@ m14vx204	har4b06b:src/profile.rs	GoalProfile::work_by_theory	carries	worker	1285
 m14vx204	har4b06b:src/profile.rs	SizeProfile	carries	worker	12858efd.a4d9ae9a
 m14vx204	har4b06b:src/profile.rs	collect	carries	worker	12858efd.cd825fa0
 m14vx204	har4b06b:src/profile.rs	is_active	carries	worker	12858efd.ee45b85d
-m14vx204	har4b06b:src/profile.rs	pause	carries	worker	12858efd.e14bf595
-m14vx204	har4b06b:src/profile.rs	pause::<Restore as Drop>::drop	carries	worker	12858efd.1c5c2d31
-m14vx204	har4b06b:src/profile.rs	pause::Restore	carries	worker	12858efd.d7cc47c6
 m14vx204	har4b06b:src/profile.rs	record_attempt	carries	worker	12858efd.1ed19a22
 m14vx204	har4b06b:src/profile.rs	record_lowering	carries	worker	12858efd.860d93b9
 m14vx204	har4b06b:src/profile.rs	record_readback_issue	carries	worker	12858efd.fae81032
@@ -11541,7 +11525,6 @@ m8d981vj	s8an18b8:src/lib.rs	HasTypes	carries	worker	6262219d.8e057a8b
 m8d981vj	s8an18b8:src/lib.rs	HasTypes::signed	carries	worker	6262219d.237edc01
 m8kc7dq2	s8an18b8:src/model/effects.rs	Site	carries	worker	a20c1b13.cbc0e38d
 m8kc7dq2	s8an18b8:src/model/effects.rs	Site::callee	carries	worker	a20c1b13.175ced40
-m8qkbwpg	har4b06b:src/prover.rs	is_unconditionally_verified	carries	worker	965552a2.357e93fd
 m8wzhbce	n7ntmxj9:src/interp/precondition.rs	Session::give_said	carries	worker	17fcd078.c327618b
 m92h1q3e	46e774mr:src/oid.rs	<Blob as IdKind>::KIND	carries	worker	39aa9b28.6dd2572d
 m92h1q3e	46e774mr:src/oid.rs	Blob	carries	worker	39aa9b28.34ad419c
@@ -12521,7 +12504,6 @@ pst1ff3c	har4b06b:src/prover.rs	BySolver::case_taken	carries	worker	7502412d.a88
 pst1ff3c	har4b06b:src/prover.rs	BySolver::for_inputs	carries	worker	7502412d.bc87c261
 pst1ff3c	har4b06b:src/prover.rs	BySolver::left_within	carries	worker	7502412d.62557171
 pst1ff3c	har4b06b:src/prover.rs	BySolver::meets	carries	worker	7502412d.1bdc6789
-pst1ff3c	har4b06b:src/prover.rs	BySolver::meets_with_active	carries	worker	7502412d.270b5306
 pst1ff3c	har4b06b:src/prover.rs	BySolver::on_machine	carries	worker	7502412d.7ba76de3
 pst1ff3c	har4b06b:src/prover.rs	BySolver::over	carries	worker	7502412d.06a5f3d1
 pst1ff3c	har4b06b:src/prover.rs	BySolver::solve	carries	worker	7502412d.a7823de8
@@ -15494,7 +15476,6 @@ wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::over_sort	carries	worker	6cb69ea3.
 wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::read_open	carries	worker	6cb69ea3.10c154ac	the operations a domain gives
 wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::reads_by_law	carries	worker	6cb69ea3.d0c763d3	the operations a domain gives
 wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::reads_each_call	carries	worker	6cb69ea3.cb9b9a26	the operations a domain gives
-wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::return_verified	carries	worker	6cb69ea3.cf8fc47e	the operations a domain gives
 wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::some	carries	worker	6cb69ea3.c01b260b	the operations a domain gives
 wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::sum	carries	worker	6cb69ea3.367ac70e	the operations a domain gives
 wdpd4eh6	n7ntmxj9:src/interp/theory.rs	World::typed	carries	worker	6cb69ea3.d55533be	the operations a domain gives
@@ -15569,8 +15550,6 @@ wrf776s8	6x2qb4ms:src/layout.rs	Aliases	carries	worker	c966cd7a.fb9b9952
 wrs9dw3w	tsvfx1ns:src/read.rs	CORE	carries	worker	d48cad9a.8910f70c
 wrs9dw3w	tsvfx1ns:src/read.rs	CORE_TYPES	carries	worker	d48cad9a.8fe3eafd
 wrs9dw3w	tsvfx1ns:src/read.rs	LIBRARY	carries	worker	d48cad9a.e1418a88
-ws0fvc6f	har4b06b:src/prover.rs	BySolver::is_return_verified	carries	worker	66ef7831.fab39824
-ws0fvc6f	har4b06b:src/prover/tests.rs	verified_pure_function_return_refinements_prove_still_meets_without_waking_bodies	tests	worker	66ef7831.06a5ed9c	relied_on: a caller assumes a return shown without the design's laws
 ws20vm6h	qg8jwzjv:src/cursor.rs	Cursor::under	carries	worker	01345cde.dccfc726
 ws20vm6h	qg8jwzjv:src/cursor.rs	Cursor::under_until	carries	worker	01345cde.9d16f9b8
 ws20vm6h	qg8jwzjv:src/cursor.rs	CursorRow	carries	worker	01345cde.64353ff6
@@ -15610,7 +15589,6 @@ wv4dbyd5	3w7e0emq:src/proof.rs	check	carries	worker	542c9032.2ad60f2c
 wvwh57js	szc3skfa:src/lib.rs	SignedFiles::asks	carries	worker	1c2e6a23.68772499
 wvwh57js	szc3skfa:src/lib.rs	SignedFiles::said_of	carries	worker	1c2e6a23.165683b8
 wwdq71t2	qg8jwzjv:src/file.rs	Language::write	carries	worker	33f50408.3c804085
-wwh407mz	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	carries	worker	64865fd7.6586a66d
 wwvf4gpa	qg8jwzjv:src/token.rs	Punct::leading	carries	worker	4fb4369c.c64c68ce
 wx1q81r3	1fxcqsnd:The stages and their crates		page	worker
 wx9zvmrt	n7ntmxj9:src/growth.rs	Allows	carries	worker	22c0f1bd.45b86451	the most a budget allows
@@ -16430,7 +16408,6 @@ yhgk7131	s8an18b8:src/route.rs	Route::promises	carries	worker	5cbf4638.e78e6ab8
 yhksn084	ym64b9sr:src/plain.rs	plain_word	carries	worker	a1220272.3e8b4e79
 yj80fmnd	z0ys07xq:src/end.rs	Printed::excerpt	carries	worker	48352ff4.a55c7592
 yj80fmnd	z0ys07xq:src/end.rs	PrintedExcerpt	carries	worker	48352ff4.688a6e71
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::assume_verified_return_refinements	carries	worker	190f9b1e.e1c9296e	a call read by its contract
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::call_contract	carries	worker	190f9b1e.5ecf468c	a call read by its contract
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::contract_applied	carries	worker	190f9b1e.ef0b3952	a call read by its contract
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::reads_by_law	carries	worker	190f9b1e.340a18c5	a call read by its contract

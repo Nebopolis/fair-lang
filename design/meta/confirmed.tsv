@@ -5306,7 +5306,6 @@
 
 5pwp9jv8	qg8jwzjv:src/draft.rs	brings	156a973e
 
-5q3hs811	har4b06b:src/prover.rs	BySolver::is_return_verified	a7a5c02a
 
 5q8sacbk	6x2qb4ms:src/layout.rs	Layouts::field	64facac5
 
@@ -7600,13 +7599,9 @@
 
 828fdf75	tg5w6s9t:src/judge.rs	StepRecord	cb2c3fd2
 
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns	98a9143f
 
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::new	8daebb77
 
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::obligation	6ac7b39f
 
-828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	f0e52c86
 
 829fsknw	k9fnwmfc:src/expr.rs	Elab::two_ways	24dca22a
 
@@ -9964,7 +9959,6 @@ bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as std::fmt::Debug>::fmt	
 
 bbqt1v7r	s8an18b8:src/model/declared.rs	<ObligationRef as std::hash::Hash>::hash	a4137d06
 
-bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::body_obligations	231a8d0d
 
 bbqt1v7r	s8an18b8:src/model/declared.rs	Modelled::obligations	72e1a371
 
@@ -14458,7 +14452,6 @@ fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::step_makes	fb055acd
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::under_known_path	4ef5f849
 
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::verified_param_ok	63dc94e6
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Sorted	31f51122
 
@@ -15062,7 +15055,6 @@ g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::of_each_instance	75485a7c
 
 g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::rule_before	db20e7bc
 
-g34n4gfh	har4b06b:src/prover.rs	VerifiedReturns	98a9143f
 
 g3ed2k8z	qg8jwzjv:src/says.rs	SaysParam	9f28aba3
 
@@ -16458,7 +16450,6 @@ hfdb9efq	s8an18b8:src/model/instance_of.rs	Whose::ty	34523312
 
 hfsrzrhq	z01p8b9c:src/app/tests.rs	every_command_that_reads_a_design_refuses_a_folder_that_holds_none	c06e16c0
 
-hg0hqadp	har4b06b:src/prover.rs	is_unconditionally_verified	ab58f9ff
 
 hgakhtn4	qg8jwzjv:src/draft.rs	Draft::take	9a39fd81
 
@@ -19150,11 +19141,8 @@ m14vx204	har4b06b:src/profile.rs	collect	6a7b2f60
 
 m14vx204	har4b06b:src/profile.rs	is_active	0e3e3cf1
 
-m14vx204	har4b06b:src/profile.rs	pause	cbec8dff
 
-m14vx204	har4b06b:src/profile.rs	pause::<Restore as Drop>::drop	3c20e2a6
 
-m14vx204	har4b06b:src/profile.rs	pause::Restore	5c7f53da
 
 m14vx204	har4b06b:src/profile.rs	record_attempt	74edf1ae
 
@@ -19616,7 +19604,6 @@ m8kc7dq2	s8an18b8:src/model/effects.rs	Site	8709c685
 
 m8kc7dq2	s8an18b8:src/model/effects.rs	Site::callee	6724091e
 
-m8qkbwpg	har4b06b:src/prover.rs	is_unconditionally_verified	ab58f9ff
 
 m92h1q3e	46e774mr:src/oid.rs	<Blob as IdKind>::KIND	8609d935
 
@@ -21372,7 +21359,6 @@ pst1ff3c	har4b06b:src/prover.rs	BySolver::left_within	35575ee3
 
 pst1ff3c	har4b06b:src/prover.rs	BySolver::meets	60c49524
 
-pst1ff3c	har4b06b:src/prover.rs	BySolver::meets_with_active	d1ce45db
 
 pst1ff3c	har4b06b:src/prover.rs	BySolver::on_machine	30c46a26
 
@@ -26560,7 +26546,6 @@ wvwh57js	szc3skfa:src/lib.rs	SignedFiles::said_of	9bae321c
 
 wwdq71t2	qg8jwzjv:src/file.rs	Language::write	779a87a9
 
-wwh407mz	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	f0e52c86
 
 wwvf4gpa	qg8jwzjv:src/token.rs	Punct::leading	7267dcb3
 
@@ -28126,7 +28111,6 @@ yj80fmnd	z0ys07xq:src/end.rs	Printed::excerpt	001dbe89
 
 yj80fmnd	z0ys07xq:src/end.rs	PrintedExcerpt	280b0779
 
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::assume_verified_return_refinements	849badde
 
 yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::call_contract	c47777e0
 
@@ -30572,7 +30556,6 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 5pwp9jv8	a31734af
 
-5q3hs811	c7930982
 
 5qd8d2qw	fb3e61b7
 
@@ -31012,7 +30995,6 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 80rb67hv	f5ad3364
 
-828fsjfv	5cdd6286
 
 829fsknw	85d55d02
 
@@ -32416,7 +32398,6 @@ g2tz8cg2	3af9dd81
 
 g31hnkxc	7fc2032e
 
-g34n4gfh	3da9b03a
 
 g3ed2k8z	e66f5337
 
@@ -32636,7 +32617,6 @@ hfdb9efq	4de1c800
 
 hfsrzrhq	bc339022
 
-hg0hqadp	51e870c3
 
 hgakhtn4	fd2e9c50
 
@@ -33094,7 +33074,6 @@ m872sdw8	0818ca95
 
 m89r9r77	db69c526
 
-m8qkbwpg	d8d208fb
 
 m8wzhbce	62585f22
 
@@ -34592,7 +34571,6 @@ wv4czw5m	98b324d5
 
 wwdq71t2	a4788210
 
-wwh407mz	c5494d07
 
 wwvf4gpa	faa85ab6
 
