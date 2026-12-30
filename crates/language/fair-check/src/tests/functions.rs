@@ -850,6 +850,21 @@ fn contracts_that_cannot_be_met_together_break_though_each_can_alone() {
                 .to_owned(),
             vec!["`a.g`", "`a.f`"],
         ),
+        // The type of what one gives reads the other, or other calls of it.
+        (
+            format!(
+                "type above = int where self > level(0)\nfn give(at: int) → above\n  \
+                rule r_give must then result > 0\n{}",
+                over("level", "give")
+            ),
+            vec!["`a.level`", "`a.give`"],
+        ),
+        (
+            "type above = int where self > give(0)\n\
+            fn give(at: int) → above ∈ int where self > at\n"
+                .to_owned(),
+            vec!["what it says of one call"],
+        ),
     ] {
         let found = told(&contracts);
         assert_eq!(found.len(), others.len(), "{contracts}: {found:?}");

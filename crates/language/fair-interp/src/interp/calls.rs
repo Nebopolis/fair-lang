@@ -634,9 +634,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             && self.std_only().is_some()
             && !super::laws::gives_value(self.model.bodies(), of)
             && self.may_rest_on(ReadBy::from(of))
-            && self.model.promised(ReadBy::from(of)).next().is_some()
         {
-            self.ask_law(Defined::Promised(self.at_types(of, Some(t))));
+            // Where its type is what is read now, only the law says what that asks here.
+            let has_rules = self.model.promised(ReadBy::from(of)).next().is_some();
+            if has_rules || !self.may_ask(t.ty()) {
+                self.ask_law(Defined::Promised(self.at_types(of, Some(t))));
+            }
         }
         Ok(value)
     }

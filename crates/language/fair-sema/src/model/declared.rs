@@ -1289,9 +1289,24 @@ impl<'m> Declared<'m, kind::CallableDecl> {
         Some((mark, answer))
     }
 
-    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls.
+    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls,
+    /// the answers stated of those among it.
     fn is_read_by(&self, answer: fair_terms::TermRef<'m>) -> bool {
-        self.model.given_reads([answer], true).contains(&self.sym())
+        let mut next = vec![answer];
+        let mut seen = BTreeSet::new();
+        while let Some(answer) = next.pop() {
+            let reads = self.model.given_reads([answer], true);
+            if reads.contains(&self.sym()) {
+                return true;
+            }
+            let new = reads.into_iter().filter(|of| seen.insert(*of));
+            let new = new.filter_map(Callable::of);
+            next.extend(new.filter_map(|of| {
+                let of = self.model.handle::<kind::CallableDecl>(of);
+                of.stated_answer()?.1
+            }));
+        }
+        false
     }
 
     /// The `via met_by` on it that states no answer of it, and why.
