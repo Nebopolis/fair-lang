@@ -675,6 +675,23 @@ fn a_condition_tests_a_lesser_value_for_its_own_type() {
     assert_eq!(told(text), []);
 }
 
+/// A value that goes deeper into the condition of its own type than evaluation does is not
+/// told to be of the type or not. Any other condition is read in the deepest call too.
+#[test]
+fn a_value_past_the_bound_of_its_own_condition_is_undecided() {
+    // Calls nest 48 deep.
+    let text = "type nat = int where self ≥ 0\n\
+         type even = nat where self = 0 ∨ self - 2 ∈ even\n\
+         fn far(n: int) → bool = 200 ∈ even\n  \
+           rule r_yes must then result\n  rule r_no must then ¬ result\n\
+         fn down(n: nat) → bool = (match n | 0 → n ∈ nat | _ → down(n - 1))\n\
+         fn uses(n: int) → bool = down(48)\n  rule r_no must then ¬ result\n";
+    assert_eq!(
+        codes(text),
+        ["steps.breaks", "steps.undecided", "steps.undecided"]
+    );
+}
+
 #[test]
 fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
     let text = "use std.graph\nuse std.sets\n\
