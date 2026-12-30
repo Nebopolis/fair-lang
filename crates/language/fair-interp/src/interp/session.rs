@@ -198,6 +198,20 @@ pub(super) enum TypeIs<'m, W: Theory<'m>> {
 /// Type parameters, each with what it stands for.
 pub(super) type TypesAre<'m, W> = Vec<(TypeParamId, TypeIs<'m, W>)>;
 
+/// The type parameters of the interface that the provision of the definition
+/// `answer` states, and the type it states for each.
+pub(super) fn interface_at(model: &Modelled, answer: AnswerId) -> (Vec<TypeParamId>, Vec<TyId>) {
+    let signed = model.signed();
+    let (symbols, types) = (signed.names().symbols(), signed.types());
+    let sig = signed.sigs().of(symbols.owner(answer)).ok();
+    let headed = sig.and_then(|sig| InterfaceId::headed(types.ty(sig.interface)));
+    let Some((interface, stated)) = headed else {
+        return (Vec::new(), Vec::new());
+    };
+    let params = symbols.type_params_of(Generic::Interface(interface));
+    (params, stated.to_vec())
+}
+
 impl<'m, W: Theory<'m>> Clone for TypeIs<'m, W> {
     fn clone(&self) -> Self {
         match self {
@@ -1944,14 +1958,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         answer: AnswerId,
         provider: &[(TypeParamId, TypeIs<'m, W>)],
     ) -> TypesAre<'m, W> {
-        let signed = self.model.signed();
-        let (symbols, types) = (signed.names().symbols(), signed.types());
-        let Ok(sig) = signed.sigs().of(symbols.owner(answer)) else {
-            return Vec::new();
-        };
-        let Some((interface, stated)) = InterfaceId::headed(types.ty(sig.interface)) else {
-            return Vec::new();
-        };
+        let types = self.model.signed().types();
+        let (each, stated) = interface_at(self.model, answer);
         let mut params = Vec::new();
         let mut args = Vec::new();
         for (param, is) in provider {
@@ -1960,9 +1968,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 args.push(*ty);
             }
         }
-        let each = symbols.type_params_of(Generic::Interface(interface));
         (each.into_iter().zip(stated))
-            .map(|(param, ty)| (param, TypeIs::Ty(types.filled(*ty, &params, &args))))
+            .map(|(param, ty)| (param, TypeIs::Ty(types.filled(ty, &params, &args))))
             .collect()
     }
 

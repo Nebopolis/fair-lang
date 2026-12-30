@@ -15,7 +15,7 @@ use crate::form::{
 use crate::model::handles::MachineRef;
 use crate::model::machine::{Asked, Event, subset_events};
 
-pub use fair_terms::{ArgRelation, Callee, HandsOn, RecursionCall};
+pub use fair_terms::{ArgRelation, Callee, HandsOn, Lists, RecursionCall};
 use fair_terms::{CallRef, LocalRef, PatRef, RunClaim, TermRef, Terms};
 
 /// The id of a body among the bodies of std and of a design.
@@ -244,10 +244,19 @@ impl<'b> Opened<'b, FnParts> {
             .collect()
     }
 
-    /// Each call this body makes, with what of its parameters it hands on.
-    #[must_use]
-    pub fn recursion_calls(&self) -> Vec<fair_terms::RecursionCall> {
-        self.root().recursion_calls(&self.params())
+    /// Each call this body makes, with what of its parameters it hands on, where `lists`
+    /// says what each function called lists.
+    pub(crate) fn recursion_calls(
+        &self,
+        lists: &dyn Fn(CallRef<'b>) -> Lists,
+    ) -> Vec<RecursionCall> {
+        self.root().recursion_calls(&self.params(), lists)
+    }
+
+    /// How each member of the list or set that this body gives stands to its parameters,
+    /// where `lists` says the same of each function called.
+    pub(crate) fn lists(&self, lists: &dyn Fn(CallRef<'b>) -> Lists) -> Lists {
+        self.root().lists(&self.params(), lists)
     }
 }
 
@@ -283,10 +292,13 @@ impl<'b> Opened<'b, EffectParts> {
     }
 
     /// Each call its `do` list makes or reads, with what of its parameters each
-    /// argument is.
-    pub(crate) fn recursion_calls(&self) -> Vec<RecursionCall> {
+    /// argument is, where `lists` says what each function called lists.
+    pub(crate) fn recursion_calls(
+        &self,
+        lists: &dyn Fn(CallRef<'b>) -> Lists,
+    ) -> Vec<RecursionCall> {
         let params = self.params();
-        let each = self.calls().map(|call| call.term.recursion_calls(&params));
+        let each = (self.calls()).map(|call| call.term.recursion_calls(&params, lists));
         each.flatten().collect()
     }
 }
