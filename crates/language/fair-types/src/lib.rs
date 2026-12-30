@@ -16,7 +16,7 @@ use std::sync::{Arc, OnceLock};
 use fair_base::{Cited, CitedText, FolderPath, Name};
 use fair_lang_base::{Diagnosed, Diags, Leaf, MapParts, MapVar, Reported, Span, error_code};
 use fair_lang_derive::Layers;
-use fair_syntax::{Expr, Node, NodeRef, Otherwise};
+use fair_syntax::{Expr, Node, NodeId, NodeRef, Otherwise};
 
 use fair_core_ids::{Ground, Layered, MapStageId, NoIds, Settled, Settles, TableBase};
 use fair_names::declare::ToSign;
@@ -926,12 +926,10 @@ impl SignedFiles {
             Err(Unlisted::Broken(why)) => return Err(with.broken(why)),
             Err(Unlisted::Open) => return Err(with.open(ty)),
         };
-        let symbols = records.sigs.symbols;
         let mut parts = Vec::with_capacity(ways.each.len());
         for way in &ways.each {
-            let part = match way.listing(symbols, records.layouts) {
+            let part = match way.listing(records.layouts) {
                 Listing::Whole(plain) => with.whole(plain)?,
-                Listing::Declared(of) => with.declared(of)?,
                 Listing::Each(of) => self.list_values(of, with)?,
                 Listing::Open => return Err(with.open(ty)),
             };
@@ -946,9 +944,9 @@ impl SignedFiles {
     /// evaluator, which lists them exactly here, and the calls a
     /// quantifier over `ty` makes both read. A refinement lists where
     /// what it refines lists. Any other type lists where each way is a
-    /// truth, `none`, a variant that carries nothing, a std record's
-    /// declared values, or an arm or present value of a listed type, and
-    /// an error lists, since it fails wherever it is read.
+    /// truth, `none`, a variant that carries nothing, or an arm or present
+    /// value of a listed type, and an error lists, since it fails wherever
+    /// it is read.
     #[must_use]
     pub fn lists_values(&self, ty: TyId) -> bool {
         struct Listed;
@@ -966,10 +964,6 @@ impl SignedFiles {
             }
 
             fn whole(&mut self, _: ways::Plain) -> Result<(), bool> {
-                Ok(())
-            }
-
-            fn declared(&mut self, _: RecordId) -> Result<(), bool> {
                 Ok(())
             }
 
@@ -1008,43 +1002,69 @@ impl SignedFiles {
     #[must_use]
     pub fn names_things(&self, ty: TyId) -> bool {
         let path = kind::kinds::BaseOf(kind::Base::Chars(kind::Chars::Path));
+        let symbols = self.names().symbols();
         let mut arms = self.types().ty(ty).arms_of().into_iter();
-        arms.any(|arm| *self.types().kind(arm.id()) == kind::TyForm::Base(path))
-            || !self.declared_records_listed(ty).is_empty()
+        arms.any(|arm| {
+            *self.types().kind(arm.id()) == kind::TyForm::Base(path)
+                || (arm.laid_out_by()).is_some_and(|record| !symbols.is_design(record))
+        })
     }
 
-    /// Each std record whose declared values are among the listed values of `ty`.
+    /// The type of the value that `of` declares, where it is a value line or a
+    /// const.
     #[must_use]
-    pub fn declared_records_listed(&self, ty: TyId) -> Vec<RecordId> {
-        struct Declared(Vec<RecordId>);
-
-        impl ways::ListValues for Declared {
-            type Output = ();
-            type Error = ();
-
-            fn broken(&mut self, _: Reported) {}
-
-            fn open(&mut self, _: TyId) {}
-
-            fn whole(&mut self, _: ways::Plain) -> Result<(), ()> {
-                Ok(())
-            }
-
-            fn declared(&mut self, of: RecordId) -> Result<(), ()> {
-                self.0.push(of);
-                Ok(())
-            }
-
-            fn combine(&mut self, _: Vec<()>) {}
-
-            fn refine(&mut self, _: TyId, _: TyId, _: &[asks::RefineId], (): ()) -> Result<(), ()> {
-                Ok(())
-            }
+    pub fn declared_ty(&self, of: Sym) -> Option<TyId> {
+        match (ValueId::of(of), ConstId::of(of)) {
+            (Some(value), _) => self.sigs().value(value),
+            (_, Some(constant)) => self.sigs().of(constant).ok().copied(),
+            (None, None) => None,
         }
+    }
 
-        let mut listed = Declared(Vec::new());
-        let _ = self.list_values(ty, &mut listed);
-        listed.0
+    /// Whether `asked` is a record type whose declared values are known: each
+    /// type parameter in it is its record's own, which stands for every type.
+    #[must_use]
+    pub fn tells_declared(&self, asked: TyId) -> bool {
+        let asked = self.types().ty(asked);
+        asked.laid_out_by().is_some_and(|record| {
+            let own = self.names().symbols().under::<TypeParamId>(record);
+            asked.params().iter().all(|param| own.contains(param))
+        })
+    }
+
+    /// Each value line and const that declares a value of the record type
+    /// `asked`, in the order declared.
+    pub fn declared_of(&self, asked: TyId) -> impl Iterator<Item = Sym> + '_ {
+        (self.names().symbols().ids()).filter(move |of| self.declares(*of, asked))
+    }
+
+    /// Whether `of` declares a value of the record type `asked`, where a type
+    /// parameter in `asked` stands for every type. An argument that is its
+    /// parameter's default does so too, since the record's name alone gives it.
+    #[must_use]
+    pub fn declares(&self, of: Sym, asked: TyId) -> bool {
+        let (types, symbols) = (self.types(), self.names().symbols());
+        let had = self
+            .declared_ty(of)
+            .and_then(|had| types.ty(had).laid_out_at());
+        let Some((had_of, had)) = had else {
+            return false;
+        };
+        let Some((of, asked)) = types.ty(asked).laid_out_at() else {
+            return types.ty(asked).reads_param();
+        };
+        let params = symbols.under::<TypeParamId>(of);
+        let mut args = had.iter().zip(asked).zip(params).enumerate();
+        had_of == of
+            && args.all(|(place, ((had, arg), param))| {
+                let default = || {
+                    let at = symbols.at(*param);
+                    let (file, slot) = (at.name.file, at.ty?);
+                    let written = self.typing.sigs.written(NodeId { file, slot }.into())?;
+                    Some(types.filled(written, &params[..place], &asked[..place]))
+                };
+                had == arg || types.ty(*arg).reads_param() || default() == Some(*arg)
+            })
     }
 
     /// What a value of `ty`, unrefined, holds directly by its form: the

@@ -7,14 +7,15 @@ use fair_base::{Cited, CitedText};
 use fair_lang_base::{ErrorCode, Reported, Span, error_code};
 use fair_lang_derive::Group;
 use fair_names::cycle::{Cycles, Graph, said};
-use fair_names::symbols::{AnswerId, Callable, ConstId, Group, OpId, RecordId, Sym, ValueId};
+use fair_names::symbols::{AnswerId, Callable, Group, OpId};
 use fair_syntax::NodeRef;
 use fair_terms::{Atom, BodyRead, Form};
 use fair_types::SignedFiles;
 use fair_types::codes::TypesCode;
 
-use crate::elaborated::Bodies;
+use crate::elaborated::{Bodies, calls_reading_design, declared_type};
 use crate::form::Valued;
+use crate::std_items::Vocab;
 
 /// What one body gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Group)]
@@ -33,11 +34,14 @@ struct GivenBy<'s> {
 }
 
 impl GivenBy<'_> {
-    fn of<'s>(starts: &[Valued], bodies: &Bodies, signed: &'s SignedFiles) -> GivenBy<'s> {
+    fn of<'s>(
+        starts: &[Valued],
+        bodies: &Bodies,
+        signed: &'s SignedFiles,
+        vocab: &Vocab,
+    ) -> GivenBy<'s> {
         let provided = provided(signed);
-        let declared = declared_values(signed);
         let given = |read: BodyRead| -> Vec<Given> {
-            let value = |of: &Sym| Valued::of(*of).map(Given::Value);
             match read {
                 BodyRead::Call(callee) => match callee.of_any_provider() {
                     Some(op) => (provided.get(&op).into_iter().flatten())
@@ -51,10 +55,6 @@ impl GivenBy<'_> {
                 BodyRead::Named(Atom::Const(of)) => vec![Given::Value(Valued::Const(of))],
                 BodyRead::Named(Atom::Value(of)) => vec![Given::Value(Valued::Line(of))],
                 BodyRead::Default(field) => vec![Given::Value(Valued::Default(field))],
-                BodyRead::Each(ty) => (signed.declared_records_listed(ty).iter())
-                    .filter_map(|record| declared.get(record))
-                    .flat_map(|values| values.iter().filter_map(value))
-                    .collect(),
             }
         };
         let mut reads = BTreeMap::new();
@@ -69,10 +69,20 @@ impl GivenBy<'_> {
             };
             // What the design leaves undecided is given by no body, only bounded.
             let root = root.filter(|root| !matches!(root.form(), Form::Undecided(_)));
-            let read: Vec<(Given, NodeRef)> = (root.into_iter())
-                .flat_map(|root| root.body().bodies_read())
-                .flat_map(|(read, at)| given(read).into_iter().map(move |to| (to, at)))
-                .collect();
+            let mut read = Vec::new();
+            for body in root.into_iter().map(fair_terms::TermRef::body) {
+                read.extend(
+                    (body.bodies_read())
+                        .flat_map(|(read, at)| given(read).into_iter().map(move |to| (to, at))),
+                );
+                for call in calls_reading_design(body, vocab) {
+                    // Of a type parameter, which values are read is known at a call alone.
+                    let told = declared_type(call, vocab).filter(|ty| signed.tells_declared(*ty));
+                    let values = told.into_iter().flat_map(|ty| signed.declared_of(ty));
+                    let values = values.filter_map(Valued::of).map(Given::Value);
+                    read.extend(values.map(|to| (to, call.term.at())));
+                }
+            }
             open.extend(read.iter().map(|(to, _)| *to));
             reads.insert(of, read);
         }
@@ -106,9 +116,10 @@ pub(crate) fn circles(
     values: &[Valued],
     bodies: &Bodies,
     signed: &SignedFiles,
+    vocab: &Vocab,
 ) -> Vec<(Valued, Reported)> {
     let circles =
-        GivenBy::of(values, bodies, signed).cycles(values.iter().copied().map(Given::Value));
+        GivenBy::of(values, bodies, signed, vocab).cycles(values.iter().copied().map(Given::Value));
     let on = circles.into_iter().flat_map(|(circle, why)| {
         circle.into_iter().filter_map(move |given| match given {
             Given::Value(of) => Some((of, why.clone())),
@@ -127,22 +138,4 @@ fn provided(signed: &SignedFiles) -> BTreeMap<OpId, Vec<AnswerId>> {
         }
     }
     provided
-}
-
-/// Each value the design or std declares of each std record, by that record:
-/// what listing its values reads.
-pub(crate) fn declared_values(signed: &SignedFiles) -> BTreeMap<RecordId, Vec<Sym>> {
-    let (sigs, types) = (signed.sigs(), signed.types());
-    let mut declared: BTreeMap<RecordId, Vec<Sym>> = BTreeMap::new();
-    for sym in signed.names().symbols().ids() {
-        let ty = match (ValueId::of(sym), ConstId::of(sym)) {
-            (Some(value), _) => sigs.value(value),
-            (_, Some(constant)) => sigs.of(constant).ok().copied(),
-            (None, None) => None,
-        };
-        if let Some(record) = ty.and_then(|ty| types.ty(ty).laid_out_by()) {
-            declared.entry(record).or_default().push(sym);
-        }
-    }
-    declared
 }

@@ -77,6 +77,10 @@ impl ScopeRule {
         let reach = fair_base::fixed!(Name, "reach");
         let public = fair_base::fixed!(Name, "public");
         let sees = fair_base::fixed!(Name, "sees");
+        let each = || {
+            let declared = fair_base::fixed!(Name, "declared");
+            MadeValue::call(declared, vec![MadeValue::name(kind.clone())])
+        };
         let rule_name = |prefix: &str| {
             format!("{prefix}_{kind}")
                 .parse::<Name>()
@@ -84,21 +88,20 @@ impl ScopeRule {
         };
         match self {
             ScopeRule::Grouping => {
-                let then =
-                    MadeValue::forall(d, MadeValue::name(kind.clone()), MadeValue::truth(false));
+                let then = MadeValue::forall(d, each(), MadeValue::truth(false));
                 vec![MadeLine::must_rule(rule_name("d_whole_folders"), then)]
             }
             ScopeRule::Covering => {
                 let covers_named = MadeValue::forall(
                     d.clone(),
-                    MadeValue::name(kind.clone()),
+                    each(),
                     MadeValue::name(d.clone())
                         .field(covers.clone())
                         .ne(MadeValue::empty_set()),
                 );
                 let public_covers = MadeValue::forall(
                     d.clone(),
-                    MadeValue::name(kind.clone()),
+                    each(),
                     MadeValue::name(d.clone())
                         .field(reach)
                         .eq(MadeValue::name(public))

@@ -1003,24 +1003,7 @@ machine m over s on ev initial idle otherwise stay
 }
 
 #[test]
-fn optional_std_record_quantifier_and_reflecting_folder_via_match_full() {
-    let before_opt = keyed_of(&[
-        (
-            "refl/refl.fair",
-            "# fair\nrule r_opt must then ∀ x ∈ stable? · x = none\n",
-        ),
-        ("vals/vals.fair", "# fair\nconst dummy: int = 1\n"),
-    ]);
-    let after_opt = apply_written(
-        &before_opt,
-        &[(
-            "vals/vals.fair",
-            "# fair\nconst dummy: int = 1\nconst extra_stable: stable = _ {}\n",
-        )],
-    );
-    let cmp_opt = assert_scoped(&before_opt, &after_opt);
-    assert!(has_file(&cmp_opt.refused, "refl/refl.fair"), "{cmp_opt:?}");
-
+fn reflecting_folder_via_matches_full() {
     let top_pub = "\
 # fair
 use std.clock
@@ -2579,7 +2562,8 @@ fn a_listed_value_that_comes_changes_or_goes_is_reached_and_matches_full() {
         keyed_of(&[
             (
                 "refl/refl.fair",
-                "# fair\nuse std.clock\nrule r_short must then ∀ x ∈ clock.limit · x.most < 5s\n",
+                "# fair\nuse std.clock\nuse std.world\n\
+                 rule r_short must then ∀ x ∈ world.declared(clock.limit) · x.most < 5s\n",
             ),
             ("vals/vals.fair", text),
         ])
