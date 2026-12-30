@@ -9,7 +9,6 @@ pub enum Fit = fits | owed | no | open | error { why: Reported }
 
 pub record Relation { layouts: Layouts, carrying_enums: set[Sym], variants_of: map[Sym, set[Sym]] }
   op takes(self, had: Sym, asked: Sym) → bool = self.layouts.takes(had, asked)
-  op args_through(self, had: Ty, asked: Sym) → list[Ty] ∈ list[Ty]
   op provisions_for(self, had: Ty) → list[Ty] ∈ list[Ty]
   op includes(self, wider: Ty, interface_ty: Ty) → Fit ∈ Fit where (
     (wider = interface_ty ⇒ self = Fit.fits) ∧ self ≠ Fit.owed
@@ -99,11 +98,7 @@ fn name_of_a_const(named: set[Sym]?, kinds: set[NodeKind]) → bool = (
   named ≠ none ∧ NodeKind.const ∈ kinds
 )
 
-pub fn fit(relation: Relation, have: Ty, want: Ty) → Fit ∈ Fit where (
-  self = fit_by_form(relation, have, want)
-)
-
-fn fit_by_form(relation: Relation, have: Ty, want: Ty) → Fit
+pub fn fit(relation: Relation, have: Ty, want: Ty) → Fit
   | _, Ty.error { @why }, _ → Fit.error { why }
   | _, _, Ty.error { @why } → Fit.error { why }
   | _, _, _ when have = want → Fit.fits
@@ -156,11 +151,7 @@ fn fit_by_form(relation: Relation, have: Ty, want: Ty) → Fit
   | _, Ty.holder { of_sym = @a, args = @had }, Ty.holder { of_sym = @b, args = @asked } when (
     a = b
   ) → fit_each(relation, had, asked)
-  | _, Ty.holder { of_sym = @a }, Ty.holder { of_sym = @b, args = @asked } → (
-    match relation.takes(a, b)
-    | true → fit_each(relation, relation.args_through(have, b), asked)
-    | false → Fit.no
-  )
+  | _, Ty.holder { @taken }, Ty.holder → any_arm(each one ∈ taken · fit(relation, one, want))
   | _, Ty.variants { of_sym = @a, args = @had, held = @few }, Ty.variants {
     of_sym = @b,
     args = @asked,
@@ -299,10 +290,10 @@ pub rule r_a_record_stands_where_one_it_takes_from_is_asked must then (
   · (
     ∀ a, b ∈ Sym
     · (
-      a ≠ b ∧ relation.args_through(Ty.holder { of_sym = a, args = [] }, b) = []
-      ⇒ (
-        fit(relation, Ty.holder { of_sym = a, args = [] }, Ty.holder { of_sym = b, args = [] })
-        = (match relation.takes(a, b) | true → Fit.fits | false → Fit.no)
+      match Ty.holder { of_sym = b, args = [] }
+      | @taken_from → (
+        fit(relation, Ty.holder { of_sym = a, args = [], taken = [taken_from] }, taken_from)
+        = Fit.fits
       )
     )
   )
@@ -349,12 +340,22 @@ fn any_part_apart(answers: list[Apart]) → Apart ∈ Apart where (
   | (false, false) → self = Apart.meet
 )
 
-pub fn apart(relation: Relation, a: Ty, b: Ty) → Apart ∈ Apart where (
+pub fn apart(relation: Relation, a: Ty, b: Ty) → Apart = (
   match (fit(relation, a, b), fit(relation, b, a))
-  | (Fit.error { @why }, _) → self = Apart.error { why }
-  | (_, Fit.error { @why }) → self = Apart.error { why }
-  | (@there, @back) when there ∈ Fit.stands ∨ back ∈ Fit.stands → self = Apart.meet
-  | _ → self = apart_by_form(relation, a, b)
+  | (Fit.error { @why }, _) → Apart.error { why }
+  | (_, Fit.error { @why }) → Apart.error { why }
+  | (@there, @back) when there ∈ Fit.stands ∨ back ∈ Fit.stands → Apart.meet
+  | _ → apart_by_form(relation, a, b)
+)
+
+fn apart_each(relation: Relation, xs: list[Ty], ys: list[Ty]) → list[Apart]
+  | _, [@x, ...@x_after], [@y, ...@y_after] → (
+    [apart(relation, x, y)] ++ apart_each(relation, x_after, y_after)
+  )
+  | _, _, _ → []
+
+fn leads_to(relation: Relation, taken: Ty, asked: Sym) → bool = (
+  match taken | Ty.holder { @of_sym } → of_sym = asked ∨ relation.takes(of_sym, asked) | _ → false
 )
 
 fn apart_by_form(relation: Relation, a: Ty, b: Ty) → Apart
@@ -381,28 +382,25 @@ fn apart_by_form(relation: Relation, a: Ty, b: Ty) → Apart
   )
   | _, Ty.tuple { elements = @xs }, Ty.tuple { elements = @ys } when (
     length(xs) = length(ys)
-  ) → any_part_apart(each pair ∈ zip(xs, ys) · apart(relation, pair.0, pair.1))
-  | _, Ty.holder { of_sym = @x, args = @xs }, Ty.holder { of_sym = @y, args = @ys } → (
-    match (x = y, relation.takes(x, y) ∨ relation.takes(y, x))
-    | (true, _) → any_part_apart(each pair ∈ zip(xs, ys) · apart(relation, pair.0, pair.1))
-    | (false, true) → (
-      match relation.takes(x, y)
-      | true → any_part_apart(
-        each pair ∈ zip(relation.args_through(a, y), ys) · apart(relation, pair.0, pair.1)
-      )
-      | false → any_part_apart(
-        each pair ∈ zip(relation.args_through(b, x), xs) · apart(relation, pair.0, pair.1)
-      )
-    )
-    | (false, false) → Apart.disjoint
-  )
+  ) → any_part_apart(apart_each(relation, xs, ys))
+  | _, Ty.holder { of_sym = @x, args = @xs }, Ty.holder { of_sym = @y, args = @ys } when (
+    x = y
+  ) → any_part_apart(apart_each(relation, xs, ys))
+  | _, Ty.holder { of_sym = @x, @taken }, Ty.holder { of_sym = @y } when relation.takes(
+    x,
+    y
+  ) → all_arms_apart(each one ∈ taken where leads_to(relation, one, y) · apart(relation, one, b))
+  | _, Ty.holder { of_sym = @x }, Ty.holder { of_sym = @y, @taken } when relation.takes(
+    y,
+    x
+  ) → all_arms_apart(each one ∈ taken where leads_to(relation, one, x) · apart(relation, a, one))
   | _, Ty.variants { of_sym = @x, args = @xs, held = @some }, Ty.variants {
     of_sym = @y,
     args = @ys,
     held = @others
   } → (
     match x = y ∧ some ∩ others ≠ {}
-    | true → any_part_apart(each pair ∈ zip(xs, ys) · apart(relation, pair.0, pair.1))
+    | true → any_part_apart(apart_each(relation, xs, ys))
     | false → Apart.disjoint
   )
   | _, Ty.node_name { records = @some }, Ty.node_name { records = @others } → (
@@ -505,9 +503,11 @@ fn where_they_meet(verdict: Apart, joined: Joined) → Joined
   | Apart.open, _ → Joined.waits
   | Apart.error { @why }, _ → Joined.failed { why }
 
-fn join_each(relation: Relation, xs: list[Ty], ys: list[Ty]) → list[Joined] = (
-  each pair ∈ zip(xs, ys) · join(relation, pair.0, pair.1)
-)
+fn join_each(relation: Relation, xs: list[Ty], ys: list[Ty]) → list[Joined]
+  | _, [@x, ...@x_after], [@y, ...@y_after] → (
+    [join(relation, x, y)] ++ join_each(relation, x_after, y_after)
+  )
+  | _, _, _ → []
 
 fn every_variant(relation: Relation, of_enum: Sym, held: set[Sym]) → set[Sym] = (
   match lookup(relation.variants_of, of_enum) | none → held | @all → all
@@ -553,9 +553,19 @@ fn join_by_form(relation: Relation, a: Ty, b: Ty) → Joined
     | none → Joined.one { ty = tuple_type(joined_types(join_each(relation, xs, ys))) }
     | @short → short
   )
-  | _, Ty.holder { of_sym = @x, args = @xs }, Ty.holder { of_sym = @y, args = @ys } when x = y → (
+  | _, Ty.holder { of_sym = @x, args = @xs, taken = @x_taken }, Ty.holder {
+    of_sym = @y,
+    args = @ys,
+    taken = @y_taken
+  } when x = y → (
     match first_short(join_each(relation, xs, ys))
-    | none → Joined.one { ty = holder_type(x, joined_types(join_each(relation, xs, ys))) }
+    | none → Joined.one {
+      ty = holder_type(
+        x,
+        joined_types(join_each(relation, xs, ys)),
+        joined_types(join_each(relation, x_taken, y_taken))
+      )
+    }
     | @short → short
   )
   | _, Ty.variants { of_sym = @x, args = @xs, held = @some }, Ty.variants {
@@ -576,13 +586,13 @@ fn join_by_form(relation: Relation, a: Ty, b: Ty) → Joined
   )
   | _, _, _ → Joined.none_fits
 
-pub fn join(relation: Relation, a: Ty, b: Ty) → Joined ∈ Joined where (
+pub fn join(relation: Relation, a: Ty, b: Ty) → Joined = (
   match (fit(relation, a, b), fit(relation, b, a))
-  | (Fit.error { @why }, _) → self = Joined.failed { why }
-  | (_, Fit.error { @why }) → self = Joined.failed { why }
-  | (Fit.fits, _) → self = Joined.one { ty = b }
-  | (_, Fit.fits) → self = Joined.one { ty = a }
-  | _ → self = join_by_form(relation, a, b)
+  | (Fit.error { @why }, _) → Joined.failed { why }
+  | (_, Fit.error { @why }) → Joined.failed { why }
+  | (Fit.fits, _) → Joined.one { ty = b }
+  | (_, Fit.fits) → Joined.one { ty = a }
+  | _ → join_by_form(relation, a, b)
 )
 
 pub rule r_two_types_with_nothing_in_common_join_to_none must then (
