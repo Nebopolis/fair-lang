@@ -424,15 +424,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
-    /// The least value of the type a call of `of` gives.
+    /// The least value of the type a call of `of` gives, of the sort that
+    /// [`Self::may_give`] reads it at.
     pub fn least_given(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         w: &mut W,
     ) -> Option<W::Value> {
         let gives = self.promised_call(of.id())?.gives;
-        let least = self.least(gives, DEPTH, w).into_iter().next()?;
-        self.value(least, w).ok()
+        let (head, _) = self.law_frame(Defined::Promised(of.id()), of.id(), w);
+        self.framed(head, Vec::new(), |s| {
+            let least = s.least(gives, DEPTH, w).into_iter().next()?;
+            s.value(least, w).ok()
+        })
     }
 
     /// What `ask` says of a call of `of` at any values of what it takes.
