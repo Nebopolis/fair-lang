@@ -202,7 +202,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// That what `call` gives at `from` and with `to` in the place `course` names goes as
-    /// it says, where `to` is an input no lower.
+    /// it says, where both are inputs and `to` is no lower.
     fn goes_to(
         &mut self,
         course: Course,
@@ -214,10 +214,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let ty = *call.takes.get(course.nth).ok_or(UNREAD)?;
         let own = from.get(course.nth).ok_or(UNREAD)?.clone();
         let sort = self.sort_of(ty, w)?;
-        let is_above = w.at_most(own, to.clone(), &sort);
-        let input = Meant::answer(to.clone(), ty, w)?;
-        let is_input = self.of_type(&input, ty, at, w)?.into_truth(w)?;
-        let applies = w.and(is_above, is_input);
+        let is_above = w.at_most(own.clone(), to.clone(), &sort);
+        let are_inputs = self.each_of_its_type(&[own, to.clone()], &[ty, ty], at, w)?;
+        let applies = w.and(is_above, are_inputs);
         let goes = self.goes(course, call, (from, to), at, w)?;
         Ok(w.implies(applies, goes))
     }
