@@ -1028,18 +1028,6 @@ impl Modelled {
         body.lists(&|call| self.lists(call, &within))
     }
 
-    /// Whether `terms` call `of`, themselves or through the bodies they call.
-    pub(crate) fn calls_through<'t>(
-        &self,
-        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
-        of: Callable,
-    ) -> bool {
-        let calls = (terms.into_iter())
-            .flat_map(fair_terms::TermRef::calls)
-            .map(|call| call.callee);
-        self.called_through(calls.collect()).1.contains(&of)
-    }
-
     /// Each function, definition and op whose value the calls `calls` read
     /// that no body gives, std's among them.
     fn open_called(&self, calls: Vec<Callee>) -> BTreeSet<Sym> {
