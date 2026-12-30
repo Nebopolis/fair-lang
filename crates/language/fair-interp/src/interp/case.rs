@@ -757,7 +757,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut values = values_of(within, size, left);
         values.seeks = match asked {
             Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => Seeks::Table,
-            Asked::Run(OfRuns::Takes(_), _) => Seeks::Holding,
+            Asked::Run(OfRuns::Takes(..), _) => Seeks::Holding,
             Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
         };
         let values = Rc::new(RefCell::new(values));
@@ -1167,7 +1167,7 @@ impl<'q, 'm> Cases<'q, 'm> {
     const fn is_to_step(&self) -> bool {
         matches!(
             self.asked,
-            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_), _)
+            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(..), _)
         )
     }
 

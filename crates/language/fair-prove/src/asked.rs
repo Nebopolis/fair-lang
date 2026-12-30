@@ -116,8 +116,8 @@ pub enum Asks {
     /// claim can hold with it: what the step leaves that no fact states
     /// keeps what its type asks.
     Kept,
-    /// That all of it can hold, or that it cannot even without the rules of
-    /// the step's calls, so the step is never taken.
+    /// That the claim, that the step is taken on an event, can hold with all of
+    /// it, or that it cannot even without the rules of the step's calls.
     Takes,
     /// That the claim, which the design states of functions with no body,
     /// can hold for some of them with all of it.
@@ -132,6 +132,9 @@ pub enum Asks {
 pub enum Part {
     /// The goal's own.
     Goal,
+    /// Whether the rules of the step's calls can hold on the nth event it
+    /// takes, after the first.
+    Event(usize),
     /// Whether the rules of the nth call the step makes can hold where it is
     /// made.
     Call(usize),
@@ -487,8 +490,8 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     }
 
     /// Whether the rules of the calls of the step `open` opens a session
-    /// across can all hold, as `asks` says, and whether each call's can
-    /// wherever it is made.
+    /// across can all hold on each event it takes, as `asks` says, and whether
+    /// each call's can wherever it is made.
     fn calls_hold<H: Clone>(
         &mut self,
         asks: Asks,
@@ -499,15 +502,22 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     ) -> Result<Vec<OneAsked<'m, W>>, NoTerm<'m>> {
         let mut s = open()?;
         let mut w = (self.fresh)();
-        let states = s.states_calls(&mut w);
-        let claim = w.truth_of(true);
         // A step whose calls state nothing can be taken whatever it reads.
-        if !states {
+        if !s.states_calls(&mut w) {
+            let claim = w.truth_of(true);
             return Ok(vec![question((Part::Goal, Asks::Always), (s, w), claim)]);
         }
         let checks = s.call_checks();
         let may_be_unordered = s.may_be_unordered();
-        let mut each = vec![question((Part::Goal, asks), (s, w), claim)];
+        let mut taken = s.taken_on_each(&mut w);
+        let events = taken.len();
+        let mut each = vec![question((Part::Goal, asks), (s, w), taken.swap_remove(0))];
+        for nth in 1..events {
+            let mut s = open()?;
+            let mut w = (self.fresh)();
+            let claim = s.taken_on_each(&mut w).swap_remove(nth);
+            each.push(question((Part::Event(nth), asks), (s, w), claim));
+        }
         if may_be_unordered {
             let mut s = open()?;
             let mut w = (self.fresh)();

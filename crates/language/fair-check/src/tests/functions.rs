@@ -1253,6 +1253,26 @@ fn a_contract_may_set_a_value_beside_an_optional_of_its_type() {
 }
 
 #[test]
+fn a_definition_known_by_its_contract_is_asked_at_the_types_its_provider_states() {
+    let asked = |provider: &str, contract: &str| {
+        let (found, open) = told_and_open(&format!(
+            "interface adds[T]\n  op add(more: T) → list[T]\n{provider}\n    op add\n{contract}"
+        ));
+        assert_eq!(open, []);
+        found.into_iter().map(|(code, _)| code).collect::<Vec<_>>()
+    };
+    let total = "record total { at: int }\n  provides adds[int]";
+    let met = "      rule r_added must then answer = [at + more]\n";
+    assert_eq!(asked(total, met), Vec::<String>::new());
+    let unmet = "      rule r_up must then length(answer) > more\n      \
+         rule r_down must then length(answer) < more\n";
+    assert_eq!(asked(total, unmet), ["steps.breaks"]);
+    let pile = "record pile[N] { all: list[N] }\n  provides adds[N]";
+    let kept = "      rule r_kept must then answer = all ++ [more]\n";
+    assert_eq!(asked(pile, kept), Vec::<String>::new());
+}
+
+#[test]
 fn a_generic_function_that_calls_itself_in_its_contract_is_asked() {
     let (found, open) = told_and_open(
         "fn apart[T](a: list[T], b: list[T]) → int ∈ int where (\n  \

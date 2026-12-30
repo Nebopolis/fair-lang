@@ -364,6 +364,34 @@ fn two_calls_whose_rules_contradict_cannot_be_taken() {
 }
 
 #[test]
+fn a_step_of_several_events_is_asked_whether_its_calls_rules_can_hold_on_each() {
+    let machine = MACHINE.replace("event = go", "event = go | stop");
+    let on_stop = "e = event.stop ⇒ n' = 1 ∧ n' = 2";
+    for (on, then, said) in [
+        ("@e", "m = 2", Decision::Breaks),
+        ("@e when e = event.stop", "m = 2", Decision::Breaks),
+        ("@e", on_stop, Decision::Breaks),
+        ("@e when e = event.go", on_stop, Decision::Holds),
+        // A run takes it on `go`, which says nothing of `stop`.
+        ("@e", "e = event.stop ⇒ n' × n' = 7", Decision::Undecided),
+    ] {
+        let design = Design::load(&format!(
+            "{machine}  idle on {on} → busy do put, check(e)\n\
+             effect put writes m\n  rule r_set must then m' = 1\n\
+             effect check(e: event) writes n\n  rule r_check must then {then}\n"
+        ));
+        let checked = design.checked();
+        let mut taken = Vec::new();
+        for (step, _) in steps(design.modelled()) {
+            let step = Taken::Machine(step);
+            taken.extend(decided_of(&checked.ledger, &Goal::from(CanTake { step })));
+        }
+        let decisions: Vec<Decision> = taken.iter().map(|one| one.decision()).collect();
+        assert_eq!(decisions, [said], "on {on}, {then}: {taken:?}");
+    }
+}
+
+#[test]
 fn an_every_step_rule_across_a_step_with_unreadable_event_is_not_proved_vacuously() {
     let text = format!(
         "{MACHINE}  idle on no_such_event → busy\n\
