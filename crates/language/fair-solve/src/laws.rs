@@ -550,7 +550,7 @@ impl Instances {
 
 impl Enters for Instances {
     /// What a leaf no instance brought in reads under a binder is as near the
-    /// question as the leaf is.
+    /// question as the leaf is, and so is what an application none brought in reads.
     fn leaf<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, leaf: TermId) {
         self.bring(store, leaf, 0);
     }
@@ -559,7 +559,7 @@ impl Enters for Instances {
         let entry = store.get(t);
         if entry.node.triggers() && entry.free.is_empty() && !self.present.contains_key(&t) {
             let at = self.terms.len();
-            self.generations.entry(t).or_insert(0);
+            self.bring(store, t, 0);
             self.present.insert(t, at);
             self.terms.push((at, t));
             if let Some(key) = TriggerKey::of_term(store, t) {
