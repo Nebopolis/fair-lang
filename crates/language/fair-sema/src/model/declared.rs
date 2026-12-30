@@ -568,7 +568,9 @@ impl<'m, K: Kind> Declared<'m, K> {
         // A law may rest on a promise, and then shows none.
         let callable = Callable::of(self.sym())
             .filter(|of| !matches!(of, Callable::Fn(of) if self.model.law_marked(*of)));
-        if let Some(of) = callable {
+        // What shows a rule of a contract shows the answer to it.
+        let under = on.and_then(|on| on.callable().filter(Declared::is_stated_alone));
+        if let Some(of) = callable.or(under.map(|under| under.id())) {
             let stated = self.model.handle::<kind::CallableDecl>(of);
             // An answer shows a promise only where that rests on what is stated here.
             if stated.is_stated_alone() {

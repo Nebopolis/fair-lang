@@ -30,7 +30,8 @@ pub enum GoalForm =
   | keeps_limit
   subset computed = narrows | describes | over_model | over_declared
   subset sizable = for_inputs | holds | keeps | instances
-  subset named = meets | for_inputs | holds | keeps | instances
+  subset named = meets | for_inputs | can_give | holds | keeps | instances
+  subset of_parts = can_give | holds
   subset over_runs = keeps | instances
   subset tried_at_values = meets | for_inputs | holds | keeps | instances | ends
   subset of_some_state = case_taken | can_take | starts | holds

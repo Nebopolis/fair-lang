@@ -191,6 +191,24 @@ fn a_call_solves_a_type_parameter_by_the_join_of_all_that_mention_it() {
 }
 
 #[test]
+fn a_name_two_events_of_a_transition_bind_has_the_type_that_holds_both_where_it_is_read() {
+    let text = "enum st = open | shut\n\
+                enum tick = set { v: int, w: int } | add { v: int?, w: text }\n\
+                record desk { state: st, n: int? }\n\
+                effect put(v: int?) writes n\n\
+                effect add(v: int) writes n\n\
+                machine both over desk.state on tick initial open terminal shut\n  \
+                  open on set { @v, @w }, add { @v, @w } → shut do put(v)\n\
+                machine apart over desk.state on tick initial open terminal shut\n  \
+                  open on set { @w }, add { @w } → shut do add(w)\n";
+    design(text, |design| {
+        let no_type = "types.mismatch the events and ops this transition takes give `w` a int \
+                       and a text, which no one type holds";
+        assert_eq!(said(design), [no_type]);
+    });
+}
+
+#[test]
 fn every_mention_of_a_type_parameter_in_one_argument_takes_part_in_the_join() {
     let text = "record pair[A, B] { first: A, second: B }\n\
                 fn left[T](p: pair[T, T]) → T = p.first\n\
