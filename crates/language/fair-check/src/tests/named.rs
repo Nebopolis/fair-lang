@@ -357,26 +357,40 @@ fn what_shows_that_a_call_takes_a_value_does_not_rest_on_what_the_call_gives() {
     }
 }
 
-/// A named rule says what a call gives, so of the one result both are about it says nothing.
+/// Without an induction, which only a function that calls itself has, no body here says what
+/// `again` holds.
 #[test]
-fn a_rule_of_the_same_result_is_no_reason_unless_the_function_calls_itself() {
-    let one = "fn half(n: int) → int = floor(n, 2)\n\
-        \x20 rule is_no_more must when n ≥ 0 then result ≤ n\n\
-        \x20 rule is_less must when n ≥ 1 then READS\n\
-        \x20   via holds_by { rules = { half.is_no_more } }\n";
-    let of = |reads: &str| found(&one.replace("READS", reads));
-    let by_result = of("result ≤ n + 1");
-    assert!(
-        by_result
-            .iter()
-            .any(|(_, words)| words.contains("under the same function")),
-        "{by_result:?}"
+fn a_rule_is_told_what_another_says_of_the_same_result() {
+    let told = found(
+        "use std.sets\n\
+         fn rev(xs: list[int]) → list[int]\n  | [] → []\n  | [@x, ...@rest] → rev(rest) ++ [x]\n\
+         \x20 rule keeps_each must then sets.set_of(result) = sets.set_of(xs)\n\
+         fn again(xs: list[int]) → list[int] = rev(rev(xs))\n\
+         \x20 rule keeps_each must then sets.set_of(result) = sets.set_of(xs)\n\
+         \x20   via holds_by { rules = { rev.keeps_each } }\n\
+         \x20 rule holds_no_other must then ∀ one ∈ result · one ∈ xs\n\
+         \x20   via holds_by { rules = { again.keeps_each } }\n",
     );
-    let by_call = of("half(n) ≤ n + 1");
+    assert!(told.is_empty(), "{told:?}");
+}
+
+/// Each condition on an answer that no body gives is asked of that answer, so none shows
+/// another.
+#[test]
+fn a_condition_on_an_answer_is_no_reason_for_another() {
+    let of = |body: &str| {
+        found(&format!(
+            "fn half(n: int) → int{body}\n\
+             \x20 rule is_no_more must when n ≥ 0 then result ≤ n\n\
+             \x20 rule is_little_more must when n ≥ 0 then result ≤ n + 1\n\
+             \x20   via holds_by {{ rules = {{ half.is_no_more }} }}\n"
+        ))
+    };
+    let stated = of("");
     assert!(
-        !by_call
-            .iter()
-            .any(|(_, words)| words.contains("under the same function")),
-        "{by_call:?}"
+        (stated.iter()).any(|(_, words)| words.contains("a function with no body")),
+        "{stated:?}"
     );
+    let given = of(" = n - 1");
+    assert!(given.is_empty(), "{given:?}");
 }

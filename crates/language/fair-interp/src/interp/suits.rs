@@ -2,7 +2,7 @@
 //! promises, and the few values that are tried where one is asked for: what its
 //! own contract names and the least of its type.
 
-use fair_names::symbols::{Callable, FieldId, Group as _, RuleId, Sym};
+use fair_names::symbols::{Callable, FieldId, FnId, Group as _, RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::rests::GoalOf;
@@ -156,8 +156,11 @@ fn beside(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = RuleId>) -> 
     let by_rules = rules.filter_map(|by| stated_by(model, by, of));
     let stated = own.into_iter().flatten().chain(by_rules);
     let named = stated.flat_map(|one| one.named());
+    // What the checker computes of std is given too.
+    let is_open = |of: &Sym| FnId::of(*of).is_none_or(|of| model.vocab().given_fn(of).is_none());
     let is_given = |one: &Named<'_>| {
-        one.beside.as_ref().is_none_or(Vec::is_empty) && model.open_reads([one.term]).is_empty()
+        one.beside.as_ref().is_none_or(Vec::is_empty)
+            && !model.given_reads([one.term], true).iter().any(is_open)
     };
     let (mut first, others): (Vec<_>, Vec<_>) = (named.filter(is_given))
         .flat_map(|named| {

@@ -3,9 +3,11 @@
 //! through its triggers, the terms of its body whose operands are its
 //! parameters alone, of a form a domain has no complete theory of: a
 //! product, a quotient, an operation on sets, or a call. Each goal is
-//! given each law once, at every sort of its type parameters. A law no
-//! trigger set covers is one the domain's own theories decide, and is
-//! never given. The table is read once of a model.
+//! given each law once, at every sort of its type parameters, and what
+//! says what a function gives that tests for its types once at each list
+//! of types it is called at. A law no trigger set covers is one the
+//! domain's own theories decide, and is never given. The table is read
+//! once of a model.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -35,6 +37,7 @@ use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
 use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
+use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
 use super::session::{
@@ -1028,14 +1031,9 @@ impl LawTable {
     }
 
     /// A function that promises something of `of`, or of what is linked to those, that none
-    /// of them reads or that reads its own calls, and of which `is_asked` does not say that
-    /// it was asked whether it is apart: where it is, `beside` leaves out what it promises.
-    pub(super) fn waits_on(
-        &self,
-        of: &[Sym],
-        beside: Beside<'_>,
-        is_asked: impl Fn(Sym) -> bool,
-    ) -> Option<Callable> {
+    /// of them reads or that reads its own calls, and of which `told` does not say whether
+    /// it is apart: where it is, `beside` leaves out what it promises.
+    pub(super) fn waits_on(&self, of: &[Sym], beside: Beside<'_>, told: &Told) -> Option<Callable> {
         let mut read: BTreeSet<Sym> = of.iter().copied().collect();
         let mut todo = of.to_vec();
         while let Some(one) = todo.pop() {
@@ -1050,9 +1048,16 @@ impl LawTable {
         let (_, promises) = self.bound(of, beside);
         let asks = |promise: &&&PromiseOfOthers| {
             let by = promise.by.symbol();
-            (!read.contains(&by) || promise.is_of_itself) && !is_asked(by)
+            (!read.contains(&by) || promise.is_of_itself) && !told.has(by)
         };
         promises.iter().find(asks).map(|promise| promise.by)
+    }
+
+    /// Each function that promises something of its own calls, among those linked to `of`.
+    pub(super) fn of_themselves(&self, of: &[Sym]) -> impl Iterator<Item = Callable> {
+        let (_, promises) = self.bound(of, Beside::rule(None));
+        let of_themselves = promises.into_iter().filter(|promise| promise.is_of_itself);
+        of_themselves.map(|promise| promise.by)
     }
 
     /// Whether anything is stated of `of`, but for what `beside` leaves out and what each
@@ -1096,21 +1101,20 @@ impl LawTable {
     fn states_no_more(&self, of: ReadBy, given: &[RuleId]) -> bool {
         let of = Sym::from(of);
         (self.stated.iter().filter(|law| law.of.contains(&of))).all(|law| given.contains(&law.rule))
-            && !self.is_promised(of, &|_| false)
+            && self.promising(of).next().is_none()
     }
 
     /// Whether some rule outside `of`, or what no body gives by a promise of
     /// its own, states something of what it gives.
     pub(super) fn states(&self, of: ReadBy) -> bool {
         let of = Sym::from(of);
-        self.stated_outside.contains(&of) || self.is_promised(of, &|_| false)
+        self.stated_outside.contains(&of) || self.promising(of).next().is_some()
     }
 
-    /// Whether another function or definition no body gives, none of those
-    /// `but` takes, promises something of `of`.
-    pub(super) fn is_promised(&self, of: Sym, but: &dyn Fn(Sym) -> bool) -> bool {
-        let promises = self.promises.iter().filter(|one| !but(one.by.symbol()));
-        promises.into_iter().any(|one| one.of.contains(&of))
+    /// Each other function or definition no body gives that promises something of `of`.
+    pub(super) fn promising(&self, of: Sym) -> impl Iterator<Item = Callable> {
+        let promises = self.promises.iter().filter(move |one| one.of.contains(&of));
+        promises.map(|one| one.by)
     }
 
     /// Whether the contract of `of` leaves what it reads free: some value of it
@@ -1351,8 +1355,8 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             return;
         }
         // What is said of a function found apart, which the goal does not read, rules nothing out.
-        let applied = &self.memo.applied;
-        let is_free = |of: Sym| within.is_apart(of) && !applied.contains(&of);
+        let (told, applied) = (&self.told, &self.memo.applied);
+        let is_free = |of: Sym| told.is_apart(of) && !applied.contains(&of);
         let laws = within.laws().stated.iter().filter(asked);
         let laws = laws.filter(|law| !law.under.is_some_and(is_free));
         let laws: Vec<_> = laws.collect();
@@ -1407,7 +1411,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         }
         let mut head = self.head().under(Opens::Law);
         head.gives = Some(ReadBy::from(of));
-        head.types = (at_types.types).map_or_else(Vec::new, |types| self.types_at(of, types));
+        head.types = self.types_at(at_types);
         let sorts = self.framed(head.clone(), Vec::new(), |s| {
             (call.takes.iter())
                 .map(|ty| s.sort_of(*ty, w))
@@ -1557,7 +1561,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             .map(|(value, ty)| known(value.clone(), self.filled_at(*ty, of)))
             .collect();
         let mut head = self.head().under(Opens::Law);
-        head.types = (of.types).map_or_else(Vec::new, |types| self.types_at(of.of, types));
+        head.types = self.types_at(of);
         self.within((head, Vec::new()), Keeps::Reads, at, w, |s, w| {
             s.promised_of(&call, &args, &applied, at, w)
         })
@@ -1664,6 +1668,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Defined::Call(of, _) | Defined::Promised(of)
                     if self.within.laws().growing.contains(&of.of) =>
                 {
+                    self.memo.laws.insert(defined);
                     let given = Given::new(GivenOf::Law(defined), None, self.model);
                     self.assume(Err(Why::Grows(Generic::from(of.of))), given, w);
                 }
@@ -1810,8 +1815,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Typed(_) => self.head().under(Opens::Law),
         };
         let mut params = Vec::new();
-        if let Some(types) = defined.types() {
-            head.types = self.types_at(of, types);
+        let types = defined.types();
+        if types.is_some() {
+            head.types = self.types_at(AtTypes { of, types });
             return (head, params);
         }
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
@@ -2054,8 +2060,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         used.max().map_or(0, |nth| nth + 1)
     }
 
-    /// Gives the domain the law `defined`, once, at every sort of its type
-    /// parameters. A law that has no meaning is a doubt only where `met`.
+    /// Gives the domain the law `defined`, once, at the types it is of, or else at every
+    /// sort of its type parameters. A law that has no meaning is a doubt only where `met`.
     fn law_given(
         &mut self,
         defined: Defined,
@@ -2399,30 +2405,28 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 }
 
 /// Each callable of `layer` with a type parameter whose value rests on what that stands for:
-/// what gives its value, or that of a callable it calls, tests a value for a type that reads
-/// one, or is a body that ranges over every value of such a type. A contract that ranges over
-/// them says it of every value, whatever the type.
+/// what says what it gives, or what a callable it calls gives, tests a value for a type that
+/// reads one, ranges over every value of such a type or gives it to a call.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
     let asked = |of: Callable| -> Vec<TyId> {
         let body = bodies.sound(of).map(|body| body.root());
-        let tested = body.into_iter().flat_map(|body| body.body().types_tested());
-        let mut asked: Vec<TyId> = tested.collect();
-        if gives_value(bodies, of) {
-            asked.extend(body.into_iter().flat_map(|body| body.body().domain_types()));
-            return asked;
-        }
+        // The rules of one that a body gives are shown of what the body gives.
+        let rules = layer.promised(ReadBy::from(of));
+        let rules = rules.filter(|_| !gives_value(bodies, of));
+        let rules = rules.filter_map(|(rule, _)| bodies.sound(rule));
+        let said = body.into_iter().chain(rules.map(|rule| rule.then()));
+        let said = said.map(TermRef::body);
+        let asked = said.flat_map(|said| said.types_tested().chain(said.types_written()));
         // A limit to the type that the line gives says no more than the line.
         let gives = stated_types(layer, of).and_then(|(_, gives)| gives);
-        if let Some(Domain::Type(ty)) = body.and_then(undecided_limits).and_then(|of| of.domain) {
-            asked.extend(Some(ty).filter(|ty| Some(*ty) != gives));
-        }
-        let rules = layer.promised(ReadBy::from(of));
-        let rules = rules.filter_map(|(rule, _)| bodies.sound(rule));
-        asked.extend(rules.flat_map(|rule| rule.then().body().types_tested()));
-        asked
+        let limit = match body.and_then(undecided_limits).and_then(|of| of.domain) {
+            Some(Domain::Type(ty)) if Some(ty) != gives => Some(ty),
+            _ => None,
+        };
+        asked.chain(limit).collect()
     };
     let asks = |of: Callable| asked(of).into_iter().any(|ty| types.ty(ty).reads_param());
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));

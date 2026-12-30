@@ -6,10 +6,10 @@ use crate::model::declared::{Declared, kind};
 use fair_base::Name;
 use fair_lang_base::Reported;
 use fair_names::language::Warrant;
-use fair_names::symbols::{Callable, Doer, Group as _, MachineId, RecordId, RuleId};
+use fair_names::symbols::{Callable, Doer, Group as _, MachineId, RuleId};
 use fair_syntax::GradeWeight;
 
-use crate::elaborated::Bodies;
+use crate::elaborated::{Bodies, over_declared};
 use crate::form::KeptRule;
 use crate::form::reads::RuleReads;
 use crate::form::stands::RuleStands;
@@ -50,7 +50,7 @@ enum KeptBy {
 }
 
 /// The head of a rule's `then` that ranges over the values the design
-/// declares of a std record, which the model check decides for each tuple
+/// declares of a record type, which the model check decides for each tuple
 /// of them. Only [`Route::ranged`] makes one.
 #[derive(Clone, Copy, Debug)]
 pub struct DeclaredRange<'b> {
@@ -154,7 +154,7 @@ impl<'b> Route<'b> {
             AskingCheck::Doer(_) => true,
             AskingCheck::Op { depth, machine } => machine.is_none() && !depth.over_run(),
             AskingCheck::Model
-            | AskingCheck::Declared(_)
+            | AskingCheck::Declared
             | AskingCheck::Function(_)
             | AskingCheck::Steps { .. } => false,
         }
@@ -167,7 +167,7 @@ impl<'b> Route<'b> {
         match self.asked_by() {
             AskingCheck::Function(callable) => Some(callable),
             AskingCheck::Model
-            | AskingCheck::Declared(_)
+            | AskingCheck::Declared
             | AskingCheck::Doer(_)
             | AskingCheck::Op { .. }
             | AskingCheck::Steps { .. } => None,
@@ -181,7 +181,7 @@ impl<'b> Route<'b> {
         match self.asked_by() {
             AskingCheck::Op { machine, .. } | AskingCheck::Steps { machine, .. } => machine,
             AskingCheck::Model
-            | AskingCheck::Declared(_)
+            | AskingCheck::Declared
             | AskingCheck::Function(_)
             | AskingCheck::Doer(_) => None,
         }
@@ -194,18 +194,18 @@ impl<'b> Route<'b> {
         match self.asked_by() {
             AskingCheck::Op { depth, .. } | AskingCheck::Steps { depth, .. } => depth.over_run(),
             AskingCheck::Model
-            | AskingCheck::Declared(_)
+            | AskingCheck::Declared
             | AskingCheck::Function(_)
             | AskingCheck::Doer(_) => false,
         }
     }
 
     /// Whether the model check decides it: once over the model, or for
-    /// each value the design declares of a std record.
+    /// each value the design declares of a record type.
     #[must_use]
     pub fn over_model(&self) -> bool {
         match self.asked_by() {
-            AskingCheck::Model | AskingCheck::Declared(_) => true,
+            AskingCheck::Model | AskingCheck::Declared => true,
             AskingCheck::Function(_)
             | AskingCheck::Doer(_)
             | AskingCheck::Op { .. }
@@ -213,23 +213,23 @@ impl<'b> Route<'b> {
         }
     }
 
-    /// The head of its `then` that ranges over a std record's declared
+    /// The head of its `then` that ranges over a record type's declared
     /// values, where the model check decides it for each, as the rule
     /// `rule`, whose route it is. None for any other rule or an unsound one.
     #[must_use]
     pub(crate) fn ranged(&self, rule: RuleId, model: &'b Modelled) -> Option<DeclaredRange<'b>> {
-        let record = match self.asked_by() {
-            AskingCheck::Declared(record) => record,
+        match self.asked_by() {
+            AskingCheck::Declared => {}
             AskingCheck::Model
             | AskingCheck::Function(_)
             | AskingCheck::Doer(_)
             | AskingCheck::Op { .. }
             | AskingCheck::Steps { .. } => return None,
-        };
+        }
         let Viewing::Sound(contract) = self.rule.0 else {
             return None;
         };
-        let head = contract.then().quantified_type()?;
+        let (record, head) = over_declared(contract.then(), model.signed(), model.vocab())?;
         Some(DeclaredRange {
             rule,
             record: Declared::of(model, record.symbol()),
@@ -249,7 +249,7 @@ impl<'b> Route<'b> {
                 depth.over_run() || (!held && machine.is_none())
             }
             AskingCheck::Model
-            | AskingCheck::Declared(_)
+            | AskingCheck::Declared
             | AskingCheck::Function(_)
             | AskingCheck::Doer(_) => false,
         }
@@ -261,7 +261,7 @@ impl<'b> Route<'b> {
         match self.asked_by() {
             AskingCheck::Op { depth, .. } | AskingCheck::Steps { depth, .. } => Some(depth),
             AskingCheck::Model
-            | AskingCheck::Declared(_)
+            | AskingCheck::Declared
             | AskingCheck::Function(_)
             | AskingCheck::Doer(_) => None,
         }
@@ -372,9 +372,9 @@ impl Promise {
 pub(crate) enum AskingCheck {
     /// It reads the design's own nodes: the model check decides it once.
     Model,
-    /// It ranges over the values the design declares of this std record:
-    /// the model check decides it for each.
-    Declared(RecordId),
+    /// It ranges over the values the design declares of a record type: the
+    /// model check decides it for each.
+    Declared,
     /// It stands under this function or definition: the function check
     /// asks it.
     Function(Callable),

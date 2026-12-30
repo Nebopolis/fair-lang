@@ -25,7 +25,7 @@ use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
 use super::handles::AtTypes;
-use super::interpreted::{Computed, Interpreted, Once};
+use super::interpreted::{Computed, Interpreted, Once, Told};
 use super::laws::{Beside, Linked};
 use super::readback::BreakingInputs;
 use super::session::{Interpreting, Session, Trusted};
@@ -325,7 +325,9 @@ impl Case<'_> {
         self.values.as_ref()?.borrow_mut().first_of(ty, every)
     }
 
-    /// What `compute` finds of the call `once`, computed once at a case.
+    /// What `compute` finds of the call `once`, computed once at a case of one
+    /// question. Where frames ran out under a deep caller it has no value, and
+    /// each caller then reads the body itself.
     pub(super) fn call(&self, once: Once, compute: impl FnOnce(&Once) -> Computed) -> Computed {
         /// The most calls held at once.
         const HELD: usize = 4096;
@@ -620,13 +622,15 @@ pub enum Asked<'q, 'm> {
     Rule(Contract<'m>, Trusted),
     /// Whether what the rule states of calls no body gives, and all else that
     /// is stated of those, holds of what the case gives them, at the first
-    /// values of its variables.
-    Table(RuleId),
+    /// values of its variables. What a function promises of its own calls is
+    /// followed from one to the next where this tells that each can meet it.
+    Table(RuleId, &'q Told),
     /// Whether all else that is stated of them does.
-    TableBesides(RuleId),
+    TableBesides(RuleId, &'q Told),
     /// Whether all that is stated of these calls no body gives does, each with
-    /// what it gave, but for this rule and what these promise.
-    Calls(&'q [Gave], Option<RuleId>, &'q BTreeSet<Sym>),
+    /// what it gave, but for this rule and what these promise, as far as this
+    /// does not tell that a promise rules nothing out.
+    Calls(&'q [Gave], Option<RuleId>, &'q BTreeSet<Sym>, &'q Told),
     /// This, of runs that start in an initial state and take at most this
     /// many steps before the one asked last.
     Run(OfRuns<'q, 'm>, Far),
@@ -641,26 +645,25 @@ pub(super) type Gave = (AtTypes<ReadBy>, Vec<EvalValue>, EvalValue);
 /// `unsaid` promises, is left out.
 ///
 /// # Errors
-/// What this function promises of them may rule it out, and it was not asked whether it can.
+/// What this function promises of them may rule it out, and `told` does not say whether it can.
 pub(super) fn are_allowed(
     within: &Interpreted,
     gave: &[Gave],
     of_state: &[Sym],
-    (but, unsaid): (Option<RuleId>, &BTreeSet<Sym>),
+    (but, unsaid, told): (Option<RuleId>, &BTreeSet<Sym>, &Told),
 ) -> Result<bool, Callable> {
-    let is_apart = |by| within.is_apart(by);
+    let is_apart = |by| told.is_apart(by);
     let beside = Beside {
         but,
         unsaid,
         is_apart: &is_apart,
     };
-    let is_asked = |by| within.is_asked_apart(by);
     let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| of.of.symbol()).collect();
     of.extend(of_state);
-    if let Some(by) = within.laws().waits_on(&of, beside, is_asked) {
+    if let Some(by) = within.laws().waits_on(&of, beside, told) {
         return Err(by);
     }
-    let asked = Asked::Calls(gave, but, unsaid);
+    let asked = Asked::Calls(gave, but, unsaid, told);
     Ok(!within.laws().are_stated(of_state, beside) && are_found(within, asked))
 }
 
@@ -766,7 +769,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let reads = Rc::new(RefCell::new(Reads::default()));
         let mut values = values_of(within, size, left);
         values.seeks = match asked {
-            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => Seeks::Table,
+            Asked::Table(..) | Asked::TableBesides(..) | Asked::Calls(..) => Seeks::Table,
             Asked::Run(OfRuns::Takes(..), _) => Seeks::Holding,
             Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
         };
@@ -835,8 +838,8 @@ impl<'q, 'm> Cases<'q, 'm> {
         let trusted = match self.asked {
             Asked::Inputs(_, trusted) | Asked::Rule(_, trusted) => trusted,
             Asked::Meets(_)
-            | Asked::Table(_)
-            | Asked::TableBesides(_)
+            | Asked::Table(..)
+            | Asked::TableBesides(..)
             | Asked::Calls(..)
             | Asked::Run(..) => Trusted::All,
         };
@@ -850,20 +853,20 @@ impl<'q, 'm> Cases<'q, 'm> {
                 Some(plan) => s.rule_truth_skolem(&plan, &mut w),
                 None => s.rule_truth(rule, &mut w),
             },
-            Asked::Table(rule) | Asked::TableBesides(rule) => {
+            Asked::Table(rule, _) | Asked::TableBesides(rule, _) => {
                 let laws = self.within.laws();
-                let but = matches!(self.asked, Asked::TableBesides(_)).then_some(rule);
+                let but = matches!(self.asked, Asked::TableBesides(..)).then_some(rule);
                 let linked = laws.linked(laws.stated_of(rule), Beside::rule(but));
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
-            Asked::Calls(gave, but, unsaid) => {
+            Asked::Calls(gave, but, unsaid, told) => {
                 let mut values = self.values.borrow_mut();
                 for (of, args, value) in gave {
                     values.give(Input::Call(*of, args.as_slice().into()), value);
                 }
                 drop(values);
                 let of: Vec<Sym> = gave.iter().map(|(of, ..)| of.of.symbol()).collect();
-                let is_apart = |by| self.within.is_apart(by);
+                let is_apart = |by| told.is_apart(by);
                 let beside = Beside {
                     but,
                     unsaid,
@@ -1067,7 +1070,12 @@ impl<'q, 'm> Cases<'q, 'm> {
             }
             told = calls.len();
             for (of, one) in linked.iter().enumerate() {
-                let apart = |of| self.within.known_apart(of);
+                let apart = |of| match self.asked {
+                    Asked::Calls(.., told_of)
+                    | Asked::Table(_, told_of)
+                    | Asked::TableBesides(_, told_of) => told_of.of(of),
+                    Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => None,
+                };
                 let Some(each) = self.within.laws().values_read(*one, &calls, &apart, MOST) else {
                     return Said::Unread;
                 };
@@ -1091,7 +1099,7 @@ impl<'q, 'm> Cases<'q, 'm> {
                 };
                 let is_linked =
                     |one: &Linked<'_>| matches!(one, Linked::Promise(of) if of.of == by);
-                let is_unsaid = matches!(self.asked, Asked::Calls(_, _, unsaid)
+                let is_unsaid = matches!(self.asked, Asked::Calls(_, _, unsaid, _)
                     if unsaid.contains(&Sym::from(by)));
                 if is_unsaid || linked.iter().any(is_linked) {
                     continue;
@@ -1122,7 +1130,7 @@ impl<'q, 'm> Cases<'q, 'm> {
     pub fn complete(&self) -> bool {
         let values = self.values.borrow();
         match self.asked {
-            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => {
+            Asked::Table(..) | Asked::TableBesides(..) | Asked::Calls(..) => {
                 !values.leaves_some && values.stood().is_none()
             }
             Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => {

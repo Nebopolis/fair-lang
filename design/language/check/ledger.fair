@@ -26,14 +26,14 @@ enum Skip =
 
 fn why_unasked(route: language.sema.Route, untaken: list[Node]) → Skip? = (
   match (route.rule.reads, route.not_asked())
-  | (RuleReads.declared { etc }, _) → none
+  | (RuleReads.declared, _) → none
   | (_, NotAsked.failed { etc }) → none
   | (_, NotAsked.may) → Skip.may
   | (_, NotAsked.assumed) → Skip.assumed
   | _ → (match route.says_of_a_call() | true → Skip.of_call | false → Skip.nothing { untaken })
 )
   rule r_a_sound_rule_nothing_asks_always_says_why must then (
-    result = none ⇔ route.rule.reads is declared ∨ route.not_asked() is failed
+    result = none ⇔ route.rule.reads = RuleReads.declared ∨ route.not_asked() is failed
   )
 
 record Draft { found: map[Key, Finding], entries: list[Entry], costs: list[CommandCost] }

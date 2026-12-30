@@ -8,87 +8,240 @@ use std.sets
 section what_each_routine_reads_and_writes
 
 record CalleeSite { callee: Callee, site: Site }
-record Drafted { reads: Reach, writes: Reach, sites: list[CalleeSite] }
+record Drafted {
+  reads: Reach,
+  writes: Reach,
+  sites: list[CalleeSite],
+  rules: list[RuleId],
+  step: StepOf?
+}
+  op reach(self, `writes`: bool) → Reach = match `writes` | true → self.writes | false → self.reads
 
 pub record Footprint { reads: Reach, writes: Reach, rules: list[RuleId], step: StepOf? }
+  op reach(self, `writes`: bool) → Reach = match `writes` | true → self.writes | false → self.reads
 pub record StepOf { machine: MachineId, on: VariantId }
 
 record Drafts { own: map[Callee, Drafted], std: map[Callee, Footprint] }
-  op reads_through(self, found: map[Callee, Footprint], call: CalleeSite, place: Place) → bool = (
-    match self.known(found, call.callee)
-    | none → false
-    | @print → call.site.carry(print.reads, false).covers(place)
+  op reach_in(self, found: map[Callee, Footprint], routine: Callee, `writes`: bool) → Reach = (
+    match lookup(found, routine)
+    | none → self.reach_alone(routine, `writes`)
+    | @print → print.reach(`writes`)
   )
-  op writes_through(self, found: map[Callee, Footprint], call: CalleeSite, place: Place) → bool = (
-    match self.known(found, call.callee)
-    | none → false
-    | @print → call.site.carry(print.writes, true).covers(place)
-  )
-  op known(self, found: map[Callee, Footprint], callee: Callee) → Footprint? = (
-    match lookup(found, callee) | none → lookup(self.std, callee) | @print → print
-  )
+  op carries(
+    self,
+    found: map[Callee, Footprint],
+    call: CalleeSite,
+    place: Place,
+    `writes`: bool
+  ) → bool = call.site.carry(self.reach_in(found, call.callee, `writes`), `writes`).covers(place)
   op carries_all(self, found: map[Callee, Footprint]) → bool = (
     sets.keys(found) = sets.keys(self.own)
     ∧ (
-      ∀ callee ∈ sets.keys(self.own)
+      ∀ routine ∈ sets.keys(self.own)
       · (
-        match (lookup(self.own, callee), lookup(found, callee))
-        | (@draft, @print) when draft ≠ none ∧ print ≠ none → (
+        ∀ `writes` ∈ bool
+        · (
           ∀ place ∈ Place
           · (
-            (
-              draft.writes.covers(place)
-              ∨ (∃ call ∈ draft.sites · self.writes_through(found, call, place))
-              ⇒ print.writes.covers(place)
-            )
-            ∧ (
-              draft.reads.covers(place)
-              ∨ (∃ call ∈ draft.sites · self.reads_through(found, call, place))
-              ⇒ print.reads.covers(place)
-            )
+            self.reach_alone(routine, `writes`).covers(place)
+            ∨ (∃ call ∈ self.calls_of(routine) · self.carries(found, call, place, `writes`))
+            ⇒ self.reach_in(found, routine, `writes`).covers(place)
           )
         )
-        | _ → false
       )
     )
   )
-  op within(self, found: map[Callee, Footprint], other: map[Callee, Footprint]) → bool = (
-    ∀ callee ∈ sets.keys(self.own)
-    · (
-      match (lookup(found, callee), lookup(other, callee))
-      | (@least, @print) when least ≠ none ∧ print ≠ none → (
-        ∀ place ∈ Place
+  op reach_alone(self, routine: Callee, `writes`: bool) → Reach = (
+    match (lookup(self.own, routine), lookup(self.std, routine))
+    | (@draft, _) when draft ≠ none → draft.reach(`writes`)
+    | (_, @print) when print ≠ none → print.reach(`writes`)
+    | _ → no_place
+  )
+  op calls_of(self, routine: Callee) → list[CalleeSite] = (
+    match lookup(self.own, routine) | none → [] | @draft → draft.sites
+  )
+  op call_edges(self, `writes`: bool) → set[graph.edge[RoutineReach]] = sets.union_all(
+    each caller ∈ sets.keys(self.own)
+    · sets.union_all(
+      each call ∈ sets.set_of(self.calls_of(caller))
+      · (
+        each one ∈ RoutineReach
+        where one.routine = call.callee
+        · graph.edge {
+          from = one,
+          to = RoutineReach { routine = caller, reach = call.site.carry(one.reach, `writes`) }
+        }
+      )
+    )
+  )
+    rule goes_from_what_a_callee_reaches_to_its_caller must then (
+      ∀ caller ∈ sets.keys(self.own)
+      · (
+        ∀ call ∈ self.calls_of(caller)
         · (
-          (least.writes.covers(place) ⇒ print.writes.covers(place))
-          ∧ (least.reads.covers(place) ⇒ print.reads.covers(place))
+          ∀ one ∈ RoutineReach
+          where one.routine = call.callee
+          · (
+            graph.edge {
+              from = one,
+              to = RoutineReach { routine = caller, reach = call.site.carry(one.reach, `writes`) }
+            }
+            ∈ result
+          )
         )
       )
-      | _ → false
+    )
+      via holds_by { rules = { Site.carry.carries_place_by_place } }
+  op carried(self, `writes`: bool) → set[RoutineReach] = graph.reach(
+    self.call_edges(`writes`),
+    each routine ∈ sets.keys(self.own) ∪ sets.keys(self.std)
+    · RoutineReach { routine, reach = self.reach_alone(routine, `writes`) }
+  )
+    rule has_what_each_routine_reaches_alone must then (
+      ∀ routine ∈ sets.keys(self.own) ∪ sets.keys(self.std)
+      · RoutineReach { routine, reach = self.reach_alone(routine, `writes`) } ∈ result
+    )
+      via holds_by { rules = { graph.reach.is_what_its_edges_lead_to } }
+    rule goes_on_along_each_call must then (
+      ∀ one ∈ result
+      · (
+        ∀ caller ∈ sets.keys(self.own)
+        · (
+          ∀ call ∈ self.calls_of(caller)
+          where call.callee = one.routine
+          · RoutineReach { routine = caller, reach = call.site.carry(one.reach, `writes`) } ∈ result
+        )
+      )
+    )
+      via holds_by {
+        rules = {
+          graph.reach.follows_each_edge,
+          Drafts.call_edges.goes_from_what_a_callee_reaches_to_its_caller,
+          Site.carry.carries_place_by_place
+        }
+      }
+  op reaches_of(self, routine: Callee, `writes`: bool) → set[Reach] = (
+    each one ∈ self.carried(`writes`) where one.routine = routine · one.reach
+  )
+    rule has_the_one_of_the_routine_alone must when (
+      routine ∈ sets.keys(self.own) ∪ sets.keys(self.std)
+    ) then self.reach_alone(routine, `writes`) ∈ result
+      via holds_by { rules = { Drafts.carried.has_what_each_routine_reaches_alone } }
+    rule has_one_that_covers_what_a_call_carries must when routine ∈ sets.keys(self.own) then (
+      ∀ call ∈ self.calls_of(routine)
+      · (
+        ∀ place ∈ Place
+        · (
+          (
+            ∃ reach ∈ self.reaches_of(call.callee, `writes`)
+            · call.site.carry(reach, `writes`).covers(place)
+          )
+          ⇒ (∃ reach ∈ result · reach.covers(place))
+        )
+      )
+    )
+      via holds_by {
+        rules = { Drafts.carried.goes_on_along_each_call, Site.carry.carries_place_by_place }
+      }
+  op reach_of(self, routine: Callee, `writes`: bool) → Reach = (
+    match routine ∈ sets.keys(self.own)
+    | true → whole_of(self.reaches_of(routine, `writes`))
+    | false → self.reach_alone(routine, `writes`)
+  )
+    rule covers_what_the_routine_reaches_alone must then (
+      ∀ place ∈ Place · self.reach_alone(routine, `writes`).covers(place) ⇒ result.covers(place)
+    )
+      via holds_by {
+        rules = {
+          whole_of.covers_what_any_part_does,
+          Drafts.reaches_of.has_the_one_of_the_routine_alone
+        }
+      }
+    rule is_carried_as_one_of_its_reaches must then (
+      ∀ site ∈ Site
+      · (
+        ∀ place ∈ Place
+        · (
+          site.carry(result, `writes`).covers(place)
+          ⇒ (
+            ∃ reach ∈ self.reaches_of(routine, `writes`) · site.carry(reach, `writes`).covers(place)
+          )
+        )
+      )
+    )
+      via holds_by {
+        rules = {
+          whole_of.is_carried_part_by_part,
+          Drafts.reaches_of.has_the_one_of_the_routine_alone,
+          Site.carry.carries_place_by_place
+        }
+      }
+    rule covers_what_each_call_carries must when routine ∈ sets.keys(self.own) then (
+      ∀ call ∈ self.calls_of(routine)
+      · (
+        ∀ place ∈ Place
+        · (
+          call.site.carry(self.reach_of(call.callee, `writes`), `writes`).covers(place)
+          ⇒ result.covers(place)
+        )
+      )
+    )
+      via holds_by {
+        rules = {
+          whole_of.covers_what_any_part_does,
+          Drafts.reach_of.is_carried_as_one_of_its_reaches,
+          Drafts.reaches_of.has_one_that_covers_what_a_call_carries,
+          Site.carry.carries_place_by_place
+        }
+      }
+
+record RoutineReach { routine: Callee, reach: Reach }
+
+fn effects_of(drafts: Drafts) → map[Callee, Footprint] = (
+  each routine ∈ sets.keys(drafts.own)
+  · (
+    routine,
+    Footprint {
+      reads = drafts.reach_of(routine, false),
+      writes = drafts.reach_of(routine, true),
+      rules = match lookup(drafts.own, routine) | none → [] | @draft → draft.rules,
+      step = match lookup(drafts.own, routine) | none → none | @draft → draft.step
+    }
+  )
+)
+  rule gives_all_that_a_routine_reaches must then (
+    ∀ routine ∈ Callee
+    · (
+      ∀ `writes` ∈ bool
+      · drafts.reach_in(result, routine, `writes`) = drafts.reach_of(routine, `writes`)
     )
   )
-
-fn effects_of(drafts: Drafts) → map[Callee, Footprint] ∈ map[Callee, Footprint] where (
-  drafts.carries_all(self)
-  ∧ (∀ other ∈ map[Callee, Footprint] · drafts.carries_all(other) ⇒ drafts.within(self, other))
-)
+  rule holds_what_follows_from_it must then drafts.carries_all(result)
+    via holds_by {
+      rules = {
+        effects_of.gives_all_that_a_routine_reaches,
+        Drafts.reach_of.covers_what_the_routine_reaches_alone,
+        Drafts.reach_of.covers_what_each_call_carries
+      }
+    }
 
 rule r_a_caller_writes_what_its_callee_writes must then (
   ∀ drafts ∈ Drafts
   · (
     ∀ caller ∈ sets.keys(drafts.own)
     · (
-      match (lookup(drafts.own, caller), lookup(effects_of(drafts), caller))
-      | (@draft, @print) when draft ≠ none ∧ print ≠ none → (
-        ∀ call ∈ draft.sites
+      ∀ call ∈ drafts.calls_of(caller)
+      · (
+        ∀ place ∈ Place
         · (
-          ∀ place ∈ Place
-          · drafts.writes_through(effects_of(drafts), call, place) ⇒ print.writes.covers(place)
+          drafts.carries(effects_of(drafts), call, place, true)
+          ⇒ drafts.reach_in(effects_of(drafts), caller, true).covers(place)
         )
       )
-      | _ → true
     )
   )
 )
+  via holds_by { rules = { effects_of.holds_what_follows_from_it } }
 
 section what_the_calls_a_rule_names_write
 

@@ -1285,6 +1285,19 @@ impl<'t, V: TyVar> Ty<'t, V> {
         }
     }
 
+    /// Each refinement that stands in it, in order, as often as it does.
+    #[must_use]
+    pub fn refines(self) -> Vec<RefineId> {
+        let form = self.types.kind(self.id);
+        let own = match form {
+            TyForm::Refined(refined) => Some(refined.by),
+            _ => None,
+        };
+        let within = form.all_parts().into_iter();
+        let within = within.flat_map(|part| self.at(part).refines());
+        own.into_iter().chain(within).collect()
+    }
+
     /// Whether a refinement stands in it: itself, or a type it is built
     /// of. A refinement inside `TYPE[P]` or `template[R]` belongs to the
     /// type it names, so it refines no reference type.

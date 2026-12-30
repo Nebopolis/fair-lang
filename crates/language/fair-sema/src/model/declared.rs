@@ -560,16 +560,19 @@ impl<'m, K: Kind> Declared<'m, K> {
         if (rule.route()).is_none_or(|route| route.for_inputs().is_none()) {
             return Some(Misnamed::OfNoCall);
         }
-        if on.is_some_and(|on| on.asks_only_of_the_result_of(rule)) {
-            return Some(Misnamed::OfTheSameResult);
+        // What shows a rule of a contract shows the answer to it.
+        let under = on.and_then(|on| on.callable().filter(Declared::is_stated_alone));
+        let is_beside = |under: Declared<'m, kind::CallableDecl>| {
+            (rule.callable()).is_some_and(|of| of.sym() == under.sym())
+        };
+        if under.is_some_and(is_beside) {
+            return Some(Misnamed::OfTheSameContract);
         }
         let in_turn = rule.reasons_in_turn();
         let mut each = in_turn.iter().chain([&rule]);
         // A law may rest on a promise, and then shows none.
         let callable = Callable::of(self.sym())
             .filter(|of| !matches!(of, Callable::Fn(of) if self.model.law_marked(*of)));
-        // What shows a rule of a contract shows the answer to it.
-        let under = on.and_then(|on| on.callable().filter(Declared::is_stated_alone));
         if let Some(of) = callable.or(under.map(|under| under.id())) {
             let calls = each.clone().flat_map(Declared::called).collect();
             if self.model.promises_rest_on(calls, of) {
@@ -613,9 +616,8 @@ pub enum Misnamed {
     NotMust,
     /// It is under no function that gives a value, so it says nothing of a call.
     OfNoCall,
-    /// It is under the function that what carries it is under too, and nothing there calls
-    /// that function: both are about what one call gives.
-    OfTheSameResult,
+    /// Both are under one function that no body gives, so each asks something of its answer.
+    OfTheSameContract,
     /// It rests on what an interface promises, and that promise rests on what is stated or
     /// shown of what carries it.
     ByAPromise,
@@ -1821,25 +1823,6 @@ impl<'m> Declared<'m, kind::Rule> {
         Some(Declared::of(self.model, callable.symbol()))
     }
 
-    /// Whether `named` is under the function this is under, and no call of that function is
-    /// read here or by the function's body: both speak of what one call gives.
-    fn asks_only_of_the_result_of(&self, named: Declared<'m, kind::Rule>) -> bool {
-        let (Some(own), Some(contract)) = (self.callable(), self.sound()) else {
-            return false;
-        };
-        let is_same = (named.callable()).is_some_and(|of| of.sym() == own.sym());
-        let Some(of) = Callable::of(own.sym()).filter(|_| is_same) else {
-            return false;
-        };
-        let body = self.model.bodies().view(of).map(|viewed| viewed.opened());
-        let body = body.and_then(Result::ok);
-        let roots = body.iter().flat_map(crate::term::Opened::roots);
-        let terms = (contract.when().into_iter())
-            .chain([contract.then()])
-            .chain(roots);
-        !self.model.calls_through(terms, of)
-    }
-
     /// The effect or definition with a frame it stands under.
     #[must_use]
     pub(crate) fn doer(&self) -> Option<Declared<'m, kind::DoerDecl>> {
@@ -1854,7 +1837,7 @@ impl<'m> Declared<'m, kind::Rule> {
         Some(Declared::of(self.model, machine.symbol()))
     }
 
-    /// The head of its `then` that ranges over a std record's declared
+    /// The head of its `then` that ranges over a record's declared
     /// values, where the model check decides it for each. None for any
     /// other rule or an unsound one.
     #[must_use]

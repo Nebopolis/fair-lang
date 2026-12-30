@@ -1393,10 +1393,10 @@ impl<'m> Calling<'m> {
             return name;
         };
         // A type in words leaves out what its refinements say, so each is named by its place.
-        let signed = self.model.signed();
-        let said = signed.types().said(types, symbols);
-        let refines = signed.asks(types).into_iter();
-        let refines: Vec<String> = refines.map(|ask| ask.refine.index().to_string()).collect();
+        let signed = self.model.signed().types();
+        let refines = signed.ty(types).refines().into_iter();
+        let refines: Vec<String> = refines.map(|by| by.index().to_string()).collect();
+        let said = signed.said(types, symbols);
         let said = fair_base::Plainly(&said);
         format!("{name} for {said} {}", refines.join(" "))
     }

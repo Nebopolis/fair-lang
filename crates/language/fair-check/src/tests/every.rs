@@ -1,8 +1,11 @@
-//! A quantifier over every value of a type that reads a type parameter, and a
-//! test for one: of what the parameter stands for at a call, and a quantifier in
-//! what a function of any type promises of every value.
+//! A quantifier over every value of a type, and a test for a type. Of a type
+//! parameter, they read what the parameter stands for at a call, and a
+//! quantifier in what a function of any type promises ranges over every value.
+//! Of a record of std, it ranges over every value, and over the design's own
+//! where it asks for the declared ones.
 
 use super::binders::{breaking, found};
+use crate::codes::ModelCode;
 
 /// A type whose values are some of another's, a function that asks of every
 /// value of its type parameter, and rules on it at both types.
@@ -31,11 +34,15 @@ fn a_type_parameter_ranges_over_the_values_of_what_it_stands_for() {
 #[test]
 fn a_function_that_reads_its_types_is_another_function_at_each() {
     let text = format!(
-        "{FULL}\
+        "use std.world\n{FULL}\
+        type Green = Coat where self.of = green\n\
+        Coat worn {{ of = blue }}\n\
+        fn none_yet[T](xs: set[T]) → bool = xs = {{}} ∧ world.declared(T) = {{}}\n\
         rule r_one must then ∀ xs ∈ set[Cool] · ∀ ys ∈ set[Colour] · xs = ys ⇒ (full(xs) ⇔ full(ys))\n\
-        rule r_two must then ∀ xs ∈ set[Cool] · ∀ ys ∈ set[Colour] · xs = ys ⇒ (left(xs) ⇔ left(ys))\n",
+        rule r_two must then ∀ xs ∈ set[Cool] · ∀ ys ∈ set[Colour] · xs = ys ⇒ (left(xs) ⇔ left(ys))\n\
+        rule r_three must then ∀ xs ∈ set[Green] · ∀ ys ∈ set[Coat] · xs = ys ⇒ (none_yet(xs) ⇔ none_yet(ys))\n",
     );
-    assert_eq!(found(&text), breaking(&["r_one", "r_two"]));
+    assert_eq!(found(&text), breaking(&["r_one", "r_two", "r_three"]));
 }
 
 /// `counts` gives its value by a body that calls it again, and `tells` by what it promises.
@@ -51,11 +58,16 @@ fn counts[T, U](xs: list[(T ∪ U)]) → int
 fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
 rule r_order must then ∀ xs ∈ list[either] · counts[int, text](xs) = counts[text, int](xs)
 rule r_narrower must then ∀ xs ∈ list[int] · counts[small, int](xs) = counts[int, small](xs)
-rule r_promised must then ∀ x ∈ either · tells[int, text](x) = tells[text, int](x)
-rule r_one_number must then counts[int, text]([1]) = 1 ∧ counts[text, int]([1]) = 0
-rule r_not_both must then ∀ x ∈ either · ¬ (tells[int, text](x) ∧ tells[text, int](x))
+rule r_number must then ∀ n ∈ int · counts[int, text]([n]) = 1 ∧ counts[text, int]([n]) = 0
+fn same(x: either) → bool = tells[int, text](x) = tells[text, int](x)
+  rule r_promised must then result
+fn both(x: either) → bool = tells[int, text](x) ∧ tells[text, int](x)
+  rule r_not_both must then ¬ result
+fn has_all[T](xs: set[T]) → bool ∈ bool where self ⇔ (∀ x ∈ T · x ∈ xs)
+fn alike(xs: set[(bool where self)]) → bool = has_all[(bool where self)](xs) ⇔ has_all[bool](xs)
+  rule r_ranged must then result
 ";
-    let breaks = ["r_order", "r_narrower", "r_promised"];
+    let breaks = ["r_order", "r_narrower", "r_promised", "r_ranged"];
     assert_eq!(found(text), breaking(&breaks));
 }
 
@@ -73,4 +85,60 @@ fn with_edge[T](es: set[edge[T]], one: edge[T]) → set[edge[T]] = es ∪ { one 
   rule adds_nothing must then ∀ x ∈ T · after(result, x) ⊆ after(es, x)
 ";
     assert_eq!(found(text), breaking(&["goes_back", "adds_nothing"]));
+}
+
+#[test]
+fn the_name_of_a_record_of_std_means_all_its_values() {
+    let text = "\
+use std.git
+use std.graph
+fn steps → set[graph.edge[int]] = each one ∈ graph.edge[int] where one.to = one.from + 1 · one
+fn leads_on(n: int) → bool = graph.edge { from = n, to = n + 1 } ∈ steps()
+  rule is_so must then result
+rule r_same must then ∀ one ∈ git.trailer · one.key = one.value
+";
+    assert_eq!(found(text), breaking(&["r_same"]));
+}
+
+#[test]
+fn a_rule_over_declared_values_breaks_once_for_each_that_breaks_it() {
+    let text = "\
+use std.store
+use std.world
+record layout { width: int }
+store.file saved { path = \"a.json\", holds = layout }
+store.file notes { path = \"a.txt\", holds = text, format = store.format.text }
+layout narrow { width = 3 }
+layout wide { width = 9 }
+rule r_files must then ∀ f ∈ world.declared(store.file) · f.owner_only
+rule r_layouts must then ∀ f ∈ world.declared(store.file[layout]) · f.owner_only
+rule r_wide must then ∀ one ∈ world.declared(layout) · one.width > 5
+";
+    let breaks = |at: &str| (ModelCode::Breaks.declared(), at.to_owned());
+    let expected = ["saved", "saved", "notes", "narrow"].map(breaks);
+    assert_eq!(found(text), expected);
+}
+
+/// A rule over the declared values that names a call is asked of each step.
+#[test]
+fn a_step_that_removes_a_declared_dir_breaks_the_rule_that_keeps_each() {
+    let text = "\
+use std.observed
+use std.store
+use std.world
+store.dir cache { path = \"cache\" }
+enum state = idle | busy
+enum event = go | wipe
+record task { state: state }
+component user
+  via observed.outside
+component sweeper
+  var t: task
+  machine m over t.state on event initial idle otherwise stay
+    idle on go → busy
+    busy on wipe → idle do store.remove(cache)
+flow user → sweeper { go, wipe }
+rule r_kept must then ∀ d ∈ world.declared(store.dir) where d.removed = store.removal.never · ¬ store.remove(d)
+";
+    assert_eq!(found(text), breaking(&["r_kept"]));
 }
