@@ -2236,7 +2236,12 @@ impl<K: Clone + Eq + Hash> Store<K> {
             match &self.get(says).node {
                 Node::Every(one) if of_a_type(says) => {
                     let forms::Every { set, var, body } = *one;
+                    let univ = self.universe_of(set)?;
+                    let given = self.subst(univ.given, univ.var, var).ok()?;
+                    let holds = self.subst(univ.holds, univ.var, var).ok()?;
+                    let is_of_it = self.and([given, holds]);
                     let is_one = self.in_set(var, set);
+                    let is_one = self.or([is_one, is_of_it]);
                     either.push(self.not(is_one));
                     vars.push(var);
                     says = body;
