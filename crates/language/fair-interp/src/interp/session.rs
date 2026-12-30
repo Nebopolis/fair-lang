@@ -1877,7 +1877,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// From now on, the goal is given nothing that the contracts of `these` state, and what
     /// they state is no doubt of it.
-    pub fn rest_on_none_of(&mut self, these: &BTreeSet<Declared<'m, Any>>) {
+    pub fn rest_on_none_of(&mut self, these: &[Declared<'m, Any>]) {
         self.unsaid = these.iter().map(Declared::sym).collect();
     }
 

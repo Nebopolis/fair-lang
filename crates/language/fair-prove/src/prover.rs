@@ -669,7 +669,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             ..*self
         };
         matches!(
-            asking.is_answered(of, Trusted::Shown, &BTreeSet::new()),
+            asking.is_answered(of, Trusted::Shown, &[]),
             Ok(Concluded::Holds(_))
         )
     }
@@ -679,7 +679,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if self.within.is_apart(goal.of.sym()) {
             return Ok(Concluded::Holds(Evidence::proved(&[])));
         }
-        let mut said = self.is_answered(goal.of, Trusted::Shown, &BTreeSet::new());
+        let mut said = self.is_answered(goal.of, Trusted::Shown, &[]);
         let is_in_a_round = self.within.is_in_a_round(goal.of);
         if is_in_a_round && let Some(conflict) = self.conflict(goal.of)? {
             return Ok(Concluded::Breaks(conflict));
@@ -697,14 +697,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// no value does: none where that does not tell. The contract asked rules none out, nor
     /// does another that fails itself, so no contracts excuse each other.
     fn ruled_out(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Concluding<'a>> {
-        let mut unsaid = BTreeSet::from([of.any()]);
+        let mut unsaid = vec![of.any()];
         loop {
             let ruled = self.is_answered(of, Trusted::Promises, &unsaid);
             let is_told = match &ruled {
                 Ok(Concluded::Holds(by)) => {
                     let known = unsaid.len();
-                    let fails = |by: &&Declared<'a, Any>| self.fails(**by, &mut BTreeSet::new());
-                    unsaid.extend(by.contracts().iter().filter(fails).copied());
+                    for by in by.contracts() {
+                        if !unsaid.contains(by) && self.fails(*by, &mut Vec::new()) {
+                            unsaid.push(*by);
+                        }
+                    }
                     if unsaid.len() > known {
                         continue;
                     }
@@ -720,14 +723,15 @@ impl<'p, 'a> BySolver<'p, 'a> {
         }
     }
 
-    /// Whether the contract of `of` fails at some input where nothing rules that out, or is
+    /// Whether the contract of `one` fails at some input where nothing rules that out, or is
     /// met only by one that does. `asked` holds those asked on the way here: contracts that
     /// turn on each other are told of where each is asked itself, as is one left open.
-    fn fails(&self, of: Declared<'a, Any>, asked: &mut BTreeSet<Declared<'a, Any>>) -> bool {
-        let stated = of.as_kind::<kind::CallableDecl>();
-        let Some(of) = stated.filter(|of| of.is_stated_alone() && asked.insert(of.any())) else {
+    fn fails(&self, one: Declared<'a, Any>, asked: &mut Vec<Declared<'a, Any>>) -> bool {
+        let stated = one.as_kind::<kind::CallableDecl>();
+        let Some(of) = stated.filter(|of| of.is_stated_alone() && !asked.contains(&one)) else {
             return false;
         };
+        asked.push(one);
         let known = || (self.verified.met.lock()).unwrap_or_else(PoisonError::into_inner);
         let by = known().get(&of).cloned();
         let by = by.unwrap_or_else(|| {
@@ -747,7 +751,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget: &budget,
             ..*self
         };
-        match asking.is_answered(of, Trusted::Shown, &BTreeSet::new()) {
+        match asking.is_answered(of, Trusted::Shown, &[]) {
             Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
             Ok(Concluded::Breaks(_))
             | Err(NoTerm::Undecided(Blocker::Unshown(_) | Blocker::Unmet(_))) => None,
@@ -807,7 +811,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         &self,
         of: Declared<'a, kind::CallableDecl>,
         trusted: Trusted,
-        unsaid: &BTreeSet<Declared<'a, Any>>,
+        unsaid: &[Declared<'a, Any>],
     ) -> Concluding<'a> {
         /// How often an answer is looked for.
         const TIMES: usize = 12;

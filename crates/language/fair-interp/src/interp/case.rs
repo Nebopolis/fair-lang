@@ -652,13 +652,11 @@ pub(super) fn are_allowed(
     let is_asked = |by| within.is_asked_apart(by);
     let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
     of.extend(of_state);
-    match within.laws().waits_on(&of, beside, is_asked) {
-        Some(by) => Err(by),
-        None => {
-            let asked = Asked::Calls(gave, but, unsaid);
-            Ok(!within.laws().are_stated(of_state, beside) && are_found(within, asked))
-        }
+    if let Some(by) = within.laws().waits_on(&of, beside, is_asked) {
+        return Err(by);
     }
+    let asked = Asked::Calls(gave, but, unsaid);
+    Ok(!within.laws().are_stated(of_state, beside) && are_found(within, asked))
 }
 
 /// Whether values are found that the further calls may give beside those `asked` gives, so
