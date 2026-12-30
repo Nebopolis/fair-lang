@@ -103,6 +103,54 @@ fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
     assert!(words.contains("`a.above.n` = 3"), "{words}");
 }
 
+/// An answer by two functions that call themselves, each of which one rule of the contract
+/// reads. The function names what shows the first of these, and `rest` follows the second.
+fn ends(rest: &str) -> String {
+    format!(
+        "fn more(xs: list[int]) → int\n  | [] → 0\n  | [@x, ...@rest] → more(rest) + abs(x)\n\
+        \x20 rule is_no_less must then result ≥ 0\n\
+        fn less(xs: list[int]) → int\n  | [] → 0\n  | [@x, ...@rest] → less(rest) - abs(x)\n\
+        \x20 rule is_no_more must then result ≤ 0\n\
+        record ends {{ low: int, high: int }}\n\
+        fn ends_of(xs: list[int]) → ends\n\
+        \x20 via met_by {{ answer = ends {{ low = less(xs), high = more(xs) }} }}\n\
+        \x20 via holds_by {{ rules = {{ more.is_no_less }} }}\n\
+        \x20 rule is_high must then result.high ≥ 0\n\
+        \x20 rule is_low must then result.low ≤ 0\n{rest}"
+    )
+}
+
+#[test]
+fn a_rule_of_a_contract_is_shown_by_the_rules_it_names_and_else_by_those_of_the_function() {
+    let named = ends("    via holds_by { rules = { less.is_no_more } }\n");
+    assert_eq!(told(&named), (Vec::new(), 0));
+}
+
+#[test]
+fn an_answer_that_is_not_shown_names_the_rule_it_is_not_shown_to_meet() {
+    let design = Design::load(&ends(""));
+    let little = std::num::NonZeroU64::new(200_000).expect("it is not zero");
+    let checked = design.checked_in(little);
+    let found: Vec<_> = checked.findings().collect();
+    let [one] = found.as_slice() else {
+        panic!("one finding for the function, not {}", found.len());
+    };
+    let words = Plainly(&one.message()).to_string();
+    assert_eq!(one.code().to_string(), "steps.undecided", "{words}");
+    let said = "the answer is not shown to meet `a.ends_of.is_low`";
+    assert!(words.contains(said), "{words}");
+}
+
+#[test]
+fn an_answer_breaks_where_one_rule_does_though_another_is_not_shown() {
+    let (found, _) = told(&ends("  rule is_none must then result.low = 0\n"));
+    let [(code, words)] = found.as_slice() else {
+        panic!("one finding for the function, not {found:?}");
+    };
+    assert_eq!(code, "steps.breaks", "{words}");
+    assert!(words.contains("`a.ends_of.xs` = ["), "{words}");
+}
+
 #[test]
 fn an_answer_outside_the_type_is_told_once_where_it_is_written() {
     let (found, _) = told(
@@ -168,21 +216,28 @@ fn what_rests_on_the_contract_shows_no_wrong_answer_of_it() {
 
 #[test]
 fn an_answer_is_shown_by_a_rule_that_reads_an_interface_unless_a_definition_reads_the_function() {
-    let design = |defined: &str| {
-        format!(
-            "interface shop\n  op base() → (int where self ≥ 1)\n\
-            record stall {{ at: (int where self ≥ 1) }}\n  provides shop\n    op base = {defined}\n\
-            fn above(s: shop) → int = s.base() + 1\n  rule is_above must then result > s.base()\n\
-            fn f(s: shop) → (int where self ≥ 1) ∈ int where self > s.base()\n\
-            \x20 via met_by {{ answer = above(s) }}\n  via holds_by {{ rules = {{ above.is_above }} }}\n"
-        )
-    };
-    assert_eq!(told(&design("this.at")), (Vec::new(), 0));
-    let (found, _) = told(&design("f(this)"));
-    let said = found.iter().find(|(code, _)| code == "attrs.no_reason");
-    let words = said.map(|(_, words)| words.as_str());
-    let why = "a definition of that op reads this";
-    assert!(words.is_some_and(|words| words.contains(why)), "{found:?}");
+    let names = "via holds_by { rules = { above.is_above } }\n";
+    let answer = "via met_by { answer = above(s) }\n";
+    // The function names it, or the rule of its contract does.
+    for contract in [
+        format!(" ∈ int where self > s.base()\n  {answer}  {names}"),
+        format!("\n  {answer}  rule is_more must then result > s.base()\n    {names}"),
+    ] {
+        let design = |defined: &str| {
+            format!(
+                "interface shop\n  op base() → (int where self ≥ 1)\n\
+                record stall {{ at: (int where self ≥ 1) }}\n  provides shop\n    op base = {defined}\n\
+                fn above(s: shop) → int = s.base() + 1\n  rule is_above must then result > s.base()\n\
+                fn f(s: shop) → (int where self ≥ 1){contract}"
+            )
+        };
+        assert_eq!(told(&design("this.at")), (Vec::new(), 0));
+        let (found, _) = told(&design("f(this)"));
+        let said = found.iter().find(|(code, _)| code == "attrs.no_reason");
+        let words = said.map(|(_, words)| words.as_str());
+        let why = "a definition of that op reads this";
+        assert!(words.is_some_and(|words| words.contains(why)), "{found:?}");
+    }
 }
 
 #[test]

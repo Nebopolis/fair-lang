@@ -114,7 +114,7 @@ record upto { size: int given upto_size } where 1 ≤ size
   via attr { on = { `rule`, `fn` } }
 record holds_by { rules: set[KIND[`rule`]] given holds_by_rules } where rules ≠ {}
   given holds_by
-  via attr { on = { `rule`, `fn`, `op`, provided } }
+  via attr { on = { `rule`, `fn`, `op`, provided }, reaches = false }
 record met_by[T] { answer: T given met_by_answer }
   given met_by
   via attr { on = { `fn`, `op`, provided } }

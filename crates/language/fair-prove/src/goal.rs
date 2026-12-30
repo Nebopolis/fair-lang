@@ -3,7 +3,7 @@
 //! encoding, so a check writes them and the prover alone decides them.
 
 use fair_base::{Cited, CitedText};
-use fair_interp::interp::session::Trusted;
+use fair_interp::interp::session::{Condition, Trusted};
 use fair_interp::interp::trial::Trial;
 use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
@@ -241,9 +241,26 @@ pub struct Answers<'m> {
 pub struct CanGive<'m> {
     /// The function or the definition.
     pub of: Declared<'m, kind::CallableDecl>,
+    /// The one condition that the answer is asked about, where it is not each.
+    pub(crate) alone: Option<Condition<'m>>,
 }
 
-impl CanGive<'_> {
+impl<'m> CanGive<'m> {
+    /// It of each condition on what a call of `of` gives.
+    #[must_use]
+    pub const fn all(of: Declared<'m, kind::CallableDecl>) -> CanGive<'m> {
+        CanGive { of, alone: None }
+    }
+
+    /// What names by `via holds_by` the rules that show it: a rule asked alone, where that
+    /// names some, and else the function.
+    pub(crate) fn named_on(&self) -> Declared<'m, Any> {
+        match self.alone {
+            Some(Condition::Rule(rule)) if !rule.holds_by().is_empty() => rule.any(),
+            _ => self.of.any(),
+        }
+    }
+
     /// Whether the design states the answer that is asked about.
     pub(crate) fn states_an_answer(&self) -> bool {
         self.of.met_by().is_some()
