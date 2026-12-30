@@ -9,34 +9,22 @@ use crate::items::CheckRoles;
 use crate::tests::Design;
 use fair_prove::{CanGive, Decision, Goal, Prover};
 use fair_sema::model::declared::{Declared, kind};
+use std::collections::BTreeSet;
 
 /// The functions of std with no body of which it is not shown yet that some
 /// value meets all that is stated. A design takes what they state as settled.
+/// One of which each statement is a fact of the outside world is not among them.
 const UNSETTLED: &[&str] = &[
-    "std.formats.json_text",
     "std.formats.read_stored",
     "std.formats.stored",
-    "std.formats.utf8_bytes",
-    "std.formats.utf8_text",
-    "std.git.branch_ref",
-    "std.git.commit_on",
-    "std.git.commits_past",
-    "std.git.merge_base",
-    "std.git.object_id_of",
-    "std.git.patch_of",
-    "std.git.takes_branch",
-    "std.git.takes_ref",
     "std.graph.cycles",
     "std.graph.most_without_a_cycle",
     "std.graph.reach",
     "std.graph.shortest_path",
     "std.graph.topo_order",
-    "std.lock.held_path",
-    "std.markdown.with_headings",
     "std.num.denominator",
     "std.num.floor",
     "std.num.percent_of",
-    "std.process.shell_quote",
     "std.sets.dedupe",
     "std.sets.entries",
     "std.sets.fresh",
@@ -50,7 +38,6 @@ const UNSETTLED: &[&str] = &[
     "std.strings.split_last",
     "std.strings.without_end",
     "std.tables.escaped",
-    "std.uris.percent_encoded",
 ];
 
 /// The rules of std that are not shown yet. A design takes them as settled, and
@@ -159,21 +146,69 @@ fn answered(design: &Design) -> Vec<(String, Decision)> {
     decided.collect()
 }
 
+/// Each function of `design` with no body of which every statement, its contract and each
+/// rule under it, is a fact of the outside world, whose source answers for it.
+fn of_the_outside(design: &Design) -> BTreeSet<String> {
+    let model = design.modelled();
+    let fact = (model.fact_mark()).expect("std declares the mark of a fact");
+    let functions = model.declared_by_design::<kind::CallableDecl>();
+    let stated = functions.filter(Declared::is_stated_alone);
+    let outside = stated.filter(|of| {
+        let of_a_refined_type =
+            (of.as_kind::<kind::Fn>()).is_some_and(|function| function.result_refined());
+        let has_a_contract = of.view().is_some() || of_a_refined_type;
+        let mut rules = (model.declared::<kind::Rule>())
+            .filter(|rule| (rule.callable()).is_some_and(|under| under.sym() == of.sym()));
+        (!has_a_contract || of.carries(fact)) && rules.all(|rule| rule.is_assumed())
+    });
+    outside.map(|of| of.name().to_string()).collect()
+}
+
 #[test]
 fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are_listed() {
     let mut unsettled = Vec::new();
     // Core declares the types that every design is read by.
     let modules = fair_deliver::fixture::std().modules();
     for (module, text) in modules.filter(|(module, _)| module.as_str() != "core") {
-        for (function, decision) in answered(&as_a_design(module.as_str(), text)) {
+        let design = as_a_design(module.as_str(), text);
+        let outside = of_the_outside(&design);
+        for (function, decision) in answered(&design) {
             assert_ne!(decision, Decision::Breaks, "std.{module}.{function}");
-            if decision != Decision::Holds {
+            if decision != Decision::Holds && !outside.contains(&function) {
                 unsettled.push(format!("std.{module}.{function}"));
             }
         }
     }
     unsettled.sort_unstable();
     assert_eq!(unsettled, UNSETTLED);
+}
+
+#[test]
+fn a_function_is_of_the_outside_only_where_each_statement_of_it_is_a_fact() {
+    let design = Design::load(
+        "\
+use std.observed { fact, outside }
+component git via outside { version = \"2.23\" }
+fn told(n: int) → int ∈ int where self ≥ n
+  via fact { of = git, source = \"git(1)\" }
+  rule and_more must then result ≠ 7
+    via fact { of = git, source = \"git(1)\" }
+fn ruled(n: int) → int
+  rule told must then result ≥ n
+    via fact { of = git, source = \"git(1)\" }
+fn own_contract(n: int) → int ∈ int where self ≥ n
+  rule told must then result ≠ 7
+    via fact { of = git, source = \"git(1)\" }
+fn own_type(n: int) → (int where self ≥ 0)
+  rule told must then result ≠ 7
+    via fact { of = git, source = \"git(1)\" }
+fn own_rule(n: int) → int ∈ int where self ≥ n
+  via fact { of = git, source = \"git(1)\" }
+  rule own must then result ≠ 7
+",
+    );
+    let outside = of_the_outside(&design);
+    assert_eq!(outside, BTreeSet::from(["ruled", "told"].map(str::to_owned)));
 }
 
 #[test]

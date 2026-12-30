@@ -11,7 +11,7 @@ fn object_id_of[T](content: T) → object_id
   rule each_content_has_its_own must then (
     ∀ other ∈ T · object_id_of(other) = result ⇒ other = content
   )
-    via fact { of = git, source = "gitdatamodel(7)" }
+    via fact { of = git, source = "gitdatamodel(7), Objects" }
 fn object_id_text(o: object_id) → text
   via met_by { answer = strings.joined("0", "", strings.hex_of(formats.json_text(o))) }
   via holds_by {
@@ -38,6 +38,7 @@ type branch
 fn parse_branch(t: text) → branch?
 fn branch_text(b: branch) → text
 fn branch_ref(b: branch) → ref_name ∈ ref_name where self ≠ head_ref
+  via fact { of = git, source = "gitdatamodel(7), References" }
 const no_branch_holds: list[text] = [
   "..",
   "//",
@@ -65,11 +66,11 @@ fn takes_branch(name: text) → bool
     ∨ (∃ end ∈ [".lock", ".", "/"] · strings.ends_with(name, end))
     ∨ (∃ sign ∈ no_branch_holds · strings.contains(name, sign))
   ) then ¬ result
-    via fact { of = git, source = "git-check-ref-format(1)" }
+    via fact { of = git, source = "git-check-ref-format(1), Description" }
   rule a_plain_name_is_taken must when (
     plain_steps(name) ∧ ¬ starts_with(name, "-") ∧ name ≠ "HEAD"
   ) then result
-    via fact { of = git, source = "git-check-ref-format(1)" }
+    via fact { of = git, source = "git-check-ref-format(1), Description" }
 fn dashed(name: text, next: text) → text = name ++ "-" ++ next
   rule it_is_taken_where_both_are must when (
     takes_branch(name) ∧ takes_branch(next)
@@ -77,14 +78,15 @@ fn dashed(name: text, next: text) → text = name ++ "-" ++ next
     via fact { of = git, source = "git-check-ref-format(1)" }
 fn one_ref_per_branch(a: branch, b: branch) = branch_ref(a) = branch_ref(b) ⇒ a = b
   via law
+  via fact { of = git, source = "gitdatamodel(7), References" }
 fn takes_ref(name: text) → bool
   rule a_name_it_refuses must when (
     (∃ end ∈ [".lock", ".", "/"] · strings.ends_with(name, end))
     ∨ (∃ sign ∈ no_branch_holds · strings.contains(name, sign))
   ) then ¬ result
-    via fact { of = git, source = "git-check-ref-format(1)" }
+    via fact { of = git, source = "git-check-ref-format(1), Description" }
   rule a_plain_name_is_taken must when starts_with(name, "refs/") ∧ plain_steps(name) then result
-    via fact { of = git, source = "git-check-ref-format(1)" }
+    via fact { of = git, source = "git-check-ref-format(1), Description" }
 fn takes_ref_step(step: text) → bool
   via met_by { answer = step ≠ "" ∧ strings.made_of(step, plain_branch_letters) }
   via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
@@ -118,28 +120,28 @@ fn ancestor[C](a: C, b: C) → bool
     via fact { of = git, source = "git-merge-base(1)" }
 fn merge_base[C](a: C, b: C) → C?
   rule both_come_from_it must when result ≠ none then ancestor(result, a) ∧ ancestor(result, b)
-    via fact { of = git, source = "git-merge-base(1)" }
+    via fact { of = git, source = "git-merge-base(1), Description" }
   rule no_shared_one_is_nearer must when result ≠ none then (
     ∀ c ∈ C · ancestor(c, a) ∧ ancestor(c, b) ∧ ancestor(result, c) ⇒ c = result
   )
-    via fact { of = git, source = "git-merge-base(1)" }
+    via fact { of = git, source = "git-merge-base(1), Description" }
   rule there_is_none_only_where_none_is_shared must when result = none then (
     ∀ c ∈ C · ¬ (ancestor(c, a) ∧ ancestor(c, b))
   )
-    via fact { of = git, source = "git-merge-base(1)" }
+    via fact { of = git, source = "git-merge-base(1), Description" }
   rule it_is_the_one_the_other_comes_from must then (
     (ancestor(a, b) ⇒ result = a) ∧ (ancestor(b, a) ⇒ result = b)
   )
-    via fact { of = git, source = "git-merge-base(1)" }
+    via fact { of = git, source = "git-merge-base(1), Description" }
 fn commit_on[C, H](parents: list[C], held: H) → C
   rule each_has_its_own must when sets.distinct(parents) then (
     ∀ others ∈ list[C]
     · ∀ other ∈ H
     · sets.distinct(others) ∧ commit_on(others, other) = result ⇒ others = parents ∧ other = held
   )
-    via fact { of = git, source = "gitdatamodel(7)" }
+    via fact { of = git, source = "gitdatamodel(7), Objects" }
   rule comes_from_each_parent must then ∀ p ∈ parents · ancestor(p, result)
-    via fact { of = git, source = "git-commit-tree(1)" }
+    via fact { of = git, source = "git-commit-tree(1), Description" }
 fn heads_of[C](among: set[C]) → set[C] = (
   each c ∈ among where ¬ (∃ d ∈ among · d ≠ c ∧ ancestor(c, d)) · c
 )
@@ -149,9 +151,9 @@ fn commits_past[C](from: C?, to: C) → list[C]
   rule they_are_what_only_to_comes_from must then (
     ∀ c ∈ C · c ∈ result ⇔ ancestor(c, to) ∧ (match from | none → true | @f → ¬ ancestor(c, f))
   )
-    via fact { of = git, source = "git-rev-list(1)" }
+    via fact { of = git, source = "git-rev-list(1), Description" }
   rule each_comes_once must then sets.distinct(result)
-    via fact { of = git, source = "git-rev-list(1)" }
+    via fact { of = git, source = "git-rev-list(1), Description" }
   rule the_oldest_come_first must then (
     ∀ late ∈ 0 .. length(result) - 1
     · (
@@ -173,7 +175,7 @@ fn patch_id(from: object_id, to: object_id) → text?
   via observed { of = git }
   via fact { of = git, source = "git-patch-id(1)" }
 fn patch_of[F](files: list[F]) → text ∈ text where is_patch_of(self, files)
-  via fact { of = git, source = "git-diff(1)" }
+  via fact { of = git, source = "git-diff(1), Generating patch text with -p" }
 fn is_patch_of[F](raw: text, files: list[F]) → bool
   via met_by { answer = raw = (match files | [] → "" | _ → formats.json_text(files)) }
   via holds_by {

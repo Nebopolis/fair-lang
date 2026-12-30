@@ -1,0 +1,9 @@
+name = "git_one_ref_per_branch"
+node = "std.git.one_ref_per_branch"
+source = "gitdatamodel(7), References"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "one_ref_per_branch"]
+expect_equals = "holds"
+timeout_secs = 30
