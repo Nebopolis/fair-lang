@@ -2119,8 +2119,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// `ty` with each type parameter that its line reads replaced by what it stands for in the
-    /// frames on top. No frame gives a part of that another type, so it is one type wherever
-    /// it is read again.
+    /// frames on top. One that is left is a type of its own, so reading the result again gives
+    /// the same type in every frame.
     pub(super) fn resolved(&self, ty: TyId) -> TyId {
         self.read_with(ty, |param| self.type_is(param))
     }
