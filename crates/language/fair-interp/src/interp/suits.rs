@@ -13,7 +13,7 @@ use fair_value::{EvalValue, Interim};
 
 use super::calls::called_bounds;
 use super::forms::{law_plan, undecided_limits};
-use super::handles::{ArmOf, Why};
+use super::handles::{ArmOf, AtTypes, Why};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
@@ -577,7 +577,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Option<W::Value> {
         let gives = self.promised_call(of.id())?.gives;
-        let (head, _) = self.law_frame(Defined::Promised(of.id()), of.id(), w);
+        let (head, _) = self.law_frame(Defined::Promised(AtTypes::any(of.id())), of.id(), w);
         self.framed(head, Vec::new(), |s| {
             let least = s.least(gives, DEPTH, w).into_iter().next()?;
             s.value(least, w).ok()
@@ -594,7 +594,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.shows = Some(GoalOf::Claim(of.symbol()));
         let node = self.model.signed().names().symbols().node(of.symbol());
         let read = (self.promised_call(of).zip(params_of(self.model, of))).zip(node);
-        let (head, _) = self.law_frame(Defined::Promised(of), of, w);
+        let (head, _) = self.law_frame(Defined::Promised(AtTypes::any(of)), of, w);
         let said = self.framed(head, Vec::new(), |s| {
             let ((call, params), at) = read.ok_or(UNREAD)?;
             let mut args = Vec::with_capacity(params.len());
