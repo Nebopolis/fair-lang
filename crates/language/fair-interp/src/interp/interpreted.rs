@@ -395,10 +395,9 @@ impl Interpreted {
             let gives = sig.gives().map(|ty| types.unrefined(ty));
             if gives.is_none_or(|ty| Some(ty) == types.truth_ty()) {
                 // What its contract allows is no answer where that turns on what it gives.
-                let is_in_a_round = !laws.round_of(callable).is_empty();
                 truths.push((
                     by,
-                    if is_in_a_round {
+                    if self.is_in_a_round(self.model.handle(callable)) {
                         |answer| Pin::Value(EvalValue::Truth(answer))
                     } else {
                         Pin::Allowed
