@@ -1248,12 +1248,25 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         })
     }
 
+    /// Whether the model has a row for each of `calls`, and for each call it reads,
+    /// with the value for the bound variable.
+    pub(crate) fn is_told_at(&mut self, var: TermId, at: &Value, calls: &[TermId]) -> bool {
+        self.bound_to(&[(var, at.clone())], |eval| {
+            calls.iter().all(|&call| eval.value(call).is_ok())
+        }) && !self.reads_untold_call()
+    }
+
     /// Whether the body holds with each value for its bound variable.
     pub(crate) fn holds_where(
         &mut self,
         at: &[(TermId, Value)],
         body: TermId,
     ) -> Result<bool, Unanswered> {
+        self.bound_to(at, |eval| eval.of::<BoolS>(body))
+    }
+
+    /// What `read` gives with each value for its bound variable.
+    fn bound_to<T>(&mut self, at: &[(TermId, Value)], read: impl FnOnce(&mut Self) -> T) -> T {
         let (bound, open) = (self.bound.len(), self.open.len());
         for (var, value) in at {
             self.bound.push((*var, value.clone()));
@@ -1262,10 +1275,10 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
                 values: HashMap::new(),
             });
         }
-        let holds = self.of::<BoolS>(body);
+        let found = read(self);
         self.open.truncate(open);
         self.bound.truncate(bound);
-        holds
+        found
     }
 
     fn numbers(
