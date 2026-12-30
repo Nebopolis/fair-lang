@@ -1188,6 +1188,27 @@ fn a_contract_that_a_rule_reads_does_not_rule_out_the_input_at_which_it_fails() 
     assert!(found.iter().any(named), "{found:?}");
 }
 
+#[test]
+fn a_rule_says_nothing_of_a_call_at_a_value_the_function_does_not_take() {
+    // What `g` states fails at 11, which it does not take and a step from 10 reads.
+    let stated = "type few = int where self ≤ 10\n\
+                  fn g(n: few) → int ∈ int where n ≤ 10 ∧ self ≥ 0\n";
+    for step in [
+        "rule r_up must then ∀ n ∈ (int where self < 10) · g(n + 1) ≥ g(n)",
+        "rule r_up must then ∀ n ∈ few · n < 10 ⇒ g(n + 1) ≥ g(n)",
+    ] {
+        for asked in [
+            "fn is_low(n: few) → bool = g(n) ≥ 0 ∧ n < 10\n\
+             rule r_low must then ∀ n ∈ few · is_low(n)",
+            "fn kept(n: (few where g(self) = 4)) → bool ∈ bool where n < 10",
+        ] {
+            let found = told(&format!("{stated}{step}\n{asked}\n"));
+            let breaks = found.iter().any(|(code, _)| code == "steps.breaks");
+            assert!(breaks, "{step}\n{asked}: {found:?}");
+        }
+    }
+}
+
 /// Whether a number is even, by whether the one before it is.
 const EVEN: &str = "fn even(n: int) → bool ∈ bool where (\n  \
     (n = 0 ⇒ self) ∧ (n > 0 ⇒ (self ⇔ ¬ even(n - 1)))\n)\n\
