@@ -1156,21 +1156,36 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
     /// Gives the domain each law the goal may rest on, once and at every
     /// sort of its type parameters: each recursive function's or
     /// definition's body a call read asked for, then each law std or the
-    /// design states that some cover of triggers the goal met, or that has
-    /// a meaning, then the bodies those asked for. A law that has no
-    /// meaning is a doubt only where the goal met each head of one of its
-    /// covers.
+    /// design states that some cover of triggers the goal, or a law given,
+    /// met, with the bodies those asked for. A law that has no meaning is a
+    /// doubt only where the goal itself met each head of one of its covers.
     pub(super) fn laws_given(&mut self, w: &mut W) {
         let Some(std_only) = self.std_only() else {
             return;
         };
         self.laws_defined(w);
-        let within = self.within;
+        while self.met_laws_given(std_only, w) {
+            self.laws_defined(w);
+        }
+        if let Some(trusted) = self.trusted {
+            self.stated_laws_given(trusted, w);
+        }
+    }
+
+    /// Gives the domain each law not given yet that some cover of triggers is met of, and
+    /// whether one was given, which may meet those of another.
+    fn met_laws_given(&mut self, std_only: bool, w: &mut W) -> bool {
         let shows = self.shows;
-        let laws = within.laws().given(std_only);
-        for law in laws.filter(|law| shows.takes(law.rests_on_a_promise)) {
+        let mut any = false;
+        for law in self.within.laws().given(std_only) {
             let defined = Defined::Stated(law.of);
-            if self.memo.laws.contains(&defined) {
+            let is_read = law.covers.is_empty()
+                || (law.covers.iter())
+                    .any(|cover| (cover.iter()).all(|one| self.memo.met.contains(&one.head)));
+            if !is_read
+                || !shows.takes(law.rests_on_a_promise)
+                || self.memo.laws.contains(&defined)
+            {
                 continue;
             }
             let met = law.covers.iter().any(|cover| {
@@ -1179,33 +1194,10 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                         .any(|layer| layer.seen.iter().any(|one| one.head == trigger.head))
                 })
             });
-            // `set_of_size` lowers `set_of(l)` to `SeqOp::Members(l)`, which
-            // would otherwise match every `x ∈ l` and `∀ x ∈ l` and inject
-            // `size(members(l))` into `Sets::sized` even when `set_of` is never used.
-            // No theory and no other law makes a `zip` or a `split_once`, so one not met never is.
-            let only_met = !law.covers.is_empty()
-                && law.covers.iter().all(|cover| {
-                    matches!(
-                        cover.as_ref(),
-                        [Trigger {
-                            head: Head::Computed(
-                                fair_terms::Op::SetOf
-                                    | fair_terms::Op::Zip
-                                    | fair_terms::Op::SplitOnce,
-                            ),
-                            ..
-                        }]
-                    )
-                });
-            if only_met && !met {
-                continue;
-            }
             self.law_given(defined, Some(&law.covers), met, w);
+            any |= self.memo.laws.contains(&defined);
         }
-        self.laws_defined(w);
-        if let Some(trusted) = self.trusted {
-            self.stated_laws_given(trusted, w);
-        }
+        any
     }
 
     /// Gives the domain each law of std a goal may be given.
