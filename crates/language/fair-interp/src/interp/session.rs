@@ -34,6 +34,7 @@ use fair_types::taken::Headed as _;
 use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 
 use super::atom::{Atom, Run, Site};
+use super::courses::Course;
 pub use super::forms::SkolemPlan;
 use super::handles::{ArmOf, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
@@ -1257,6 +1258,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) contracts: Contracts,
     /// The functions and definitions whose contracts the goal may not rest on.
     pub(super) unsaid: BTreeSet<Sym>,
+    /// What it is given of calls that lie any distance apart.
+    pub(super) courses: Vec<Course>,
     /// What the goal shows, where another goal may rest on that.
     pub(super) shows: Option<GoalOf>,
     /// Each op of an interface whose promise a call was not given, as the goal may not
@@ -1350,6 +1353,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             bodies: None,
             contracts: Contracts::Given,
             unsaid: BTreeSet::new(),
+            courses: Vec::new(),
             shows: None,
             held_back: BTreeSet::new(),
             promised_apart: RefCell::new(BTreeMap::new()),
