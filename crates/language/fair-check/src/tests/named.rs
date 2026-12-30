@@ -221,6 +221,13 @@ fn a_law_and_a_named_rule_may_rest_on_a_promise_that_they_do_not_show() {
     // A value the promise allows breaks one that asks more than it.
     let more = codes(&text.replace("≥ 2", "≥ 5"));
     assert_eq!(more, ["steps.breaks"]);
+    // A type may, too, but where a definition that keeps the promise reads what is of it.
+    let kept = "fn kept(one: sized, n: int) → (int where self ≥ 2) = more(one, n)\n\
+        \x20 via holds_by { rules = { more.grows } }\n";
+    assert_eq!(found(&format!("{text}{kept}")), []);
+    let round = "record ring { of: sized }\n  provides sized\n    op size = kept(this.of, n) - 1\n";
+    let round = codes(&format!("{text}{kept}{round}"));
+    assert!(round.contains(&"attrs.no_reason".to_owned()), "{round:?}");
 }
 
 /// A fact rests on nothing, so what shows another rule may rest on it, whether the

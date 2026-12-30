@@ -2255,7 +2255,7 @@
 80p8bf7f	fn	language/value		is_of_form	72dbb1bc
 80rb67hv	op	language/core_ids	bw3yzze9	ground	2648e800
 80vtfaz3	case	language/derive	3sph2y24		17bf66e5
-8148jp29	record	language/sema		Reason	caec0209
+8148jp29	record	language/sema		Reason	714690e5
 81fvzp93	record	language/names		Word	68de264c
 81n7tyk8	fn	language/base		id_word	fa84ff94
 81qndnea	enum	language/names		CheckCode	7dbdfd70
@@ -2638,7 +2638,6 @@
 9f8msywn	fn	foundation/os		connected	9ddd4314
 9fhp65fj	case	language/terms	91hpjmx1		f9993009
 9fk3wxnq	case	language/names	6e51mnmm		15261c8f
-9fnsvmzb	rule	language/sema	g5z88s7h	no_promise_shows_a_promise	8114e3e6
 9fq4rgtw	enum	language/sema		Valued	d9073359
 9frn8zk3	op	language/prove	j91aynep	undecided_call	ee77cef2
 9fschzh7	fn	foundation/os		ends_in_a_name	565b3820
@@ -4487,7 +4486,7 @@ g5k5psk8	record	foundation/os		WholeFile	634daa69
 g5vysdpd	record	foundation/form		TomlRefusal	73d90c7c
 g5xyk7s1	rule	language/terms	xk7p9508	tells_what_is_missing	f5c09049
 g5y3pfvy	case	language/types	rj09xteg		6d106e83
-g5z88s7h	fn	language/sema		misnamed	cdee42c4
+g5z88s7h	fn	language/sema		misnamed	70e3dda1
 g624eq92	rule	language/base		r_text_reads_back_as_the_value_it_saves	477c32cd
 g641398g	case	language/base	g3xrt0zz		f5f98e33
 g64mpjrh	op	language/lang_derive	jchx819f	of	a7f5f442
@@ -6436,6 +6435,7 @@ q2wfvymg	enum	language/syntax		Grouping	9228f600
 q2x3x7sq	rule	language/interp	xpz4jxh3	no_later_call_wrote_it	08677808
 q33qhmq0	op	language/interp	1jjsmmgb	within	513cd761
 q34kne5p	case	language/solve	v3kcq76h		a14c4e0e
+q35d7vxp	rule	language/sema	g5z88s7h	no_promise_shows_what_it_rests_on	0f2e7374
 q38a26gm	section	language/check		rulebook_what_the_checks_read	a2facb69
 q39wnex6	case	language/terms	0a92h55n		8420ae9f
 q3e604vh	rule	language/base		r_only_a_pass_exits_with_success	1ba09aed
@@ -8478,7 +8478,7 @@ ya17n8yh	record	language/value		MapPair	bced3e2a
 ya19778m	fn	language/prove		call_wait	e8a466e6
 ya279s02	case	language/interp	yrkngy3m		f88d4963
 ya3rqzwj	rule	language/syntax		no_two_marks_are_spelled_alike	cc24b1eb
-ya4w04qq	fn	language/check		outcome_of	128361b1
+ya4w04qq	fn	language/check		outcome_of	06859168
 ya64e83t	fn	language/syntax		nodes_stay	27fe15fe
 ya79acz5	record	language/check		RecursiveCall	ee15ec29
 yaeyc13a	record	language/edits		IdsTable	f505503e

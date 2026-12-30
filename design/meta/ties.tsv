@@ -2213,6 +2213,7 @@
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::covered	carries	worker	7160e8e4.9db02ca1
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::disjoint	carries	worker	7160e8e4.d1ea0366
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::pairs_taken	carries	worker	7160e8e4.2513f331
+3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_apart	carries	worker
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::add	carries	worker	3f9d78ae.985c38b1
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::everything	carries	worker	3f9d78ae.8c506046
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::join	carries	worker	3f9d78ae.675638bb
@@ -2314,6 +2315,7 @@
 3scwfpxs	46e774mr:src/__derived.rs	AnyValue	carries	worker	06e5a199.b145e76c
 3scwfpxs	46e774mr:src/__derived.rs	TypedWords	carries	worker	06e5a199.29cd064a
 3sph2y24	tyxavpnq:src/spelled.rs	expand_spelled::from_str	carries	worker	79726b08.1a983e86
+3t7qfp67	har4b06b:src/prover.rs	Prover::by_parts	carries	worker
 3tfhv31v	nx80506c:src/ops.rs	Logic::left_known	carries	worker	6fdaab7d.e9759151
 3tgmyz5x	brwbsx4t:src/ledger.rs	Row::prove	carries	worker	cb17ebd1.b47f0d72
 3tstkma8	k9fnwmfc:src/leaving.rs	Leaves::total	carries	worker	9030a73b.b78e2a6c
@@ -2512,6 +2514,7 @@
 476cmggn	m18fgyva:src/trace.rs	TRACE_VERSION	carries	worker	870b0364.d7e8dd37
 47fr7wxw	har4b06b:src/goal.rs	ForInputs::trusted	carries	worker	18713f07.a80c2ad1
 47msg530	tyxavpnq:src/alike.rs	replaced	carries	worker	61b2c48d.db269cc3
+47x4ay2q	3w7e0emq:src/store/node.rs	Unfolds::corrects_at	carries	worker
 480h2ejn	46e774mr:src/oid/kind.rs	<ObjectKind as fmt::Display>::fmt	carries	worker	0b3b788c.edaeee61
 48ay3cm1	46e774mr:src/base_tests.rs	a_directory_lists_the_files_under_it_and_no_file_beside_it	tests	worker	551490f5.12690004	corner_case: a file beside a folder whose name starts the same is not listed under it
 48eb1628	qg8jwzjv:src/ops.rs	InfixOp::neutral	carries	worker	387d68bd.95d8e378
@@ -12136,6 +12139,7 @@ nsde42g1	n7ntmxj9:src/interp/session.rs	Interpreting::evaluating	carries	worker	
 nsde42g1	n7ntmxj9:src/interp/session.rs	Interpreting::open	carries	worker	3cbc60d6.c6246378	how a session is opened
 nsde42g1	n7ntmxj9:src/interp/session.rs	Interpreting::open_checked	carries	worker	3cbc60d6.934207de	how a session is opened
 nsde42g1	n7ntmxj9:src/interp/session.rs	Interpreting::over	carries	worker	3cbc60d6.656d2f12	how a session is opened
+nsdxcy5f	har4b06b:src/prover.rs	Prover::by_its_own	carries	worker
 nt8pb9h3	a4v9xr0s:src/format.rs	<Printout as io::Read>::read	carries	worker	0b70c628.89ed11c8
 nv2y1z1a	fpyqczw9:src/record.rs	hold	carries	worker	20ac9c49.e3c19f32
 nv7qfgaz	qg8jwzjv:src/shape.rs	<Notes as Shape>::Out	carries	worker	8a02adb9.ed559c4f
@@ -16587,6 +16591,8 @@ z0hfm766	46e774mr:src/base_tests.rs	a_deliverable_lies_outside_its_designs_own_f
 z0mmtfcw	nx80506c:src/called.rs	Callee::generic	carries	worker	1a77cd2a.67b36c1b
 z0yj9e6w	k9fnwmfc:src/build.rs	ItemsGiven	carries	worker	825f3952.30577f13
 z21shzzv	46e774mr:src/is.rs	IsUnit::VALUE	carries	worker	60f54a7d.7359f378
+z21th1bj	har4b06b:src/prover.rs	Prover::by_named	carries	worker
+z21th1bj	har4b06b:src/prover.rs	Prover::by_names	carries	worker
 z269v3cj	qg8jwzjv:src/print.rs	Printer	carries	worker	439e5474.c946690e
 z269v3cj	qg8jwzjv:src/print.rs	Printer::close	carries	worker	439e5474.d8dfa412
 z269v3cj	qg8jwzjv:src/print.rs	Printer::fitting	carries	worker	439e5474.da124fc6

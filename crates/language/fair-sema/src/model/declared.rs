@@ -571,14 +571,8 @@ impl<'m, K: Kind> Declared<'m, K> {
         // What shows a rule of a contract shows the answer to it.
         let under = on.and_then(|on| on.callable().filter(Declared::is_stated_alone));
         if let Some(of) = callable.or(under.map(|under| under.id())) {
-            let stated = self.model.handle::<kind::CallableDecl>(of);
-            // An answer shows a promise only where that rests on what is stated here.
-            if stated.is_stated_alone() {
-                let calls = each.clone().flat_map(Declared::called).collect();
-                if self.model.promises_rest_on(calls, of) {
-                    return Some(Misnamed::ByAPromiseOnThis);
-                }
-            } else if rule.rests_on_a_promise() {
+            let calls = each.clone().flat_map(Declared::called).collect();
+            if self.model.promises_rest_on(calls, of) {
                 return Some(Misnamed::ByAPromise);
             }
         }
@@ -622,12 +616,9 @@ pub enum Misnamed {
     /// It is under the function that what carries it is under too, and nothing there calls
     /// that function: both are about what one call gives.
     OfTheSameResult,
-    /// It rests on what an interface promises, and what carries it shows a type or
-    /// such a promise.
+    /// It rests on what an interface promises, and that promise rests on what is stated or
+    /// shown of what carries it.
     ByAPromise,
-    /// It rests on what an interface promises, and that promise rests on what is stated of
-    /// what carries it, which its answer is to meet.
-    ByAPromiseOnThis,
     /// It rests on what carries it.
     RestsOnThis,
 }

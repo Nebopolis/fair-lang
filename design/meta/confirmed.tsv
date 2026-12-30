@@ -3836,6 +3836,8 @@
 
 3aw606qh	har4b06b:src/lower/steps.rs	Machine::pairs_taken	2eded9e7
 
+3ay8ngkg	s8an18b8:src/model/rests.rs	Circles::are_apart	47b86a2b
+
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::add	62b34f63
 
 3bg53mjt	s8an18b8:src/model/place.rs	Reach::everything	11712fdf
@@ -4027,6 +4029,8 @@
 3scwfpxs	46e774mr:src/__derived.rs	TypedWords	cce588f8
 
 3sph2y24	tyxavpnq:src/spelled.rs	expand_spelled::from_str	e501b854
+
+3t7qfp67	har4b06b:src/prover.rs	Prover::by_parts	3cd2478b
 
 3tfhv31v	nx80506c:src/ops.rs	Logic::left_known	5f9faa14
 
@@ -4395,6 +4399,8 @@
 47fr7wxw	har4b06b:src/goal.rs	ForInputs::trusted	467cda4a
 
 47msg530	tyxavpnq:src/alike.rs	replaced	41a5c565
+
+47x4ay2q	3w7e0emq:src/store/node.rs	Unfolds::corrects_at	4c73f65d
 
 480h2ejn	46e774mr:src/oid/kind.rs	<ObjectKind as fmt::Display>::fmt	4c7ad1c8
 
@@ -20650,6 +20656,8 @@ ns3m31dp	46e774mr:src/tie.rs	<Cell as FromStr>::from_str	33b82cc5
 
 ns3vbryy	46e774mr:src/words.rs	CitedText::text	6da441b4
 
+nsdxcy5f	har4b06b:src/prover.rs	Prover::by_its_own	98875752
+
 nt8pb9h3	a4v9xr0s:src/format.rs	<Printout as io::Read>::read	c34b1768
 
 nv2y1z1a	fpyqczw9:src/record.rs	hold	bfe47634
@@ -28409,6 +28417,10 @@ z0mmtfcw	nx80506c:src/called.rs	Callee::generic	c384f794
 z0yj9e6w	k9fnwmfc:src/build.rs	ItemsGiven	ef41dada
 
 z21shzzv	46e774mr:src/is.rs	IsUnit::VALUE	5781ec9f
+
+z21th1bj	har4b06b:src/prover.rs	Prover::by_named	92add0a6
+
+z21th1bj	har4b06b:src/prover.rs	Prover::by_names	d0759bc6
 
 z269v3cj	qg8jwzjv:src/print.rs	Printer	8a3d6913
 

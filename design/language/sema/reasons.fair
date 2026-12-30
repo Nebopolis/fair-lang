@@ -9,19 +9,27 @@ section what_a_hint_may_name
 enum Misnamed = on_a_promise | not_must | of_no_call | by_a_promise | rests_on_this
 
 record Hinted { at: Sym, is_a_promise: bool, shows_a_promise: bool }
-record Reason { at: Sym, grade: Grade, says_of_a_call: bool, rests_on_a_promise: bool }
+record Reason { at: Sym, grade: Grade, says_of_a_call: bool, promises_it_rests_on: set[Sym] }
 
-fn misnamed(hinted: Hinted, reason: Reason, names: set[edge[Sym]]) → Misnamed? = (
+fn misnamed(
+  hinted: Hinted,
+  reason: Reason,
+  names: set[edge[Sym]],
+  rests_on: set[edge[Sym]]
+) → Misnamed? = (
   match hinted.is_a_promise
   | true → Misnamed.on_a_promise
   | false when reason.grade ≠ Grade.must → Misnamed.not_must
   | false when ¬ reason.says_of_a_call → Misnamed.of_no_call
-  | false when hinted.shows_a_promise ∧ reason.rests_on_a_promise → Misnamed.by_a_promise
+  | false when (
+    hinted.shows_a_promise ∧ hinted.at ∈ graph.reach(rests_on, reason.promises_it_rests_on)
+  ) → Misnamed.by_a_promise
   | false when hinted.at ∈ graph.reach(names, { reason.at }) → Misnamed.rests_on_this
   | false → none
 )
-  rule no_promise_shows_a_promise must then (
-    result = none ∧ hinted.shows_a_promise ⇒ ¬ reason.rests_on_a_promise
+  rule no_promise_shows_what_it_rests_on must then (
+    result = none ∧ hinted.shows_a_promise
+    ⇒ hinted.at ∉ graph.reach(rests_on, reason.promises_it_rests_on)
   )
   rule nothing_is_a_reason_for_itself must then (
     result = none ⇒ hinted.at ≠ reason.at ∧ hinted.at ∉ graph.reach(names, { reason.at })
