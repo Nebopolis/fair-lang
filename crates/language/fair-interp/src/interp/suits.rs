@@ -7,7 +7,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::rests::GoalOf;
 use fair_syntax::NodeRef;
-use fair_terms::{Form, LocalRef, Logic, Operation, Ordered, ReadBy, TermRef};
+use fair_terms::{Form, LocalRef, Logic, MemberIn, Operation, Ordered, ReadBy, TermRef};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim};
 
@@ -70,7 +70,7 @@ impl Interpreted {
 }
 
 /// What is stated of a call did not read, though nothing told of an error there.
-const UNREAD: Why = Why::Fault(fair_value::CheckerFault::MalformedTerm);
+pub(super) const UNREAD: Why = Why::Fault(fair_value::CheckerFault::MalformedTerm);
 
 /// A call, what it takes, and where it is asked of.
 type AtInput<'c, 'm, W> = (&'c PromisedCall, &'c [Meant<'m, W>], NodeRef);
@@ -143,7 +143,7 @@ fn stated_by(model: &Modelled, rule: RuleId, of: ReadBy) -> Option<Stating<'_>> 
 
 /// One value every call of a thing may give: a term of what is stated of it,
 /// or the number that lies this far from it.
-struct Beside<'m> {
+pub(super) struct Beside<'m> {
     named: Named<'m>,
     by: i8,
 }
@@ -171,6 +171,79 @@ fn beside(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = RuleId>) -> 
     first.extend(others);
     first.truncate(TRIED - LEAST);
     first
+}
+
+/// The numbers that the contract of `of`, and the rules `rules` of the design, set beside
+/// the input `nth` of a call of it, each with the next one down and the next one up. The
+/// type of that input may set them.
+pub(super) fn marks(
+    model: &Modelled,
+    (of, nth): (Callable, usize),
+    rules: impl Iterator<Item = RuleId>,
+) -> Vec<Beside<'_>> {
+    let by_rules = rules.filter_map(|by| stated_by(model, by, of.into()));
+    let stated = stating(model, of).into_iter().flatten().chain(by_rules);
+    let mut marks = Vec::new();
+    for one in stated {
+        let Some(input) = one.params.get(nth).copied() else {
+            continue;
+        };
+        marks.extend(set_beside(model, input, &one.terms));
+        for ask in model.signed().said_of(input.ty()).refines {
+            if let Ok(Some(condition)) = model.bodies().open(ask.refine)
+                && let Some(itself) = condition.itself().filter(|_| ask.path.is_empty())
+            {
+                marks.extend(set_beside(model, itself, &[condition.root()]));
+            }
+        }
+    }
+    (marks.into_iter())
+        .flat_map(|term| {
+            [0, -1, 1].map(|by| Beside {
+                named: Named {
+                    params: Box::default(),
+                    term,
+                    beside: None,
+                    strict: false,
+                },
+                by,
+            })
+        })
+        .collect()
+}
+
+/// Each term of `terms` that reads nothing and is compared with one that reads `input` and
+/// makes no call that no body gives.
+fn set_beside<'m>(
+    model: &Modelled,
+    input: LocalRef<'m>,
+    terms: &[TermRef<'m>],
+) -> Vec<TermRef<'m>> {
+    let mut found = Vec::new();
+    for term in terms.iter().flat_map(|term| term.descendants()) {
+        let sides = match term.form() {
+            Form::Op(Operation::Equal(_, _, sides) | Operation::Order(_, _, sides)) => {
+                sides.to_vec()
+            }
+            Form::Op(Operation::Member {
+                elem,
+                of: MemberIn::Range(of),
+                ..
+            }) => vec![elem, of.low, of.high],
+            _ => continue,
+        };
+        let is_known = |term: &TermRef<'m>| model.open_reads([*term]).is_empty();
+        let reads = sides.into_iter().filter(is_known);
+        let reads = reads.filter_map(|term| Some((term, term.reads_locals()?)));
+        let reads: Vec<_> = reads.collect();
+        if reads.iter().any(|(_, reads)| reads.contains(&input)) {
+            let closed = reads.into_iter().filter(|(term, reads)| {
+                reads.is_empty() && !term.reads_state() && !term.rests_on_facts()
+            });
+            found.extend(closed.map(|(term, _)| term));
+        }
+    }
+    found
 }
 
 /// How many values [`Session::tried_at`] knows for a call of `of`, of which
@@ -324,11 +397,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (model, ty) = (self.model, self.resolved(ty));
         let named = [of.symbol()];
         let set = beside(model, of, self.within.laws().stating(&named));
-        let Some(Beside { named, by }) = set.get(nth) else {
+        let Some(one) = set.get(nth) else {
             let mut least = self.least(ty, DEPTH, w).into_iter();
             return Ok(least.nth(nth - set.len()));
         };
-        let types = model.signed().types();
+        self.beside_at(one, args, ty, w)
+    }
+
+    /// The value `one` is for a call at `args`, none where it is not of `ty`.
+    pub(super) fn beside_at(
+        &mut self,
+        one: &Beside<'m>,
+        args: &[Meant<'m, W>],
+        ty: TyId,
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let Beside { named, by } = one;
+        let types = self.model.signed().types();
         let is_of = types.unrefined(self.resolved(named.term.ty())) == types.unrefined(ty);
         if !is_of || named.params.len() != args.len() {
             return Ok(None);
@@ -497,7 +582,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What `ask` says of a call of `of` at any values of what it takes.
-    fn at_any_input(
+    pub(super) fn at_any_input(
         &mut self,
         of: Callable,
         w: &mut W,

@@ -12,6 +12,7 @@ mod binders;
 mod calls;
 pub mod case;
 mod compared;
+pub mod courses;
 pub(crate) mod ends;
 pub(crate) mod evaluate;
 mod fold;
