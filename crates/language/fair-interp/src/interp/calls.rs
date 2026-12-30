@@ -463,7 +463,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return callee.clone();
         }
         let calling = Calling::new(of, self.model);
-        let callee = if matches!(of, CallingOf::Computed(_)) {
+        let is_computed = match of {
+            CallingOf::Computed(_) => true,
+            // What it gives of a known value may lead through more tests than its law states.
+            CallingOf::Typed(ty) => self.model.tests_itself(ty),
+            CallingOf::By(_)
+            | CallingOf::ReadsAt(..)
+            | CallingOf::Step(_)
+            | CallingOf::Reflect
+            | CallingOf::Picked(_) => false,
+        };
+        let callee = if is_computed {
             w.computed_callee(calling)
         } else {
             w.callee(calling)
@@ -1280,10 +1290,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether what `ty` asks of a value may be stated here: it reads, and is not what is
     /// read now.
     fn may_ask(&self, ty: TyId) -> bool {
-        let signed = self.model.signed();
-        let asks = signed.asks(ty);
-        signed.types().ty(ty).rests_on().is_none()
-            && !asks.iter().any(|ask| self.refining.contains(&ask.refine))
+        let types = self.model.signed().types();
+        types.ty(ty).rests_on().is_none() && !self.is_read_now(ty)
+    }
+
+    /// Whether a condition that `ty` asks of a value is one being read.
+    pub(super) fn is_read_now(&self, ty: TyId) -> bool {
+        !self.refining.is_empty() && {
+            let asks = self.model.signed().asks(ty);
+            asks.iter().any(|ask| self.refining.contains(&ask.refine))
+        }
     }
 
     /// That no two members of an input of `of` at `args` share what their record says each
@@ -2245,7 +2261,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Why a call at `at` has no meaning where the frames are open past
     /// the bound.
-    fn past_frames(&self, at: NodeRef) -> Result<(), Why> {
+    pub(super) fn past_frames(&self, at: NodeRef) -> Result<(), Why> {
         if self.depth() > FRAMES {
             return Err(Why::from(NoValue::Past(fair_value::Bound::Depth, at)));
         }

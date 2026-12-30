@@ -179,10 +179,10 @@ impl Bodies {
 
     /// Fails each const, default and declared value of the layer that comes
     /// back to itself, so nothing reads it.
-    fn fail_circles(&mut self, signed: &SignedFiles) {
+    fn fail_circles(&mut self, calls: &Calls, signed: &SignedFiles) {
         let keys = self.0.own().keyed.keys();
         let values: Vec<Valued> = keys.filter_map(|key| key.as_value()).collect();
-        for (of, why) in circles(&values, self, signed) {
+        for (of, why) in circles(&values, self, calls, signed) {
             let own = self.0.own_mut();
             if let Some(&id) = own.keyed.get(&of.key()) {
                 own.list.get_mut(id).terms.fails(why);
@@ -518,8 +518,8 @@ impl<K> Elaborating<K> {
             reader.fault_left();
             FlowLines::of(&reader)
         };
-        self.bodies.fail_circles(&self.signed);
         let calls = Calls::typed(self.std_calls, (self.made, self.giving), &self.signed);
+        self.bodies.fail_circles(&calls, &self.signed);
         Elaborated {
             signed: self.signed,
             base: self.base,

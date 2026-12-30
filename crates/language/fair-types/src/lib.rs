@@ -9,7 +9,7 @@
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
@@ -831,6 +831,13 @@ impl SignedFiles {
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {
         self.said_of(ty).refines
+    }
+
+    /// Each refinement that says which values a binder over `ty` ranges over: those `ty`
+    /// asks, and those of each type that provides an interface a value of it holds.
+    #[must_use]
+    pub fn asks_of_each(&self, ty: TyId) -> BTreeSet<RefineId> {
+        asks::Asking::of_each(self.records(), self.types(), ty)
     }
 
     /// Every refinement `ty` asks of a value, each once and after those that its own

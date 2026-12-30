@@ -26,7 +26,7 @@ use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Opa
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
-use super::laws::Defined;
+use super::laws::{Defined, said_at};
 pub use super::precondition::CallCheck;
 
 /// What an arm of a data or finite sort is of the design.
@@ -1373,12 +1373,16 @@ impl<'m> Calling<'m> {
                     .apply_callable(fair_names::symbols::Callable::Method(of), args, at)
                     .ok()
             }
+            CallingOf::Typed(ty) => {
+                let (at, value) = (said_at(ty, self.model)?, args.first()?.clone());
+                let holds = Eval::over(within).tests(value, at, ty).ok()?;
+                Some(EvalValue::Truth(holds))
+            }
             CallingOf::By(ReadBy::Answer(_) | ReadBy::Op(_))
             | CallingOf::ReadsAt(..)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_)
-            | CallingOf::Typed(_) => None,
+            | CallingOf::Picked(_) => None,
         }
     }
 }

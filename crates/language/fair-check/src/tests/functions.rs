@@ -602,6 +602,79 @@ fn a_type_whose_every_value_needs_another_first_is_an_error_that_names_the_field
     }
 }
 
+/// What a type asks of a value is run by each test for the type and each binder over it, so
+/// a circle through one with nothing less is an error.
+#[test]
+fn a_condition_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
+    let through_wrong = "`a.fits` → `a.wrong` → `a.fits`";
+    let circles = [
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\nfn wrong(n: int) → bool = n ∉ fits\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\n\
+             fn wrong(n: int) → bool = (match n | ∈ fits → false | _ → true)\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\nfn wrong(n: int) → bool = [n] ∉ list[fits]\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\n\
+             fn wrong(n: int) → bool = ¬ (∃ m ∈ fits · m = n)\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\n\
+             fn wrong(n: int) → bool = ¬ (∃ s ∈ Sized · s.size() = n)\n\
+             interface Sized\n  op size() → int\nrecord box { n: fits }\n  provides Sized\n    \
+             op size = n\n",
+        ),
+        (
+            "`a.fits` → `a.fits`",
+            "type fits = int where ¬ is_one(none_yet, self)\nconst none_yet: list[fits] = []\n\
+             fn is_one[T](xs: list[T], x: T ∪ int) → bool = x ∈ T\n",
+        ),
+    ];
+    for (circle, text) in circles {
+        let found = told(text);
+        let named = found.iter().any(|(code, words)| {
+            code == "types.recursion"
+                && words.starts_with("the condition of `a.fits`")
+                && words.contains(circle)
+        });
+        assert!(named, "{text}{found:?}");
+    }
+    let value = "type small = int where self < c\nconst c: int = k(some_int(1))\n\
+         fn some_int(n: int) → int\nfn k(n: int) → int = (match n ∈ small | true → n | false → 0)\n";
+    let found = told(value);
+    let ends =
+        (found.iter()).any(|(_, words)| words.ends_with("`a.c` → `a.k` → `a.small` → `a.c`"));
+    assert!(ends, "{found:?}");
+}
+
+/// A condition that tests a part of its value or a lesser number for its own type ends, and
+/// each test gives what the condition says.
+#[test]
+fn a_condition_tests_a_lesser_value_for_its_own_type() {
+    let text = "type nat = int where self ≥ 0\n\
+         type even = nat where self = 0 ∨ self - 2 ∈ even\n\
+         record tree { n: int, kids: list[tree] }\n\
+         type heap = tree where (∀ k ∈ self.kids · k.n ≤ self.n ∧ k ∈ heap)\n\
+         fn is_even(n: int) → bool = n ∈ even\n  \
+           rule r_four must when n = 4 then result\n  \
+           rule r_three must when n = 3 then ¬ result\n\
+         fn halved(n: even) → int = n\n  \
+           rule r_next must when n ≠ 0 then n - 2 ∈ even\n\
+         fn above(n: int) → tree = tree { n = 3, kids = [tree { n = 2, kids = [tree { n = n, kids = [] }] }] }\n\
+         fn is_heap(n: int) → bool = above(n) ∈ heap\n  \
+           rule r_as_its_kids_are must then result = (n ≤ 2)\n";
+    assert_eq!(told(text), []);
+}
+
 #[test]
 fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
     let text = "use std.graph\nuse std.sets\n\

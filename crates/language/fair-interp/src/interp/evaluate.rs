@@ -323,6 +323,23 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
         holds
     }
 
+    /// Whether `value`, read at `at`, is one of `ty`: each thing the type says of it and
+    /// of each part of it holds.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(crate) fn tests(
+        &mut self,
+        (value, at): (EvalValue, NodeRef),
+        ty: TyId,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let known = Meant::known(Interim::from(value), self.resolved(ty));
+        let holds = Self::truth_of(self.says_all(&known, ty, at, w));
+        self.clear_goal();
+        holds
+    }
+
     /// Each value declared of the record `of`, as far as it computes.
     pub(crate) fn declared_values(
         &mut self,

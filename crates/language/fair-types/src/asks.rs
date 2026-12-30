@@ -3,7 +3,7 @@
 //! written, as a condition over the value it is asked of. What a record
 //! or a variant holds is what the relation and that answer read of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::Parts as _;
 use fair_lang_base::{Arena, Diagnosed, Fixed, Id, Rational, Reported, Table};
@@ -440,6 +440,8 @@ pub(crate) struct Asking<'a> {
     /// The parts it stops at, where it stops at more than one that stands inside another
     /// of its type.
     tested: Option<Tested>,
+    /// The interfaces it has gone on from to the types that provide them, where it does.
+    provided: Option<BTreeSet<InterfaceId>>,
 }
 
 /// Writes to `out` what `ty` is where `env` reads it: the type, and what each
@@ -475,6 +477,7 @@ impl<'a> Asking<'a> {
             found: Said::default(),
             again: None,
             tested: None,
+            provided: None,
         }
     }
 
@@ -498,6 +501,17 @@ impl<'a> Asking<'a> {
             }
         }
         asks
+    }
+
+    /// Each refinement that a value is asked for `ty` to range over it: those of `ty`, and
+    /// those of each type that provides an interface a value of it holds.
+    pub(crate) fn of_each(records: Records<'a>, types: &'a Types, ty: TyId) -> BTreeSet<RefineId> {
+        let mut walk = Asking::over(records, types);
+        walk.provided = Some(BTreeSet::new());
+        walk.ty(ty, None);
+        (walk.found.refines.into_iter())
+            .map(|ask| ask.refine)
+            .collect()
     }
 
     /// What `ty` says of a value of it up to each part that `tested` takes, and those
@@ -579,13 +593,15 @@ impl Asking<'_> {
                     self.again(ty, env);
                 }
             }
-            TyForm::Enum(kinds::Enum { of, args, held: only }) => {
-                self.found
-                    .among
-                    .extend(only.only().map(|variants| Among {
-                        variants: variants.into(),
-                        path: self.path.clone(),
-                    }));
+            TyForm::Enum(kinds::Enum {
+                of,
+                args,
+                held: only,
+            }) => {
+                self.found.among.extend(only.only().map(|variants| Among {
+                    variants: variants.into(),
+                    path: self.path.clone(),
+                }));
                 if !self.enters(Generic::Enum(*of), args, env) {
                     self.again(ty, env);
                     return;
@@ -625,10 +641,25 @@ impl Asking<'_> {
             | TyForm::Opaque(kinds::OpaqueTy(_))
             | TyForm::None(_)
             | TyForm::Var(kinds::Var(_))
-            | TyForm::Error(kinds::Error(_))
+            | TyForm::Error(kinds::Error(_)) => {}
             // What an interface's value holds is its provider's, which no
             // type of the interface states.
-            | TyForm::Met(_) => {}
+            TyForm::Met(kinds::Met(each)) => {
+                for (interface, _) in each {
+                    self.providers(*interface);
+                }
+            }
+        }
+    }
+
+    /// Goes on to each type that provides `interface`, once, where it is to.
+    fn providers(&mut self, interface: InterfaceId) {
+        if (self.provided.as_mut()).is_some_and(|gone| gone.insert(interface)) {
+            for provision in self.records.shapes.provisions_of(interface) {
+                if let Ok(sig) = self.records.sigs.of(provision) {
+                    self.ty(sig.provider, None);
+                }
+            }
         }
     }
 

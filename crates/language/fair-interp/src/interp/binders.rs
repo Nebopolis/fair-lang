@@ -3855,6 +3855,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(None) => return Err(Why::NoBody(stated_by)),
             Err(why) => return Err(Why::Error(why.clone())),
         };
+        // A condition may test for the type it is of.
+        self.past_frames(condition.root().at())?;
         let rests = (self.rests_here(false), self.reaches);
         let mut head = self.head().under(Opens::Callee).resting(rests);
         let itself = condition.itself();

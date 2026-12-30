@@ -458,9 +458,8 @@ pub enum Unfolds {
     /// The instances the search reached, as far as calls lead: the law defines a
     /// function whose body does not come back to it.
     Ending,
-    /// The instances the search reached, each true in the model: the law defines a
-    /// function that nothing computes in a model, and whoever asked confirms what one
-    /// left out would say.
+    /// The instances the search reached, each true in the model: the law defines the test
+    /// that a value is of a type, and whoever asked confirms what one left out would say.
     Tested,
     /// The instances the search reached, those of a call that a definition makes among
     /// them, each true in the model: the law is what is said of each value of a type,
