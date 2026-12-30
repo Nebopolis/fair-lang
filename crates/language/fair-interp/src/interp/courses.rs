@@ -265,7 +265,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let applied = self.applied_at(call, values, at, w)?;
         self.met_as(seen, &applied, w);
         if self.may_rest_on(ReadBy::from(call.of)) {
-            self.ask_law(Defined::Promised(call.of));
+            self.ask_law(Defined::Promised(self.at_types(call.of, None)));
         }
         Ok(applied)
     }

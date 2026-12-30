@@ -25,7 +25,7 @@ use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::case::Gave;
-use super::handles::{CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
+use super::handles::{AtTypes, CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
@@ -118,10 +118,10 @@ impl OpenValues {
         let mut each = OpenValues::default();
         for (by, _, value) in gave {
             let pin = Pin::Value(value.clone());
-            match each.0.iter().find(|(known, _)| known == by) {
+            match each.0.iter().find(|(known, _)| *known == by.of) {
                 Some((_, known)) if *known != pin => return None,
                 Some(_) => {}
-                None => each.0.push((*by, pin)),
+                None => each.0.push((by.of, pin)),
             }
         }
         Some(each)
@@ -242,13 +242,13 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             let reads_state = |of| within.laws().reads_state(of);
             // An op may give one value before a step and another after it.
             let gave_another = |(by, had, gave): &Gave| by == of && had == args && gave != value;
-            of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
+            of.of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
         };
         // A stated answer is what it is asked as, whatever its function promises.
         let answered = self.session.answers_asked();
-        let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
+        let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&of.of.symbol()));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
-        let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
+        let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| of.of.symbol()).collect();
         let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid));
         if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
             return Ok(Allowed::Found);
@@ -267,8 +267,8 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     #[must_use]
     pub fn held_back(&self) -> Option<Unmeant<'m>> {
         let held = &self.session.held_back;
-        let op = self.gave.iter().find_map(|(of, ..)| match of {
-            ReadBy::Op(op) if held.contains(op) => Some(*op),
+        let op = self.gave.iter().find_map(|(of, ..)| match of.of {
+            ReadBy::Op(op) if held.contains(&op) => Some(op),
             _ => None,
         })?;
         Some(self.session.unmeant(Why::Owed(op)))
@@ -281,7 +281,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let model = self.session.model;
         (self.gave.iter())
             .map(|(of, args, value)| {
-                let named = super::case::call_shown(*of, args, model.signed());
+                let named = super::case::call_shown(of.map(Sym::from), args, model.signed());
                 (named, ModelValue::new(model, value.clone()))
             })
             .collect()
@@ -1168,6 +1168,7 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
             call.of == of
                 && call.at == at.node()
                 && call.args.len() == args.len()
+                && call.calling_of.types() == want_calling.types()
                 && (!matches!(want_calling, super::handles::CallingOf::ReadsAt(..))
                     || call.calling_of == want_calling)
         });
@@ -1191,7 +1192,8 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
         };
         let value = self.model.value(&call.value);
         let value = value.ok_or_else(|| at.unstated())?;
-        let gave = (of, args.to_vec(), value.clone());
+        let types = want_calling.types();
+        let gave = (AtTypes { of, types }, args.to_vec(), value.clone());
         if !self.gave.contains(&gave) {
             self.gave.push(gave);
         }

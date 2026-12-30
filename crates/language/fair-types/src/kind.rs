@@ -1262,7 +1262,7 @@ impl<'t, V: TyVar> Ty<'t, V> {
     }
 
     /// Each type parameter that stands in it, in order, as often as it does.
-    pub(crate) fn params(self) -> Vec<TypeParamId> {
+    pub fn params(self) -> Vec<TypeParamId> {
         if let Some(param) = self.as_param() {
             return vec![param];
         }
@@ -2111,6 +2111,21 @@ impl Types {
     pub fn filled(&self, ty: TyId, params: &[TypeParamId], args: &[TyId]) -> TyId {
         let mut table = self;
         Makes::subst(&mut table, ty, params, args)
+    }
+
+    /// `each` as one type, a tuple of them, as [`Self::filled`] notes one. An error among them
+    /// is that error.
+    #[must_use]
+    pub fn as_one(&self, each: Vec<TyId>) -> TyId {
+        let mut table = self;
+        Makes::built(&mut table, TyForm::Tuple(kinds::Tuple(each.into())))
+    }
+
+    /// The type that is the type parameter `param`, as [`Self::filled`] notes one.
+    #[must_use]
+    pub fn of_param(&self, param: TypeParamId) -> TyId {
+        let mut table = self;
+        Makes::intern(&mut table, TyForm::Param(kinds::Param(param)))
     }
 
     /// Whether no number of `had` is a value of the base type `asked`; none

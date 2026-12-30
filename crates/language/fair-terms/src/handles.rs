@@ -454,6 +454,22 @@ impl Terms {
         })
     }
 
+    /// Every type that a test, `x ∈ T`, or a case, `∈ T`, of the body tests a value against.
+    pub fn types_tested(&self) -> impl Iterator<Item = TyId> + '_ {
+        let tests = (self.arena.ids()).filter_map(|id| match &self.arena.get(id).kind {
+            Form::Op(Operation::Member {
+                of: MemberIn::Type(ty, _),
+                ..
+            }) => Some(*ty),
+            _ => None,
+        });
+        let cases = (self.pats.ids()).filter_map(|id| match &self.pats.get(id).kind {
+            Pat::Test(Test::InType(_, ty), _) => Some(*ty),
+            _ => None,
+        });
+        tests.chain(cases)
+    }
+
     /// The type of each term and of each local of the body.
     pub fn types_read(&self) -> impl Iterator<Item = TyId> + '_ {
         let terms = self.arena.ids().map(|id| self.arena.get(id).ty);

@@ -1,6 +1,6 @@
-//! A quantifier over every value of a type that reads a type parameter: of
-//! what the parameter stands for at a call, and of every value in what a
-//! function of any type promises.
+//! A quantifier over every value of a type that reads a type parameter, and a
+//! test for one: of what the parameter stands for at a call, and a quantifier in
+//! what a function of any type promises of every value.
 
 use super::binders::{breaking, found};
 
@@ -36,6 +36,27 @@ fn a_function_that_reads_its_types_is_another_function_at_each() {
         rule r_two must then ∀ xs ∈ set[Cool] · ∀ ys ∈ set[Colour] · xs = ys ⇒ (left(xs) ⇔ left(ys))\n",
     );
     assert_eq!(found(&text), breaking(&["r_one", "r_two"]));
+}
+
+/// `counts` gives its value by a body that calls it again, and `tells` by what it promises.
+/// `int` and `small` have values of one form, and `int ∪ text` is one type in either order.
+#[test]
+fn a_function_that_tests_for_its_types_is_another_function_at_each() {
+    let text = "\
+type small = int where self ≤ 10
+type either = int ∪ text
+fn counts[T, U](xs: list[(T ∪ U)]) → int
+  | [] → 0
+  | [@x, ...@rest] → (match x | ∈ T → 1 | _ → 0) + counts[T, U](rest)
+fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
+rule r_order must then ∀ xs ∈ list[either] · counts[int, text](xs) = counts[text, int](xs)
+rule r_narrower must then ∀ xs ∈ list[int] · counts[small, int](xs) = counts[int, small](xs)
+rule r_promised must then ∀ x ∈ either · tells[int, text](x) = tells[text, int](x)
+rule r_one_number must then counts[int, text]([1]) = 1 ∧ counts[text, int]([1]) = 0
+rule r_not_both must then ∀ x ∈ either · ¬ (tells[int, text](x) ∧ tells[text, int](x))
+";
+    let breaks = ["r_order", "r_narrower", "r_promised"];
+    assert_eq!(found(text), breaking(&breaks));
 }
 
 /// `reach` promises that it is within every set that holds what it starts from

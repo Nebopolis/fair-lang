@@ -35,7 +35,7 @@ use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 use super::atom::{Atom, Run, Site};
 use super::courses::Course;
 pub use super::forms::SkolemPlan;
-use super::handles::{ArmOf, Entity, Given, HeldRule, Unmeant, Why};
+use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs};
 use super::laws::{Defined, StatedLaw};
 use super::picks::Picks;
@@ -774,7 +774,7 @@ pub(super) type Frames<'m, W> = Env<LocalRef<'m>, LocalBound<'m, W>, Opening<'m,
 /// A call of a function read by its body: the function, each argument,
 /// and the moments the frame reads, with what it gives.
 pub(super) struct Inlined<'m, W: Theory<'m>> {
-    pub(super) of: Callable,
+    pub(super) of: AtTypes<Callable>,
     pub(super) args: Vec<ReadAt<'m, W>>,
     pub(super) moments: (Moment, Option<Moment>),
     pub(super) gives: Meant<'m, W>,
@@ -2119,6 +2119,76 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let each = params.into_iter().zip(types.iter());
         each.filter_map(|(param, arg)| arg.ty().map(|ty| (param, TypeIs::Ty(self.resolved(ty)))))
             .collect()
+    }
+
+    /// `of` at the types its type parameters stand for at the call `t` of it, or else in the
+    /// frame, where the value of a call rests on them. One that a law holds at every sort of
+    /// is no type, so a law reads no function at one.
+    pub(super) fn at_types(&self, of: Callable, t: Option<TermRef<'_>>) -> AtTypes<Callable> {
+        let (types, any) = (self.model.signed().types(), AtTypes::any(of));
+        if !self.within.laws().reads_its_types(of) {
+            return any;
+        }
+        let args = t.map(|t| self.type_args(Generic::from(of), t));
+        let is_sort = |param: &TypeParamId| matches!(self.type_is(*param), Some(TypeIs::Sort(_)));
+        let mut each = Vec::new();
+        for param in self
+            .model
+            .signed()
+            .names()
+            .symbols()
+            .type_params_of(Generic::from(of))
+        {
+            let is = match &args {
+                Some(args) => {
+                    (args.iter().find(|(one, _)| *one == param)).map(|(_, is)| is.clone())
+                }
+                None => self.type_is(param),
+            };
+            let ty = match is {
+                Some(TypeIs::Ty(ty)) => ty,
+                Some(TypeIs::Sort(_)) => return any,
+                None => types.of_param(param),
+            };
+            if types.ty(ty).params().iter().any(is_sort) {
+                return any;
+            }
+            each.push(ty);
+        }
+        AtTypes {
+            of,
+            types: Some(types.as_one(each)),
+        }
+    }
+
+    /// What each type parameter of `of` stands for where `types` are those it is called at.
+    pub(super) fn types_at(&self, of: Callable, types: TyId) -> TypesAre<'m, W> {
+        let params = self
+            .model
+            .signed()
+            .names()
+            .symbols()
+            .type_params_of(Generic::from(of));
+        let each = self.model.signed().types().ty(types).as_tuple();
+        let mut types: TypesAre<'m, W> = (params.into_iter())
+            .zip(each.into_iter().flatten())
+            .map(|(param, ty)| (param, TypeIs::Ty(*ty)))
+            .collect();
+        if let Callable::Answer(answer) = of {
+            types.extend(self.interface_types(answer, &types));
+        }
+        types
+    }
+
+    /// `ty`, which the line of `of` states, at the types it is called at where it is of some.
+    pub(super) fn filled_at(&self, ty: TyId, of: AtTypes<Callable>) -> TyId {
+        let (symbols, types) = (
+            self.model.signed().names().symbols(),
+            self.model.signed().types(),
+        );
+        let args = of.types.and_then(|at| types.ty(at).as_tuple());
+        let params = symbols.type_params_of(Generic::from(of.of));
+        self.resolved(args.map_or(ty, |args| types.filled(ty, &params, args)))
     }
 
     /// What each type parameter of the interface that the provision of the

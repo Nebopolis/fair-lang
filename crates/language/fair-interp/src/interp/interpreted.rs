@@ -329,7 +329,7 @@ impl Interpreted {
                 Linked::Law(law) if !reads_unsaid(law.rule) => {
                     facts.push(self.model.handle(law.rule));
                 }
-                Linked::Promise(by) if of.contains(&by.symbol()) => {}
+                Linked::Promise(by) if of.contains(&by.of.symbol()) => {}
                 Linked::Law(_) | Linked::Promise(_) => return None,
             }
         }
