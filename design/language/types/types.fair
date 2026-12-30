@@ -44,6 +44,9 @@ section the_one_form_of_each_type
 fn or_first_error(built: Ty, parts: list[Ty]) → Ty = (
   match first(each p ∈ parts where p.is_error() · p) | none → built | @why → why
 )
+  rule brings_in_no_variable must then (
+    ∀ id ∈ VarId · holds_var(result, id) ⇒ holds_var(built, id) ∨ (∃ p ∈ parts · holds_var(p, id))
+  )
 
 pub fn list_type(element: Ty) → Ty = or_first_error(Ty.list_of { element }, [element])
 pub fn set_type(element: Ty) → Ty = or_first_error(Ty.set_of { element }, [element])
@@ -76,6 +79,9 @@ fn arms_of_part(part: Ty) → set[Ty]
   | Ty.optional { @inner } → { inner }
   | Ty.only_none → {}
   | _ → { part }
+  rule bring_in_no_variable must then (
+    ∀ id ∈ VarId · ∀ one ∈ result · holds_var(one, id) ⇒ holds_var(part, id)
+  )
 
 fn in_id_order[T](arms: set[T]) → list[T] ∈ list[T] where (
   sets.set_of(self) = arms ∧ sets.distinct(self)
@@ -85,16 +91,47 @@ fn whole_of(arms: list[Ty]) → Ty
   | [] → Ty.only_none
   | [@only] → only
   | _ → Ty.sum { arms }
+  rule brings_in_no_variable must then (
+    ∀ id ∈ VarId · holds_var(result, id) ⇒ (∃ one ∈ arms · holds_var(one, id))
+  )
+
+fn joined(parts: set[Ty]) → Ty = whole_of(
+  in_id_order(sets.union_all(each p ∈ parts · arms_of_part(p)))
+)
+  rule brings_in_no_variable must then (
+    ∀ id ∈ VarId · holds_var(result, id) ⇒ (∃ part ∈ parts · holds_var(part, id))
+  )
+    via holds_by { rules = { whole_of.brings_in_no_variable, arms_of_part.bring_in_no_variable } }
 
 pub fn sum_type(parts: set[Ty]) → Ty = (
   match in_id_order(each p ∈ parts where p.is_error() · p)
   | [@why, ...@others] → why
   | [] → (
     match (∃ p ∈ parts · p is only_none ∨ p is optional)
-    | true → optional_type(whole_of(in_id_order(sets.union_all(each p ∈ parts · arms_of_part(p)))))
-    | false → whole_of(in_id_order(sets.union_all(each p ∈ parts · arms_of_part(p))))
+    | true → optional_type(joined(parts))
+    | false → joined(parts)
   )
 )
+  rule brings_in_no_variable must then (
+    ∀ id ∈ VarId · holds_var(result, id) ⇒ (∃ part ∈ parts · holds_var(part, id))
+  )
+    via holds_by { rules = { joined.brings_in_no_variable } }
+
+fn made(ty: Ty) → Ty
+  | Ty.optional { @inner } → optional_type(inner)
+  | Ty.refined { @inner, @refine } → refined_type(inner, refine)
+  | Ty.list_of { @element } → list_type(element)
+  | Ty.set_of { @element } → set_type(element)
+  | Ty.map_of { @key, @value } → map_type(key, value)
+  | Ty.tuple { @elements } → tuple_type(elements)
+  | Ty.sum { @arms } → sum_type(sets.set_of(arms))
+  | Ty.holder { @of_sym, @args } → holder_type(of_sym, args)
+  | Ty.variants { @args } → or_first_error(ty, args)
+  | _ → ty
+  rule brings_in_no_variable must then ∀ id ∈ VarId · holds_var(result, id) ⇒ holds_var(ty, id)
+    via holds_by {
+      rules = { or_first_error.brings_in_no_variable, sum_type.brings_in_no_variable }
+    }
 
 pub rule r_an_error_takes_the_place_of_what_holds_it must then (
   ∀ why ∈ Reported

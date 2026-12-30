@@ -20,103 +20,95 @@ fn holds_var(ty: Ty, id: VarId) → bool
   | Ty.met { @interfaces }, _ → (∃ one ∈ interfaces · holds_var(one, id))
   | _, _ → false
 
-fn rebuilt(bound: map[VarId, Ty], ty: Ty) → Ty ∈ Ty where (
-  (∀ id ∈ sets.keys(bound) · ¬ holds_var(self, id))
-  ∧ ((∀ id ∈ sets.keys(bound) · ¬ holds_var(ty, id)) ⇒ self = ty)
-  ∧ self = rebuilt_by_form(bound, ty)
+type Solved = map[VarId, Ty] where (
+  ∀ id ∈ sets.keys(self) · ∀ to ∈ sets.values(self) · ¬ holds_var(to, id)
 )
 
-fn rebuilt_by_form(bound: map[VarId, Ty], ty: Ty) → Ty
-  | _, Ty.open_var { @id } → (match lookup(bound, id) | none → ty | @to → rebuilt(bound, to))
-  | _, Ty.optional { @inner } → optional_type(rebuilt(bound, inner))
-  | _, Ty.refined { @inner, @refine } → refined_type(rebuilt(bound, inner), refine)
-  | _, Ty.list_of { @element } → list_type(rebuilt(bound, element))
-  | _, Ty.set_of { @element } → set_type(rebuilt(bound, element))
-  | _, Ty.map_of { key = @k, value = @v } → map_type(rebuilt(bound, k), rebuilt(bound, v))
-  | _, Ty.tuple { @elements } → tuple_type(each one ∈ elements · rebuilt(bound, one))
-  | _, Ty.sum { @arms } → sum_type(sets.set_of(each one ∈ arms · rebuilt(bound, one)))
-  | _, Ty.holder { @of_sym, @args } → holder_type(of_sym, each one ∈ args · rebuilt(bound, one))
-  | _, Ty.variants { @of_sym, @args, @held, @whole } → or_first_error(
-    Ty.variants { of_sym, args = each one ∈ args · rebuilt(bound, one), held, whole },
-    each one ∈ args · rebuilt(bound, one)
+fn rebuilt(solved: Solved, ty: Ty) → Ty
+  | _, Ty.open_var { @id } → (match lookup(solved, id) | none → ty | @to → to)
+  | _, _ → made(with_parts_rebuilt(solved, ty))
+  rule holds_no_solved_variable must then ∀ id ∈ sets.keys(solved) · ¬ holds_var(result, id)
+    via holds_by { rules = { made.brings_in_no_variable } }
+  rule holds_only_what_the_type_and_the_solutions_do must then (
+    ∀ id ∈ VarId
+    · holds_var(result, id) ⇒ holds_var(ty, id) ∨ (∃ to ∈ sets.values(solved) · holds_var(to, id))
   )
-  | _, Ty.met { @interfaces } → Ty.met { interfaces = each one ∈ interfaces · rebuilt(bound, one) }
-  | _, Ty.type_name { @named } when named ≠ none → Ty.type_name { named = rebuilt(bound, named) }
-  | _, Ty.template { @holes } when holes ≠ none → Ty.template { holes = rebuilt(bound, holes) }
-  | _, _ → ty
+    via holds_by { rules = { made.brings_in_no_variable } }
 
-pub opaque record Bindings {
-  bound: map[VarId, Ty] = {},
-  trail: list[VarId] = [],
-  trials: (int where self ≥ 0) = 0
-}
-  pub op settled(self, ty: Ty) → Ty = rebuilt(self.bound, ty)
-  pub op may_bind(self, id: VarId, to: Ty) → bool = (
-    lookup(self.bound, id) = none ∧ ¬ holds_var(self.settled(to), id)
+fn with_parts_rebuilt(solved: Solved, ty: Ty) → Ty
+  | _, Ty.optional { @inner } → Ty.optional { inner = rebuilt(solved, inner) }
+  | _, Ty.refined { @inner, @refine } → Ty.refined { inner = rebuilt(solved, inner), refine }
+  | _, Ty.list_of { @element } → Ty.list_of { element = rebuilt(solved, element) }
+  | _, Ty.set_of { @element } → Ty.set_of { element = rebuilt(solved, element) }
+  | _, Ty.map_of { key = @k, value = @v } → Ty.map_of {
+    key = rebuilt(solved, k),
+    value = rebuilt(solved, v)
+  }
+  | _, Ty.tuple { @elements } → Ty.tuple { elements = each one ∈ elements · rebuilt(solved, one) }
+  | _, Ty.sum { @arms } → Ty.sum { arms = each one ∈ arms · rebuilt(solved, one) }
+  | _, Ty.holder { @of_sym, @args } → Ty.holder {
+    of_sym,
+    args = each one ∈ args · rebuilt(solved, one)
+  }
+  | _, Ty.variants { @of_sym, @args, @held, @whole } → Ty.variants {
+    of_sym,
+    args = each one ∈ args · rebuilt(solved, one),
+    held,
+    whole
+  }
+  | _, Ty.met { @interfaces } → Ty.met { interfaces = each one ∈ interfaces · rebuilt(solved, one) }
+  | _, Ty.type_name { @named } when named ≠ none → Ty.type_name { named = rebuilt(solved, named) }
+  | _, Ty.template { @holes } when holes ≠ none → Ty.template { holes = rebuilt(solved, holes) }
+  | _, _ → ty
+  rule holds_no_solved_variable must when ¬ (ty is open_var) then (
+    ∀ id ∈ sets.keys(solved) · ¬ holds_var(result, id)
   )
-  pub op bind(self, id: VarId, to: Ty) → bool writes self.bound, self.trail
-    rule a_variable_is_solved_once_and_never_by_a_type_that_holds_it must then (
-      match (self.settled(to) = Ty.open_var { id }, self.may_bind(id, to))
-      | (false, true) → (
-        result = true
-        ∧ solves(self.bound, self.bound', id, self.settled(to))
-        ∧ self.trail' = (match self.trials > 0 | true → self.trail ++ [id] | false → self.trail)
-      )
-      | (@itself, _) → result = itself ∧ self.bound' = self.bound ∧ self.trail' = self.trail
-    )
-  pub op open_trial(self) → int writes self.trials
-    rule a_trial_nests_in_the_one_around_it must then (
-      self.trials' = self.trials + 1 ∧ result = length(self.trail)
-    )
-  pub op keep_trial(self) writes self.trials, self.trail
-    rule the_outermost_trial_forgets_its_trail must when self.trials ≥ 1 then (
-      self.trials' = self.trials - 1
-      ∧ self.trail' = (match self.trials = 1 | true → [] | false → self.trail)
-    )
-  pub op rolled_back(self, mark: int) → Bindings
-    rule only_what_the_trial_solved_is_undone must when self.trials ≥ 1 then (
-      result.trail = (match self.trials = 1 | true → [] | false → take(self.trail, mark))
-      ∧ result.trials = self.trials - 1
-      ∧ (
-        ∀ id ∈ VarId
+  rule holds_only_what_the_type_and_the_solutions_do must then (
+    ∀ id ∈ VarId
+    · holds_var(result, id) ⇒ holds_var(ty, id) ∨ (∃ to ∈ sets.values(solved) · holds_var(to, id))
+  )
+
+pub opaque record Bindings { solved: Solved = {}, before: list[Solved] = [] }
+  pub op settled(self, ty: Ty) → Ty = rebuilt(self.solved, ty)
+  pub op may_bind(self, id: VarId, to: Ty) → bool = (
+    lookup(self.solved, id) = none ∧ ¬ holds_var(self.settled(to), id)
+  )
+  op solving(self, id: VarId, to: Ty) → Solved = (
+    match self.may_bind(id, to)
+    | false → self.solved
+    | true → (
+      match self.settled(to)
+      | @stands → (
+        each one ∈ sets.keys(self.solved) ∪ { id }
         · (
-          lookup(result.bound, id)
-          = (match id ∈ drop(self.trail, mark) | true → none | false → lookup(self.bound, id))
+          one,
+          match lookup(self.solved, one)
+          | none → stands
+          | @was → rebuilt(each new ∈ { id } · (new, stands), was)
         )
       )
     )
-    via met_by {
-      answer = Bindings {
-        bound = (
-          each id ∈ sets.keys(self.bound)
-          where id ∉ drop(self.trail, mark)
-          · (id, lookup(self.bound, id))
-        ),
-        trail = match self.trials ≤ 1 | true → [] | false → take(self.trail, mark),
-        trials = max n ∈ { 0, self.trials - 1 } · n
-      }
-    }
-
-fn solves(was: map[VarId, Ty], now_bound: map[VarId, Ty], id: VarId, to: Ty) → bool = (
-  ∀ other ∈ VarId
-  · lookup(now_bound, other) = (match other = id | true → to | false → lookup(was, other))
-)
+  )
+  pub op bind(self, id: VarId, to: Ty) → bool writes self.solved
+    rule a_variable_is_solved_once_and_never_by_a_type_that_holds_it must then (
+      (result ⇔ self.may_bind(id, to) ∨ self.settled(to) = Ty.open_var { id })
+      ∧ self.solved' = self.solving(id, to)
+    )
+  pub op in_a_trial(self) → Bindings = Bindings {
+    solved = self.solved,
+    before = [self.solved] ++ self.before
+  }
+  pub op with_the_trial_kept(self) → Bindings = Bindings {
+    solved = self.solved,
+    before = drop(self.before, 1)
+  }
+  pub op with_the_trial_dropped(self) → Bindings = (
+    match self.before | [] → self | [@was, ...@rest] → Bindings { solved = was, before = rest }
+  )
 
 pub rule r_a_dropped_trial_leaves_what_stood_before_it must then (
   ∀ was, tried ∈ Bindings
-  · (
-    ∀ id, other ∈ VarId
-    · (
-      ∀ to ∈ Ty
-      · (
-        lookup(was.bound, id) = none
-        ∧ tried.trials = was.trials + 1
-        ∧ solves(was.bound, tried.bound, id, to)
-        ∧ tried.trail = was.trail ++ [id]
-        ⇒ lookup(tried.rolled_back(length(was.trail)).bound, other) = lookup(was.bound, other)
-      )
-    )
-  )
+  · tried.before = was.in_a_trial().before ⇒ tried.with_the_trial_dropped() = was
 )
 
 pub rule r_a_type_holds_the_variables_of_its_parts must then (
