@@ -2290,7 +2290,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             vars.into(),
             body,
             triggers.into(),
-            Unfolds::Reached,
+            Unfolds::Said,
         ))
     }
 

@@ -459,6 +459,9 @@ pub enum Unfolds {
     /// function that nothing computes in a model, and whoever asked confirms what one
     /// left out would say.
     Tested,
+    /// The instances the search reached, those of a call that a definition makes among
+    /// them: the law is what is said of each value of a type.
+    Said,
 }
 
 impl Unfolds {
@@ -467,6 +470,7 @@ impl Unfolds {
         match self {
             Unfolds::Kept | Unfolds::Every => 8,
             Unfolds::Reached | Unfolds::Tested => 1,
+            Unfolds::Said => 2,
         }
     }
 
@@ -474,7 +478,7 @@ impl Unfolds {
     pub(crate) const fn keeps(self) -> bool {
         match self {
             Unfolds::Kept | Unfolds::Tested => true,
-            Unfolds::Every | Unfolds::Reached => false,
+            Unfolds::Every | Unfolds::Reached | Unfolds::Said => false,
         }
     }
 
@@ -483,7 +487,7 @@ impl Unfolds {
     pub(crate) fn withholds(self) -> bool {
         match self {
             Unfolds::Kept | Unfolds::Every => true,
-            Unfolds::Reached | Unfolds::Tested => false,
+            Unfolds::Reached | Unfolds::Tested | Unfolds::Said => false,
         }
     }
 }
