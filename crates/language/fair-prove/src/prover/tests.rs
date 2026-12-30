@@ -259,7 +259,7 @@ fn each_guarded_case_is_asked_once_however_many_goals_read_it() {
     for goal in goals {
         assert!(prover.decide(goal).is_ok(), "the goal rests on no error");
     }
-    let asked = prover.guards.asked.load(Ordering::Relaxed);
+    let asked = prover.asked.guards_asked.load(Ordering::Relaxed);
     assert_eq!(asked, 4, "one question for each guarded case");
 }
 

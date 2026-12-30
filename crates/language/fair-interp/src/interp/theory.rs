@@ -12,6 +12,7 @@ use super::handles::{
     ArmAt, AskedOfText, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given,
     OpaqueSort, PartAt, ReadOpen, Token, Unmeant,
 };
+use super::interpreted::Told;
 
 /// The body of a call, which the domain runs where it reads the call by it.
 pub(crate) type CallBody<'a, W, V> = &'a mut (dyn FnMut(&mut W) -> V + 'a);
@@ -374,6 +375,11 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     /// is of its type is one fact.
     fn reads_by_law(&self) -> bool {
         false
+    }
+    /// What the question the domain asks was told of the functions whose promises may keep
+    /// it from an answer.
+    fn told(&self) -> Told {
+        Told::default()
     }
     /// Whether what was read so far took all the work the domain has for the
     /// goal, so reading on is of no use.

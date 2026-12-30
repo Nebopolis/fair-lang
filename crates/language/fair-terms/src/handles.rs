@@ -163,8 +163,6 @@ pub enum BodyRead {
     Named(Atom),
     /// The default of a field it leaves out.
     Default(FieldId),
-    /// The values of a type it ranges over.
-    Each(TyId),
 }
 
 impl BodyRead {
@@ -174,16 +172,6 @@ impl BodyRead {
             Form::Call(callee, ..) => (Some(BodyRead::Call(*callee)), None),
             Form::Atom(atom) => (Some(BodyRead::Named(*atom)), None),
             Form::Op(Operation::Make { fields, .. }) => (None, Some(fields)),
-            Form::Binder(
-                Binder::Value {
-                    over: Domain::Type(ty),
-                    ..
-                }
-                | Binder::ByKeys {
-                    over: Domain::Type(ty),
-                    ..
-                },
-            ) => (Some(BodyRead::Each(*ty)), None),
             Form::Known(_)
             | Form::Op(_)
             | Form::Computed(..)
@@ -225,7 +213,6 @@ impl PureBodyDeps {
                 BodyRead::Call(callee) => self.fns.push(callee.fn_id()?),
                 BodyRead::Named(atom) => self.atoms.push(atom),
                 BodyRead::Default(field) => self.defaults.push(field),
-                BodyRead::Each(_) => {}
             }
         }
         Some(())
@@ -352,10 +339,7 @@ impl Terms {
     pub fn const_refs(&self) -> impl Iterator<Item = ConstId> + '_ {
         self.bodies_read().filter_map(|(read, _)| match read {
             BodyRead::Named(Atom::Const(of)) => Some(of),
-            BodyRead::Named(Atom::Value(_))
-            | BodyRead::Call(_)
-            | BodyRead::Default(_)
-            | BodyRead::Each(_) => None,
+            BodyRead::Named(Atom::Value(_)) | BodyRead::Call(_) | BodyRead::Default(_) => None,
         })
     }
 
@@ -446,11 +430,26 @@ impl Terms {
         self.calls().map(|call| (call.callee, call.term.at()))
     }
 
-    /// Every type ranged over by a binder (`∀`, `∃`, `each`, `count`, `min`, `max`) in the body.
-    pub fn domain_types(&self) -> impl Iterator<Item = TyId> + '_ {
-        self.bodies_read().filter_map(|(read, _)| match read {
-            BodyRead::Each(ty) => Some(ty),
-            BodyRead::Call(_) | BodyRead::Named(_) | BodyRead::Default(_) => None,
+    /// Every type the body writes: one ranged over by a binder (`∀`, `∃`, `each`,
+    /// `count`, `min`, `max`), and one given to a call.
+    pub fn types_written(&self) -> impl Iterator<Item = TyId> + '_ {
+        self.arena.ids().filter_map(move |id| {
+            if let Form::Binder(
+                Binder::Value {
+                    over: Domain::Type(ty),
+                    ..
+                }
+                | Binder::ByKeys {
+                    over: Domain::Type(ty),
+                    ..
+                },
+            )
+            | Form::Known(Written::Type(ty)) = &self.arena.get(id).kind
+            {
+                Some(*ty)
+            } else {
+                None
+            }
         })
     }
 
@@ -1083,12 +1082,12 @@ pub fn expand_domain(domain: KnownDomain<'_>, types: &SignedFiles) -> ExpandDoma
     }
 }
 
-/// Universal quantification over a type domain (`∀ vars ∈ ty (where filter)? · body`).
+/// Universal quantification over values of a type (`∀ vars ∈ ty (where filter)? · body`).
 #[derive(Clone, Copy, Debug)]
 pub struct QuantifiedType<'b> {
     terms: &'b Terms,
     vars: &'b [LocalId],
-    /// Type ranged over.
+    /// Type whose values it ranges over.
     pub ty: TyId,
     /// Optional `where` filter.
     pub filter: Option<TermRef<'b>>,
@@ -2252,10 +2251,34 @@ impl<'b> TermRef<'b> {
     /// body, returns its [`QuantifiedType`].
     #[must_use]
     pub fn quantified_type(self) -> Option<QuantifiedType<'b>> {
+        self.quantified_over(|over| match over {
+            Domain::Type(ty) => Some(*ty),
+            Domain::Collection(_) | Domain::Range(_) => None,
+        })
+    }
+
+    /// When the term is `∀ vars ∈ members (where filter)? · body` with a value
+    /// body, and `ty` gives the type whose values the collection holds,
+    /// returns its [`QuantifiedType`].
+    #[must_use]
+    pub fn quantified_members(
+        self,
+        ty: impl FnOnce(TermRef<'b>) -> Option<TyId>,
+    ) -> Option<QuantifiedType<'b>> {
+        self.quantified_over(|over| match over {
+            Domain::Collection(members) => ty(self.body.term(*members)),
+            Domain::Type(_) | Domain::Range(_) => None,
+        })
+    }
+
+    fn quantified_over(
+        self,
+        ty: impl FnOnce(&'b Domain<Kept>) -> Option<TyId>,
+    ) -> Option<QuantifiedType<'b>> {
         let Form::Binder(Binder::Value {
             quant: Binding::Every,
             vars,
-            over: Domain::Type(ty),
+            over,
             filter,
             body,
         }) = self.raw_kind()
@@ -2265,7 +2288,7 @@ impl<'b> TermRef<'b> {
         Some(QuantifiedType {
             terms: self.body,
             vars,
-            ty: *ty,
+            ty: ty(over)?,
             filter: filter.map(|f| self.body.term(f)),
             body: self.body.term(*body),
         })

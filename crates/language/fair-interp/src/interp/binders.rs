@@ -12,7 +12,7 @@ use fair_syntax::NodeRef;
 
 use crate::env::Binds;
 use fair_names::symbols::{
-    ConstId, FieldId, Group as _, Holder, OfHolder as _, RecordId, Sym, UnitId, ValueId, VariantId,
+    ConstId, FieldId, Group as _, Holder, OfHolder as _, Sym, UnitId, ValueId, VariantId,
 };
 use fair_terms::{
     Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain,
@@ -680,7 +680,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Members::OfType(_) | Members::Range(..) => Fold::Unfolded,
             },
             ExpandDomain::Values(ty) => match self.values_of(ty, w) {
-                Ok(values) => Fold::Known((values, ty)),
+                Ok(values) => Fold::Known((values.into_iter().map(Interim::from).collect(), ty)),
                 Err(why) => Fold::Refused(why),
             },
             ExpandDomain::Ints(lo, hi) => {
@@ -2121,7 +2121,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The picks of `field` over `members`, each read as the binder's
     /// variable `var` is and its field read at the type of `of`, as the
-    /// binder's own read `var.field` reads it.
+    /// binder's own read `var.field` reads it. A member is known whole, so its
+    /// field is read in no frame and for no work, and every goal makes the
+    /// same picks. Whichever goal made them, the case notes that the field is
+    /// read.
     fn picks_of(
         &mut self,
         members: &Arc<[Value]>,
@@ -2135,13 +2138,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
             holder: self.resolved(of.ty()),
             field,
         };
+        if let Some(case) = self.case.as_ref().filter(|_| !members.is_empty()) {
+            case.read_field(field);
+        }
         let within = self.within;
         within.picks(of, |of| {
             let values = (of.members.iter())
                 .map(|member| {
                     let member = Meant::known(Interim::from(member.clone()), of.member);
                     let member = self.read_at(member, of.holder).ok()?;
-                    let read = self.read_field(member, of.field, of.holder, w).ok()?;
+                    let read = self.carried_field(member, of.field, of.holder, w).ok()?;
                     read.whole()?.clone().leave().ok()
                 })
                 .collect();
@@ -4174,19 +4180,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         said
     }
 
-    /// Every value of the type `ty`, where the interpreter lists them: its ways, the
-    /// values declared of a std record, and those its refinements take.
+    /// Every value of the type `ty`, where the interpreter lists them: those of
+    /// its ways that its refinements take.
     ///
     /// # Errors
     /// The interpreter lists no values of `ty`, for this reason.
-    pub(super) fn values_of(&mut self, ty: TyId, w: &mut W) -> Result<Vec<Interim>, Why> {
+    pub(super) fn values_of(&mut self, ty: TyId, w: &mut W) -> Result<BTreeSet<Value>, Why> {
         struct Collect<'s, 'w, 'm, W: World<'m>> {
             session: &'s mut Session<'m, W>,
             w: &'w mut W,
         }
 
         impl<'m, W: World<'m>> ListValues for Collect<'_, '_, 'm, W> {
-            type Output = Vec<Interim>;
+            type Output = BTreeSet<Value>;
             type Error = Why;
 
             fn broken(&mut self, why: Reported) -> Why {
@@ -4197,42 +4203,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Why::from(NoValue::Unread(ty))
             }
 
-            fn whole(&mut self, plain: Plain) -> Result<Vec<Interim>, Why> {
+            fn whole(&mut self, plain: Plain) -> Result<BTreeSet<Value>, Why> {
                 let layouts = self.session.model.signed().names().layouts();
-                Ok(vec![Interim::Whole(fair_value::ValueOf::of_plain(
-                    plain, layouts,
-                )?)])
+                Ok(BTreeSet::from([Value::of_plain(plain, layouts)?]))
             }
 
-            fn declared(&mut self, of: RecordId) -> Result<Vec<Interim>, Why> {
-                let mut declared = Vec::new();
-                for (_, value) in self.session.declared_of(of, self.w).iter() {
-                    match value {
-                        // A value whose own line holds an error is shown as that error.
-                        Err(Why::Error(_)) => {}
-                        Err(why) => return Err(why.clone()),
-                        Ok(value) => declared.push(value.clone()),
-                    }
-                }
-                Ok(declared)
-            }
-
-            fn combine(&mut self, parts: Vec<Vec<Interim>>) -> Vec<Interim> {
-                // Whole values in their order, then each other once, as declared.
-                let mut all: std::collections::BTreeSet<Value> = std::collections::BTreeSet::new();
-                let mut held = Vec::new();
-                for values in parts {
-                    for value in values {
-                        match value.into_value() {
-                            Ok(value) => {
-                                all.insert(value);
-                            }
-                            Err(other) if !held.contains(&other) => held.push(other),
-                            Err(_) => {}
-                        }
-                    }
-                }
-                all.into_iter().map(Interim::from).chain(held).collect()
+            fn combine(&mut self, parts: Vec<BTreeSet<Value>>) -> BTreeSet<Value> {
+                parts.into_iter().flatten().collect()
             }
 
             fn refine(
@@ -4240,32 +4217,45 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 ty: TyId,
                 own: TyId,
                 refines: &[RefineId],
-                mut values: Vec<Interim>,
-            ) -> Result<Vec<Interim>, Why> {
-                // The values a refinement keeps, the innermost first.
-                let own = self.session.resolved(own);
-                for refine in refines.iter().rev() {
-                    let mut kept = Vec::new();
-                    for value in values {
-                        let said = self.session.refined(
-                            *refine,
-                            Meant::known(value.clone(), own),
-                            self.w,
-                        )?;
-                        match said.known_truth()? {
-                            Some(true) => kept.push(value),
-                            Some(false) => {}
-                            None => return Err(Why::from(NoValue::Unread(ty))),
-                        }
-                    }
-                    values = kept;
-                }
-                Ok(values)
+                values: BTreeSet<Value>,
+            ) -> Result<BTreeSet<Value>, Why> {
+                self.session
+                    .refined_values(values, (ty, own), refines, self.w)
             }
         }
 
         let signed = self.model.signed();
         signed.list_values(ty, &mut Collect { session: self, w })
+    }
+
+    /// Those of `values`, of the unrefined type `own`, that each of
+    /// `refines`, the refinements of `ty` from the outermost, takes.
+    ///
+    /// # Errors
+    /// Whether a refinement takes one of them is not known.
+    pub(super) fn refined_values(
+        &mut self,
+        mut values: BTreeSet<Value>,
+        (ty, own): (TyId, TyId),
+        refines: &[RefineId],
+        w: &mut W,
+    ) -> Result<BTreeSet<Value>, Why> {
+        let own = self.resolved(own);
+        for refine in refines.iter().rev() {
+            let mut kept = BTreeSet::new();
+            for value in values {
+                let said = self.refined(*refine, known_of(value.clone(), own), w)?;
+                match said.known_truth()? {
+                    Some(true) => {
+                        kept.insert(value);
+                    }
+                    Some(false) => {}
+                    None => return Err(Why::from(NoValue::Unread(ty))),
+                }
+            }
+            values = kept;
+        }
+        Ok(values)
     }
 }
 

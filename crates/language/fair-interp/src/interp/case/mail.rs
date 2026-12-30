@@ -30,8 +30,9 @@ pub(super) struct Mail {
     /// Each that came to no step yet, in the order sent, where they come in
     /// turn.
     waits: Vec<Sent>,
-    /// Each sent so far, to the machine it was sent to, where they do not.
-    sent: BTreeSet<(usize, TyId, EvalValue)>,
+    /// Each sent so far, to the machine it was sent to, where they do not. The value is
+    /// before its type, whose number may turn on which goal asked for the type first.
+    sent: BTreeSet<(usize, EvalValue, TyId)>,
 }
 
 impl Mail {
@@ -41,7 +42,7 @@ impl Mail {
         if is_ordered {
             self.waits.push(sent);
         } else {
-            self.sent.insert((sent.to, sent.ty, sent.value));
+            self.sent.insert((sent.to, sent.value, sent.ty));
         }
         self.waits.len() <= WAITING
     }
@@ -58,8 +59,8 @@ impl Mail {
         let sent = self
             .sent
             .iter()
-            .filter(|(one, _, value)| *one == to && is_event(value));
-        let mut each: BTreeSet<&EvalValue> = sent.map(|(_, _, value)| value).collect();
+            .filter(|(one, value, _)| *one == to && is_event(value));
+        let mut each: BTreeSet<&EvalValue> = sent.map(|(_, value, _)| value).collect();
         let mut ahead = BTreeSet::new();
         let first = (self.waits.iter()).filter(|one| one.to == to && ahead.insert(one.by));
         each.extend(first.map(|one| &one.value).filter(|value| is_event(value)));
@@ -80,6 +81,6 @@ impl Mail {
     /// The value of each that may still come, with its type.
     pub(super) fn each(&self) -> impl Iterator<Item = (TyId, &EvalValue)> {
         let waits = self.waits.iter().map(|one| (one.ty, &one.value));
-        waits.chain(self.sent.iter().map(|(_, ty, value)| (*ty, value)))
+        waits.chain(self.sent.iter().map(|(_, value, ty)| (*ty, value)))
     }
 }
