@@ -1229,7 +1229,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) {
         let callee = ReadBy::from(of);
-        let may_help = w.takes_types() && !self.inside() && self.within.laws().typed_by_body(of);
+        let may_help = w.takes_types() && self.within.laws().typed_by_body(of);
         if may_help && self.may_rest_on(callee) {
             self.give_type((callee, t), args, value, w);
         }
