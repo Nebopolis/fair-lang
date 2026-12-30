@@ -1211,6 +1211,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((body_val, structured)) if body_val == value => structured.retyped(ty),
             _ => Meant::answer(value, ty, w)?,
         };
+        // A body that is read says of what type an op's value is, at a price that only a turn
+        // by the rules named does not feel.
+        if self.is_by_named() || matches!(of, Callable::Fn(_)) {
+            self.give_type_beside((of, t), args, &value, w);
+        }
         Ok(value)
     }
 
