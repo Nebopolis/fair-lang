@@ -2,6 +2,7 @@
 //! by resolved `Place<Building>` and step phase (`after`), and leaf condition
 //! narrowings are read through [`fair_terms::BuiltRef::narrows`].
 
+use fair_base::{Cited, CitedText};
 use fair_terms::{Building, Fact, Place};
 use fair_types::kind::OpenTy;
 
@@ -32,6 +33,20 @@ impl Elab<'_, '_> {
         b: OpenTy,
     ) -> Result<Option<OpenTy>, fair_lang_base::Reported> {
         self.types.join(a, b).found()
+    }
+
+    /// `what`, which names what is given a value of `a` and one of `b`, and that
+    /// no one type holds both.
+    pub(super) fn not_joined(
+        &mut self,
+        what: CitedText<Cited>,
+        (a, b): (OpenTy, OpenTy),
+    ) -> CitedText<Cited> {
+        what.text(" a ")
+            .then(&self.types.said(a))
+            .text(" and a ")
+            .then(&self.types.said(b))
+            .text(", which no one type holds")
     }
 
     /// The fact that `term`, a place, is of `ty`.

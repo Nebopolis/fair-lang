@@ -32,7 +32,7 @@ use fair_terms::{
 };
 use fair_types::codes::TypesCode;
 use fair_types::kind::{Base, OpenTy, TyId};
-use fair_types::read::Reader;
+use fair_types::read::{LocalKind, Reader};
 use fair_types::signs::Signs;
 use fair_types::taken::Headed as _;
 use fair_types::{OpParam, OpSig, SigFacts, SignedWhole, StateSet};
@@ -1376,6 +1376,38 @@ impl<'a> Elab<'_, 'a> {
         self.check(expr, expected)
     }
 
+    /// Adds to `names` what the event or op at `at`, one of those a transition
+    /// takes, binds. A name an earlier one binds too is one local, whose value
+    /// the one taken gives, or an error where they give it no one type.
+    fn alternative(&mut self, names: &mut FormLocals, binds: FormLocals, at: NodeRef) {
+        let binds: BTreeMap<Name, BuiltLocal> = binds.into_iter().collect();
+        for (name, local) in binds {
+            let Some((_, held)) = names.iter_mut().find(|(one, _)| *one == name) else {
+                names.push((name, local));
+                continue;
+            };
+            let [first, second] = [*held, local].map(|one| self.draft.build.local_ty(one));
+            let why = match self.joined(first, second) {
+                Ok(Some(both)) => {
+                    self.draft.build.same_local(*held, local, both);
+                    continue;
+                }
+                Ok(None) => {
+                    let what = CitedText::new()
+                        .text("the events and ops this transition takes give `")
+                        .text(name.as_str())
+                        .text("`");
+                    let what = self.not_joined(what, (first, second));
+                    let span = self.types.tables().0.names().files().span(at);
+                    Reported::new(error_code!(TypesCode::Mismatch), span, what.into())
+                }
+                Err(why) => why,
+            };
+            let ty = self.types.open_mut().error(why);
+            *held = self.local(&name, ty, LocalKind::Pattern, at).0;
+        }
+    }
+
     pub(super) fn transition(
         &mut self,
         job: &Job<Defined<'a>>,
@@ -1387,9 +1419,10 @@ impl<'a> Elab<'_, 'a> {
         let event = self.enter_machine(machine, job.at);
         let (mut names, mut on) = (Vec::new(), Vec::new());
         for pat in step.on() {
+            let mut binds = Vec::new();
             match self.on_pattern(pat, event) {
                 OnPattern::Op(op_event) => {
-                    if let Some(served) = self.served_on(pat, op_event, &mut names) {
+                    if let Some(served) = self.served_on(pat, op_event, &mut binds) {
                         on.push(StepOn::Op(served));
                     }
                 }
@@ -1398,10 +1431,11 @@ impl<'a> Elab<'_, 'a> {
                         let why = self.no_event_type(machine, pat.at(), matched.event);
                         self.draft.build.note_error(why);
                     }
-                    names.extend(matched.binds);
+                    binds = matched.binds;
                     on.push(StepOn::Event(matched.id));
                 }
             }
+            self.alternative(&mut names, binds, pat.at());
         }
         let ops: Vec<OpId> = on
             .iter()
