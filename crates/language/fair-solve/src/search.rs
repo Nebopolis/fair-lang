@@ -126,6 +126,9 @@ enum Searched {
     Model(Valuation),
     /// A full assignment that is no model, with what rules it out.
     Facts(Facts),
+    /// As [`Searched::Facts`], where no round is left to search again, and why
+    /// the question then has no answer.
+    Last(Facts, Unanswered),
     /// A full assignment that holds the guards of these waiting parts,
     /// which enter before any model is read.
     Woken(Vec<Wait>),
@@ -146,6 +149,9 @@ pub(crate) enum Run {
     NoModel,
     /// What is still to state, after which the search runs again.
     Facts(Facts),
+    /// No round is left, for this cause. A theory states each fact once, so
+    /// these still enter a tree that is searched again.
+    Last(Facts, Unanswered),
     /// The waiting parts to enter, after which the search runs again.
     Woken(Vec<Wait>),
     /// The held applications whose definitions enter, after which the
@@ -267,6 +273,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         let accepted = result == lbool::TRUE;
         match found {
             Searched::Ended(why) => Err(why),
+            Searched::Last(stated, why) => Ok(Run::Last(stated, why)),
             Searched::Unsettled => {
                 self.deciding = Deciding::Every;
                 let ran = self.run(sat, (assume, kept));
@@ -632,6 +639,10 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             confirmed = false;
         }
         self.state.last_read = Some(read.model);
+        // This ends the run, so no theory may have counted a fact as stated.
+        if self.note_wrong(&computed) {
+            return Err(self.computed.most().into());
+        }
         let mut refined = Refined::default();
         (self.tree.theories).lemmas(self.store, read.differs, &mut refined)?;
         // A model ruled out by its reads of data alone ties those reads, and
@@ -661,9 +672,6 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                 refined.ends.get_or_insert(DataTheory::ENDS);
             }
         }
-        if self.note_wrong(&computed) {
-            return Err(self.computed.most().into());
-        }
         let ends = match (refined.ends, apart.is_empty(), computed.is_empty()) {
             (Some(ends), ..) => ends,
             (None, false, _) => Unknown::limit(Limit::Interface).into(),
@@ -671,12 +679,12 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             (None, true, true) => return Ok(None),
         };
         self.state.rounds += 1;
-        if self.state.rounds > self.max_rounds {
-            return Err(ends);
-        }
         let ties = apart.into_iter().map(|(t, u)| Axiom::Tie(t, u));
-        let facts = ties.chain(refined.facts).chain(computed).collect();
-        Ok(Some(Searched::Facts(Facts(facts))))
+        let facts = Facts(ties.chain(refined.facts).chain(computed).collect());
+        if self.state.rounds > self.max_rounds {
+            return Ok(Some(Searched::Last(facts, ends)));
+        }
+        Ok(Some(Searched::Facts(facts)))
     }
 
     /// Notes the calls that `computed` corrects and a given left to tell speaks of:
