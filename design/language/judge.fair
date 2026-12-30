@@ -32,6 +32,7 @@ pub record Judged { fit: StepFit, wrong: list[WrongValue], gaps: set[StepGap] }
 pub fn goes_by(path: text, name: text) → bool = (
   path = name ∨ (strings.ends_with(path, "." ++ name) ∧ ¬ strings.contains(name, "."))
 )
+fn is_a_path(name: text) → bool = strings.contains(name, ".")
 pub fn steps_that_go(m: MachineSpec, r: StepRecord) → set[MachineTransition] = (
   each t ∈ sets.set_of(m.transitions)
   where t.from = r.state ∧ t.to = r.next ∧ goes_by(t.event, r.event)
@@ -79,28 +80,45 @@ pub record Runs { found: list[RunFound], untaken: list[MachineTransition] }
 fn left_before(run: RunFound, i: int) → text = (
   match nth(run.steps, i - 1) | none → run.start | @last → last.transition.to
 )
-fn record_at(run: RunFound, i: int, step: RunStep) → StepRecord = StepRecord {
+fn held_before(run: RunFound, i: int) → map[text, Written] = (
+  match nth(run.steps, i - 1) | none → run.fields | @last → last.fields
+)
+pub fn record_of_step(held: map[text, Written], step: RunStep) → StepRecord = StepRecord {
   state = step.transition.from,
   event = step.transition.event,
   next = step.transition.to,
-  before = match nth(run.steps, i - 1) | none → run.fields | @last → last.fields,
+  before = held,
   after = step.fields,
   inputs = step.inputs
 }
-fn is_taken_at(m: MachineSpec, run: RunFound, i: int, step: RunStep) → bool = (
-  step.transition.from = left_before(run, i)
+pub fn may_hold_beside_its_state(m: MachineSpec, fields: map[text, Written]) → bool = (
+  ∀ name ∈ sets.keys(fields)
+  · (
+    name ∈ m.state_fields
+    ∧ m.phase_field ≠ name
+    ∧ (match lookup(fields, name) | none → false | @value → wrong_field(m, name, value) = none)
+  )
+)
+pub fn may_take(m: MachineSpec, held: map[text, Written], step: RunStep) → bool = (
+  is_a_path(step.transition.event)
+  ∧ may_hold_beside_its_state(m, step.fields)
+  ∧ judge(m, record_of_step(held, step)).wrong = []
   ∧ (
-    match judge(m, record_at(run, i, step)).fit
+    match judge(m, record_of_step(held, step)).fit
     | StepFit.fits { @transitions, etc } → step.transition ∈ transitions
     | _ → false
   )
 )
-fn is_run_of(m: MachineSpec, run: RunFound) → bool = (
-  run.start ∈ m.initial
-  ∧ (
-    ∀ i ∈ 0 .. length(run.steps) - 1
-    · match nth(run.steps, i) | none → true | @step → is_taken_at(m, run, i, step)
+pub fn may_take_each(m: MachineSpec, run: RunFound) → bool = (
+  ∀ i ∈ 0 .. length(run.steps) - 1
+  · (
+    match nth(run.steps, i)
+    | none → false
+    | @step → step.transition.from = left_before(run, i) ∧ may_take(m, held_before(run, i), step)
   )
+)
+pub fn is_run_of(m: MachineSpec, run: RunFound) → bool = (
+  run.start ∈ m.initial ∧ may_hold_beside_its_state(m, run.fields) ∧ may_take_each(m, run)
 )
 pub fn runs(m: MachineSpec) → Runs ∈ Runs where (
   (∀ run ∈ self.found · is_run_of(m, run))

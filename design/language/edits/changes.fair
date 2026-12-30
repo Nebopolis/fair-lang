@@ -26,7 +26,26 @@ fn is_part_of(part: NodePart?, at: NodeAt) → bool = (
   part ≠ none
   ∧ part.kind = at.meta.kind
   ∧ part.parent = at.meta.parent
-  ∧ part.file.folder = at.meta.folder
+  ∧ part.file = at.file
+  ∧ (at.meta.name = none ∨ part.path = none ∨ part.last() = at.meta.name)
+  ∧ (at.meta.parent = none ⇒ part.path = path_in_folder(at))
+)
+
+fn path_in_folder(at: NodeAt) → NodePath? = (
+  match at.meta.name | none → none | @name → NodePath { steps = at.meta.folder.names ++ [name] }
+)
+  rule ends_in_the_name must when at.meta.name ≠ none then (
+    result ≠ none ∧ last_of(result.steps) = at.meta.name
+  )
+
+fn section_over(at: NodeAt, nodes: set[NodeAt], keys: map[NodeAt, NodeKey]) → NodeKey? = (
+  match (
+    max one ∈ nodes
+    where one.meta.kind = `section` ∧ one.file = at.file ∧ one.line < at.line
+    by one.line
+  )
+  | @last when last ≠ none ∧ at.meta.kind ≠ `section` → lookup(keys, last)
+  | _ → none
 )
 
 fn is_provided(part: NodePart?) → bool = part ≠ none ∧ part.is_provision()

@@ -2,8 +2,9 @@
 use std.graph
 use std.sets
 use std.strings
-use language { MachineSpec, MachineTransition, StepFit, StepRecord, WrongValue, Written }
-use language { goes_by, judge, runs, says_it_may_stay, steps_that_go, wrong_field }
+use language { MachineSpec, MachineTransition, RunFound, RunStep, StepFit, StepRecord }
+use language { WrongValue, Written, goes_by, is_run_of, judge, may_hold_beside_its_state, may_take }
+use language { may_take_each, record_of_step, runs, says_it_may_stay, steps_that_go, wrong_field }
 
 section a_trace_a_program_wrote
 
@@ -148,6 +149,9 @@ fn action_faults(fit: StepFit, ev: TraceEvent, owed: TraceActions) → set[Trace
   | (_, true) → { TraceMismatchKind.illegal_transition }
   | _ → {}
 )
+  rule are_none_where_a_step_makes_its_calls must then (
+    ∀ t ∈ steps_allowed(fit) · makes_its_calls(t, ev) ⇒ result = {}
+  )
 fn step_faults(
   m: MachineSpec,
   held: map[text, TraceFieldValue],
@@ -184,6 +188,10 @@ fn misread(m: MachineSpec, ev: TraceEvent, field: text) → set[TraceMismatchKin
 fn field_faults(m: MachineSpec, ev: TraceEvent) → set[TraceMismatchKind] = sets.union_all(
   each f ∈ sets.keys(ev.fields) · misread(m, ev, f)
 )
+  rule are_none_of_fields_the_machine_may_hold must when may_hold_beside_its_state(
+    m,
+    written_each(ev.fields)
+  ) then result = {}
 fn input_faults(m: MachineSpec, held: map[text, TraceFieldValue], ev: TraceEvent) → set[
   TraceMismatchKind
 ] = each w ∈ sets.set_of(judge(m, record_of(held, ev)).wrong) · is_wrong(w)
@@ -199,6 +207,19 @@ fn event_faults(
   ∪ field_faults(m, ev)
   ∪ (match ev.event = init_event | true → {} | false → input_faults(m, held, ev))
 )
+  rule are_none_of_a_step_the_machine_may_take must when (
+    was = ev.state
+    ∧ ev.event ≠ init_event
+    ∧ may_hold_beside_its_state(m, written_each(ev.fields))
+    ∧ judge(m, record_of(held, ev)).wrong = []
+    ∧ (∃ t ∈ steps_allowed(fit_of(m, held, ev)) · makes_its_calls(t, ev))
+  ) then result = {}
+    via holds_by {
+      rules = {
+        action_faults.are_none_where_a_step_makes_its_calls,
+        field_faults.are_none_of_fields_the_machine_may_hold
+      }
+    }
 
 rule r_a_step_no_transition_takes_never_conforms must then (
   ∀ m ∈ MachineSpec
@@ -425,6 +446,24 @@ fn is_clean_at(
     )
   )
 )
+fn goes_on_from(m: MachineSpec, last: TraceEvent, ev: TraceEvent, owed: TraceActions) → bool = (
+  ev.machine = m.name
+  ∧ ev.instance ≠ none
+  ∧ ev.state = last.next
+  ∧ event_faults(m, last.next, last.fields, ev, owed) = {}
+)
+fn goes_on_all_along(m: MachineSpec, events: list[TraceEvent], owed: TraceActions) → bool = (
+  ∀ i ∈ 1 .. length(events) - 1
+  · (
+    match nth(events, i - 1)
+    | none → false
+    | @last → (match nth(events, i) | none → false | @ev → goes_on_from(m, last, ev, owed))
+  )
+)
+  rule leaves_a_trace_clean_that_starts_clean must when (
+    result ∧ is_one_stream([m], events) ∧ m.errors = [] ∧ is_clean_at([m], events, 0, owed)
+  ) then is_clean([m], none, events, 0, owed)
+    via holds_by { rules = { step_before.is_the_last_one_in_one_stream } }
 pub fn trace_report(
   machines: list[MachineSpec],
   version: text?,
@@ -482,20 +521,30 @@ fn is_only_one(machines: list[MachineSpec], m: MachineSpec, name: text) → bool
 fn same_stream(machines: list[MachineSpec], a: TraceEvent, b: TraceEvent) → bool = (
   machine_named(machines, a.machine) = machine_named(machines, b.machine) ∧ a.instance = b.instance
 )
-fn states_left(machines: list[MachineSpec], events: list[TraceEvent], ev: TraceEvent) → list[
-  text
-] = each e ∈ events where same_stream(machines, e, ev) · e.next
-fn state_before(machines: list[MachineSpec], events: list[TraceEvent], i: int) → text? = (
-  match nth(events, i)
-  | none → none
-  | @ev → nth(
-    states_left(machines, take(events, i), ev),
-    length(states_left(machines, take(events, i), ev)) - 1
-  )
+fn is_one_stream(machines: list[MachineSpec], events: list[TraceEvent]) → bool = (
+  ∀ a, b ∈ events · same_stream(machines, a, b)
 )
 fn steps_left(machines: list[MachineSpec], events: list[TraceEvent], ev: TraceEvent) → list[
   TraceEvent
 ] = each e ∈ events where same_stream(machines, e, ev) · e
+  rule are_all_of_one_stream must when (∀ e ∈ events · same_stream(machines, e, ev)) then (
+    result = events
+  )
+fn step_before(machines: list[MachineSpec], events: list[TraceEvent], i: int) → TraceEvent? = (
+  match nth(events, i)
+  | none → none
+  | @ev → nth(
+    steps_left(machines, take(events, i), ev),
+    length(steps_left(machines, take(events, i), ev)) - 1
+  )
+)
+  rule is_the_last_one_in_one_stream must when (
+    is_one_stream(machines, events) ∧ i < length(events)
+  ) then result = nth(events, i - 1)
+    via holds_by { rules = { steps_left.are_all_of_one_stream } }
+fn state_before(machines: list[MachineSpec], events: list[TraceEvent], i: int) → text? = (
+  match step_before(machines, events, i) | none → none | @last → last.next
+)
 fn fields_before(machines: list[MachineSpec], events: list[TraceEvent], i: int) → map[
   text,
   TraceFieldValue
@@ -503,12 +552,9 @@ fn fields_before(machines: list[MachineSpec], events: list[TraceEvent], i: int) 
   match nth(events, i)
   | none → {}
   | @ev → (
-    match nth(
-      steps_left(machines, take(events, i), ev),
-      length(steps_left(machines, take(events, i), ev)) - 1
-    )
+    match step_before(machines, events, i)
     | none → {}
-    | @had → (match ev.instance ≠ none ∧ had.next = ev.state | true → had.fields | false → {})
+    | @last → (match ev.instance ≠ none ∧ last.next = ev.state | true → last.fields | false → {})
   )
 )
 
@@ -525,21 +571,177 @@ pub fn uncovered_reachable(m: MachineSpec, reports: list[TraceReport]) → list[
   )
   · t
 )
-pub record CoveringTraces { runs: list[list[TraceEvent]], untaken: list[MachineTransition] }
-pub fn covering_traces(m: MachineSpec) → CoveringTraces ∈ CoveringTraces where (
-  (m.errors ≠ [] ⇒ self.runs = [] ∧ self.untaken = m.transitions)
-  ∧ (
-    m.errors = []
-    ⇒ (
-      self.untaken = runs(m).untaken
-      ∧ length(self.runs) = length(runs(m).found)
-      ∧ (
-        ∀ run ∈ self.runs
-        · (
-          (match first(run) | none → false | @start → start.event = init_event)
-          ∧ trace_report([m], none, run, 0, TraceActions.explicit_adapter).mismatches = []
-        )
+
+section traces_made_of_a_machine
+
+fn as_recorded(value: Written) → TraceFieldValue = (
+  match value
+  | Written.truth { @value } → TraceFieldValue.bool { value }
+  | Written.number { @value } → TraceFieldValue.int { value }
+  | Written.word { @value } → TraceFieldValue.text { value }
+  | Written.absent → TraceFieldValue.null
+)
+fn each_as_recorded(values: map[text, Written]) → map[text, TraceFieldValue] = (
+  each name ∈ sets.keys(values)
+  · (name, match lookup(values, name) | none → none | @value → as_recorded(value))
+)
+  rule reads_back_as_them must then written_each(result) = values
+fn event_of_start(m: MachineSpec, run: RunFound, instance: text) → TraceEvent = TraceEvent {
+  machine = m.name,
+  instance,
+  state = run.start,
+  event = init_event,
+  next = run.start,
+  fields = each_as_recorded(run.fields)
+}
+  rule is_an_initial_step must then result.event = init_event
+  rule is_a_start_of_the_machine must when is_run_of(m, run) then (
+    result.machine = m.name
+    ∧ (
+      ∀ was ∈ text?
+      · (
+        ∀ held ∈ map[text, TraceFieldValue]
+        · event_faults(m, was, held, result, TraceActions.explicit_adapter) = {}
       )
     )
   )
+    via holds_by {
+      rules = {
+        field_faults.are_none_of_fields_the_machine_may_hold,
+        each_as_recorded.reads_back_as_them
+      }
+    }
+fn event_of_step(m: MachineSpec, step: RunStep, instance: text) → TraceEvent = TraceEvent {
+  machine = m.name,
+  instance,
+  state = step.transition.from,
+  event = step.transition.event,
+  next = step.transition.to,
+  fields = each_as_recorded(step.fields),
+  inputs = each_as_recorded(step.inputs),
+  actions = step.transition.calls
+}
+  rule is_judged_as_the_step must then (
+    ∀ held ∈ map[text, TraceFieldValue]
+    · judge(m, record_of(held, result)) = judge(m, record_of_step(written_each(held), step))
+  )
+    via holds_by { rules = { each_as_recorded.reads_back_as_them } }
+  rule tells_what_the_step_does must then (
+    result.machine = m.name
+    ∧ result.instance ≠ none
+    ∧ result.state = step.transition.from
+    ∧ result.event = step.transition.event
+    ∧ written_each(result.fields) = step.fields
+  )
+    via holds_by { rules = { each_as_recorded.reads_back_as_them } }
+  rule makes_the_calls_of_the_step must then makes_its_calls(step.transition, result)
+  rule goes_on_where_the_machine_may_take_the_step must then (
+    ∀ last ∈ TraceEvent
+    · (
+      last.next = step.transition.from ∧ may_take(m, written_each(last.fields), step)
+      ⇒ goes_on_from(m, last, event_of_step(m, step, instance), TraceActions.explicit_adapter)
+    )
+  )
+    via holds_by {
+      rules = {
+        event_faults.are_none_of_a_step_the_machine_may_take,
+        event_of_step.tells_what_the_step_does,
+        event_of_step.is_judged_as_the_step,
+        event_of_step.makes_the_calls_of_the_step
+      }
+    }
+fn trace_of(m: MachineSpec, run: RunFound, instance: text) → list[TraceEvent] = (
+  [event_of_start(m, run, instance)] ++ (each step ∈ run.steps · event_of_step(m, step, instance))
 )
+  rule is_one_stream_of_the_machine must then is_one_stream([m], result)
+  rule tells_the_start_and_each_step must then (
+    length(result) = length(run.steps) + 1
+    ∧ nth(result, 0) = event_of_start(m, run, instance)
+    ∧ (
+      ∀ i ∈ 1 .. length(run.steps)
+      · (
+        match nth(run.steps, i - 1)
+        | none → false
+        | @step → nth(result, i) = event_of_step(m, step, instance)
+      )
+    )
+  )
+  rule stands_where_the_machine_may_take_the_next_step must when may_take_each(m, run) then (
+    ∀ i ∈ 1 .. length(run.steps)
+    · (
+      match nth(run.steps, i - 1)
+      | none → false
+      | @step → (
+        match nth(result, i - 1)
+        | none → false
+        | @last → last.next = step.transition.from ∧ may_take(m, written_each(last.fields), step)
+      )
+    )
+  )
+    via holds_by { rules = { each_as_recorded.reads_back_as_them } }
+  rule is_clean_at_its_start must when is_run_of(m, run) ∧ m.errors = [] then is_clean_at(
+    [m],
+    trace_of(m, run, instance),
+    0,
+    TraceActions.explicit_adapter
+  )
+    via holds_by {
+      rules = { trace_of.tells_the_start_and_each_step, event_of_start.is_a_start_of_the_machine }
+    }
+  rule goes_on_from_its_start must when may_take_each(m, run) then goes_on_all_along(
+    m,
+    trace_of(m, run, instance),
+    TraceActions.explicit_adapter
+  )
+    via holds_by {
+      rules = {
+        trace_of.tells_the_start_and_each_step,
+        trace_of.stands_where_the_machine_may_take_the_next_step,
+        event_of_step.goes_on_where_the_machine_may_take_the_step
+      }
+    }
+  rule checks_clean must when is_run_of(m, run) ∧ m.errors = [] then (
+    trace_report([m], none, trace_of(m, run, instance), 0, TraceActions.explicit_adapter).mismatches
+    = []
+  )
+    via holds_by {
+      rules = {
+        trace_of.is_one_stream_of_the_machine,
+        trace_of.is_clean_at_its_start,
+        trace_of.goes_on_from_its_start,
+        goes_on_all_along.leaves_a_trace_clean_that_starts_clean
+      }
+    }
+pub record CoveringTraces { runs: list[list[TraceEvent]], untaken: list[MachineTransition] }
+fn trace_at(m: MachineSpec, at: int) → list[TraceEvent] = (
+  match nth(runs(m).found, at)
+  | none → []
+  | @run → trace_of(m, run, strings.numbered("witness", "-", at + 1))
+)
+  rule checks_clean must when m.errors = [] ∧ 0 ≤ at ∧ at < length(runs(m).found) then (
+    (match first(result) | none → false | @start → start.event = init_event)
+    ∧ trace_report([m], none, trace_at(m, at), 0, TraceActions.explicit_adapter).mismatches = []
+  )
+    via holds_by {
+      rules = {
+        trace_of.checks_clean,
+        trace_of.tells_the_start_and_each_step,
+        event_of_start.is_an_initial_step
+      }
+    }
+pub fn covering_traces(m: MachineSpec) → CoveringTraces = (
+  match m.errors
+  | [] → CoveringTraces {
+    runs = each at ∈ 0 .. length(runs(m).found) - 1 by at · trace_at(m, at),
+    untaken = runs(m).untaken
+  }
+  | _ → CoveringTraces { runs = [], untaken = m.transitions }
+)
+  rule each_run_checks_clean must then (
+    ∀ run ∈ result.runs
+    · (
+      (match first(run) | none → false | @start → start.event = init_event)
+      ∧ trace_report([m], none, run, 0, TraceActions.explicit_adapter).mismatches = []
+    )
+  )
+    via holds_by { rules = { trace_at.checks_clean } }
