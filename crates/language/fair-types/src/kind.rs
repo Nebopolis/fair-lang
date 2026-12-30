@@ -1262,12 +1262,26 @@ impl<'t, V: TyVar> Ty<'t, V> {
     }
 
     /// Each type parameter that stands in it, in order, as often as it does.
-    pub(crate) fn params(self) -> Vec<TypeParamId> {
+    #[must_use]
+    pub fn params(self) -> Vec<TypeParamId> {
         if let Some(param) = self.as_param() {
             return vec![param];
         }
         let parts = self.types.kind(self.id).all_parts().into_iter();
         parts.flat_map(|part| self.at(part).params()).collect()
+    }
+
+    /// Each refinement that stands in it, in order, as often as it does.
+    #[must_use]
+    pub fn refines(self) -> Vec<RefineId> {
+        let form = self.types.kind(self.id);
+        let own = match form {
+            TyForm::Refined(refined) => Some(refined.by),
+            _ => None,
+        };
+        let within = form.all_parts().into_iter();
+        let within = within.flat_map(|part| self.at(part).refines());
+        own.into_iter().chain(within).collect()
     }
 
     /// Whether a refinement stands in it: itself, or a type it is built
@@ -2111,6 +2125,21 @@ impl Types {
     pub fn filled(&self, ty: TyId, params: &[TypeParamId], args: &[TyId]) -> TyId {
         let mut table = self;
         Makes::subst(&mut table, ty, params, args)
+    }
+
+    /// `each` as one type, a tuple of them, as [`Self::filled`] notes one. An error among them
+    /// is that error.
+    #[must_use]
+    pub fn as_one(&self, each: Vec<TyId>) -> TyId {
+        let mut table = self;
+        Makes::built(&mut table, TyForm::Tuple(kinds::Tuple(each.into())))
+    }
+
+    /// The type that is the type parameter `param`, as [`Self::filled`] notes one.
+    #[must_use]
+    pub fn of_param(&self, param: TypeParamId) -> TyId {
+        let mut table = self;
+        Makes::intern(&mut table, TyForm::Param(kinds::Param(param)))
     }
 
     /// Whether no number of `had` is a value of the base type `asked`; none

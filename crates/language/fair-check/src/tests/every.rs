@@ -1,7 +1,8 @@
-//! A quantifier over every value of a type. Of a type parameter, it ranges
-//! over what the parameter stands for at a call, and over every value in what
-//! a function of any type promises. Of a record of std, it ranges over every
-//! value, and over the design's own where it asks for the declared ones.
+//! A quantifier over every value of a type, and a test for a type. Of a type
+//! parameter, they read what the parameter stands for at a call, and a
+//! quantifier in what a function of any type promises ranges over every value.
+//! Of a record of std, it ranges over every value, and over the design's own
+//! where it asks for the declared ones.
 
 use super::binders::{breaking, found};
 use crate::codes::ModelCode;
@@ -42,6 +43,32 @@ fn a_function_that_reads_its_types_is_another_function_at_each() {
         rule r_three must then ∀ xs ∈ set[Green] · ∀ ys ∈ set[Coat] · xs = ys ⇒ (none_yet(xs) ⇔ none_yet(ys))\n",
     );
     assert_eq!(found(&text), breaking(&["r_one", "r_two", "r_three"]));
+}
+
+/// `counts` gives its value by a body that calls it again, and `tells` by what it promises.
+/// `int` and `small` have values of one form, and `int ∪ text` is one type in either order.
+#[test]
+fn a_function_that_tests_for_its_types_is_another_function_at_each() {
+    let text = "\
+type small = int where self ≤ 10
+type either = int ∪ text
+fn counts[T, U](xs: list[(T ∪ U)]) → int
+  | [] → 0
+  | [@x, ...@rest] → (match x | ∈ T → 1 | _ → 0) + counts[T, U](rest)
+fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
+rule r_order must then ∀ xs ∈ list[either] · counts[int, text](xs) = counts[text, int](xs)
+rule r_narrower must then ∀ xs ∈ list[int] · counts[small, int](xs) = counts[int, small](xs)
+rule r_number must then ∀ n ∈ int · counts[int, text]([n]) = 1 ∧ counts[text, int]([n]) = 0
+fn same(x: either) → bool = tells[int, text](x) = tells[text, int](x)
+  rule r_promised must then result
+fn both(x: either) → bool = tells[int, text](x) ∧ tells[text, int](x)
+  rule r_not_both must then ¬ result
+fn has_all[T](xs: set[T]) → bool ∈ bool where self ⇔ (∀ x ∈ T · x ∈ xs)
+fn alike(xs: set[(bool where self)]) → bool = has_all[(bool where self)](xs) ⇔ has_all[bool](xs)
+  rule r_ranged must then result
+";
+    let breaks = ["r_order", "r_narrower", "r_promised", "r_ranged"];
+    assert_eq!(found(text), breaking(&breaks));
 }
 
 /// `reach` promises that it is within every set that holds what it starts from
