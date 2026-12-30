@@ -21,6 +21,7 @@ use fair_sema::model::handles::{
 };
 use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
+use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::Start;
 use fair_sema::term::Contract;
 use fair_terms::{CallRef, Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, TermRef};
@@ -1352,7 +1353,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (now, to): (Moment, Moment),
         w: &mut W,
     ) -> Result<(Opening<'m, W>, BoundLocals<'m, W>), Why> {
-        let mut head = (self.head().over(Opens::Callee, (now, Some(to)))).of_call(site.clone());
+        let head = self.head().over(Opens::Callee, (now, Some(to)));
+        let rests = (self.rests_here(true), self.reaches);
+        let mut head = head.of_call(site.clone()).resting(rests);
         head.types.clone_from(types);
         let ans = contract.answering();
         let mut bound: BoundLocals<'m, W> = Vec::new();
@@ -1465,7 +1468,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .map(|(&local, one)| Ok((local, one.bound()?)));
         let bound = each.collect::<Result<BoundLocals<'m, W>, Why>>()?;
         let head = self.head().over(Opens::Callee, (now, Some(to)));
-        Ok((head.of_call(site.clone()), bound))
+        let rests = (self.rests_here(true), self.reaches);
+        Ok((head.of_call(site.clone()).resting(rests), bound))
     }
 }
 
@@ -1576,12 +1580,13 @@ impl<'m, W: World<'m>, H: Stepping<'m>> Interpreting<'m, W, Across<'m, H>> {
                 Some(when) => session.truth_term(when, w)?,
                 None => w.truth_of(true),
             };
-            let mut all = Vec::new();
-            for term in now {
-                all.push(session.truth_term(*term, w)?);
-            }
-            let all = truths::all(all, w);
-            Ok(Some((both(carried, &when, w), all)))
+            let occurs = both(carried, &when, w);
+            let reach = truths::Reach::Opening(occurs.clone());
+            let all = session.reached_by(reach, w, |s, w| {
+                let all = now.iter().map(|term| s.truth_term(*term, w)).collect();
+                truths::all_truthful(all, w)
+            })?;
+            Ok(Some((occurs, all)))
         })
     }
 }
@@ -1712,7 +1717,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
     /// was opened from, with `this` and its input what the call is given and
     /// `answer` what it answers.
     pub fn keeps_op(&mut self, w: &mut W) -> W::Truth {
-        self.shows = super::session::Shows::APromise;
+        self.shows = Some(GoalOf::Promise(self.over.of.answer().sym()));
         let was_recording = self.recording;
         self.recording = false;
         self.ensure_taking(w);
@@ -1843,11 +1848,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 when.push(session.truth_term(*condition, w)?);
             }
             let when = truths::all(when, w);
-            let bound = if limit.inclusive() {
-                session.ordered_past(op, left, right, w)?
-            } else {
-                session.ordered(term, op, left, right, w)?.into_truth(w)?
-            };
+            let reach = truths::Reach::Opening(when.clone());
+            let bound = session.reached_by(reach, w, |s, w| {
+                if limit.inclusive() {
+                    s.ordered_past(op, left, right, w)
+                } else {
+                    s.ordered(term, op, left, right, w)?.into_truth(w)
+                }
+            })?;
             Ok(then(when, &bound, w))
         })
     }
@@ -1868,7 +1876,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, DefinitionRefinement<'m>>>
     /// That the part of the place the refinement it was opened from names
     /// meets the refinement as one call of the definition leaves it.
     pub fn still_meets(&mut self, w: &mut W) -> W::Truth {
-        self.shows = super::session::Shows::APromise;
+        self.shows = Some(GoalOf::Types(self.over.of.answer().sym()));
         let of = &self.over.of;
         let written = of.written();
         let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());

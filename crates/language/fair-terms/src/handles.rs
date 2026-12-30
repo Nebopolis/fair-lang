@@ -242,7 +242,64 @@ pub struct Terms {
     pub(crate) locals: Arena<KeptLocal>,
     pub(crate) roots: Box<[TermId]>,
     pub(crate) meets: Vec<Obligation>,
+    /// What [`TermRef::rests_on_facts`] says it of.
+    pub(crate) resting: BTreeSet<TermId>,
     pub(crate) state: BodyState,
+}
+
+/// Each term of a body that may be of its type only by what holds where it stands: one that
+/// owes something the body shows by that, one read as of a narrower type by that, a name
+/// that a pattern or a binder gives a part of such a value, and each term over one.
+pub(crate) fn resting(
+    terms: &Arena<KeptTerm>,
+    pats: &Arena<KeptPat>,
+    meets: &[Obligation],
+) -> BTreeSet<TermId> {
+    let owing = meets.iter().filter(|owed| !owed.facts.is_empty());
+    let mut resting: BTreeSet<TermId> = owing.map(|owed| owed.value).collect();
+    let mut names: BTreeSet<LocalId> = BTreeSet::new();
+    let named_by = |pat: &PatId| {
+        let (mut found, mut open) = (Vec::new(), vec![*pat]);
+        while let Some(pat) = open.pop() {
+            let form = &pats.get(pat.0).kind;
+            found.extend(Parts::<LocalId>::all_parts(form));
+            open.extend(Parts::<PatId>::all_parts(form));
+        }
+        found
+    };
+    loop {
+        let found = (resting.len(), names.len());
+        for id in terms.ids() {
+            let form = &terms.get(id).kind;
+            let rests = |of: &TermId| resting.contains(of);
+            match form {
+                // A pattern test names what the terms beside it read where it holds.
+                Form::Takes(tests) => {
+                    names.extend(tests.iter().flat_map(|(_, pat)| named_by(pat)));
+                }
+                Form::Match(of, arms) if of.iter().any(rests) => {
+                    names.extend(arms.iter().flat_map(|arm| &arm.pats).flat_map(named_by));
+                }
+                Form::Binder(
+                    Binder::Value { vars, over, .. } | Binder::ByKeys { vars, over, .. },
+                ) if Parts::<TermId>::all_parts(over).iter().any(rests) => {
+                    names.extend(vars);
+                }
+                _ => {}
+            }
+            let is_read = matches!(form, Form::Local(_) | Form::Primed(_));
+            let mut read = Parts::<LocalId>::all_parts(form).into_iter();
+            if matches!(form, Form::Narrowed(_))
+                || (is_read && read.any(|local| names.contains(&local)))
+                || Parts::<TermId>::all_parts(form).iter().any(rests)
+            {
+                resting.insert(TermId(id));
+            }
+        }
+        if found == (resting.len(), names.len()) {
+            return resting;
+        }
+    }
 }
 
 impl Terms {
@@ -1200,14 +1257,11 @@ impl<'b> TermRef<'b> {
         found
     }
 
-    /// Whether a value at or under the term owes something the body shows by
-    /// what holds where the term stands, so the term need not mean the same
-    /// anywhere else.
+    /// Whether a value at or under the term may be of its type only by what holds where the
+    /// term stands, so the term need not mean the same anywhere else.
     #[must_use]
     pub fn rests_on_facts(self) -> bool {
-        let owing = (self.body.meets.iter()).filter(|owed| !owed.facts.is_empty());
-        let owing: Vec<TermId> = owing.map(|owed| owed.value).collect();
-        !owing.is_empty() && (self.descendants().iter()).any(|term| owing.contains(&term.id))
+        self.body.resting.contains(&self.id)
     }
 
     fn peel(mut self) -> TermRef<'b> {

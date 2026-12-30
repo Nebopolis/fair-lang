@@ -1,6 +1,5 @@
 # fair
 use std.observed
-use std.sets
 use language.base { NonNeg }
 
 section search_passes
@@ -36,39 +35,6 @@ fn verdict_of(said: Result[Verdict, NoTerm]) → Result[Verdict, DesignError]
     | (Result.err { etc }, Result.ok { @value }) → value ∉ settled
     | (_, _) → true
   )
-
-section search_returns
-
-type Callable
-record ReturnRead { is_pure: bool, callees_verified: bool, owed: list[Verdict], came_back: bool }
-record Returns { known: map[Callable, bool] }
-  op learn(self, callable: Callable, read: ReturnRead) writes self.known
-    rule what_a_cycle_left_unshown_is_not_learnt must then (
-      self.known'
-      = (
-        match may_assume_return(read) ∨ ¬ read.came_back
-        | true → sets_at(self.known, callable, may_assume_return(read))
-        | false → self.known
-      )
-    )
-
-fn sets_at(known: map[Callable, bool], callable: Callable, shown: bool) → map[Callable, bool] = (
-  each one ∈ sets.keys(known) ∪ { callable }
-  · (one, match one = callable | true → shown | false → lookup(known, one))
-)
-
-fn may_assume_return(read: ReturnRead) → bool = (
-  read.is_pure ∧ read.callees_verified ∧ (∀ said ∈ read.owed · is_shown_by_std(said))
-)
-  rule what_every_caller_assumes_rests_on_no_law_of_the_design must then (
-    result
-    ⇒ (∀ said ∈ read.owed · ∀ law ∈ laws_of(said) · is_so(law) ∧ law.origin ∉ LawOrigin.asked)
-  )
-fn is_shown_by_std(said: Verdict) → bool
-  | Verdict.holds { @evidence } → (
-    evidence.kind.shows() ∧ (∀ law ∈ evidence.laws · law.origin = LawOrigin.of_std)
-  )
-  | _ → false
 
 section search_questions
 

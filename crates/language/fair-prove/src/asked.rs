@@ -7,7 +7,7 @@ use fair_base::{Cited, CitedText};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::machine::PairTaken;
 use fair_interp::interp::session::{
-    Bodies, Interpreting, OverDesign, OverMachine, Standing, Trusted,
+    Bodies, Interpreting, OverDesign, OverMachine, SkolemPlan, Standing, Trusted,
 };
 use fair_interp::interp::theory::{Theory, World};
 use fair_sema::model::handles::{
@@ -16,7 +16,7 @@ use fair_sema::model::handles::{
 use fair_sema::model::start::Start;
 
 use crate::goal::{
-    self, CanTake, ForInputs, Goal, GoalForms, Holds, ReachGoal, ReachKind, StepGoal,
+    self, CanTake, ForInputs, Goal, GoalForms, Holds, Posed, ReachGoal, ReachKind, StepGoal,
 };
 use crate::lower::NoTerm;
 
@@ -246,30 +246,33 @@ fn question<'m, W: World<'m>, Over: Standing<'m>>(
 /// interpretation and what makes a domain.
 struct Stating<'a, 'm, W: World<'m>> {
     within: &'m Interpreted,
+    /// The part of the goal's rule that is asked, where it is not all of it.
+    plan: Option<&'a SkolemPlan<'m>>,
     /// The definitions a goal's calls are read by, where not by each.
     bodies: Option<&'a Bodies<'m>>,
     fresh: &'a mut dyn FnMut() -> W,
 }
 
-impl<'m> Goal<'m> {
-    /// How this goal is asked of the design `within` interprets, by `bodies`
+impl<'m> Posed<'_, 'm> {
+    /// How this is asked of the design `within` interprets, by `bodies`
     /// alone where it is some, each of its questions stated to a domain `fresh`
     /// makes.
     pub fn state<W: World<'m>>(
-        &self,
+        self,
         within: &'m Interpreted,
         bodies: Option<&Bodies<'m>>,
         fresh: &mut dyn FnMut() -> W,
     ) -> Stated<'m, W, W::Truth> {
-        if let Some(why) = self.failure() {
+        if let Some(why) = self.goal.failure() {
             return Stated::Unmeant(NoTerm::Failed(why.clone()).said());
         }
         let mut to = Stating {
             within,
+            plan: self.part,
             bodies,
             fresh,
         };
-        to.goal(self)
+        to.goal(self.goal)
             .unwrap_or_else(|why| Stated::Unmeant(why.said()))
     }
 }
@@ -286,6 +289,7 @@ pub fn follow<'m, W: World<'m>>(
 ) -> Result<Followed<'m, W, W::Truth>, CitedText<Cited>> {
     let mut to = Stating {
         within,
+        plan: None,
         bodies: None,
         fresh,
     };
@@ -402,7 +406,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         let mut s = Interpreting::over(self.within, goal.trusted());
         let mut w = (self.fresh)();
         s.read_by(self.bodies);
-        let claim = s.inputs(&trial, &mut w);
+        let claim = s.inputs(&trial, self.plan, &mut w);
         Ok(question(WHOLE, (s, w), claim))
     }
 
@@ -442,7 +446,10 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         let mut s: Interpreting<'m, W, OverDesign> = Interpreting::over(self.within, laws);
         let mut w = (self.fresh)();
         s.read_by(self.bodies);
-        let claim = s.rule_truth(contract, &mut w);
+        let claim = match self.plan {
+            Some(plan) => s.rule_truth_skolem(plan, &mut w),
+            None => s.rule_truth(contract, &mut w),
+        };
         Ok(Some(question((Part::Goal, asks), (s, w), claim)))
     }
 
