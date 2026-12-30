@@ -1,0 +1,34 @@
+# fair
+use std.strings { chars, contains, trim_end, words }
+fn opens_with(t: text, start: text) → bool = starts_with(trim(t), start)
+  rule is_so_where_it_starts_with_it must when (
+    start ≠ "" ∧ trim(start) = start ∧ starts_with(t, start)
+  ) then result
+fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 1 ∧ contains(letters, c)
+  rule is_one_word_where_the_letters_are must when (
+    result ∧ t ≠ "" ∧ words(letters) = [letters]
+  ) then words(t) = [t]
+fn path_of(t: text) → path ∈ path where path_text(self) = t
+  rule is_plain_where_it_is_one_step must when (
+    t ≠ "" ∧ ¬ contains(t, "/") ∧ ¬ starts_with(t, ".")
+  ) then plain(result)
+fn lengthened(p: path, ending: text) → path = path_of(path_text(p) ++ ending)
+  rule lies_in_the_same_folder must when (
+    ¬ contains(ending, "/") ∧ base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
+  ) then parent(result) = parent(p)
+fn folder_of(p: path) → path = parent(p)
+  rule is_plain_too must when plain(p) ∧ result ≠ "" then plain(result)
+fn in_folder(folder: path, name: path) → path = join_path(folder, name)
+  rule lies_right_in_it must when plain(folder) ∧ plain(name) ∧ parent(name) = "" then (
+    parent(result) = folder ∧ base_name(result) = name
+  )
+fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
+fn strung(parts: list[text], between: text) → text
+  | [], _ → ""
+  | [@t], _ → t
+  | [@t, ...@rest], @s → joined(t, s, strung(rest, s))
+fn is_a_line(t: text) → bool = t ≠ "" ∧ ¬ contains(t, "\n") ∧ trim_end(t) = t
+fn listing(parts: list[text], mark: (text where length(self) = 1)) → text = strung(parts, mark)
+  rule reads_as_its_parts_line_by_line must when (
+    mark = "\n" ∧ (∀ part ∈ parts · is_a_line(part))
+  ) then split_lines(result) = parts

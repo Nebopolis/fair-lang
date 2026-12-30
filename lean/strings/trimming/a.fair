@@ -1,0 +1,6 @@
+# fair
+use std.strings { chars, contains, words }
+fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 1 ∧ contains(letters, c)
+  rule needs_no_trimming_where_the_letters_are_one_word must when (
+    result ∧ words(letters) = [letters]
+  ) then trim(t) = t
