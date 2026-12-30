@@ -19,7 +19,7 @@ use fair_names::symbols::{
     Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
@@ -1248,6 +1248,8 @@ pub struct Session<'m, W: World<'m>> {
     bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
+    /// The functions and definitions whose contracts the goal may not rest on.
+    pub(super) unsaid: BTreeSet<Sym>,
     /// Whether the goal shows a type or what an interface promises, so no law that
     /// rests on such a promise is given it.
     pub(super) shows: Shows,
@@ -1339,6 +1341,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             shown: Vec::new(),
             bodies: None,
             contracts: Contracts::Given,
+            unsaid: BTreeSet::new(),
             shows: Shows::Else,
             held_back: BTreeSet::new(),
             promised_apart: RefCell::new(BTreeMap::new()),
@@ -1884,6 +1887,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// another goal names, rest on none of it, but for the promises of interfaces where
     /// they show none.
     pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
+        if self.unsaid.contains(&Sym::from(of)) {
+            return false;
+        }
         // At a case, what is promised says which values are tried.
         if self.case.is_some() || !self.within.laws().owes(self.model, of) {
             return true;
@@ -1925,6 +1931,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// frame gives the contract itself, or the session leaves out each one.
     pub(super) fn gives_contract(&self, callee: ReadBy) -> bool {
         self.contracts == Contracts::LeftOut
+            || self.unsaid.contains(&Sym::from(callee))
             || self.env.heads().any(|head| head.gives == Some(callee))
             || self.rests_on_what_is_asked(callee)
     }
@@ -1948,6 +1955,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// nothing else its contract states is given.
     pub const fn leave_contracts(&mut self) {
         self.contracts = Contracts::LeftOut;
+    }
+
+    /// From now on, the goal is given nothing that the contracts of `these` state, and what
+    /// they state is no doubt of it.
+    pub fn rest_on_none_of(&mut self, these: &[Declared<'m, Any>]) {
+        self.unsaid = these.iter().map(Declared::sym).collect();
     }
 
     /// From now on, a call is read by the bodies `bodies` says, and by each where

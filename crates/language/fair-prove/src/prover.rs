@@ -17,7 +17,7 @@ use fair_interp::interp::session::{
     Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
-use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
@@ -385,7 +385,13 @@ struct VerifiedReturns<'a> {
     /// Whether bodies and contracts show each rule asked so far of what no
     /// body gives.
     rules: Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>,
+    /// What meets the contract of each function asked so far.
+    met: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, MetBy<'a>>>,
 }
+
+/// The contracts by which some value meets that of a function where nothing rules an input
+/// out, as far as that is found: none where it fails at some.
+type MetBy<'a> = Option<Vec<Declared<'a, Any>>>;
 
 impl<'a> VerifiedReturns<'a> {
     const fn new() -> Self {
@@ -393,6 +399,7 @@ impl<'a> VerifiedReturns<'a> {
             callables: Mutex::new(BTreeMap::new()),
             obligations: Mutex::new(None),
             rules: Mutex::new(BTreeMap::new()),
+            met: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -459,6 +466,19 @@ fn at_once_then_alone<'a, T: Copy>(
         }
     }
     Ok(Concluded::Holds(Evidence::all(&by)))
+}
+
+/// That each part of a goal holds, by all that shows one, or what the first that does not
+/// says.
+fn all_hold<'a>(parts: impl Iterator<Item = Concluding<'a>>) -> Concluding<'a> {
+    let mut shown = vec![Evidence::proved(&[])];
+    for part in parts {
+        match part? {
+            Concluded::Holds(by) => shown.push(by),
+            breaks @ Concluded::Breaks(_) => return Ok(breaks),
+        }
+    }
+    Ok(Concluded::Holds(Evidence::all(&shown)))
 }
 
 /// A rule's truth confirmed by evaluation under the model the solver found:
@@ -665,7 +685,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             ..*self
         };
         matches!(
-            asking.is_answered(of, Trusted::Shown),
+            asking.is_answered(of, Trusted::Shown, &[]),
             Ok(Concluded::Holds(_))
         )
     }
@@ -675,28 +695,83 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if self.within.is_apart(goal.of.sym()) {
             return Ok(Concluded::Holds(Evidence::proved(&[])));
         }
-        let said = self.is_answered(goal.of, Trusted::Shown);
-        if self.within.is_in_a_round(goal.of) {
-            if let Some(conflict) = self.conflict(goal.of)? {
-                return Ok(Concluded::Breaks(conflict));
-            }
-            if matches!(said, Ok(Concluded::Holds(_))) {
-                return Err(Blocker::Unwitnessed.into());
-            }
+        let mut said = self.is_answered(goal.of, Trusted::Shown, &[]);
+        let is_in_a_round = self.within.is_in_a_round(goal.of);
+        if is_in_a_round && let Some(conflict) = self.conflict(goal.of)? {
+            return Ok(Concluded::Breaks(conflict));
         }
-        if !matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(_)))) {
-            return said;
+        if matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(_)))) {
+            said = self.ruled_out(goal.of).unwrap_or(said);
         }
-        // What else the design states may rule the inputs out.
-        let ruled = self.is_answered(goal.of, Trusted::Promises);
-        let is_told = match &ruled {
-            Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
-                !self.within.is_asked_apart(by.sym())
-            }
-            Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
-            Ok(_) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
+        if is_in_a_round && matches!(said, Ok(Concluded::Holds(_))) {
+            return Err(Blocker::Unwitnessed.into());
+        }
+        said
+    }
+
+    /// The same of `of`, where what else the design states may rule out the inputs at which
+    /// no value does: none where that does not tell. The contract asked rules none out, nor
+    /// does another that fails itself, so no contracts excuse each other.
+    fn ruled_out(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Concluding<'a>> {
+        let mut unsaid = vec![of.any()];
+        loop {
+            let ruled = self.is_answered(of, Trusted::Promises, &unsaid);
+            let is_told = match &ruled {
+                Ok(Concluded::Holds(by)) => {
+                    let known = unsaid.len();
+                    for by in by.contracts() {
+                        if !unsaid.contains(by) && self.fails(*by, &mut Vec::new()) {
+                            unsaid.push(*by);
+                        }
+                    }
+                    if unsaid.len() > known {
+                        continue;
+                    }
+                    true
+                }
+                Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
+                    !self.within.is_asked_apart(by.sym())
+                }
+                Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
+                Ok(Concluded::Breaks(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
+            };
+            return is_told.then_some(ruled);
+        }
+    }
+
+    /// Whether the contract of `one` fails at some input where nothing rules that out, or is
+    /// met only by one that does. `asked` holds those asked on the way here: contracts that
+    /// turn on each other are told of where each is asked itself, as is one left open.
+    fn fails(&self, one: Declared<'a, Any>, asked: &mut Vec<Declared<'a, Any>>) -> bool {
+        let stated = one.as_kind::<kind::CallableDecl>();
+        let Some(of) = stated.filter(|of| of.is_stated_alone() && !asked.contains(&one)) else {
+            return false;
         };
-        if is_told { ruled } else { said }
+        asked.push(one);
+        let known = || (self.verified.met.lock()).unwrap_or_else(PoisonError::into_inner);
+        let by = known().get(&of).cloned();
+        let by = by.unwrap_or_else(|| {
+            let by = self.met_by(of);
+            known().insert(of, by.clone());
+            by
+        });
+        by.is_none_or(|by| by.into_iter().any(|by| self.fails(by, asked)))
+    }
+
+    /// What meets the contract of `of`.
+    fn met_by(&self, of: Declared<'a, kind::CallableDecl>) -> MetBy<'a> {
+        // As much work as where it is asked itself, so both find the same.
+        let budget = Cell::new((self.limit / ANSWER_SHARE).max(1));
+        let asking = BySolver {
+            budget: &budget,
+            ..*self
+        };
+        match asking.is_answered(of, Trusted::Shown, &[]) {
+            Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
+            Ok(Concluded::Breaks(_))
+            | Err(NoTerm::Undecided(Blocker::Unshown(_) | Blocker::Unmet(_))) => None,
+            Err(_) => Some(Vec::new()),
+        }
     }
 
     /// What shows that all that is stated of `of` and of what it reads leaves no value of a
@@ -745,16 +820,19 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// is stated of the value puts it. It is found with inputs that no answer before it
     /// meets, and where those found fail at some inputs, the next is found there. Where
     /// no value does there, that breaks it, if the calls the inputs' types make may give
-    /// what makes them so. It rests on what the goals `trusted` gives them state.
+    /// what makes them so. It rests on what the goals `trusted` gives them state, but for
+    /// the contracts of `unsaid`.
     fn is_answered(
         &self,
         of: Declared<'a, kind::CallableDecl>,
         trusted: Trusted,
+        unsaid: &[Declared<'a, Any>],
     ) -> Concluding<'a> {
         /// How often an answer is looked for.
         const TIMES: usize = 12;
         self.solve_for(lower::Seeks::Answers, |w| {
             let mut s: Interpreting<'a, _, OverDesign> = Interpreting::over(self.within, trusted);
+            s.rest_on_none_of(unsaid);
             // Most contracts can be met whatever the calls they make give.
             if w.is_first() {
                 s.leave_contracts();
@@ -781,14 +859,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 None
             };
             if let Some(each) = read {
-                let mut decided = Ok(Concluded::Holds(Evidence::proved(&[])));
-                for part in each {
-                    decided = w.decide(&mut s, part, |read, _| confirmed(read));
-                    if !matches!(decided, Ok(Concluded::Holds(_))) {
-                        break;
-                    }
-                }
-                match decided {
+                let parts = each.into_iter();
+                match all_hold(parts.map(|part| w.decide(&mut s, part, |read, _| confirmed(read))))
+                {
                     Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
                     Ok(said) => return Ok(said),
                     Err(_) => {}
