@@ -2242,16 +2242,20 @@ fn provided(layer: &Modelled) -> BTreeSet<OpId> {
 }
 
 /// Each callable (`fn`, inherent `op`, or `provides` answer) of `layer`
-/// whose body, or that of a callable it calls, reads a place.
+/// whose body, or that of a callable it calls, reads a place, by the
+/// condition of a type it names too.
 fn reading(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
-    let reads_place = |of: Callable| {
-        bodies
-            .sound(of)
-            .is_some_and(|opened| opened.roots().into_iter().any(TermRef::reads_state))
+    let reads_place = |of: &Callable| {
+        bodies.sound(*of).is_some_and(|opened| {
+            let mut said = layer.with_conditions(opened.roots()).into_iter();
+            said.any(TermRef::reads_state)
+        })
     };
-    (bodied(layer).into_iter())
-        .filter(|of| layer.callables_reached(*of).any(reads_place))
+    let bodied = bodied(layer);
+    let places: BTreeSet<Callable> = bodied.iter().copied().filter(reads_place).collect();
+    (bodied.into_iter())
+        .filter(|of| (layer.callables_reached(*of)).any(|of| places.contains(&of)))
         .collect()
 }
 
@@ -2304,13 +2308,13 @@ fn declarative(
 ) -> BTreeSet<FnId> {
     let bodies = layer.bodies();
     let symbols = layer.signed().names().symbols();
-    let reads_declared = |of: Callable| {
-        let Callable::Fn(fn_id) = of else {
-            return false;
-        };
-        let given = layer.vocab().given_fn(fn_id);
-        let body_declared = bodies.sound(fn_id).is_none_or(|opened| {
-            opened.roots().into_iter().all(|root| {
+    let functions = || layer.every::<kind::Fn>().map(|of| of.id());
+    let reads_declared = |fn_id: &FnId| {
+        let of = Callable::Fn(*fn_id);
+        let given = layer.vocab().given_fn(*fn_id);
+        let body_declared = bodies.sound(*fn_id).is_none_or(|opened| {
+            let mut said = layer.with_conditions(opened.roots()).into_iter();
+            said.all(|root| {
                 root.reads_one_state()
                     && root
                         .calls()
@@ -2323,8 +2327,10 @@ fn declarative(
             && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))
             && body_declared
     };
-    (layer.every::<kind::Fn>())
-        .map(|of| of.id())
+    let declared: BTreeSet<Callable> = (functions().filter(reads_declared))
+        .map(Callable::Fn)
+        .collect();
+    functions()
         .filter(|of| {
             bodies.sound(*of).is_some()
                 && symbols
@@ -2332,7 +2338,7 @@ fn declarative(
                     .is_empty()
                 && layer
                     .callables_reached(Callable::Fn(*of))
-                    .all(reads_declared)
+                    .all(|of| declared.contains(&of))
         })
         .collect()
 }

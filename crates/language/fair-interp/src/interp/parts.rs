@@ -871,9 +871,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let mut reached = self.model.callables_reached(of);
             !laws.reads_state(of) && !reached.any(|of| laws.observed(of))
         };
-        let root = condition.root();
-        let of_letters = !root.reads_state()
-            && (root.calls()).all(|call| call.callee.callable().is_some_and(is_fixed));
+        let of_letters = (self.model.with_conditions([condition.root()]).into_iter()).all(|said| {
+            let mut calls = said.calls();
+            !said.reads_state() && calls.all(|call| call.callee.callable().is_some_and(is_fixed))
+        });
         let is_types = matches!(stated_by, SymbolKind::Alias | SymbolKind::Field);
         Some(is_types && matches!(*shape, Shape::Text) && of_letters)
     }

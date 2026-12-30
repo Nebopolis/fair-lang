@@ -151,25 +151,28 @@ fn a_rule_a_step_keeps_holds() {
 fn a_rule_that_names_a_type_is_asked_of_each_step_that_writes_what_its_condition_reads() {
     let design = |then: &str| {
         Design::load(&format!(
-            "{MACHINE}  idle on go → busy do forget\nvar known: set[int]\n\
-             effect forget writes known\n  rule r_forget must then known' = {{}}\n\
-             fn held(n: int) → bool = n ∈ known\nfn is_known(n: int) → bool = n ∈ Known\n\
-             type Known = int where self ∈ known\ntype Held = int where held(self)\n\
-             type Small = Known where self ≤ 3\nrule r_known for m must then {then}\n"
+            "enum state = idle | busy\nenum event = go\nrecord task {{ state: state, note: text }}\n\
+             machine m over task.state on event initial idle otherwise stay\n  \
+             idle on go → busy do swap\nvar known: set[text]\n\
+             effect swap writes known\n  rule r_swap must then known' = {{ \"z\" }}\n\
+             fn held(t: text) → bool = t ∈ known\nfn is_known(t: text) → bool = t ∈ Known\n\
+             type Known = text where self ∈ known\ntype Held = text where held(self)\n\
+             type Named = text where self ∈ Known\nrule r_known for m must then {then}\n"
         ))
     };
-    for then in [
-        "m ∈ known",
-        "m ∈ Known",
-        "m ∈ Held",
-        "m ∈ Small",
-        "is_known(m)",
-        "match m | ∈ Known → true | _ → false",
+    for (then, decision) in [
+        ("note ∈ Known", Decision::Breaks),
+        ("note ∈ Held", Decision::Breaks),
+        ("note ∈ Named", Decision::Breaks),
+        ("is_known(note)", Decision::Breaks),
+        ("match note | ∈ Known → true | _ → false", Decision::Breaks),
+        // What a type's condition says of every value is asked at a few alone.
+        ("∀ t ∈ Named · t ≠ \"z\"", Decision::Undecided),
     ] {
         let design = design(then);
         let keeps = kept(&design);
         let said: Vec<Decision> = keeps.iter().map(|(_, one)| one.decision()).collect();
-        assert_eq!(said, [Decision::Breaks], "{then}: {keeps:?}");
+        assert_eq!(said, [decision], "{then}: {keeps:?}");
     }
 }
 

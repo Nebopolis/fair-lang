@@ -904,15 +904,8 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
     /// Reads a term that gives a value, and the conditions of each type it names.
     fn value(&mut self, term: TermRef<'_>) {
         let layer = self.layer;
-        for ty in term.types_named() {
-            if !self.types.insert(ty) {
-                continue;
-            }
-            for asked in layer.signed().asks(ty) {
-                if let Some(condition) = layer.bodies().sound(asked.refine) {
-                    self.value(condition.root());
-                }
-            }
+        for condition in layer.conditions_named(term, &mut self.types) {
+            self.value(condition);
         }
         let reads = term.reads();
         for place in &reads.places {
