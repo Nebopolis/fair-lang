@@ -1829,7 +1829,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// That what is stated of `of` is so of the call `t`, as [`Self::is_stated_at`] says of
     /// the types it gives.
     pub(super) fn is_stated_of(&self, of: Generic, t: TermRef<'_>) -> Result<(), Why> {
-        self.is_stated_at(of, &self.type_args(of, t))
+        self.is_stated_at(of, &self.types_of_call(of, t))
     }
 
     /// That what is stated of `of` is so where its type parameters are `types`.
@@ -1881,12 +1881,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let head = self.env.head().under(Opens::Callee);
         let mut head = head.of_call(site).resting(rests);
         head.gives = gives;
-        head.types = if let Form::Call(callee, ..) = t.form() {
-            self.call_types(callee, t)
-        } else {
-            self.type_args(of, t)
-        };
+        head.types = self.types_of_call(of, t);
         head
+    }
+
+    /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
+    /// that it answers.
+    fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
+        match t.form() {
+            Form::Call(callee, ..) => self.call_types(callee, t),
+            _ => self.type_args(of, t),
+        }
     }
 
     /// Whether the goal may rest here on what `of` promises of the value it gives.
@@ -2129,7 +2134,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if !self.within.laws().reads_its_types(of) {
             return any;
         }
-        let args = t.map(|t| self.type_args(Generic::from(of), t));
+        let args = t.map(|t| self.types_of_call(Generic::from(of), t));
         let is_sort = |param: &TypeParamId| matches!(self.type_is(*param), Some(TypeIs::Sort(_)));
         let mut each = Vec::new();
         for param in self
@@ -2161,20 +2166,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// What each type parameter of `of` stands for where `types` are those it is called at.
-    pub(super) fn types_at(&self, of: Callable, types: TyId) -> TypesAre<'m, W> {
-        let params = self
-            .model
-            .signed()
-            .names()
-            .symbols()
-            .type_params_of(Generic::from(of));
-        let each = self.model.signed().types().ty(types).as_tuple();
+    /// What each type parameter of `of` stands for at the types it is called at: nothing said
+    /// where it is of none.
+    pub(super) fn types_at(&self, of: AtTypes<Callable>) -> TypesAre<'m, W> {
+        let signed = self.model.signed();
+        let Some(each) = of.types.and_then(|at| signed.types().ty(at).as_tuple()) else {
+            return Vec::new();
+        };
+        let params = signed.names().symbols().type_params_of(of.of.into());
         let mut types: TypesAre<'m, W> = (params.into_iter())
-            .zip(each.into_iter().flatten())
+            .zip(each)
             .map(|(param, ty)| (param, TypeIs::Ty(*ty)))
             .collect();
-        if let Callable::Answer(answer) = of {
+        if let Callable::Answer(answer) = of.of {
             types.extend(self.interface_types(answer, &types));
         }
         types

@@ -3,9 +3,11 @@
 //! through its triggers, the terms of its body whose operands are its
 //! parameters alone, of a form a domain has no complete theory of: a
 //! product, a quotient, an operation on sets, or a call. Each goal is
-//! given each law once, at every sort of its type parameters. A law no
-//! trigger set covers is one the domain's own theories decide, and is
-//! never given. The table is read once of a model.
+//! given each law once, at every sort of its type parameters, and what
+//! says what a function gives that tests for its types once at each list
+//! of types it is called at. A law no trigger set covers is one the
+//! domain's own theories decide, and is never given. The table is read
+//! once of a model.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -1407,7 +1409,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         }
         let mut head = self.head().under(Opens::Law);
         head.gives = Some(ReadBy::from(of));
-        head.types = (at_types.types).map_or_else(Vec::new, |types| self.types_at(of, types));
+        head.types = self.types_at(at_types);
         let sorts = self.framed(head.clone(), Vec::new(), |s| {
             (call.takes.iter())
                 .map(|ty| s.sort_of(*ty, w))
@@ -1557,7 +1559,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             .map(|(value, ty)| known(value.clone(), self.filled_at(*ty, of)))
             .collect();
         let mut head = self.head().under(Opens::Law);
-        head.types = (of.types).map_or_else(Vec::new, |types| self.types_at(of.of, types));
+        head.types = self.types_at(of);
         self.within((head, Vec::new()), Keeps::Reads, at, w, |s, w| {
             s.promised_of(&call, &args, &applied, at, w)
         })
@@ -1664,6 +1666,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Defined::Call(of, _) | Defined::Promised(of)
                     if self.within.laws().growing.contains(&of.of) =>
                 {
+                    self.memo.laws.insert(defined);
                     let given = Given::new(GivenOf::Law(defined), None, self.model);
                     self.assume(Err(Why::Grows(Generic::from(of.of))), given, w);
                 }
@@ -1810,8 +1813,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Typed(_) => self.head().under(Opens::Law),
         };
         let mut params = Vec::new();
-        if let Some(types) = defined.types() {
-            head.types = self.types_at(of, types);
+        let types = defined.types();
+        if types.is_some() {
+            head.types = self.types_at(AtTypes { of, types });
             return (head, params);
         }
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
@@ -2054,8 +2058,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         used.max().map_or(0, |nth| nth + 1)
     }
 
-    /// Gives the domain the law `defined`, once, at every sort of its type
-    /// parameters. A law that has no meaning is a doubt only where `met`.
+    /// Gives the domain the law `defined`, once, at the types it is of, or else at every
+    /// sort of its type parameters. A law that has no meaning is a doubt only where `met`.
     fn law_given(
         &mut self,
         defined: Defined,

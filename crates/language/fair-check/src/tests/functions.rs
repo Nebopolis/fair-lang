@@ -1808,10 +1808,8 @@ fn a_function_that_tests_for_a_type_that_grows_at_each_call_ends_the_check() {
         panic!("one finding, not {found:?}");
     };
     assert_eq!(code, "steps.undecided");
-    assert!(
-        words.contains("deep calls itself at a type that grows each time"),
-        "{words}"
-    );
+    let grows = "deep` calls itself at a type that grows each time";
+    assert!(words.contains(grows), "{words}");
 }
 
 /// A type of texts by what each letter is, which many texts meet.

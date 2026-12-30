@@ -51,9 +51,11 @@ fn counts[T, U](xs: list[(T ∪ U)]) → int
 fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
 rule r_order must then ∀ xs ∈ list[either] · counts[int, text](xs) = counts[text, int](xs)
 rule r_narrower must then ∀ xs ∈ list[int] · counts[small, int](xs) = counts[int, small](xs)
-rule r_promised must then ∀ x ∈ either · tells[int, text](x) = tells[text, int](x)
-rule r_one_number must then counts[int, text]([1]) = 1 ∧ counts[text, int]([1]) = 0
-rule r_not_both must then ∀ x ∈ either · ¬ (tells[int, text](x) ∧ tells[text, int](x))
+rule r_number must then ∀ n ∈ int · counts[int, text]([n]) = 1 ∧ counts[text, int]([n]) = 0
+fn same(x: either) → bool = tells[int, text](x) = tells[text, int](x)
+  rule r_promised must then result
+fn both(x: either) → bool = tells[int, text](x) ∧ tells[text, int](x)
+  rule r_not_both must then ¬ result
 ";
     let breaks = ["r_order", "r_narrower", "r_promised"];
     assert_eq!(found(text), breaking(&breaks));

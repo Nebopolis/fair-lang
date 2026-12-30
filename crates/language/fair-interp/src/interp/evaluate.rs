@@ -362,15 +362,15 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// Why it has no value.
     pub(crate) fn call_value(
         &mut self,
-        AtTypes { of, types }: AtTypes<fair_names::symbols::Callable>,
+        of: AtTypes<fair_names::symbols::Callable>,
         args: &[EvalValue],
         at: NodeRef,
         w: &mut Evaluator<'m, V>,
     ) -> Evaluated {
         let known: Vec<Interim> = args.iter().cloned().map(Interim::from).collect();
         let mut head = self.head().under(Opens::Callee);
-        head.types = types.map_or_else(Vec::new, |types| self.types_at(of, types));
-        let called = self.framed(head, Vec::new(), |s| s.call_known(of, &known, at, w));
+        head.types = self.types_at(of);
+        let called = self.framed(head, Vec::new(), |s| s.call_known(of.of, &known, at, w));
         let applied = Self::whole_of(called);
         self.clear_goal();
         applied
