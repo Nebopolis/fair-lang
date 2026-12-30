@@ -643,10 +643,10 @@ impl Instances {
                 self.generations.bring(store, holds, generation);
                 out.push(Axiom::Instance { law, holds });
                 self.stated.push((law, holds, keeps));
-                self.done.insert(instance);
             }
             Err(why) => self.withhold(law, why.halted()),
         }
+        self.done.insert(instance);
     }
 
     /// What each instance says that a model has to keep, of a law held true:

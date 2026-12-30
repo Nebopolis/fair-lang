@@ -124,14 +124,14 @@ fn is_settled(first: Ruled) → bool = (
   )
 )
 
-enum BodiesRead = but_those_a_named_rule_stands_for | its_own_alone
+enum BodiesRead = of_no_function_but_named_rules | but_those_a_named_rule_stands_for | its_own_alone
 
 fn by_fewer_bodies(goal: Goal, work: NonNeg, `reads`: BodiesRead) → Evidence? ∈ Evidence? where (
   match self
   | none → true
   | @evidence → (
     goal.form ∈ GoalForm.named
-    ∧ (`reads` = BodiesRead.but_those_a_named_rule_stands_for ⇒ goal.names ≠ {})
+    ∧ (`reads` ≠ BodiesRead.its_own_alone ⇒ goal.names ≠ {})
     ∧ ¬ is_stated(Verdict.holds { evidence })
   )
 )
@@ -182,17 +182,21 @@ fn by_fewer_bodies_or_parts(goal: Goal, work: NonNeg, `reads`: BodiesRead) → V
 )
 
 fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
-  match by_fewer_bodies(
-    goal,
-    first_share(prover.limits.work_budget),
-    BodiesRead.but_those_a_named_rule_stands_for
+  match parts_of(goal) = {}
+  | true → by_named_rules(prover, goal)
+  | false → (
+    match by_fewer_bodies(
+      goal,
+      first_share(prover.limits.work_budget),
+      BodiesRead.of_no_function_but_named_rules
+    )
+    | none → (
+      match by_parts(goal, short_turn(prover.limits.work_budget))
+      | none → by_named_rules(prover, goal)
+      | @value → Result.ok { value }
+    )
+    | @evidence → Result.ok { value = Verdict.holds { evidence } }
   )
-  | none → (
-    match by_parts(goal, short_turn(prover.limits.work_budget))
-    | none → by_named_rules(prover, goal)
-    | @value → Result.ok { value }
-  )
-  | @evidence → Result.ok { value = Verdict.holds { evidence } }
 )
   rule a_turn_says_only_what_is_so must then (
     match result | Result.ok { @value } → is_sound(goal, value) | Result.err { etc } → true
@@ -208,29 +212,28 @@ fn by_named_rules(prover: Prover, goal: Goal) → Result[Verdict, DesignError] =
   match by_fewer_bodies(
     goal,
     short_turn(prover.limits.work_budget),
-    BodiesRead.but_those_a_named_rule_stands_for
+    BodiesRead.of_no_function_but_named_rules
   )
-  | none → by_each_body(prover, goal)
+  | none → (
+    match by_fewer_bodies(
+      goal,
+      short_turn(prover.limits.work_budget),
+      BodiesRead.but_those_a_named_rule_stands_for
+    )
+    | none → by_each_body(prover, goal)
+    | @evidence → Result.ok { value = Verdict.holds { evidence } }
+  )
   | @evidence → Result.ok { value = Verdict.holds { evidence } }
 )
 
 fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
-  match (prover.shower, ruled_in(goal, first_share(prover.limits.work_budget)))
-  | (none, _) → (
-    match by_fewer_bodies(
-      goal,
-      prover.limits.work_budget,
-      BodiesRead.but_those_a_named_rule_stands_for
-    )
-    | none → ruled_in(goal, prover.limits.work_budget).said
-    | @evidence → Result.ok { value = Verdict.holds { evidence } }
-  )
-  | (_, @first) when first.names_unmet_calls ∧ first.left = 0 → ruled_in(
+  match ruled_in(goal, first_share(prover.limits.work_budget))
+  | @first when first.names_unmet_calls ∧ first.left = 0 → ruled_in(
     goal,
     prover.limits.work_budget
   ).said
-  | (_, @first) when is_settled(first) → first.said
-  | (_, _) → (
+  | @first when is_settled(first) → first.said
+  | _ → (
     match compared(prover, goal)
     | none → (
       match by_fewer_bodies_or_parts(

@@ -2375,15 +2375,10 @@ impl<'a> Prover<'a> {
         {
             return Ok(ruled((whole / ANSWER_SHARE).max(1))?.0);
         }
-        if self.shown_by.is_none() {
-            return match self.by_named(asked, Turns::Long)? {
-                Some(said) => Ok(Verdict::Concluded(said)),
-                None => in_full(whole),
-            };
-        }
         let share = (whole / FIRST_SHARE).max(1);
         let (first, left) = ruled(share)?;
-        let is_solved = left < share;
+        // A question too large to build in the share spends none of it.
+        let is_solved = left < share || matches!(first, Verdict::Undecided(Blocker::Solver(..)));
         // More calls may be unmet than it had the work to ask.
         let is_unmet = |verdict: &Verdict<'a>| {
             let Verdict::Concluded(Concluded::Breaks(broken)) = verdict else {

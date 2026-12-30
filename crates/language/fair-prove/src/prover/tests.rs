@@ -93,9 +93,18 @@ fn a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_bo
     let under = (rules.find_map(|rule| rule.for_inputs())).expect("a rule under a function");
     let prover = Prover::over(&design.interpreted);
     let (passes, decision) = passes_at(&prover, Goal::from(ForInputs::from(under)));
-    let turns = super::IN_FULL.len();
-    let asked = [(Pass::Held, Holding::Held), (Pass::Whole, Holding::Untried)].repeat(turns);
-    assert_eq!((passes, decision), (asked, Decision::Undecided));
+    let held = (Pass::Held, Holding::Held);
+    let after: Vec<_> = (passes.windows(2))
+        .filter(|two| two[0] == held)
+        .map(|two| two[1])
+        .collect();
+    assert!(after.len() >= super::IN_FULL.len(), "{passes:?}");
+    assert!(
+        (after.iter()).all(|next| *next == (Pass::Whole, Holding::Untried)),
+        "{passes:?}"
+    );
+    assert_ne!(passes.last(), Some(&held));
+    assert_eq!(decision, Decision::Undecided);
 }
 
 /// A desk whose definition of `Take` reads, under a binder over a form's
@@ -188,9 +197,9 @@ fn kept_by(text: &str, rule: &str) -> (Vec<(Pass, Holding)>, usize, Decision) {
 #[test]
 fn an_observed_call_under_a_binder_is_stated_once_for_every_page_and_asked_again() {
     let held = vec![(Pass::Held, Holding::Held)];
-    for counted in [ANY_PAGE, THREE_PAGES] {
+    for (counted, asks) in [(ANY_PAGE, 2), (THREE_PAGES, 3)] {
         let decided = count_kept(&desk(OBSERVED, "p", counted));
-        assert_eq!(decided, (held.clone(), 2, Decision::Breaks), "{counted}");
+        assert_eq!(decided, (held.clone(), asks, Decision::Breaks), "{counted}");
     }
 }
 
@@ -1413,9 +1422,9 @@ fn stated_law_search_limit_reports_undecided_and_respects_the_budget_of_each_ask
         .find(|r| r.name().as_str() == "r_law")
         .expect("r_law");
 
-    let turns = u64::try_from(super::IN_FULL.len()).expect("few turns");
-    // Test both a tiny cap (aborts during initial lowering) and a medium cap
-    // (enters `run_phase` across implication and consistency search).
+    // The first share comes before the turns of `IN_FULL`.
+    let turns = u64::try_from(super::IN_FULL.len()).expect("few turns") + 1;
+    // The first is too small for the question to be built in the first share of it.
     for cap in [16_u64, 150_u64] {
         let tight =
             ProverLimits::defaults().with_work_budget(NonZeroU64::new(cap).expect("non-zero"));

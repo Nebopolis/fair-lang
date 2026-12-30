@@ -170,8 +170,8 @@ impl QuestionTree {
         &self,
         pairs: impl IntoIterator<Item = (TermId, TermId)>,
     ) -> Vec<(TermId, TermId)> {
-        let pairs = pairs.into_iter();
-        pairs.filter(|pair| !self.tied.contains(pair)).collect()
+        let is_tied = |(t, u)| self.tied.contains(&(t, u)) || self.tied.contains(&(u, t));
+        pairs.into_iter().filter(|pair| !is_tied(*pair)).collect()
     }
 }
 

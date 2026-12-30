@@ -762,7 +762,7 @@ pub(crate) struct LawTable {
     /// Each callable whose value rests on what its type parameters stand for,
     /// and not on its arguments alone.
     typed: BTreeSet<Callable>,
-    /// Each function and pure op whose value rests on the design's declarations alone.
+    /// Each function and op of a type whose value rests on the design's declarations alone.
     declarative: BTreeSet<Callable>,
     /// Each callable of the layer the world gives a value of: `via observed`.
     observed: Vec<Callable>,
@@ -2320,8 +2320,8 @@ fn unending(layer: &Modelled) -> BTreeSet<Callable> {
         .collect()
 }
 
-/// Each function and pure op of `layer` with a body and no type parameter
-/// whose value rests on the design's declarations alone: neither it nor a
+/// Each function of `layer`, and each op of a type, with a body and no type
+/// parameter whose value rests on the design's declarations alone: neither it nor a
 /// callable it reaches reads a place, a step or a run, calls an op of an
 /// interface, reaches itself, or is one whose value the world or the run gives.
 fn declarative(

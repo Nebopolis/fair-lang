@@ -71,7 +71,8 @@ impl Circles {
     }
 
     /// Whether what the goals of `of` show comes back to itself through no value that is read
-    /// with no call.
+    /// with no call. A rule or a law on the way back is shown with none of it, as
+    /// [`Self::are_apart`] says, so only calls are left.
     pub(super) fn is_by_calls(&self, of: Sym) -> bool {
         (self.places.get(&of)).is_some_and(|place| !self.by_values.contains(place))
     }

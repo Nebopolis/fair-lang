@@ -222,7 +222,7 @@ const MOST_PARTS: usize = 32;
 
 /// A plan for each part of `rule`: each conjunct of it, at each member of a
 /// written set that a leading `∀` ranges over, in each of `cases` where there are
-/// some. The rule holds where each part does. None where it has one part, or more
+/// some. The rule holds where each part does. Empty where it has one part, or more
 /// than [`MOST_PARTS`].
 pub(super) fn part_plans<'m>(rule: Contract<'m>, cases: Vec<InCase<'m>>) -> Vec<SkolemPlan<'m>> {
     let whole = peeled_on(unpeeled(rule), usize::MAX);
@@ -255,7 +255,7 @@ pub(super) fn part_plans<'m>(rule: Contract<'m>, cases: Vec<InCase<'m>>) -> Vec<
 }
 
 /// `plan` at each conjunct of its body, or at each member of the written set
-/// that a `∀` its body starts with ranges over. None where it is one goal.
+/// that a `∀` its body starts with ranges over. Empty where it is one goal.
 fn split<'m>(plan: &SkolemPlan<'m>) -> Vec<SkolemPlan<'m>> {
     let conjuncts = plan.body.conjuncts();
     if conjuncts.len() > 1 {

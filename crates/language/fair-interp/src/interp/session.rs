@@ -2101,7 +2101,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
 
     /// A plan for each part of a rule that reads no state, which holds where each
     /// does: each conjunct, at each member of a written set a leading `∀` ranges
-    /// over. None where it is one goal.
+    /// over. Empty where it is one goal.
     #[must_use]
     pub fn part_plans(rule: Contract<'m>) -> Vec<SkolemPlan<'m>> {
         super::forms::part_plans(rule, Vec::new())

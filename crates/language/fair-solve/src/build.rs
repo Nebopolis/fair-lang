@@ -753,7 +753,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         let is_closed = [univ.given, univ.holds]
             .iter()
             .all(|&one| store.get(one).free.iter().all(|at| own.contains(at)));
-        if is_closed {
+        if is_closed && store.get(univ.set).free.is_empty() {
             univ = store.one_universe(univ)?;
         }
         let each = [univ.given, univ.holds];

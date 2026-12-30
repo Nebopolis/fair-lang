@@ -41,5 +41,9 @@ fn is_shown_apart(taken: Sym, shown: set[Sym], rests_on: set[edge[Sym]]) → boo
   graph.reach(rests_on, { taken }) ∩ shown = {}
 )
   rule nothing_is_taken_that_rests_on_what_is_shown must then (
-    ∀ one ∈ shown · one = taken ∨ edge { from = taken, to = one } ∈ rests_on ⇒ ¬ result
+    result
+    ⇒ (
+      taken ∉ shown
+      ∧ (∀ one ∈ rests_on where one.from = taken · is_shown_apart(one.to, shown, rests_on))
+    )
   )
