@@ -1120,6 +1120,124 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
 }
 
 #[test]
+fn a_contract_is_met_where_steps_rule_out_each_input_at_which_it_is_not() {
+    let same = "rule r_g must then ∀ n ∈ int · g(n + 1) = g(n)";
+    let is_four = "fn kept(n: (int where g(self) = 4)) → bool ∈ bool where n < 60";
+    for (stated, asked) in [
+        // What `g` gives stays, rises or falls from step to step.
+        (
+            format!("fn g(n: int) → int ∈ int where n ≤ 38 ⇒ self = 6\n{same}"),
+            is_four,
+        ),
+        (
+            "fn g(n: int) → int ∈ int where n ≤ 38 ⇒ self ≥ 6\n\
+             rule r_g must then ∀ n ∈ int · g(n + 1) ≥ g(n)"
+                .to_owned(),
+            is_four,
+        ),
+        (
+            "fn g(n: int) → int ∈ int where n > 99 ⇒ self ≥ 6\n\
+             rule r_g must then ∀ n ∈ int · g(n + 1) ≤ g(n)"
+                .to_owned(),
+            "fn kept(n: (int where g(self) = 4)) → bool ∈ bool where n > 60",
+        ),
+        // A rule states the far value.
+        (
+            "fn g(n: int) → int ∈ int where self ≥ 0\n\
+             rule r_late must then ∀ n ∈ (int where self > 1000) · g(n) = 3\n\
+             rule r_g must then ∀ n ∈ int · g(n + 1) ≥ g(n)"
+                .to_owned(),
+            "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+        ),
+        // A rule already states it of any two calls, and none reads the far one.
+        (
+            "fn g(n: int) → int ∈ int where n ≤ 38 ⇒ self ≥ 6\n\
+             rule r_g must then ∀ a, b ∈ int · a ≤ b ⇒ g(a) ≤ g(b)"
+                .to_owned(),
+            is_four,
+        ),
+        // It gives no number.
+        (
+            format!("fn g(n: int) → text ∈ text where n = 0 ⇒ self = \"a\"\n{same}"),
+            "fn kept(n: (int where g(self) = \"b\")) → bool ∈ bool where n < 60",
+        ),
+        (
+            "fn g(n: int) → bool ∈ bool where n = 90 ⇒ self\n\
+             rule r_g must then ∀ n ∈ int · g(n + 1) ⇒ g(n)"
+                .to_owned(),
+            "fn kept(n: (int where ¬g(self))) → bool ∈ bool where n > 60",
+        ),
+        // It takes more than the int, or ints from 0 on.
+        (
+            "fn g(t: text, n: int) → int ∈ int where n ≤ 38 ⇒ self = 6\n\
+             rule r_g must then ∀ t ∈ text · ∀ n ∈ int · g(t, n + 1) = g(t, n)"
+                .to_owned(),
+            "fn kept(n: (int where g(\"x\", self) = 4)) → bool ∈ bool where n < 60",
+        ),
+        (
+            "type from_0 = int where self ≥ 0\n\
+             fn g(n: from_0) → int ∈ int where (n = 0 ⇒ self = 6) ∧ (n > 0 ⇒ self = g(n - 1))"
+                .to_owned(),
+            "fn kept(n: (from_0 where g(self) = 4)) → bool ∈ bool where n < 60",
+        ),
+        // The steps are those of another function that it reads.
+        (
+            "fn h(n: int) → int ∈ int where n = 0 ⇒ self = 6\n\
+             rule r_h must then ∀ n ∈ int · h(n + 1) = h(n)\n\
+             fn g(n: int) → int ∈ int where self = h(n)"
+                .to_owned(),
+            is_four,
+        ),
+    ] {
+        let found = told(&format!("{stated}\n{asked}\n"));
+        assert_eq!(found, [], "{stated}\n{asked}");
+    }
+}
+
+#[test]
+fn steps_rule_out_no_input_that_they_do_not_reach() {
+    for (stated, asked) in [
+        // No step leads over the ints that `g` does not take.
+        (
+            "fn g(n: (int where self ≤ 10 ∨ self ≥ 20)) → int ∈ int where n = 5 ⇒ self = 6\n\
+             rule r_g must then ∀ n ∈ int · n ≤ 9 ∨ n ≥ 20 ⇒ g(n + 1) = g(n)",
+            "fn kept(n: (int where self ≥ 20 ∧ g(self) = 4)) → bool ∈ bool where n < 20",
+        ),
+        // Each step passes over an int, or starts at none below 10.
+        (
+            "fn g(n: int) → int ∈ int where n = 0 ⇒ self = 6\n\
+             rule r_g must then ∀ n ∈ int · g(n + 2) = g(n)",
+            "fn kept(n: (int where g(self) = 4)) → bool ∈ bool where n < 60",
+        ),
+        (
+            "fn g(n: int) → int ∈ int where n = 10 ⇒ self = 6\n\
+             rule r_g must then ∀ n ∈ int · n ≥ 10 ⇒ g(n + 1) = g(n)",
+            "fn kept(n: (int where g(self) = 4)) → bool ∈ bool where n > 9",
+        ),
+        // The steps are of calls that take another first number.
+        (
+            "fn g(a: int, n: int) → int ∈ int where a = 0 ∧ n = 0 ⇒ self = 6\n\
+             rule r_g must then ∀ a, n ∈ int · g(a, n + 1) = g(a, n)",
+            "fn kept(n: (int where g(1, self) = 4)) → bool ∈ bool where n < 60",
+        ),
+        // What ties the steps to a number fails itself.
+        (
+            "fn g(n: int) → int ∈ int\n\
+             rule r_g must then ∀ n ∈ int · g(n + 1) = g(n)\n\
+             fn low(n: int) → bool ∈ bool where g(0) = 6",
+            "fn kept(n: (int where g(self) = 4)) → bool ∈ bool where n < 60",
+        ),
+    ] {
+        let found = told(&format!("{stated}\n{asked}\n"));
+        let is_open = |code: &str| ["steps.breaks", "steps.undecided"].contains(&code);
+        assert!(
+            found.iter().any(|(code, _)| is_open(code)),
+            "{stated}\n{asked}: {found:?}"
+        );
+    }
+}
+
+#[test]
 fn a_contract_is_met_where_a_rule_rules_out_each_input_at_which_it_is_not() {
     for (stated, contract) in [
         (
@@ -1151,14 +1269,14 @@ fn a_break_not_shown_to_be_possible_is_an_error_that_names_the_values() {
     for late in [
         // The rule says so itself, and the contract asked would show it there.
         "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         rule r_up must then ∀ n ∈ int · g(n + 1) ≥ g(n)\n\
          rule r_kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41 ∧ kept(n) = n",
-        "fn g(n: int) → int ∈ int where n > 1000 ⇒ self = 3",
-        "fn g(n: int) → int ∈ int where self ≥ 0\n\
-         rule r_late must then ∀ n ∈ (int where self > 1000) · g(n) = 3",
+        // Only the steps from 0 on go up.
+        "fn g(n: int) → int ∈ int where n > 1000 ⇒ self = 3\n\
+         rule r_up must then ∀ n ∈ (int where self ≥ 0) · g(n + 1) ≥ g(n)",
     ] {
         let (found, open) = told_and_open(&format!(
-            "{late}\nrule r_up must then ∀ n ∈ int · g(n + 1) ≥ g(n)\n\
-             fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41\n"
+            "{late}\nfn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41\n"
         ));
         assert!(open.is_empty(), "{open:?}");
         let [(code, words)] = &found[..] else {

@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use fair_lang_base::Reported;
 
 use fair_interp::eval::{Eval, Met};
+use fair_interp::interp::courses::Course;
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
@@ -364,6 +365,8 @@ struct BySolver<'p, 'a> {
     shown: &'p [Declared<'a, kind::Rule>],
     /// The definitions the goal is asked by, where it is not by each it reads.
     bodies: Option<&'p Bodies<'a>>,
+    /// What is shown of calls that lie any distance apart.
+    courses: &'p [Course],
     /// How a search tells a call that a model gives a wrong value.
     tells: lower::Tells,
 }
@@ -511,6 +514,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             trusted,
             shown: &[],
             bodies: None,
+            courses: &[],
             tells: lower::Tells::Values,
         }
     }
@@ -609,6 +613,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     trusted: Trusted::All,
                     shown: &[],
                     bodies: None,
+                    courses: &[],
                     tells: lower::Tells::Values,
                 };
                 for dep in deps.callees {
@@ -715,27 +720,100 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn ruled_out(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Concluding<'a>> {
         let mut unsaid = vec![of.any()];
         loop {
-            let ruled = self.is_answered(of, Trusted::Promises, &unsaid);
-            let is_told = match &ruled {
-                Ok(Concluded::Holds(by)) => {
-                    let known = unsaid.len();
-                    for by in by.contracts() {
-                        if !unsaid.contains(by) && self.fails(*by, &mut Vec::new()) {
-                            unsaid.push(*by);
-                        }
-                    }
-                    if unsaid.len() > known {
-                        continue;
-                    }
-                    true
+            let mut ruled = self.is_answered(of, Trusted::Promises, &unsaid);
+            if matches!(&ruled, Err(NoTerm::Undecided(why)) if !matches!(why, Blocker::Unmet(_))) {
+                ruled = self.ruled_out_afar(of, &unsaid).unwrap_or(ruled);
+            }
+            let used = match &ruled {
+                Ok(Concluded::Holds(by)) => by.contracts(),
+                // They leave it no input at all.
+                Err(NoTerm::Undecided(Blocker::Unmet(unmet))) => &unmet.contracts,
+                Err(NoTerm::Undecided(Blocker::LeftOut(by, _)))
+                    if self.within.is_asked_apart(by.sym()) =>
+                {
+                    return None;
                 }
-                Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
-                    !self.within.is_asked_apart(by.sym())
-                }
-                Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(..)),
-                Ok(Concluded::Breaks(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
+                Err(NoTerm::Undecided(Blocker::LeftOut(..) | Blocker::Unshown(..)))
+                | Ok(Concluded::Breaks(_))
+                | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => &[],
+                Err(NoTerm::Undecided(_)) => return None,
             };
-            return is_told.then_some(ruled);
+            let known = unsaid.len();
+            for by in used {
+                if !unsaid.contains(by) && self.fails(*by, &mut Vec::new()) {
+                    unsaid.push(*by);
+                }
+            }
+            if unsaid.len() == known {
+                return Some(ruled);
+            }
+        }
+    }
+
+    /// The same, with what the functions it reads give any distance apart, which what is
+    /// stated of each step leaves to be shown: none where that does not tell more.
+    fn ruled_out_afar(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        unsaid: &[Declared<'a, Any>],
+    ) -> Option<Concluding<'a>> {
+        let named = self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Promises);
+            s.rest_on_none_of(unsaid);
+            s.call_meets(of, w.domain())?;
+            s.give_laws(w.domain());
+            Ok(Some(s.courses()))
+        });
+        let mut courses = Vec::new();
+        let mut shown = Vec::new();
+        for each in named.ok().flatten()? {
+            let mut each = each.into_iter();
+            let found = each.find_map(|one| Some((one, self.steps_go(one, unsaid)?)));
+            if let Some((course, by)) = found {
+                courses.push(course);
+                shown.push(by);
+            }
+        }
+        if courses.is_empty() {
+            return None;
+        }
+        let asking = BySolver {
+            courses: &courses,
+            ..*self
+        };
+        match asking.is_answered(of, Trusted::Promises, unsaid) {
+            Ok(Concluded::Holds(by)) => {
+                shown.push(by);
+                Some(Ok(Concluded::Holds(Evidence::all(&shown))))
+            }
+            Err(NoTerm::Undecided(Blocker::Unmet(mut unmet))) => {
+                unmet.rests_on(&Evidence::all(&shown));
+                Some(Err(Blocker::Unmet(unmet).into()))
+            }
+            breaks @ Ok(Concluded::Breaks(_)) => Some(breaks),
+            Err(_) => None,
+        }
+    }
+
+    /// What shows that each step goes as `course` says, resting on no contract of `unsaid`:
+    /// none where the solver does not find so.
+    fn steps_go(&self, course: Course, unsaid: &[Declared<'a, Any>]) -> Option<Evidence<'a>> {
+        let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
+        let asking = BySolver {
+            budget: &budget,
+            ..*self
+        };
+        let steps = asking.solve_for(lower::Seeks::Proof, |w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Promises);
+            s.rest_on_none_of(unsaid);
+            let asked = s.steps_go(course, w.domain());
+            w.decide(&mut s, asked, |_, _| Err(NoTerm::UNCONFIRMED))
+        });
+        match steps {
+            Ok(Concluded::Holds(by)) => Some(by),
+            Ok(Concluded::Breaks(_)) | Err(_) => None,
         }
     }
 
@@ -840,6 +918,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         self.solve_for(lower::Seeks::Answers, |w| {
             let mut s: Interpreting<'a, _, OverDesign> = Interpreting::over(self.within, trusted);
             s.rest_on_none_of(unsaid);
+            s.give_courses(self.courses);
             // Most contracts can be met whatever the calls they make give.
             if w.is_first() {
                 s.leave_contracts();
@@ -1291,6 +1370,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 trusted: self.trusted,
                 shown: self.shown,
                 bodies: self.bodies,
+                courses: &[],
                 tells: self.tells,
             };
             return child.meets_with_active(goal);

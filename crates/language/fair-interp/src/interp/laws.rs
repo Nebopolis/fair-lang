@@ -8,7 +8,7 @@
 //! never given. The table is read once of a model.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use fair_syntax::NodeRef;
 
@@ -29,6 +29,7 @@ use crate::moment::Moment;
 
 use super::calls::{by_theory, called_bounds};
 use super::case::Case;
+use super::courses::Course;
 use super::forms::undecided_limits;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::machine::{opened_body, opened_rule};
@@ -700,30 +701,35 @@ pub(super) enum Defined {
     /// What the function or the definition, which no body gives, promises of
     /// every call of it.
     Promised(Callable),
+    /// What calls of a function that no body gives give over any distance, which was shown
+    /// of each step.
+    Course(Course),
     /// What the type, which holds itself, says of each value of it.
     Typed(TyId),
 }
 
 impl Defined {
     /// The function or the definition whose body the law reads, none for
-    /// a rule's, a promise's or a type's.
+    /// a rule's, a promise's, a course's or a type's.
     pub(super) const fn callable(self) -> Option<Callable> {
         match self {
             Defined::Stated(of) => Some(Callable::Fn(of)),
             Defined::Call(of, _) => Some(of),
             Defined::Through(answer, _) => Some(Callable::Answer(answer)),
-            Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => None,
+            Defined::Rule(_) | Defined::Promised(_) | Defined::Course(_) | Defined::Typed(_) => {
+                None
+            }
         }
     }
 
-    /// The symbol of what states the law, none for a type's.
+    /// The symbol of what states the law, none for a course's or a type's.
     pub(super) fn symbol(self) -> Option<Sym> {
         match self {
             Defined::Stated(of) => Some(of.symbol()),
             Defined::Call(of, _) | Defined::Promised(of) => Some(of.symbol()),
             Defined::Through(answer, _) => Some(answer.symbol()),
             Defined::Rule(rule) => Some(rule.symbol()),
-            Defined::Typed(_) => None,
+            Defined::Course(_) | Defined::Typed(_) => None,
         }
     }
 
@@ -731,7 +737,9 @@ impl Defined {
     /// test of it reads.
     pub(super) const fn is_body(self) -> bool {
         match self {
-            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => false,
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Course(_) => {
+                false
+            }
             Defined::Call(..) | Defined::Through(..) | Defined::Typed(_) => true,
         }
     }
@@ -1136,6 +1144,21 @@ impl LawTable {
         self.observed.contains(&of)
     }
 
+    /// Whether something stated of one of `applied` reads two calls of one function.
+    pub(super) fn ties(&self, applied: &HashSet<Sym>) -> bool {
+        let reads_two = |reads: &Reads| {
+            let mut seen = BTreeSet::new();
+            reads.named().any(|of| !seen.insert(of))
+        };
+        let laws = self.stated.iter().filter(|law| reads_two(&law.reads));
+        let mut of = laws.flat_map(|law| law.of.iter());
+        let mut promises = self.promises.iter();
+        of.any(|of| applied.contains(of))
+            || promises.any(|by| {
+                applied.contains(&by.by.symbol()) && (by.is_of_itself || reads_two(&by.reads))
+            })
+    }
+
     /// The laws every step holds.
     pub(super) fn steps(&self) -> &[FnId] {
         &self.steps
@@ -1268,6 +1291,13 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                     } else {
                         promise.used.is_some() && self.promise_given_at_calls(promise.by, w)
                     };
+                }
+            }
+            for course in self.courses.clone() {
+                let defined = Defined::Course(course);
+                if self.applies(&[course.of().symbol()]) && !self.memo.laws.contains(&defined) {
+                    self.ask_law(defined);
+                    any = true;
                 }
             }
             if !any {
@@ -1539,7 +1569,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
 
 /// What a law's body gives: its truth, and for each cover of triggers the
 /// terms it matched.
-type LawRead<'m, W> = (<W as Theory<'m>>::Truth, Vec<Vec<<W as Theory<'m>>::Value>>);
+pub(super) type LawRead<'m, W> = (<W as Theory<'m>>::Truth, Vec<Vec<<W as Theory<'m>>::Value>>);
 
 /// What a call of a function or a definition takes and gives, in order, as
 /// its own line states the types.
@@ -1571,6 +1601,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Defined::Call(..)
                 | Defined::Through(..)
                 | Defined::Rule(_) => self.law_given(defined, None, true, w),
+                Defined::Course(course) => self.course_given(course, w),
                 Defined::Typed(ty) => self.type_given(ty, w),
             }
         }
@@ -1695,6 +1726,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Through(..)
             | Defined::Rule(_)
             | Defined::Promised(_)
+            | Defined::Course(_)
             | Defined::Typed(_) => self.head().under(Opens::Law),
         };
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
@@ -2121,9 +2153,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<LawRead<'m, W>, Why> {
         let (holds, applied) = match defined {
-            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => {
-                (self.truth_term(root, w)?, None)
-            }
+            Defined::Stated(_)
+            | Defined::Rule(_)
+            | Defined::Promised(_)
+            | Defined::Course(_)
+            | Defined::Typed(_) => (self.truth_term(root, w)?, None),
             Defined::Call(..) | Defined::Through(..) => {
                 let value = self.meant(root, w)?;
                 let ty = value.ty;
@@ -2168,9 +2202,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<W::Value, Why> {
         match defined {
-            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => {
-                Err(Why::Fault(fair_value::CheckerFault::MalformedTerm))
-            }
+            Defined::Stated(_)
+            | Defined::Rule(_)
+            | Defined::Promised(_)
+            | Defined::Course(_)
+            | Defined::Typed(_) => Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
             Defined::Call(of, _) => {
                 let by = self.calling_of(ReadBy::from(of));
                 let func = self.func(by, tys, root_ty, w)?;
