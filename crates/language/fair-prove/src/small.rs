@@ -11,7 +11,7 @@ use std::time::Instant;
 use fair_base::{Cited, CitedText};
 use fair_interp::eval::Eval;
 use fair_interp::interp::case::{Asked, Cases, Far, OfRuns, Said, Waited};
-use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::interpreted::{self, Interpreted};
 use fair_interp::interp::session::Trusted;
 use fair_lang_base::Rational;
 use fair_sema::model::declared::{Any, Declared, kind};
@@ -234,16 +234,19 @@ pub(crate) enum Tabled<'m> {
 /// How far results of the calls no body gives are found that meet what
 /// `goal`, a rule that states something of them, and all else that is stated
 /// of them say, up to the size `via upto` states where it states one: none
-/// where none are found at the least. The solver left it open for `why`.
+/// where none are found at the least. The solver left it open for `why`, and
+/// `told_beside` tells the search of the functions beside the rule.
 pub(crate) fn fits<'m>(
     goal: &Goal<'m>,
     within: &'m Interpreted,
     limits: ProverLimits,
     why: &Blocker<'m>,
+    told_beside: impl FnOnce(Declared<'m, kind::Rule>) -> interpreted::Told,
 ) -> Option<Tabled<'m>> {
     let GoalForms::Holds(asked) = &goal.0 else {
         return None;
     };
+    let told = told_beside(asked.rule);
     let stated = stated_size(goal, within).and_then(Result::ok);
     let steps = match stated {
         Some(_) => limits.stated_steps(),
@@ -255,13 +258,14 @@ pub(crate) fn fits<'m>(
     };
     let mut upto = None;
     for size in 1..=stated.unwrap_or(LARGEST) {
-        let mut cases = Cases::of(within, Asked::Table(asked.rule.id()), size, &left);
+        let table = Asked::Table(asked.rule.id(), &told);
+        let mut cases = Cases::of(within, table, size, &left);
         match first(&mut cases) {
             _ if cases.unmade().is_some() => break,
             None if cases.spent() || !cases.gives_each_result() => break,
             None => {
                 // What cannot hold without it is no fault of its own.
-                let others = Asked::TableBesides(asked.rule.id());
+                let others = Asked::TableBesides(asked.rule.id(), &told);
                 let mut others = Cases::of(within, others, size, &left);
                 if first(&mut others) != Some(Said::Held)
                     || others.unmade().is_some()

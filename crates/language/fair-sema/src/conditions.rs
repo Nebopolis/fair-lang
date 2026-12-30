@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_names::symbols::{Callable, Generic, Sym};
+use fair_names::symbols::{Callable, FnId, Generic, Group as _, Sym};
 use fair_terms::{BodyRead, Terms};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
 
 use crate::calls::Calls;
-use crate::elaborated::Bodies;
+use crate::elaborated::{Bodies, gives_declared};
+use crate::std_items::Vocab;
 
 /// A condition that a type asks of its values.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -105,30 +106,37 @@ pub(crate) fn circular(
     run.keys().copied().filter(comes_back).collect()
 }
 
-/// Each callable that runs the conditions of the types it is given: its body, or that of one
-/// it calls, ranges over or tests for a type that reads a type parameter.
+/// Each callable that runs the conditions of the types it is given: std's `declared`, which
+/// gives those of the declared values that are of the type, and each whose body, or that of
+/// one it calls, ranges over or tests for a type that reads a type parameter, or gives one to
+/// `declared`.
 pub(crate) fn running_given(
     bodies: &Bodies,
     calls: &Calls,
     signed: &SignedFiles,
+    vocab: &Vocab,
 ) -> BTreeSet<Callable> {
     let symbols = signed.names().symbols();
+    let is_declared = |of: FnId| gives_declared(of, vocab);
     let runs = |of: Callable| {
         let body = bodies.sound(of);
         body.is_some_and(|body| {
             let mut read = body.root().body().bodies_read();
             read.any(|(read, _)| match read {
                 BodyRead::Each(ty) | BodyRead::Tested(ty) => signed.types().ty(ty).reads_param(),
-                BodyRead::Filled(..)
-                | BodyRead::Call(_)
-                | BodyRead::Named(_)
-                | BodyRead::Default(_) => false,
+                BodyRead::Filled(callee, ty) => {
+                    callee.fn_id().is_some_and(is_declared) && signed.types().ty(ty).reads_param()
+                }
+                BodyRead::Call(_) | BodyRead::Named(_) | BodyRead::Default(_) => false,
             })
         })
     };
+    let declared = symbols.every_id().filter_map(FnId::of);
+    let declared = declared.filter(|of| is_declared(*of)).map(Callable::Fn);
     (bodies.every::<Callable>())
         .map(|(of, _)| of)
         .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
         .filter(|of| calls.bodies_reached(*of).any(runs))
+        .chain(declared)
         .collect()
 }

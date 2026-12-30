@@ -1332,11 +1332,23 @@ impl<'m> Calling<'m> {
         }
     }
 
-    /// Whether it is another function at each list of sorts, which no line of
-    /// the design says and its name does not.
+    /// Whether it is another function at each list of sorts, which its name does not say and
+    /// no domain is told of its line: an op of an interface at the types it is met at too.
     #[must_use]
-    pub const fn of_each_sort(self) -> bool {
-        matches!(self.of, CallingOf::Reflect | CallingOf::Picked(_))
+    pub fn of_each_sort(self) -> bool {
+        match self.of {
+            CallingOf::Reflect | CallingOf::Picked(_) => true,
+            CallingOf::By(ReadBy::Op(op)) => {
+                let symbols = self.model.signed().names().symbols();
+                let of = super::calls::interface_of(self.model, op);
+                !symbols.type_params_of(of).is_empty()
+            }
+            CallingOf::By(_)
+            | CallingOf::ReadsAt(..)
+            | CallingOf::Computed(_)
+            | CallingOf::Step(_)
+            | CallingOf::Typed(_) => false,
+        }
     }
 
     /// Whether its value rests on a place, read at the moments of the frame

@@ -1,6 +1,7 @@
 # fair
 use std.observed { observed }
 use std.clock { blocking }
+use std.world { declared }
 enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
 enum read_mode = at_start | on_demand | never
@@ -100,4 +101,4 @@ fn read[T, K](f: file[T, K]) → T
 fn written[T, K](f: file[T, K])
   given run
 fn logged[E](l: log, e: E)
-rule s_never_removed must then ∀ d ∈ dir where d.removed = removal.never · ¬ remove(d)
+rule s_never_removed must then ∀ d ∈ declared(dir) where d.removed = removal.never · ¬ remove(d)

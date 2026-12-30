@@ -508,8 +508,8 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
         ),
         (
             "`a.one` → `a.k` → `a.one`",
-            "use std.cost\ncomponent gateway\n\
-             fn k(n: int) → int = (count q ∈ cost.quota · q.most = none) + n\n\
+            "use std.cost\nuse std.world\ncomponent gateway\n\
+             fn k(n: int) → int = (count q ∈ world.declared(cost.quota) · q.most = none) + n\n\
              cost.quota one { of = gateway, scope = \"a\", shared = \"b\", source = \"c\", most = k(1) }\n\
              fn uses(n: int) → int = (match one.most | none → n | _ → 2)\n",
         ),
@@ -527,11 +527,16 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
         assert_eq!(ends("steps.undecided"), [true], "{text}{found:?}");
     }
     let bounded = "fn f(n: int) → int ∈ int where self ≥ c\nconst c: int = f(1)\n";
-    let found = codes(bounded);
-    assert!(
-        !found.iter().any(|code| code == "types.recursion"),
-        "{found:?}"
-    );
+    let of_another_type = "use std.world\nrecord row { at: int }\nrecord other { at: int }\n\
+        fn but[T](x: T) → set[T] = each y ∈ world.declared(T) where y ≠ x · y\n\
+        row one { at = length(but(other { at = 4 })) }\n";
+    for ends in [bounded, of_another_type] {
+        let found = codes(ends);
+        assert!(
+            !found.iter().any(|code| code == "types.recursion"),
+            "{found:?}"
+        );
+    }
 }
 
 /// A record or an enum whose every value needs another one first has none, so it is an
@@ -637,6 +642,12 @@ fn a_condition_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
             "`a.fits` → `a.fits`",
             "type fits = int where ¬ is_one(none_yet, self)\nconst none_yet: list[fits] = []\n\
              fn is_one[T](xs: list[T], x: T ∪ int) → bool = x ∈ T\n",
+        ),
+        (
+            through_wrong,
+            "use std.world\nrecord row { n: int }\nrow one { n = 1 }\n\
+             type fits = row where wrong(self)\n\
+             fn wrong(r: row) → bool = ¬ (∃ s ∈ world.declared(fits) · s.n = r.n)\n",
         ),
     ];
     for (circle, text) in circles {

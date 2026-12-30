@@ -457,7 +457,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(func)
     }
 
-    /// The family of functions of `of`, asked once.
+    /// The family of functions of `of`, asked once. A domain that reads calls by law is told
+    /// the line that states it too, so calls of it at two types are of one function.
     fn call_callee(&mut self, of: CallingOf, w: &mut W) -> W::Callee {
         if let Some((_, callee)) = self.memo.callees.iter().find(|(one, _)| *one == of) {
             return callee.clone();
@@ -479,6 +480,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             w.callee(calling)
         };
         self.memo.callees.push((of, callee.clone()));
+        let stated = match of {
+            CallingOf::Computed(by) => Some(Callable::Fn(by)),
+            _ => of.read_by().and_then(ReadBy::callable),
+        };
+        if let Some(stated) = stated.filter(|_| w.reads_by_law()) {
+            self.line_given(of, stated, w);
+        }
         callee
     }
 
@@ -2206,8 +2214,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let computed = match &case {
             Some(case) => case.call(once, compute),
-            None => within.computed_once(once, compute),
+            None => within.computed_once(once, FRAMES.saturating_sub(beneath), compute),
         };
+        self.deepest = self.deepest.max(beneath + computed.frames);
         let known = computed.known.as_ref()?;
         let mut bodies = computed.bodies;
         let mut owed = computed.kept.to_vec();
@@ -2238,6 +2247,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let charged: usize = self.memo.charged.values().sum();
         Computed {
             known,
+            frames: self.deepest.saturating_sub(self.beneath),
             bodies: self.work.spent().saturating_sub(charged),
             kept: self
                 .memo
@@ -2261,8 +2271,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Why a call at `at` has no meaning where the frames are open past
     /// the bound.
-    pub(super) fn past_frames(&self, at: NodeRef) -> Result<(), Why> {
-        if self.depth() > FRAMES {
+    pub(super) fn past_frames(&mut self, at: NodeRef) -> Result<(), Why> {
+        if self.is_past_frames() {
             return Err(Why::from(NoValue::Past(fair_value::Bound::Depth, at)));
         }
         Ok(())
@@ -2442,7 +2452,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             GivenFn::Native { .. } => self.native_call(of, known, at, w),
             GivenFn::Model(read) if matches!(model.bodies().open(function), Ok(None)) => {
                 let args: Vec<Interim> = known.iter().cloned().map(Interim::from).collect();
-                return Some(self.model_call(of, read, &args, at, w));
+                return Some(self.model_call((of, read), &args, (ty, at), w));
             }
             GivenFn::Model(_) | GivenFn::Arguments | GivenFn::History(_) => return None,
         };
@@ -2576,7 +2586,7 @@ impl<'m, W: World<'m>> Evaluation<'_, 'm, W> {
             Ok(None) => return None,
             Err(why) => return Some(Err(NoValue::Error(why.clone()))),
         };
-        if session.depth() > FRAMES {
+        if session.is_past_frames() {
             return Some(Err(NoValue::Past(fair_value::Bound::Depth, at)));
         }
         let root = opened.root();

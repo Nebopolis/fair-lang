@@ -344,6 +344,45 @@ fn a_body_no_question_writes_is_left_out_and_the_rest_is_asked() {
     }
 }
 
+/// An op of an interface met at two types, and an effect a step calls with two.
+const CALLED_AT_TWO_TYPES: &str = r#"# fair
+interface held[T]
+  op at(n: int) → T
+rule r_met must then ∀ names ∈ held[text] · ∀ ids ∈ held[int] · names.at(1) = "a" ∧ ids.at(1) = 2 ⇒ ids.at(1) > 1
+rule r_not_met must then ∀ names ∈ held[text] · ∀ ids ∈ held[int] · names.at(1) = "a" ⇒ ids.at(1) > 1
+
+enum ev = go
+enum st = idle | busy
+enum bought = order { id: int }
+enum sold = refund { name: text }
+effect tell[E](e: E)
+record till { n: int, st: st }
+effect settle(t: till)
+  rule r_settle must then tell(bought.order { id = t.n }) ∧ tell(sold.refund { name = "a" })
+component shop
+  var t: till
+  machine m over t.st on ev initial idle otherwise stay
+    idle on go → busy do settle(t)
+    rule r_told must when settle(t) then tell(bought.order { id = t.n }) ∧ tell(sold.refund { name = "a" })
+    rule r_not_told must when settle(t) then tell(bought.order { id = t.n }) ∧ tell(sold.refund { name = "b" })
+"#;
+
+#[test]
+fn what_is_called_at_two_types_is_asked_as_a_function_for_each() {
+    let questions = questions_of(CALLED_AT_TWO_TYPES);
+    assert_eq!(questions.clashes, [""; 0]);
+    let is_shown = |rule: &str| {
+        let mut of_rule = goals(&questions).filter(|(goal, _)| goal.about.ends_with(rule));
+        let first = of_rule.next().expect("the rule is asked by questions");
+        let mut each = std::iter::once(first).chain(of_rule);
+        each.all(|(_, each)| each.iter().all(|one| is_shown(&questions, one)))
+    };
+    assert!(is_shown(".r_met"));
+    assert!(!is_shown(".r_not_met"));
+    assert!(is_shown(".r_told"));
+    assert!(!is_shown(".r_not_told"));
+}
+
 /// Claims of any values: what they are of, one that holds, and one much like
 /// it that does not.
 const CLAIMS: &[(&str, &str, &str)] = &[

@@ -12,6 +12,7 @@ use super::handles::{
     ArmAt, AskedOfText, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given,
     OpaqueSort, PartAt, ReadOpen, Token, Unmeant,
 };
+use super::interpreted::Told;
 
 /// The body of a call, which the domain runs where it reads the call by it.
 pub(crate) type CallBody<'a, W, V> = &'a mut (dyn FnMut(&mut W) -> V + 'a);
@@ -375,6 +376,11 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn reads_by_law(&self) -> bool {
         false
     }
+    /// What the question the domain asks was told of the functions whose promises may keep
+    /// it from an answer.
+    fn told(&self) -> Told {
+        Told::default()
+    }
     /// Whether what was read so far took all the work the domain has for the
     /// goal, so reading on is of no use.
     fn is_spent(&self) -> bool {
@@ -419,7 +425,7 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
         body: CallBody<'_, Self, Self::Value>,
         contract: ValueHolds<'_, Self, Self::Truth, Self::Value>,
     ) -> Self::Value;
-    /// That no body gives the function `f`, which is one at every sort of
+    /// That a line of the design states the function `f`, which is one at every sort of
     /// `params`.
     fn declared(&mut self, _params: &[Self::Sort], _f: &Self::Func) {}
     /// Whether the step makes the call `call` at `args`, each with its sort,

@@ -93,7 +93,8 @@ impl Modelled {
 
     fn running_given(&self) -> &BTreeSet<Callable> {
         (self.running_given).get_or_init(|| {
-            running_given(self.bodies(), self.model.elaborated.calls(), self.signed())
+            let calls = self.model.elaborated.calls();
+            running_given(self.bodies(), calls, self.signed(), self.vocab())
         })
     }
 

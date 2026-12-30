@@ -2,15 +2,13 @@
 //! recorded, decided as each goal across a step is, and what a record of a
 //! step or a run the design allows would say.
 
-use std::cell::Cell;
-
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::case::Walked;
 use fair_interp::interp::recorded::{Filled, LeftOut, Recorded};
 use fair_interp::interp::session::{Interpreting, Trusted};
 use fair_sema::model::handles::StepRef;
 
-use super::{BySolver, Prover};
+use super::Prover;
 use crate::lower;
 use crate::small;
 
@@ -30,10 +28,11 @@ impl<'a> Prover<'a> {
     /// Whether the step `of` names may be the one it records.
     #[must_use]
     pub fn may_be(&self, of: &Recorded<'a>) -> MayBe {
-        let budget = Cell::new(self.limits.work_budget());
-        let is_it = BySolver::over(self, &budget, Trusted::All).solve(|w| {
-            let mut s = Interpreting::across(self.within, of.step(), Trusted::All)?;
-            lower::across::may_be(w, &mut s, of, |_| ())
+        let is_it = self.with_solver(1, |by| {
+            by.solve(|w| {
+                let mut s = Interpreting::across(self.within, of.step(), Trusted::All)?;
+                lower::across::may_be(w, &mut s, of, |_| ())
+            })
         });
         match is_it {
             Ok(Some(())) => MayBe::Can(of.left_out()),
@@ -46,11 +45,12 @@ impl<'a> Prover<'a> {
     /// it: none where it may not be, or that is not decided.
     #[must_use]
     pub fn filled(&self, of: &Recorded<'a>) -> Option<Filled> {
-        let budget = Cell::new(self.limits.work_budget());
-        let filled = BySolver::over(self, &budget, Trusted::All).solve(|w| {
-            let mut s = Interpreting::across(self.within, of.step(), Trusted::All)?;
-            s.reads_all(of, w.domain());
-            lower::across::may_be(w, &mut s, of, |model| model.filled(of))
+        let filled = self.with_solver(1, |by| {
+            by.solve(|w| {
+                let mut s = Interpreting::across(self.within, of.step(), Trusted::All)?;
+                s.reads_all(of, w.domain());
+                lower::across::may_be(w, &mut s, of, |model| model.filled(of))
+            })
         });
         filled.ok()?
     }

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 
 use fair_interp::interp::handles::{AskedOfText, DataShape, Entity};
-use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::interpreted::{Interpreted, Told};
 use fair_interp::interp::theory::World as _;
 use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, ReadsOf, SetS, Sx, Term};
 
@@ -82,6 +82,8 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// The interpretation the goal is asked in, whose natives compute the
     /// functions the checker computes.
     within: &'m Interpreted,
+    /// What the question was told of the functions whose promises may keep it from an answer.
+    told: Told,
     /// What the goal's own scope was given.
     goal: Scope<'m, 's>,
     /// The body of each binder and law the interpreter is interpreting now,
@@ -227,10 +229,15 @@ pub(crate) enum Seeks {
 }
 
 /// What an answer of the solver's domain comes to.
-pub(crate) trait Settles {
+pub(crate) trait Settles<'m> {
+    /// Why it is no verdict, where it is none.
+    fn unanswered(&self) -> Option<&NoTerm<'m>>;
+
     /// Whether it is final as a pass with bodies held gives it: a verdict,
     /// or an error of the design it rests on.
-    fn settles(&self) -> bool;
+    fn settles(&self) -> bool {
+        self.unanswered().is_none_or(NoTerm::settles)
+    }
 
     /// Whether it is values that break the goal.
     fn breaks(&self) -> bool {
@@ -238,9 +245,9 @@ pub(crate) trait Settles {
     }
 }
 
-impl Settles for Concluding<'_> {
-    fn settles(&self) -> bool {
-        self.as_ref().err().is_none_or(NoTerm::settles)
+impl<'m> Settles<'m> for Concluding<'m> {
+    fn unanswered(&self) -> Option<&NoTerm<'m>> {
+        self.as_ref().err()
     }
 
     fn breaks(&self) -> bool {
@@ -248,29 +255,29 @@ impl Settles for Concluding<'_> {
     }
 }
 
-impl<T> Settles for Result<Option<T>, NoTerm<'_>> {
-    fn settles(&self) -> bool {
-        self.as_ref().err().is_none_or(NoTerm::settles)
+impl<'m, T> Settles<'m> for Result<Option<T>, NoTerm<'m>> {
+    fn unanswered(&self) -> Option<&NoTerm<'m>> {
+        self.as_ref().err()
     }
 }
 
-impl Settles for Result<Satisfied<'_>, NoTerm<'_>> {
-    fn settles(&self) -> bool {
-        self.as_ref().err().is_none_or(NoTerm::settles)
+impl<'m> Settles<'m> for Result<Satisfied<'m>, NoTerm<'m>> {
+    fn unanswered(&self) -> Option<&NoTerm<'m>> {
+        self.as_ref().err()
     }
 }
 
-impl Settles for Taken<'_> {
-    fn settles(&self) -> bool {
+impl<'m> Settles<'m> for Taken<'m> {
+    fn unanswered(&self) -> Option<&NoTerm<'m>> {
         match self {
-            Taken::Maybe(why) => why.settles(),
-            Taken::Always | Taken::Can | Taken::Never => true,
+            Taken::Maybe(why) => Some(why),
+            Taken::Always | Taken::Can | Taken::Never => None,
         }
     }
 }
 
-/// What `ask` says of one goal in the interpretation `within`, drawing from
-/// and deducting spent work against the goal's shared `work_budget`. It is
+/// What `ask` says of one goal in the interpretation `within`, `told` what it was, drawing
+/// from and deducting spent work against the goal's shared `work_budget`. It is
 /// asked with the body of each call the engine may hold held back. Where that
 /// held one and is not final, or tried to hold one and held none, it is asked
 /// again with every body read in place. Both passes are asked in a first part
@@ -282,8 +289,8 @@ impl Settles for Taken<'_> {
 /// With `seeks` a proof, values that break the goal say nothing, so they do not
 /// keep it from being asked again. Where it seeks answers, most of the work is the
 /// first part, and no few texts stand for all.
-pub(crate) fn solving<'m, T: Settles>(
-    within: &'m Interpreted,
+pub(crate) fn solving<'m, T: Settles<'m>>(
+    within: (&'m Interpreted, &Told),
     work_budget: &Cell<u64>,
     (seeks, tells): (Seeks, Tells),
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
@@ -424,8 +431,8 @@ struct Spent {
 /// in the one with each read in place, and what came of the work of `share`. Where
 /// answers are sought the first has a part of the work alone, since an answer is read
 /// off only where each body is read in place.
-fn in_passes<'m, T: Settles>(
-    within: &'m Interpreted,
+fn in_passes<'m, T: Settles<'m>>(
+    within: (&'m Interpreted, &Told),
     (share, seeks): (Share, Seeks),
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
@@ -465,7 +472,7 @@ fn in_passes<'m, T: Settles>(
 /// What `ask` says in the pass `pass`, what it did with the bodies it may hold,
 /// and what came of the work of `share`.
 fn asked<'m, T>(
-    within: &'m Interpreted,
+    (within, told): (&'m Interpreted, &Told),
     pass: Pass,
     share: Share,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
@@ -487,6 +494,7 @@ fn asked<'m, T>(
         let domain = Solving {
             engine,
             within,
+            told: told.clone(),
             goal: Scope::default(),
             bodies: Vec::new(),
             held: Vec::new(),
