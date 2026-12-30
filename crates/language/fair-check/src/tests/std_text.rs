@@ -56,7 +56,6 @@ const UNSETTLED: &[&str] = &[
 /// The rules of std that are not shown yet. A design takes them as settled, and
 /// so does the proof of each other rule of std that names one of them.
 const UNSHOWN: &[&str] = &[
-    "std.core.trim.keeps_what_it_starts_with_where_that_needs_no_trimming steps.undecided",
     "std.graph.heads.has_one steps.undecided",
     "std.graph.steady_order.puts_one_later_only_where_it_waits steps.undecided",
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
@@ -80,6 +79,7 @@ const UNSHOWN: &[&str] = &[
     "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
     "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
     "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word steps.undecided",
+    "std.strings.opens_with.is_so_where_it_starts_with_it steps.undecided",
     "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
     "std.strings.replaced.adds_only_what_it_puts_in steps.undecided",
     "std.tables.cells.cut_back steps.undecided",

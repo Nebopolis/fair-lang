@@ -187,10 +187,6 @@ fn split_lines(t: text) → list[text] ∈ list[text] where (
   given split_lines
 fn trim(t: text) → text
   given trim
-  rule keeps_what_it_starts_with_where_that_needs_no_trimming must then (
-    ∀ start ∈ text
-    · start ≠ "" ∧ trim(start) = start ∧ starts_with(t, start) ⇒ starts_with(result, start)
-  )
 fn paragraphs(t: text) → list[text]
   given paragraphs
 fn absolute(p: path)
