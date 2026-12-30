@@ -153,13 +153,18 @@ rule what_fewer_bodies_show_is_so must then (
 )
 
 fn parts_of(goal: Goal) → set[Goal] ∈ set[Goal] where (
-  self ≠ {} ⇒ goal.form = GoalForm.holds ∧ goal.law = none ∧ ¬ goal.holds_where_one_state_does
+  self ≠ {} ⇒ goal.form ∈ GoalForm.of_parts ∧ goal.law = none ∧ ¬ goal.holds_where_one_state_does
 )
 
-fn by_parts(goal: Goal, work: NonNeg) → Evidence? ∈ Evidence? where (
+fn by_parts(goal: Goal, work: NonNeg) → Verdict? ∈ Verdict? where (
   match self
   | none → true
-  | @evidence → parts_of(goal) ≠ {} ∧ ¬ is_stated(Verdict.holds { evidence })
+  | @verdict → (
+    parts_of(goal) ≠ {}
+    ∧ ¬ is_open(verdict)
+    ∧ ¬ is_stated(verdict)
+    ∧ (verdict = Verdict.breaks ⇒ goal.form = GoalForm.can_give)
+  )
 )
 
 rule what_each_part_shows_is_so must then (
@@ -169,9 +174,7 @@ rule what_each_part_shows_is_so must then (
     · (
       match by_parts(goal, work)
       | none → true
-      | @evidence → (
-        is_sound(goal, Verdict.holds { evidence }) ∧ rests_well(goal, Verdict.holds { evidence })
-      )
+      | @verdict → is_sound(goal, verdict) ∧ rests_well(goal, verdict)
     )
   )
 )
@@ -217,9 +220,7 @@ fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
 )
 
 fn by_parts_or_whole(goal: Goal, work: NonNeg) → Result[Verdict, DesignError] = (
-  match by_parts(goal, work)
-  | none → ruled_in(goal, work).said
-  | @evidence → Result.ok { value = Verdict.holds { evidence } }
+  match by_parts(goal, work) | none → ruled_in(goal, work).said | @value → Result.ok { value }
 )
 
 fn is_unmet(verdict: Verdict) → bool = (

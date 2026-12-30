@@ -152,7 +152,7 @@ fn answered(design: &Design) -> Vec<(String, Decision)> {
     let stated = functions.filter(Declared::is_stated_alone);
     let decided = stated.map(|of| {
         // One that rests on an error is not shown either.
-        let decided = prover.decide(Goal::from(CanGive { of }));
+        let decided = prover.decide(Goal::from(CanGive::all(of)));
         let decision = decided.map_or(Decision::Undecided, |decided| decided.decision());
         (of.name().to_string(), decision)
     });

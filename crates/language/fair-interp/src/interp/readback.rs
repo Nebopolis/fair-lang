@@ -32,6 +32,7 @@ use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
     Session, SkolemPlan, Standing, Trusted,
 };
+use super::suits::Condition;
 use super::theory::{Theory, World};
 use super::trial::{Trial, input_atom};
 
@@ -503,16 +504,17 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
 
     /// The value the model gives each input of `of`, as a message names it, where
     /// evaluation shows that the answer `via met_by` on `of` states does not meet there
-    /// what `of` promises.
+    /// what `of` promises, or the one condition `alone` of that.
     ///
     /// # Errors
     /// What evaluation says there instead, and the values.
     pub fn answer_breaks_at(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
+        alone: Option<Condition<'m>>,
     ) -> Result<Taken<'m>, (Unconfirmed, Taken<'m>)> {
         let (mut eval, mut w) = self.second();
-        let meets = eval.answer_meets(of, &mut w);
+        let meets = eval.answer_meets(of, alone, &mut w);
         let meets = eval.truth_read(meets, &w);
         let Some((inputs, of_type)) = self.inputs_given(of) else {
             return Err((Unconfirmed::Uncomputed, Taken::new()));
