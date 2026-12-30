@@ -14,8 +14,8 @@ use fair_solve::{
 
 use super::natives::{Callee, Func, Function, Native};
 use super::{
-    Case, Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Texts, Truth,
-    Value,
+    Case, Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Tells, Texts,
+    Truth, Value,
 };
 
 /// What a binder ranges over: members written out one by one, the members
@@ -1693,6 +1693,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
 
     fn keeps_call(&mut self, f: &Func<'m, 's>, _: &Sort<'m, 's>) -> bool {
         let keeps = self.pass == Pass::Held
+            && self.share.tells == Tells::Fitting
             && self.inside()
             && !self.in_law
             && matches!(f, Ok(function) if function.of.evaluates_body());
