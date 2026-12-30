@@ -166,11 +166,8 @@ impl<'m> Trial<'m> {
             })
         })
         .map_err(|why| Unmeant::new(why, model))?;
-        let mut scc = model.recursion_scc(function);
-        if scc.is_empty() {
-            scc.insert(function);
-        }
-        trial.inducting = Some(Inducting {
+        let scc = model.recursion_scc(function);
+        trial.inducting = (!scc.is_empty()).then_some(Inducting {
             of: function,
             rule,
             scc,
