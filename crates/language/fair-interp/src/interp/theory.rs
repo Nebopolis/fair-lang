@@ -419,7 +419,7 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
         body: CallBody<'_, Self, Self::Value>,
         contract: ValueHolds<'_, Self, Self::Truth, Self::Value>,
     ) -> Self::Value;
-    /// That no body gives the function `f`, which is one at every sort of
+    /// That a line of the design states the function `f`, which is one at every sort of
     /// `params`.
     fn declared(&mut self, _params: &[Self::Sort], _f: &Self::Func) {}
     /// Whether the step makes the call `call` at `args`, each with its sort,

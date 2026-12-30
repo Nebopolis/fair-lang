@@ -457,7 +457,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(func)
     }
 
-    /// The family of functions of `of`, asked once.
+    /// The family of functions of `of`, asked once. A domain that reads calls by law is told
+    /// the line that states it too, so calls of it at two types are of one function.
     fn call_callee(&mut self, of: CallingOf, w: &mut W) -> W::Callee {
         if let Some((_, callee)) = self.memo.callees.iter().find(|(one, _)| *one == of) {
             return callee.clone();
@@ -469,6 +470,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             w.callee(calling)
         };
         self.memo.callees.push((of, callee.clone()));
+        let stated = match of {
+            CallingOf::Computed(by) => Some(Callable::Fn(by)),
+            _ => of.read_by().and_then(ReadBy::callable),
+        };
+        if let Some(stated) = stated.filter(|_| w.reads_by_law()) {
+            self.line_given(of, stated, w);
+        }
         callee
     }
 
