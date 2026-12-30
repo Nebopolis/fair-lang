@@ -17,7 +17,7 @@ use fair_interp::interp::session::{
     Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
-use fair_sema::model::declared::{Declared, kind};
+use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
@@ -387,7 +387,7 @@ impl Default for ProverLimits {
 struct BySolver<'p, 'a> {
     within: &'a Interpreted,
     guards: &'p GuardsTaken<'a>,
-    rules_shown: &'p RulesShown<'a>,
+    asked: &'p AskedOnce<'a>,
     /// Shared remaining work budget for the current goal across all sub-solves.
     budget: &'p Cell<u64>,
     /// The work limit of each goal, for what is asked once for every goal that reads it.
@@ -411,8 +411,26 @@ struct GuardsTaken<'a> {
     asked: std::sync::atomic::AtomicUsize,
 }
 
-/// Whether bodies and contracts show each rule asked so far of what no body gives.
-type RulesShown<'a> = Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>;
+/// What is asked once for every goal that reads it.
+struct AskedOnce<'a> {
+    /// Whether bodies and contracts show each rule asked so far of what no body gives.
+    rules: Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>,
+    /// What meets the contract of each function asked so far.
+    met: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, MetBy<'a>>>,
+}
+
+/// The contracts by which some value meets that of a function where nothing rules an input
+/// out, as far as that is found: none where it fails at some.
+type MetBy<'a> = Option<Vec<Declared<'a, Any>>>;
+
+impl AskedOnce<'_> {
+    const fn new() -> Self {
+        AskedOnce {
+            rules: Mutex::new(BTreeMap::new()),
+            met: Mutex::new(BTreeMap::new()),
+        }
+    }
+}
 
 /// Why some of many things are not shown.
 struct Unshown<'a, T> {
@@ -452,6 +470,19 @@ fn at_once_then_alone<'a, T: Copy>(
     Ok(Concluded::Holds(Evidence::all(&by)))
 }
 
+/// That each part of a goal holds, by all that shows one, or what the first that does not
+/// says.
+fn all_hold<'a>(parts: impl Iterator<Item = Concluding<'a>>) -> Concluding<'a> {
+    let mut shown = vec![Evidence::proved(&[])];
+    for part in parts {
+        match part? {
+            Concluded::Holds(by) => shown.push(by),
+            breaks @ Concluded::Breaks(_) => return Ok(breaks),
+        }
+    }
+    Ok(Concluded::Holds(Evidence::all(&shown)))
+}
+
 /// A rule's truth confirmed by evaluation under the model the solver found:
 /// it holds where `wants` is true and breaks where it is false.
 fn rule_shown<'m, W: World<'m>>(
@@ -474,7 +505,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         BySolver {
             within: prover.within,
             guards: &prover.guards,
-            rules_shown: &prover.rules_shown,
+            asked: &prover.asked,
             budget,
             limit: prover.limits.work_budget(),
             trusted,
@@ -544,7 +575,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             ..*self
         };
         matches!(
-            asking.is_answered(of, Trusted::Shown),
+            asking.is_answered(of, Trusted::Shown, &[]),
             Ok(Concluded::Holds(_))
         )
     }
@@ -554,28 +585,83 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if self.within.is_apart(goal.of.sym()) {
             return Ok(Concluded::Holds(Evidence::proved(&[])));
         }
-        let said = self.is_answered(goal.of, Trusted::Shown);
-        if self.within.is_in_a_round(goal.of) {
-            if let Some(conflict) = self.conflict(goal.of)? {
-                return Ok(Concluded::Breaks(conflict));
-            }
-            if matches!(said, Ok(Concluded::Holds(_))) {
-                return Err(Blocker::Unwitnessed.into());
-            }
+        let mut said = self.is_answered(goal.of, Trusted::Shown, &[]);
+        let is_in_a_round = self.within.is_in_a_round(goal.of);
+        if is_in_a_round && let Some(conflict) = self.conflict(goal.of)? {
+            return Ok(Concluded::Breaks(conflict));
         }
-        if !matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(_)))) {
-            return said;
+        if matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(_)))) {
+            said = self.ruled_out(goal.of).unwrap_or(said);
         }
-        // What else the design states may rule the inputs out.
-        let ruled = self.is_answered(goal.of, Trusted::Promises);
-        let is_told = match &ruled {
-            Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
-                !self.within.is_asked_apart(by.sym())
-            }
-            Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
-            Ok(_) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
+        if is_in_a_round && matches!(said, Ok(Concluded::Holds(_))) {
+            return Err(Blocker::Unwitnessed.into());
+        }
+        said
+    }
+
+    /// The same of `of`, where what else the design states may rule out the inputs at which
+    /// no value does: none where that does not tell. The contract asked rules none out, nor
+    /// does another that fails itself, so no contracts excuse each other.
+    fn ruled_out(&self, of: Declared<'a, kind::CallableDecl>) -> Option<Concluding<'a>> {
+        let mut unsaid = vec![of.any()];
+        loop {
+            let ruled = self.is_answered(of, Trusted::Promises, &unsaid);
+            let is_told = match &ruled {
+                Ok(Concluded::Holds(by)) => {
+                    let known = unsaid.len();
+                    for by in by.contracts() {
+                        if !unsaid.contains(by) && self.fails(*by, &mut Vec::new()) {
+                            unsaid.push(*by);
+                        }
+                    }
+                    if unsaid.len() > known {
+                        continue;
+                    }
+                    true
+                }
+                Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
+                    !self.within.is_asked_apart(by.sym())
+                }
+                Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
+                Ok(Concluded::Breaks(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
+            };
+            return is_told.then_some(ruled);
+        }
+    }
+
+    /// Whether the contract of `one` fails at some input where nothing rules that out, or is
+    /// met only by one that does. `asked` holds those asked on the way here: contracts that
+    /// turn on each other are told of where each is asked itself, as is one left open.
+    fn fails(&self, one: Declared<'a, Any>, asked: &mut Vec<Declared<'a, Any>>) -> bool {
+        let stated = one.as_kind::<kind::CallableDecl>();
+        let Some(of) = stated.filter(|of| of.is_stated_alone() && !asked.contains(&one)) else {
+            return false;
         };
-        if is_told { ruled } else { said }
+        asked.push(one);
+        let known = || (self.asked.met.lock()).unwrap_or_else(PoisonError::into_inner);
+        let by = known().get(&of).cloned();
+        let by = by.unwrap_or_else(|| {
+            let by = self.met_by(of);
+            known().insert(of, by.clone());
+            by
+        });
+        by.is_none_or(|by| by.into_iter().any(|by| self.fails(by, asked)))
+    }
+
+    /// What meets the contract of `of`.
+    fn met_by(&self, of: Declared<'a, kind::CallableDecl>) -> MetBy<'a> {
+        // As much work as where it is asked itself, so both find the same.
+        let budget = Cell::new((self.limit / ANSWER_SHARE).max(1));
+        let asking = BySolver {
+            budget: &budget,
+            ..*self
+        };
+        match asking.is_answered(of, Trusted::Shown, &[]) {
+            Ok(Concluded::Holds(by)) => Some(by.contracts().to_vec()),
+            Ok(Concluded::Breaks(_))
+            | Err(NoTerm::Undecided(Blocker::Unshown(_) | Blocker::Unmet(_))) => None,
+            Err(_) => Some(Vec::new()),
+        }
     }
 
     /// What shows that all that is stated of `of` and of what it reads leaves no value of a
@@ -624,16 +710,19 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// is stated of the value puts it. It is found with inputs that no answer before it
     /// meets, and where those found fail at some inputs, the next is found there. Where
     /// no value does there, that breaks it, if the calls the inputs' types make may give
-    /// what makes them so. It rests on what the goals `trusted` gives them state.
+    /// what makes them so. It rests on what the goals `trusted` gives them state, but for
+    /// the contracts of `unsaid`.
     fn is_answered(
         &self,
         of: Declared<'a, kind::CallableDecl>,
         trusted: Trusted,
+        unsaid: &[Declared<'a, Any>],
     ) -> Concluding<'a> {
         /// How often an answer is looked for.
         const TIMES: usize = 12;
         self.solve_for(lower::Seeks::Answers, |w| {
             let mut s: Interpreting<'a, _, OverDesign> = Interpreting::over(self.within, trusted);
+            s.rest_on_none_of(unsaid);
             // Most contracts can be met whatever the calls they make give.
             if w.is_first() {
                 s.leave_contracts();
@@ -660,14 +749,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 None
             };
             if let Some(each) = read {
-                let mut decided = Ok(Concluded::Holds(Evidence::proved(&[])));
-                for part in each {
-                    decided = w.decide(&mut s, part, |read, _| confirmed(read));
-                    if !matches!(decided, Ok(Concluded::Holds(_))) {
-                        break;
-                    }
-                }
-                match decided {
+                let parts = each.into_iter();
+                match all_hold(parts.map(|part| w.decide(&mut s, part, |read, _| confirmed(read))))
+                {
                     Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
                     Ok(said) => return Ok(said),
                     Err(_) => {}
@@ -757,7 +841,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// Whether bodies and contracts show `rule`, which states something of what
     /// no body gives, so it rules nothing out. Asked once.
     fn is_shown(&self, rule: Declared<'a, kind::Rule>) -> bool {
-        let known = || (self.rules_shown.lock()).unwrap_or_else(PoisonError::into_inner);
+        let known = || (self.asked.rules.lock()).unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = known().get(&rule) {
             return *known;
         }
@@ -1790,7 +1874,7 @@ pub struct Prover<'a> {
     /// A guard's answer reads its case alone, so each is asked once for
     /// every goal that reads it.
     guards: GuardsTaken<'a>,
-    rules_shown: RulesShown<'a>,
+    asked: AskedOnce<'a>,
     /// Whether per-goal solver profiling and trace data is recorded.
     profiling: bool,
     /// Solver work and timeline point limits for this prover run.
@@ -1812,7 +1896,7 @@ impl<'a> Prover<'a> {
                 #[cfg(test)]
                 asked: std::sync::atomic::AtomicUsize::new(0),
             },
-            rules_shown: Mutex::new(BTreeMap::new()),
+            asked: AskedOnce::new(),
             profiling: false,
             limits: ProverLimits::defaults(),
             shown_by: None,
@@ -1829,7 +1913,7 @@ impl<'a> Prover<'a> {
                 #[cfg(test)]
                 asked: std::sync::atomic::AtomicUsize::new(0),
             },
-            rules_shown: Mutex::new(BTreeMap::new()),
+            asked: AskedOnce::new(),
             profiling: true,
             limits: ProverLimits::defaults(),
             shown_by: None,
