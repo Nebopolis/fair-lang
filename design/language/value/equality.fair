@@ -39,7 +39,7 @@ fn first_unequal(l: Value, r: Value, ty: TyId, compared: list[FieldId]) → Resu
 fn is_template(v: Value) = match v | ValueOf.text { @t } → t.repr is holed | _ → false
 fn open_hole(v: Value) → NoValue? = match leave(v) | err { error = @why } → why | _ → none
   rule is_there_where_one_is_left must then (
-    match result | none → holes(v) = {} | @why → why is holed ∧ holes(v) ≠ {}
+    match result | none → v ∈ EvalValue | @why → why is holed ∧ ¬ (v ∈ EvalValue)
   )
   rule is_there_in_a_template must when is_template(v) then result ≠ none
   rule is_in_no_item_where_a_list_has_none must when result = none then (
@@ -61,7 +61,7 @@ fn compared(l: Value, r: Value) → Result[bool, NoValue] = (
 )
 fn same_value(l: Value, r: Value) → Result[bool, NoValue] ∈ Result[bool, NoValue] where (
   (self = Result.ok { value = true } ⇔ l = r)
-  ∧ (holes(l) = {} ∧ holes(r) = {} ⇒ self is ok)
+  ∧ (l ∈ EvalValue ∧ r ∈ EvalValue ⇒ self is ok)
   ∧ ((is_template(l) ⇔ ¬ is_template(r)) ⇒ self is err)
   ∧ (match self | ok { etc } → true | err { error = @why } → why is holed)
   ∧ (forms_alone_tell(l, r) ⇒ self is ok)

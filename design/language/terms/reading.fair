@@ -1,7 +1,7 @@
 # fair
 use language.names { Callable, FieldId, Sym, VariantId }
 use language.types { TyId }
-use language.value { held, Arith, Interim, NodeOf, PartialOf, SetMade, ValueOf }
+use language.value { text_value, Arith, Interim, NodeOf, PartialOf, SetMade, ValueOf }
 use std.sets
 
 section what_a_term_writes_or_names
@@ -10,9 +10,7 @@ pub fn written_value(t: TermRef) → Interim? = (
   match t.form
   | _ when ¬ is_written_out(t) → none
   | known { written = truth { @holds } } → PartialOf.whole { value = ValueOf.truth { holds } }
-  | known { written = words { t = @said } } → PartialOf.whole {
-    value = held(ValueOf.text { t = said })
-  }
+  | known { written = words { t = @said } } → PartialOf.whole { value = text_value(said) }
   | known { written = number { @n, unit = none } } → PartialOf.whole { value = ValueOf.num { n } }
   | known { written = Written.absent } → PartialOf.whole { value = ValueOf.absent }
   | known { written = empty_map } → PartialOf.whole { value = ValueOf.map { pairs = {} } }

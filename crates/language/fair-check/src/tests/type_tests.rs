@@ -343,6 +343,9 @@ fn a_test_no_type_decides_is_left_undecided() {
             rule r_apart must then result\n",
         "fn f(x: NAME) → bool = x ∈ KIND[`record`]\n  \
             rule r_apart must then ¬result\n",
+        "enum chain[T] = end | link { v: T, rest: chain[T] }\n\
+            fn f(x: chain[NAME]) → bool = x ∈ chain[NAME[pot]]\n  \
+            rule r_apart must then result\n",
         // What provides the value is told by no test.
         "fn f(x: pair[Sized]) → bool = x ∈ pair[pot]\n  \
             rule r_apart must then result\n",
@@ -414,6 +417,27 @@ fn what_a_type_that_holds_itself_says_holds_of_each_part_however_deep_it_stands(
         let breaks = "steps.breaks".to_owned();
         assert_eq!(codes("result ≥ 0"), Vec::<String>::new(), "{head}");
         assert_eq!(codes("result ≤ 5"), [breaks], "{head}");
+    }
+}
+
+#[test]
+fn a_value_of_a_type_that_holds_itself_is_of_a_narrower_one_where_each_part_however_deep_is() {
+    let deep = "tree.node { left = tree.node { right = tree.leaf { @v }, etc }, etc }";
+    for (own, asked, meets) in [
+        ("int", "small", "v < 3"),
+        ("hue", "hue.warm", "v ≠ hue.green"),
+    ] {
+        let text = format!(
+            "{TYPES}enum tree[T] = leaf {{ v: T }} | node {{ left: tree[T], right: tree[T] }}\n\
+             fn f(x: tree[{own}]) → bool = x ∈ tree[{asked}]\n  \
+             rule r_leaf must then (match x | tree.leaf {{ @v }} → (result ⇔ {meets}) | _ → true)\n  \
+             rule r_deep must when result then (match x | {deep} → {meets} | _ → true)\n  \
+             rule r_all must then result\n  \
+             rule r_none must then ¬result\n\
+             fn kept(x: tree[{own}]) → tree[{asked}]? = (match x | @y ∈ tree[{asked}] → y | _ → none)\n  \
+             rule r_itself must when x ∈ tree[{asked}] then result = x\n"
+        );
+        assert_eq!(found(&text), breaking(&["r_all", "r_none"]), "{own}");
     }
 }
 

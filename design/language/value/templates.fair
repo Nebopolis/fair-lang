@@ -2,7 +2,7 @@
 use language.names { FieldId }
 use language.base { Name }
 use language.syntax
-use language.syntax { LiteralPart, TextOf }
+use language.syntax { LiteralPart, NodeRef, TextOf }
 use language.types { TyId }
 use std.observed
 use std.sets
@@ -29,46 +29,19 @@ fn held_text(parts: TextOf) → HeldText = (
 )
   rule a_filled_template_is_its_text must then result.repr is holed ⇔ whole_text(parts) = none
 
-fn holes(v: Value) → set[TextOf]
-  | ValueOf.text { t = @held } → (
-    match held.repr | holed { @template } → { template.parts } | _ → {}
-  )
-  | ValueOf.record { @fields } → sets.union_all(each f ∈ fields.fields · holes(f.value))
-  | ValueOf.variant { @fields } → sets.union_all(each f ∈ fields.fields · holes(f.value))
-  | ValueOf.list { @items } → sets.union_all(each one ∈ items · holes(one))
-  | ValueOf.set { @items } → sets.union_all(each one ∈ items · holes(one))
-  | tuple { @items } → sets.union_all(each one ∈ items · holes(one))
-  | ValueOf.map { @pairs } → sets.union_all(each p ∈ pairs · holes(p.key) ∪ holes(p.value))
-  | provided { of = @inner } → holes(inner.value)
-  | _ → {}
+pub fn text_value(t: text) → EvalValue = ValueOf.text { t = HeldText { repr = whole { t } } }
+fn text_in(v: Value) → text? = match v | ValueOf.text { @t } → held_whole(t) | _ → none
+  rule every_evaluated_text_has_one must when v ∈ EvalValue then result = none ⇔ ¬ is_text(v)
 
 section crossing_the_evaluators_edge
 
-pub fn held(v: EvalValue) → Value ∈ Value where (
-  holes(self) = {}
-  ∧ leave(self) = Result.ok { value = v }
-  ∧ (
-    match v
-    | ValueOf.text { @t } → self = ValueOf.text { t = HeldText { repr = whole { t } } }
-    | ValueOf.truth { @holds } → self = ValueOf.truth { holds }
-    | ValueOf.num { @n } → self = ValueOf.num { n }
-    | ValueOf.absent → self = ValueOf.absent
-    | ValueOf.list { @items } → self = ValueOf.list { items = each one ∈ items · held(one) }
-    | tuple { @items } → self = ValueOf.tuple { items = each one ∈ items · held(one) }
-    | ValueOf.set { @items } → self = ValueOf.set { items = each one ∈ items · held(one) }
-    | node { of = @it } → self = ValueOf.node { of = it }
-    | ValueOf.member { @path } → self = ValueOf.member { path }
-    | ValueOf.ty { of = @it } → self = ValueOf.ty { of = it }
-    | ValueOf.check { @code } → self = ValueOf.check { code }
-    | ValueOf.opaque { of = @it } → self = ValueOf.opaque { of = it }
-    | _ → true
-  )
+pub fn leave(v: Value) → Evaluated = (
+  match v
+  | @done ∈ EvalValue → Result.ok { value = done }
+  | _ → Result.err { error = NoValue.holed { at = left_unfilled_at(v) } }
 )
-pub fn leave(v: Value) → Evaluated ∈ Evaluated where (
-  match self
-  | ok { value = @out } → held(out) = v
-  | err { error = @why } → holes(v) ≠ {} ∧ why is holed
-)
+fn left_unfilled_at(v: Value) → NodeRef ∈ NodeRef
+  via observed.observed
 
 pub fn joined(l: Value, r: Value, ty: TyId) → Result[Value, NoValue] = (
   match (l, r)
@@ -97,7 +70,7 @@ fn texts_told(`given`: Value) → map[Name, text] = (
   | _ → {}
 )
 fn written_out(v: Value) → text?
-  | ValueOf.text { @t } → held_whole(t)
+  | ValueOf.text { etc } → text_in(v)
   | num { @n } → (match n | @whole ∈ int → strings.decimal(whole) | _ → none)
   | _ → none
 pub fn filled(held_in: Value, `given`: Value, ty: TyId) → Result[Value, NoValue] = (

@@ -236,6 +236,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if own == ty {
             return self.of_type(&value, ty, at, w);
         }
+        if value.whole().is_none() && self.is_told_by_type(own, ty)? && self.one_sort(own, ty)? {
+            return self.says_all(&value.retyped(ty), ty, at, w);
+        }
         let known = |holds| Ok(known_of(Value::Truth(holds), truth_ty));
         match self.kin(own, ty)? {
             Kin::Each | Kin::Provides(_) | Kin::None => known(true),
@@ -291,6 +294,50 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 Ok(all)
             }
+        }
+    }
+
+    /// Whether what `ty` says of its values tells which values of `own` are its: the two are one
+    /// type but for what refines them and the types they are made of.
+    fn is_told_by_type(&self, own: TyId, ty: TyId) -> Result<bool, Why> {
+        let (own, ty) = (self.resolved(own), self.resolved(ty));
+        let types = self.model.signed().types();
+        let (had, asked) = (types.unrefined(own), types.unrefined(ty));
+        if had == asked {
+            return Ok(true);
+        }
+        let each = |had: &[TyId], asked: &[TyId]| -> Result<bool, Why> {
+            for (had, asked) in had.iter().zip(asked) {
+                if !self.is_told_by_type(*had, *asked)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        match self.kin(had, asked)? {
+            Kin::Each => Ok(true),
+            Kin::Members(had, asked) | Kin::HeldBoth(had, asked) => each(&[had], &[asked]),
+            Kin::Pairs(keys, held) => each(&[keys.0, held.0], &[keys.1, held.1]),
+            Kin::Parts(_) => match (types.kind(had), types.kind(asked)) {
+                (TyForm::Record(had), TyForm::Record(asked)) => each(&had.args, &asked.args),
+                (TyForm::Enum(had), TyForm::Enum(asked)) => each(&had.args, &asked.args),
+                (TyForm::Tuple(kinds::Tuple(had)), TyForm::Tuple(kinds::Tuple(asked))) => {
+                    each(had, asked)
+                }
+                // An enum and the type of one variant of it.
+                _ => Ok(true),
+            },
+            Kin::Provides(_)
+            | Kin::Never
+            | Kin::Whole
+            | Kin::Unsaid
+            | Kin::None
+            | Kin::Absent
+            | Kin::Held(_)
+            | Kin::OfHeld(_)
+            | Kin::AtArm(_)
+            | Kin::OfArm(_)
+            | Kin::Taken => Ok(false),
         }
     }
 
