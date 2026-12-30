@@ -20,6 +20,7 @@ mod load;
 mod machines;
 mod met;
 mod named;
+mod parameters;
 mod passes;
 mod served;
 mod shapes;
