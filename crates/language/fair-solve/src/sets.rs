@@ -393,11 +393,11 @@ impl Enters for Sets {
         for every in std::mem::take(&mut self.unread) {
             self.read(store, every);
             if store.telling == Telling::AsFits
-                && let Some(law) = store.law_over_types(every.leaf)
+                && let Some(laws) = store.laws_over_types(every.leaf)
             {
                 let every = every.leaf;
                 self.by_calls.insert(every);
-                out.push(Axiom::OverTypes { every, law });
+                out.extend(laws.into_iter().map(|law| Axiom::OverTypes { every, law }));
             }
         }
         for set in std::mem::take(&mut self.unstated) {

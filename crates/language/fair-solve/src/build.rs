@@ -177,6 +177,12 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
             .collect()
     }
 
+    /// Notes that each part of `holds` states what the application `app` is, so that a
+    /// statement over a type is told of a value where that application of it is.
+    pub fn note_definition(&mut self, app: Term<'s>, holds: Sx<'s, BoolS>) {
+        self.store.note_definition(app.id(), holds.id());
+    }
+
     /// The negation.
     pub fn not(&mut self, a: Sx<'s, BoolS>) -> Sx<'s, BoolS> {
         Sx::new(self.store.not(a.id()))

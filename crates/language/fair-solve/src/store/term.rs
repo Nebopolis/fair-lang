@@ -177,6 +177,8 @@ pub(crate) struct Store<K> {
     /// What each application with a held definition is: a truth a
     /// question enters only once a model needs it.
     held: HashMap<TermId, TermId>,
+    /// The application that each truth stating what one is, or some of it, is about.
+    defines: HashMap<TermId, TermId>,
     /// Ground sort-universe sets registered by `Engine::sort_universe`.
     universes: HashMap<TermId, SortUniverse>,
     /// The one set of the values of a sort that meet a condition, by the set's sort and
@@ -249,6 +251,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
     pub(crate) fn back_to(&mut self, mark: StoreMark) {
         self.terms.truncate(mark.terms);
         self.index.retain(|_, id| id.index() < mark.terms);
+        (self.defines).retain(|id, app| [*id, *app].iter().all(|id| id.index() < mark.terms));
         self.universes.retain(|id, _| id.index() < mark.terms);
         (self.type_sets).retain(|(_, given, holds), set| {
             [*given, *holds, *set].iter().all(|id| id.index() < mark.terms)
@@ -303,6 +306,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             sorts: 0,
             open: 0,
             held: HashMap::new(),
+            defines: HashMap::new(),
             universes: HashMap::new(),
             type_sets: HashMap::new(),
             images: HashMap::new(),
@@ -1265,7 +1269,17 @@ impl<K: Clone + Eq + Hash> Store<K> {
 
     pub(crate) fn implies(&mut self, a: TermId, b: TermId) -> TermId {
         let not_a = self.not(a);
-        self.or([not_a, b])
+        let implied = self.or([not_a, b]);
+        if let Some(&app) = self.defines.get(&b) {
+            self.defines.insert(implied, app);
+        }
+        implied
+    }
+
+    /// Notes that each part of `holds` states what the application `app` is.
+    pub(crate) fn note_definition(&mut self, app: TermId, holds: TermId) {
+        let parts = self.conjuncts(holds);
+        self.defines.extend(parts.into_iter().map(|part| (part, app)));
     }
 
     pub(crate) fn iff(&mut self, a: TermId, b: TermId) -> TermId {
@@ -2126,6 +2140,10 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
         let rebuilt = self.rebuilt(t, how)?;
         how.done().insert(t, rebuilt);
+        if let Some(&app) = self.defines.get(&t) {
+            let app = self.rewrite(app, how)?;
+            self.note_definition(app, rebuilt);
+        }
         Ok(rebuilt)
     }
 
@@ -2249,10 +2267,12 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }))
     }
 
-    /// What `every`, which is of each value of a type, says, as a law of its
-    /// variable and of those of each such statement right inside it. Its
-    /// triggers are the calls that read each of them. None where there are none.
-    pub(crate) fn law_over_types(&mut self, every: TermId) -> Option<TermId> {
+    /// What `every`, which is of each value of a type, says, as laws of its
+    /// variable and of those of each such statement right inside it: one for each
+    /// application that parts of it state the value of, told where that application
+    /// is, and one for the rest, told where a call that reads each variable is. None
+    /// where the rest has no such call.
+    pub(crate) fn laws_over_types(&mut self, every: TermId) -> Option<Vec<TermId>> {
         let (mut vars, mut either, mut says) = (Vec::new(), Vec::new(), every);
         loop {
             let of_a_type = |t: TermId| match &self.get(t).node {
@@ -2289,14 +2309,46 @@ impl<K: Clone + Eq + Hash> Store<K> {
         let reads: Vec<usize> = (vars.iter())
             .filter_map(|&var| self.get(var).free.first().copied())
             .collect();
-        let calls = self.calls_of(says, &reads);
+        let of_all = |t: TermId| reads.iter().all(|at| self.get(t).free.contains(at));
+        let mut defined: Vec<(TermId, Vec<TermId>)> = Vec::new();
+        let mut rest = Vec::new();
+        for part in self.conjuncts(says) {
+            match self.defines.get(&part).copied().filter(|&app| of_all(app)) {
+                Some(app) => match defined.iter_mut().find(|(of, _)| *of == app) {
+                    Some((_, parts)) => parts.push(part),
+                    None => defined.push((app, vec![part])),
+                },
+                None => rest.push(part),
+            }
+        }
+        let mut laws = Vec::with_capacity(defined.len() + 1);
+        if !rest.is_empty() {
+            let rest = self.and(rest);
+            let triggers = self.triggers_of(rest, &reads)?;
+            laws.push((rest, triggers));
+        }
+        for (app, parts) in defined {
+            laws.push((self.and(parts), vec![Box::from([app])]));
+        }
+        let law = |(says, triggers): (TermId, Vec<Box<[TermId]>>)| {
+            let body = self.or(either.iter().copied().chain([says]));
+            let vars = vars.clone().into();
+            self.forall([].into(), vars, body, triggers.into(), Unfolds::Said)
+        };
+        Some(laws.into_iter().map(law).collect())
+    }
+
+    /// Each call in `says` that reads every variable of `reads`, or where none does, a
+    /// few calls that do together. None where no calls do.
+    fn triggers_of(&self, says: TermId, reads: &[usize]) -> Option<Vec<Box<[TermId]>>> {
+        let calls = self.calls_of(says, reads);
         let of_all = |t: TermId| reads.iter().all(|at| self.get(t).free.contains(at));
         let mut triggers: Vec<Box<[TermId]>> = (calls.iter())
             .filter(|&&call| of_all(call))
             .map(|&call| Box::from([call]))
             .collect();
         if triggers.is_empty() {
-            let (mut left, mut some) = (reads.clone(), Vec::new());
+            let (mut left, mut some) = (reads.to_vec(), Vec::new());
             for call in calls {
                 let had = left.len();
                 left.retain(|at| !self.get(call).free.contains(at));
@@ -2309,15 +2361,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             }
             triggers.push(some.into());
         }
-        either.push(says);
-        let body = self.or(either);
-        Some(self.forall(
-            [].into(),
-            vars.into(),
-            body,
-            triggers.into(),
-            Unfolds::Said,
-        ))
+        Some(triggers)
     }
 
     /// The calls in `t` that read a variable of `reads` and none bound inside `t`,

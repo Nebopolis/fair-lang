@@ -1778,11 +1778,16 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
                     {
                         for conjunct in self.engine.conjuncts(read_bool) {
                             let forward = self.engine.implies(applied_bool, conjunct);
+                            self.engine.note_definition(applied.term(), forward);
                             self.give(Source::Built, Ok(forward));
                         }
                         let backward = self.engine.implies(read_bool, applied_bool);
+                        self.engine.note_definition(applied.term(), backward);
                         self.give(Source::Built, Ok(backward));
                         return Ok(applied.clone());
+                    }
+                    if let (Ok(applied), Ok(same)) = (&application, &same) {
+                        self.engine.note_definition(applied.term(), *same);
                     }
                     self.give(Source::Built, same);
                 }
