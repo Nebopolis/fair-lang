@@ -884,11 +884,18 @@ impl LawTable {
             (ReadBy::Op(op), _) => self.provided.contains(&op),
             (_, Some(Callable::Answer(_))) => true,
             (_, Some(of)) => {
-                let symbols = model.signed().names().symbols();
-                symbols.is_design(of.symbol()) && gives_value(model.bodies(), of)
+                let names = model.signed().names();
+                let is_asked = names.symbols().is_design(of.symbol()) || !names.is_design();
+                is_asked && gives_value(model.bodies(), of)
             }
             (_, None) => false,
         }
+    }
+
+    /// Whether the goals of the body of `of` say of what type each call of it gives: a function
+    /// or an op with a body, whose value turns on nothing but what it takes.
+    pub(super) fn typed_by_body(&self, of: Callable) -> bool {
+        !matches!(of, Callable::Answer(_)) && !self.reads_state(of) && !self.observed(of)
     }
 
     /// Whether no two elements of a collection of `field`'s record share

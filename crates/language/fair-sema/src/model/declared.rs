@@ -2271,19 +2271,6 @@ impl Modelled {
         })
     }
 
-    /// Each obligation in the sound body of `of`, or `None` when `of` has no sound body.
-    #[must_use]
-    pub fn body_obligations<K: crate::term::Opens>(&self, of: K) -> Option<Vec<ObligationRef<'_>>> {
-        let opened = self.bodies().sound(of)?;
-        Some(
-            opened
-                .terms
-                .owed()
-                .filter_map(|owed| ObligationRef::asked(self, owed))
-                .collect(),
-        )
-    }
-
     /// Each body of the own layer as written, whatever its state.
     pub fn written_bodies(&self) -> impl Iterator<Item = &Terms> {
         self.bodies()

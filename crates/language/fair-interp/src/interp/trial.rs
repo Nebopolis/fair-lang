@@ -20,7 +20,7 @@ use fair_types::provide::Provisions;
 use super::atom::{Atom, AtomOf};
 use super::handles::{Given, GivenOf, Unmeant, Why};
 use super::machine::opened_body;
-use super::session::{BoundLocals, LocalBound, Meaning, Session, Truthful};
+use super::session::{BoundLocals, LocalBound, Meaning, Session, Shows, Truthful};
 use super::theory::World;
 
 /// Active structural induction context for a rule under a recursive function
@@ -304,9 +304,17 @@ impl Trial<'_> {
         self.at
     }
 
-    /// Whether the rule is one on the op its definition defines.
-    pub(super) const fn is_on_an_op(&self) -> bool {
-        self.on_op.is_some()
+    /// What its goal shows: what the interface promises, for a rule on the op its definition
+    /// defines.
+    pub(super) fn shows(&self) -> Shows {
+        let states = match self.rule {
+            ClaimRule::Contract(rule) => rule.then(),
+            ClaimRule::Body(root) => root,
+        };
+        self.on_op
+            .map_or(Shows::AClaim(states.body().owner()), |definition| {
+                Shows::APromise(definition.symbol())
+            })
     }
 }
 

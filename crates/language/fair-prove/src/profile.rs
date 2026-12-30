@@ -122,20 +122,6 @@ pub(crate) fn is_active() -> bool {
     ACTIVE.with(|slot| slot.borrow().is_some())
 }
 
-/// Runs `f` with any active goal profile temporarily paused so auxiliary
-/// verification work does not pollute the enclosing goal's telemetry.
-pub(crate) fn pause<R>(f: impl FnOnce() -> R) -> R {
-    struct Restore(Option<GoalProfile>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            let prev = self.0.take();
-            ACTIVE.with(|slot| *slot.borrow_mut() = prev);
-        }
-    }
-    let _guard = Restore(ACTIVE.with(|slot| slot.borrow_mut().take()));
-    f()
-}
-
 /// Records the tactic that handled the goal.
 pub(crate) fn set_tactic(tactic: &'static str) {
     ACTIVE.with(|slot| {

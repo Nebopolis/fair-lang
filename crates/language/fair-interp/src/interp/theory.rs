@@ -5,7 +5,6 @@
 
 use fair_lang_base::Rational;
 use fair_names::symbols::Callable;
-use fair_sema::model::declared::{Declared, kind};
 
 use fair_value::{EvalValue, NoValue};
 
@@ -391,10 +390,9 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     ) -> Self::Truth {
         holds(self, &value)
     }
-    /// Whether `of` is a verified pure callable whose body obligations all hold,
-    /// allowing callers to assume its return-type refinements guarded by
-    /// argument refinements without unfolding its body.
-    fn return_verified(&mut self, _of: Declared<'m, kind::CallableDecl>) -> bool {
+    /// Whether the domain is given the type of what a call gives beside the body or the rules
+    /// it reads of the call, where the goal may rest on that.
+    fn takes_types(&self) -> bool {
         false
     }
     /// Whether the domain reads what an application means only where a value

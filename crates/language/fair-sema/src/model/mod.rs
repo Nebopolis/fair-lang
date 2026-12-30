@@ -16,6 +16,7 @@ pub mod machine;
 mod none;
 pub mod place;
 mod reach;
+mod rests;
 pub mod roles;
 pub mod start;
 pub mod surface;
@@ -153,6 +154,8 @@ pub struct Modelled {
     law_marks: OnceLock<LawMarks>,
     /// The rules `via holds_by` names, built on the first ask.
     reasons: OnceLock<BTreeSet<RuleId>>,
+    /// The circles of what is shown of each declaration, built on the first ask.
+    circles: OnceLock<rests::Circles>,
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
     promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
@@ -229,6 +232,7 @@ impl Modelled {
             rules_under: OnceLock::new(),
             law_marks: OnceLock::new(),
             reasons: OnceLock::new(),
+            circles: OnceLock::new(),
             promises: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
@@ -606,6 +610,26 @@ impl Modelled {
                 .map(|rule| rule.id())
                 .collect()
         })
+    }
+
+    /// Whether a goal of `on` that reads `of` may take what the goals of the body of `of` show,
+    /// that what it gives is of its type: they rest on nothing that a goal of `on` shows, by the
+    /// rules they name and by what those and the bodies called read in turn.
+    #[must_use]
+    pub fn is_shown_apart(&self, of: Callable, on: Sym) -> bool {
+        self.circles().are_apart(of.symbol(), on)
+    }
+
+    /// Whether what the goals of the body of `of` show comes back to itself, where it does,
+    /// through the calls that bodies make, which the check of a recursion finds to end, and
+    /// through no const, declared value or default.
+    #[must_use]
+    pub fn is_shown_by_calls(&self, of: Callable) -> bool {
+        self.circles().is_by_calls(of.symbol())
+    }
+
+    fn circles(&self) -> &rests::Circles {
+        self.circles.get_or_init(|| rests::Circles::of(self))
     }
 
     /// Every promise of every layer's rules, indexed by the target it holds on,
