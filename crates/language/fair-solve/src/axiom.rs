@@ -164,11 +164,7 @@ pub(crate) enum Axiom {
     /// contains it.
     SeqContainsJoined { contains: Contained, join: TermId },
     /// A sequence that contains `inner`'s whole, as `outer` says, contains its part.
-    SeqContainsThrough {
-        contains: Contained,
-        outer: Contained,
-        inner: Contained,
-    },
+    SeqContainsThrough(ContainedThrough),
     /// Flattening a sequence of sequences matches empty, singleton, and join forms.
     SeqFlatten { flat: TermId, lists: TermId },
     /// When `lists = a ++ b`, `flatten(lists) = flatten(a) ++ flatten(b)`.
@@ -355,6 +351,15 @@ pub(crate) struct Contained {
     pub(crate) contains: TermId,
     pub(crate) whole: TermId,
     pub(crate) part: TermId,
+}
+
+/// `contains`, by way of a sequence that `outer`'s whole contains and that contains
+/// `inner`'s part.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct ContainedThrough {
+    pub(crate) contains: Contained,
+    pub(crate) outer: Contained,
+    pub(crate) inner: Contained,
 }
 
 /// The facts of terms, as a combination of two sets gives a membership.
@@ -1029,11 +1034,11 @@ impl Axiom {
                 let both = store.and([one, of_the_join]);
                 store.implies(both, contains.contains)
             }
-            Axiom::SeqContainsThrough {
+            Axiom::SeqContainsThrough(ContainedThrough {
                 contains,
                 outer,
                 inner,
-            } => {
+            }) => {
                 let whole = store.same_leaf(contains.whole, outer.whole);
                 let between = store.same_leaf(outer.part, inner.whole);
                 let part = store.same_leaf(inner.part, contains.part);
@@ -2103,7 +2108,9 @@ mod tests {
 
     use fair_lang_base::Rational;
 
-    use super::{Axiom, Contained, Factors, Holder, Indexed, OpSet, SeqMoved, Trimmed};
+    use super::{
+        Axiom, Contained, ContainedThrough, Factors, Holder, Indexed, OpSet, SeqMoved, Trimmed,
+    };
     use crate::model::{Eval, Valuation};
     use crate::sets::{Every, SetsSame, Within};
     use crate::store::data::Data;
@@ -2692,21 +2699,25 @@ mod tests {
             Axiom::SeqContainsJoined { contains, join }
         });
         valid(|store| {
+            let (_, [a, b, _]) = int_seqs(store);
+            Axiom::SeqExtensional(a, b)
+        });
+    }
+
+    #[test]
+    fn a_sequence_contains_what_one_it_contains_does() {
+        valid(|store| {
             let (_, [a, b, c]) = int_seqs(store);
             let mut contained = |whole, part| Contained {
                 contains: store.seq_op(SeqOp::Contains, &[whole, part]).unwrap(),
                 whole,
                 part,
             };
-            Axiom::SeqContainsThrough {
+            Axiom::SeqContainsThrough(ContainedThrough {
                 contains: contained(a, c),
                 outer: contained(a, b),
                 inner: contained(b, c),
-            }
-        });
-        valid(|store| {
-            let (_, [a, b, _]) = int_seqs(store);
-            Axiom::SeqExtensional(a, b)
+            })
         });
     }
 

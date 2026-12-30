@@ -1477,6 +1477,19 @@ impl<'m, 's> Solving<'m, '_, 's> {
         self.members = outer;
         Ok(built?.0)
     }
+
+    /// States that the truth `applied` is what its body `read` says: each part of it where
+    /// the application holds, and the application where they all do.
+    fn define_by_parts(&mut self, applied: Sx<'s, BoolS>, read: Sx<'s, BoolS>) {
+        let mut says: Vec<_> = (self.engine.conjuncts(read).into_iter())
+            .map(|part| self.engine.implies(applied, part))
+            .collect();
+        says.push(self.engine.implies(read, applied));
+        for holds in says {
+            self.engine.note_definition(applied.into(), holds);
+            self.give(Source::Built, Ok(holds));
+        }
+    }
 }
 
 impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
@@ -1795,14 +1808,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
                         )
                         && self.engine.has_quantifier(read_bool)
                     {
-                        for conjunct in self.engine.conjuncts(read_bool) {
-                            let forward = self.engine.implies(applied_bool, conjunct);
-                            self.engine.note_definition(applied.term(), forward);
-                            self.give(Source::Built, Ok(forward));
-                        }
-                        let backward = self.engine.implies(read_bool, applied_bool);
-                        self.engine.note_definition(applied.term(), backward);
-                        self.give(Source::Built, Ok(backward));
+                        self.define_by_parts(applied_bool, read_bool);
                         return Ok(applied.clone());
                     }
                     if let (Ok(applied), Ok(same)) = (&application, &same) {

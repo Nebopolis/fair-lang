@@ -597,6 +597,20 @@ fn a_rule_holds_by_cases_that_are_each_shown_in_another_way() {
     assert_eq!(told(settled), []);
 }
 
+/// What an induction assumes is said of each list there is, the lists it makes among them.
+#[test]
+fn an_induction_says_what_a_function_gives_of_a_list_parted_at_a_separator() {
+    let parted = "fn split_at(all: list[text], sep: text, held: text) → list[text]\n  \
+          | [], _, _ → [held]\n  \
+          | [@one, ...@rest], _, _ when one = sep → [held] ++ split_at(rest, sep, \"\")\n  \
+          | [@one, ...@rest], _, _ → split_at(rest, sep, held ++ one)\n  \
+          rule parts_two must then (\n    \
+            ∀ more ∈ list[text]\n    \
+            · split_at(all ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n  \
+          )\n";
+    assert_eq!(told(parted), []);
+}
+
 #[test]
 fn a_contract_no_value_meets_breaks_though_nothing_reads_it() {
     for (contract, input) in [

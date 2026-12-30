@@ -20,7 +20,9 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use crate::answer::{Checked, Defect, Limit, Unanswered, Unknown};
-use crate::axiom::{Axiom, Contained, FlatJoin, Holder, Indexed, SeqMoved, Trimmed};
+use crate::axiom::{
+    Axiom, Contained, ContainedThrough, FlatJoin, Holder, Indexed, SeqMoved, Trimmed,
+};
 use crate::extensional::{Alike, Extensional};
 use crate::model::{Eval, Reader, Valuation};
 use crate::store::head::{DecimalOp, Moving, SeqOp, Symbol};
@@ -117,11 +119,7 @@ pub(crate) enum Differs {
     /// other's parts in a row.
     ContainsJoined { contains: Contained, join: TermId },
     /// The sequence held not to contain another contains, as `outer` says, one that does.
-    ContainsThrough {
-        contains: Contained,
-        outer: Contained,
-        inner: Contained,
-    },
+    ContainsThrough(ContainedThrough),
     /// The decimal text holds at the place what stands there in no text of an
     /// int.
     Figure { text: TermId, place: Holder },
@@ -905,11 +903,11 @@ fn contained_through<K: Clone + Eq + Hash>(
         let inner = inners
             .iter()
             .find(|inner| held.one(outer.part, inner.whole))?;
-        Some(Differs::ContainsThrough {
+        Some(Differs::ContainsThrough(ContainedThrough {
             contains,
             outer,
             inner: *inner,
-        })
+        }))
     });
     Ok(through)
 }
@@ -1392,15 +1390,7 @@ impl Refines for Sequences {
             Differs::ContainsJoined { contains, join } => {
                 Axiom::SeqContainsJoined { contains, join }
             }
-            Differs::ContainsThrough {
-                contains,
-                outer,
-                inner,
-            } => Axiom::SeqContainsThrough {
-                contains,
-                outer,
-                inner,
-            },
+            Differs::ContainsThrough(through) => Axiom::SeqContainsThrough(through),
             Differs::Figure { text, place } => Axiom::DecimalFigure {
                 text,
                 place: place.term(store)?,

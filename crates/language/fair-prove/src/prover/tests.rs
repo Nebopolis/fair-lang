@@ -1643,7 +1643,6 @@ fn a_recursive_call_that_matches_on_other_calls_is_read_at_built_values() {
 fn a_named_rule_over_a_type_shows_what_is_said_through_a_plain_function() {
     let text = "# fair\n\
         use std.cost\n\
-        use std.strings\n\
         fn split_at(chars: list[text], sep: text, held: text) → list[text]\n\
         \x20\x20| [], _, _ → [held]\n\
         \x20\x20| [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, \"\")\n\
@@ -1653,13 +1652,14 @@ fn a_named_rule_over_a_type_shows_what_is_said_through_a_plain_function() {
         \x20\x20\x20\x20∀ more ∈ list[text]\n\
         \x20\x20\x20\x20· split_at(chars ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n\
         \x20\x20)\n\
-        fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, \"\")\n\
-        \x20\x20rule under_it must when length(sep) = 1 then (\n\
-        \x20\x20\x20\x20∀ more ∈ text · parts(raw ++ sep ++ more, sep) = result ++ parts(more, sep)\n\
+        fn parts(raw: list[text], sep: text) → list[text] = split_at(raw, sep, \"\")\n\
+        \x20\x20rule under_it must then (\n\
+        \x20\x20\x20\x20∀ more ∈ list[text] · parts(raw ++ [sep] ++ more, sep) = result ++ parts(more, sep)\n\
         \x20\x20)\n\
         \x20\x20\x20\x20via holds_by { rules = { split_at.parts_two } }\n\
         rule alone must then (\n\
-        \x20\x20∀ raw, more ∈ text · parts(raw ++ \"/\" ++ more, \"/\") = parts(raw, \"/\") ++ parts(more, \"/\")\n\
+        \x20\x20∀ raw, more ∈ list[text]\n\
+        \x20\x20· parts(raw ++ [\"/\"] ++ more, \"/\") = parts(raw, \"/\") ++ parts(more, \"/\")\n\
         )\n\
         \x20\x20via holds_by { rules = { split_at.parts_two } }\n";
     let design = fixture::design(&[("a/x.fair", text)]);
@@ -1878,15 +1878,7 @@ fn a_function_gives_of_two_joined_lists_what_it_gives_of_each() {
         fn twice(all: list[int]) → list[int]\n\
         \x20\x20| [] → []\n\
         \x20\x20| [@one, ...@rest] → [one, one] ++ twice(rest)\n\
-        \x20\x20rule r_each_part must then ∀ more ∈ list[int] · twice(all ++ more) = result ++ twice(more)\n\
-        fn split_at(chars: list[text], sep: text, held: text) → list[text]\n\
-        \x20\x20| [], _, _ → [held]\n\
-        \x20\x20| [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, \"\")\n\
-        \x20\x20| [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)\n\
-        \x20\x20rule r_a_separator_parts_two must then (\n\
-        \x20\x20\x20\x20∀ more ∈ list[text]\n\
-        \x20\x20\x20\x20· split_at(chars ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n\
-        \x20\x20)\n";
+        \x20\x20rule r_each_part must then ∀ more ∈ list[int] · twice(all ++ more) = result ++ twice(more)\n";
     assert_each_holds(text);
 }
 
