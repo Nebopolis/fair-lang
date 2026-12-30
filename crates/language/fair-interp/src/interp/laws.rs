@@ -465,8 +465,8 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
     laws.collect()
 }
 
-/// What a function or a definition of the design that no body gives
-/// promises of others no body gives, or of other calls of itself.
+/// What a callable of the design that no body gives promises of others
+/// no body gives, or of other calls of itself.
 #[derive(Clone, Debug)]
 struct PromiseOfOthers {
     by: Callable,
@@ -757,7 +757,7 @@ pub(crate) struct LawTable {
     matched: Vec<Law>,
     /// The laws the design states as rules of ops with no body.
     stated: Vec<StatedLaw>,
-    /// What functions no body gives promise of others no body gives.
+    /// What callables no body gives promise of others no body gives.
     promises: Vec<PromiseOfOthers>,
     /// The laws of no parameters over a step, such as that time advances,
     /// which every step holds.
