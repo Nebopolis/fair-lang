@@ -142,6 +142,12 @@ impl<M, H> Layout<M, H> {
         &self.members
     }
 
+    /// Whether it may have a member: it states one, or not all it takes from is known.
+    #[must_use]
+    pub const fn may_have_member(&self) -> bool {
+        !self.members.is_empty() || matches!(self.rest, LayoutRest::Unknown(_))
+    }
+
     /// Whether the layout carries `etc` (open fields).
     #[must_use]
     pub const fn is_open(&self) -> bool {
@@ -268,15 +274,17 @@ impl<M> ItemSlot<M> {
 /// One whose own line did not read is that line's error.
 pub(crate) type Written<M> = Result<(Vec<ItemSlot<M>>, bool), Reported>;
 
-/// What an alias's type names, and where the alias is declared.
+/// What an alias's type names, or the default of a type parameter, which it
+/// is an alias of, and where the alias or the type parameter is declared.
 #[derive(Clone, Debug, Diagnosed)]
 struct Aliased {
     /// What it names where its type is one path, none where it is another
     /// type, or why that is not known: the path did not resolve, or the
     /// alias is on a cycle.
     names: Result<Option<Sym>, Reported>,
-    /// Each alias its type names where a type is read.
-    aliases: Vec<AliasId>,
+    /// Each declaration its type names, and each type parameter that takes
+    /// its default there.
+    within: Vec<Sym>,
     at: Span,
 }
 
@@ -388,7 +396,8 @@ pub(crate) struct LayoutTable {
     ops: Laying<InterfaceId>,
     payloads: BTreeMap<VariantId, Result<Payload, Reported>>,
     enums: BTreeMap<EnumId, Result<Subsets, Reported>>,
-    aliases: BTreeMap<AliasId, Aliased>,
+    /// Each alias, and each type parameter with a default.
+    aliases: BTreeMap<Sym, Aliased>,
 }
 
 impl NoIds for LayoutTable {}
@@ -510,13 +519,14 @@ impl Layouts {
         .ok_or(Unlaid::Missing(of))
     }
 
-    /// What the alias `alias` names, where its type is one path, with or
-    /// without type arguments, and none where it is another type.
+    /// What the alias, or the type parameter with a default, `alias` names,
+    /// where its type is one path, with or without type arguments, and none
+    /// where it is another type.
     ///
     /// # Errors
     /// The path did not resolve, or the alias names itself through
     /// others. The error is that fault's.
-    pub fn alias(&self, alias: AliasId) -> Result<Option<Sym>, &Reported> {
+    pub fn alias(&self, alias: Sym) -> Result<Option<Sym>, &Reported> {
         let aliased = self.0.layers().find_map(|layer| layer.aliases.get(&alias));
         aliased.map_or(Ok(None), |aliased| aliased.names.as_ref().copied())
     }
@@ -530,8 +540,8 @@ impl Layouts {
     /// An alias on the way did not resolve, or names itself.
     pub fn named(&self, of: Sym) -> Result<Sym, Reported> {
         let mut at = of;
-        while let Some(alias) = AliasId::of(at) {
-            match self.alias(alias) {
+        while AliasId::of(at).is_some() {
+            match self.alias(at) {
                 Ok(Some(next)) => at = next,
                 Ok(None) => break,
                 Err(why) => return Err(why.clone()),
@@ -541,12 +551,29 @@ impl Layouts {
     }
 
     /// The aliases `own` of the own layer, each after every alias its
-    /// type names, except one that names it back on a cycle.
+    /// type names, itself or by a default, except one that names it back on
+    /// a cycle.
     #[must_use]
     pub fn alias_order(&self, symbols: &Symbols, own: Vec<AliasId>) -> Vec<AliasId> {
         let aliases = &self.0.own().aliases;
         let graph = Aliases { aliases, symbols };
-        graph.after_named(own)
+        let named = graph.after_named(own.into_iter().map(AliasId::symbol));
+        named.into_iter().filter_map(AliasId::of).collect()
+    }
+
+    /// `named`, and what each alias and each default among them names in turn.
+    pub(crate) fn named_through(&self, mut named: Vec<Sym>) -> Vec<Sym> {
+        let aliases = &self.0.own().aliases;
+        let mut at = 0;
+        while let Some(one) = named.get(at) {
+            at += 1;
+            for next in aliases.get(one).into_iter().flat_map(|one| &one.within) {
+                if !named.contains(next) {
+                    named.push(*next);
+                }
+            }
+        }
+        named
     }
 
     /// The field `name` of the variant `variant`, written or taken through a
@@ -594,17 +621,18 @@ impl Layouts {
         laid_member(holder.symbol(), H::found(self, holder), pick)
     }
 
-    /// Says the alias `alias`, declared at `at`, names `names` where its
-    /// type is one path, and names `aliases` where a type is read.
+    /// Says the alias, or the type parameter with a default, `alias`, declared
+    /// at `at`, names `names` where its type is one path, and that `within` is
+    /// each declaration and each default its type names.
     pub(crate) fn set_alias(
         &mut self,
-        alias: AliasId,
+        alias: Sym,
         names: Result<Option<Sym>, Reported>,
-        aliases: Vec<AliasId>,
+        within: Vec<Sym>,
         at: Span,
     ) {
         let own = &mut self.0.own_mut().aliases;
-        own.insert(alias, Aliased { names, aliases, at });
+        own.insert(alias, Aliased { names, within, at });
     }
 
     /// Finds each cycle of the own layer's aliases, once, and makes its
@@ -631,25 +659,25 @@ impl LayoutTable {
     }
 }
 
-/// The aliases of one layer, by the aliases each one's type names.
+/// The aliases and the defaults of one layer, by what each one's type names.
 struct Aliases<'a> {
-    aliases: &'a BTreeMap<AliasId, Aliased>,
+    aliases: &'a BTreeMap<Sym, Aliased>,
     symbols: &'a Symbols,
 }
 
 impl Graph for Aliases<'_> {
-    type Node = AliasId;
+    type Node = Sym;
 
-    fn next(&self, node: AliasId) -> impl Iterator<Item = (AliasId, Span)> {
+    fn next(&self, node: Sym) -> impl Iterator<Item = (Sym, Span)> {
         let aliased = self.aliases.get(&node).into_iter();
-        aliased.flat_map(|aliased| aliased.aliases.iter().map(|next| (*next, aliased.at)))
+        aliased.flat_map(|aliased| aliased.within.iter().map(|next| (*next, aliased.at)))
     }
 }
 
 impl Cycles for Aliases<'_> {
     const CODE: ErrorCode = error_code!(NamesCode::Cycle);
 
-    fn says(&self, cycle: &[AliasId]) -> CitedText<Cited> {
+    fn says(&self, cycle: &[Sym]) -> CitedText<Cited> {
         CitedText::new()
             .text("the types name each other: ")
             .then(&said(cycle, self.symbols))

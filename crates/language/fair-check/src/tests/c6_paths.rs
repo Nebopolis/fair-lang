@@ -718,6 +718,10 @@ interface HasOp
   op ping() → bool
 interface IncludesOp
   ...HasOp
+interface Round
+  ...Back
+interface Back
+  ...Round
 ";
     let design = Design::load(text);
     let checked = design.checked();
