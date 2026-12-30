@@ -1200,6 +1200,44 @@ fn a_law_over_a_time_point_holds_of_the_point_it_is_stated_at() -> Tested {
     })
 }
 
+/// Each instance makes the call the next one matches, so some are always past the bound.
+#[test]
+fn what_a_law_past_its_bound_leaves_open_is_still_ruled_out_by_the_rest() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let family = e.family();
+        let text = e.text_sort();
+        let f = e.function(family, &[Sort::INT], text.sort());
+        let (law, ()) = Engine::law(e, &[], Unfolds::Every, &[Sort::INT], |e, vars| {
+            let n = vars[0].narrow::<Sx<'_, IntS>>().expect("an int");
+            let one = e.int(1);
+            let next = e.add(n, one)?;
+            let (own, then) = (e.apply(f, &[n.into()])?, e.apply(f, &[next.into()])?);
+            let holds = e.same(own, then)?;
+            Ok::<_, Failed>((
+                Stated {
+                    holds,
+                    triggers: vec![vec![own]],
+                },
+                (),
+            ))
+        })?;
+        let (k, zero) = (e.var(IntS, Key::Most), e.int(0));
+        let (at_k, at_zero) = (e.apply(f, &[k.into()])?, e.apply(f, &[zero.into()])?);
+        let [a, b] = ["a", "b"].map(|written| Term::from(e.text(written)));
+        let (is_a, above) = (e.same(at_zero, a)?, e.le(zero, k)?);
+        let (is_b, is_zero) = (e.same(at_k, b)?, e.le(k, zero)?);
+        let never = e.truth(false);
+        let answer = ask(e, &asks, &[law, is_a, above, is_b, is_zero], never, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        let answer = ask(e, &asks, &[law, is_a, above, is_b], never, &mut ())?;
+        assert!(
+            matches!(answer, Answer::Unanswered(why) if why.withheld_by_laws()),
+            "{answer:?}"
+        );
+        Ok(())
+    })
+}
+
 /// The condition of the instance is of no term the goal reads, so a model
 /// that leaves it open keeps no fact of the law.
 #[test]

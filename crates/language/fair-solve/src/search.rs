@@ -716,6 +716,15 @@ impl<K: Clone + Eq + Hash> batsat::Theory for Search<'_, K> {
         let started = self.tree.stats.as_ref().map(|_| std::time::Instant::now());
         self.tell(acts);
         let found = self.tree.theories.settle();
+        // The rest may rule out an assignment whatever the instances past the bound say.
+        let (found, bounded) = match found {
+            Consistency::GaveUp { why, .. }
+                if why.withheld_by_laws() && acts.value(self.guard.var()) == lbool::FALSE =>
+            {
+                (Consistency::Consistent, Some(found))
+            }
+            found => (found, None),
+        };
         let acted = self.act(found, acts);
         if let (Some(started), Some(stats)) = (started, &mut self.tree.stats) {
             let us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
@@ -728,12 +737,20 @@ impl<K: Clone + Eq + Hash> batsat::Theory for Search<'_, K> {
             self.found = Searched::Ended(Unknown::limit(Limit::Search).into());
             return;
         }
-        self.found = match self.refine(acts) {
+        let found = match self.refine(acts) {
             Ok(found) => found,
             Err(why) if self.deciding == Deciding::Needed && why == Defect::UNCONFIRMED.into() => {
                 Searched::Unsettled
             }
             Err(why) => Searched::Ended(why),
+        };
+        self.found = match (bounded, found) {
+            (Some(_), found @ (Searched::Facts(_) | Searched::Woken(_) | Searched::Needed(_)))
+            | (None, found) => found,
+            (Some(gave_up), _) => {
+                self.act(gave_up, acts);
+                Searched::Open
+            }
         };
     }
 
