@@ -1785,13 +1785,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let (mut head, params) = self.law_frame(defined, of, w);
         head.gives = Some(ReadBy::from(of));
-        let func = self.framed(head.clone(), Vec::new(), |s| {
-            let by = s.calling_of(ReadBy::from(of));
-            s.func(by, &call.takes, call.gives, w)
-        });
-        if let Ok(func) = func {
-            w.declared(&params, &func);
-        }
         let mut said = |w: &mut W, _: &[W::Value]| -> LawRead<'m, W> {
             let frame = (head.clone(), Vec::new());
             let holds = self.within(frame, Keeps::Reads, at, w, |s, w| {
@@ -1800,6 +1793,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
             (self.truth_or_failed(holds, w), Vec::new())
         };
         w.law(&params, &[], &mut said, true, given);
+    }
+
+    /// Tells the domain the function that `calling`, a call of `of`, is of, as the line of
+    /// `of` states it: one at every sort of its type parameters.
+    pub(super) fn line_given(&mut self, calling: CallingOf, of: Callable, w: &mut W) {
+        // A line that did not read is an error of its own.
+        let Some(call) = self.promised_call(of) else {
+            return;
+        };
+        let (head, params) = self.law_frame(Defined::Promised(of), of, w);
+        let func = self.framed(head, Vec::new(), |s| {
+            s.func(calling, &call.takes, call.gives, w)
+        });
+        if let Ok(func) = func {
+            w.declared(&params, &func);
+        }
     }
 
     /// What a call of `of` takes and gives, none where its line did not read.

@@ -289,8 +289,8 @@ pub(crate) struct Writer<'m> {
     sources: BTreeMap<String, Given<'m>>,
     families: BTreeMap<Name, Family>,
     functions: BTreeMap<Name, Body>,
-    /// The functions no body gives, as their lines state them, each with the
-    /// sorts it is of.
+    /// The functions called, as their lines state them, each with the sorts it
+    /// is of.
     declared: BTreeMap<Name, (Vec<Name>, Rc<FuncAt>)>,
     /// The functions whose value rests on a place at the moments their names
     /// say.
@@ -328,6 +328,15 @@ fn said(why: Unmeant<'_>) -> Lacks {
 
 fn arm_key(arm: ArmAt<'_>) -> ArmKey {
     (arm.index(), arm.written().into())
+}
+
+/// The name of the function that `name` is at `sorts`: a name of its own for each list.
+fn named_at<'s>(name: &str, sorts: impl IntoIterator<Item = &'s Rc<SortOf>>) -> Name {
+    let sorts: Vec<String> = (sorts.into_iter()).map(|sort| said_sort(sort)).collect();
+    if sorts.is_empty() {
+        return name.into();
+    }
+    format!("{name} at {}", sorts.join(", ")).into()
 }
 
 /// A sort, written out.
@@ -1871,8 +1880,7 @@ impl<'m> World<'m> for Writer<'m> {
 
     fn function(&mut self, of: &CalleeOf, takes: &[Rc<SortOf>], gives: &Rc<SortOf>) -> Rc<FuncAt> {
         let name = if of.each {
-            let sorts: Vec<String> = takes.iter().map(|sort| said_sort(sort)).collect();
-            format!("{} at {}", of.name, sorts.join(", ")).into()
+            named_at(&of.name, takes.iter().chain([gives]))
         } else {
             Rc::clone(&of.name)
         };
@@ -1959,9 +1967,9 @@ impl<'m> World<'m> for Writer<'m> {
     fn made(&mut self, call: CallAt<'m>, args: Vec<(Written, Rc<SortOf>)>) -> Written {
         let (args, takes): (Vec<Written>, Vec<Rc<SortOf>>) = args.into_iter().unzip();
         // One read with no arguments asks of a call with any.
-        let with = if takes.is_empty() { "" } else { " with" };
+        let name = format!("the step calls {}", call.calling().written());
         let func = Rc::new(FuncAt {
-            name: format!("the step calls {}{with}", call.calling().written()).into(),
+            name: named_at(&name, &takes),
             takes,
             gives: Rc::new(SortOf::Truth),
             own: true,
@@ -1976,8 +1984,9 @@ impl<'m> World<'m> for Writer<'m> {
         sort: &Rc<SortOf>,
     ) -> Written {
         let (args, takes): (Vec<Written>, Vec<Rc<SortOf>>) = args.into_iter().unzip();
+        let name = format!("what the step's call gave: {}", call.calling().written());
         let func = Rc::new(FuncAt {
-            name: format!("what the step's call gave: {}", call.calling().written()).into(),
+            name: named_at(&name, takes.iter().chain([sort])),
             takes,
             gives: Rc::clone(sort),
             own: true,
