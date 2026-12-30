@@ -32,8 +32,8 @@ pub use forms::{
     TermId, Test, TypeArg, Undecided, Version, Viewed, Written,
 };
 pub use handles::{
-    ArgRelation, CallRef, ExpandDomain, HandsOn, KnownDomain, LawHead, Lists, LocalRef, LookupCall,
-    LookupKey, Owed, PatRef, PlaceRef, PureBodyDeps, QuantifiedType, Reads, ReadsAll,
+    ArgRelation, BodyRead, CallRef, ExpandDomain, HandsOn, KnownDomain, LawHead, Lists, LocalRef,
+    LookupCall, LookupKey, Owed, PatRef, PlaceRef, PureBodyDeps, QuantifiedType, Reads, ReadsAll,
     RecursionCall, Rooted, RunClaim, TermRef, Terms, Threshold, expand_domain,
 };
 pub use ops::{Arith, Binding, Keyed, Logic, Modal, Ordered, SetMade, TemporalOp, Timed};

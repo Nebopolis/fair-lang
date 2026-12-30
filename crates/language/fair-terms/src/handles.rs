@@ -154,26 +154,36 @@ pub struct PureBodyDeps {
     pub defaults: Vec<FieldId>,
 }
 
-impl PureBodyDeps {
-    /// Adds what a term of the form `kind` names, none where the term is not pure.
-    fn add(&mut self, kind: &Form<Kept>) -> Option<()> {
-        match kind {
-            Form::Call(Callee::Fn(fn_id), ..) => self.fns.push(*fn_id),
-            Form::Call(..)
-            | Form::Held(_)
-            | Form::Primed(_)
-            | Form::Gave(_)
-            | Form::Temporal(_)
-            | Form::Undecided(_)
-            | Form::Error(..) => return None,
-            Form::Atom(atom) => self.atoms.push(*atom),
-            Form::Op(Operation::Make { fields, .. }) => {
-                for &(field, ref src) in fields {
-                    if matches!(src, FieldSource::Default) {
-                        self.defaults.push(field);
-                    }
+/// What one term reads that another body gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BodyRead {
+    /// What a call gives.
+    Call(Callee),
+    /// The const or the declared value it names.
+    Named(Atom),
+    /// The default of a field it leaves out.
+    Default(FieldId),
+    /// The values of a type it ranges over.
+    Each(TyId),
+}
+
+impl BodyRead {
+    /// What a term of the form `kind` reads itself, and not what its parts read.
+    fn of(kind: &Form<Kept>) -> impl Iterator<Item = BodyRead> + '_ {
+        let (one, fields) = match kind {
+            Form::Call(callee, ..) => (Some(BodyRead::Call(*callee)), None),
+            Form::Atom(atom) => (Some(BodyRead::Named(*atom)), None),
+            Form::Op(Operation::Make { fields, .. }) => (None, Some(fields)),
+            Form::Binder(
+                Binder::Value {
+                    over: Domain::Type(ty),
+                    ..
                 }
-            }
+                | Binder::ByKeys {
+                    over: Domain::Type(ty),
+                    ..
+                },
+            ) => (Some(BodyRead::Each(*ty)), None),
             Form::Known(_)
             | Form::Op(_)
             | Form::Computed(..)
@@ -181,7 +191,42 @@ impl PureBodyDeps {
             | Form::Binder(_)
             | Form::Match(..)
             | Form::Takes(_)
-            | Form::Narrowed(_) => {}
+            | Form::Narrowed(_)
+            | Form::Held(_)
+            | Form::Primed(_)
+            | Form::Gave(_)
+            | Form::Temporal(_)
+            | Form::Undecided(_)
+            | Form::Error(..) => (None, None),
+        };
+        let defaults = fields.into_iter().flatten().filter_map(|(field, source)| {
+            matches!(source, FieldSource::Default).then_some(BodyRead::Default(*field))
+        });
+        one.into_iter().chain(defaults)
+    }
+}
+
+impl PureBodyDeps {
+    /// Adds what a term of the form `kind` names, none where the term is not pure.
+    fn add(&mut self, kind: &Form<Kept>) -> Option<()> {
+        if matches!(
+            kind,
+            Form::Held(_)
+                | Form::Primed(_)
+                | Form::Gave(_)
+                | Form::Temporal(_)
+                | Form::Undecided(_)
+                | Form::Error(..)
+        ) {
+            return None;
+        }
+        for read in BodyRead::of(kind) {
+            match read {
+                BodyRead::Call(callee) => self.fns.push(callee.fn_id()?),
+                BodyRead::Named(atom) => self.atoms.push(atom),
+                BodyRead::Default(field) => self.defaults.push(field),
+                BodyRead::Each(_) => {}
+            }
         }
         Some(())
     }
@@ -227,14 +272,34 @@ impl Terms {
         }
     }
 
+    /// Holds `why` as an error of the body, after those it holds.
+    pub fn fails(&mut self, why: Reported) {
+        let mut errors = match &self.state {
+            BodyState::Sound => Vec::new(),
+            BodyState::Failed(errors) => errors.0.to_vec(),
+        };
+        errors.push(why);
+        self.state = BodyState::of(errors);
+    }
+
+    /// Everything a term of this body, or a value a pattern of it tests, reads that
+    /// another body gives, each with where.
+    pub fn bodies_read(&self) -> impl Iterator<Item = (BodyRead, NodeRef)> + '_ {
+        self.arena.ids().flat_map(move |id| {
+            let term = self.arena.get(id);
+            BodyRead::of(&term.kind).map(|read| (read, term.at))
+        })
+    }
+
     /// Each `const` symbol referenced by any term in this body (including pattern value tests).
     pub fn const_refs(&self) -> impl Iterator<Item = ConstId> + '_ {
-        self.arena
-            .ids()
-            .filter_map(move |id| match self.arena.get(id).kind {
-                Form::Atom(Atom::Const(const_id)) => Some(const_id),
-                _ => None,
-            })
+        self.bodies_read().filter_map(|(read, _)| match read {
+            BodyRead::Named(Atom::Const(of)) => Some(of),
+            BodyRead::Named(Atom::Value(_))
+            | BodyRead::Call(_)
+            | BodyRead::Default(_)
+            | BodyRead::Each(_) => None,
+        })
     }
 
     /// Collects direct `fn`, `const`/`value`, and default-field dependencies of a
@@ -326,16 +391,9 @@ impl Terms {
 
     /// Every type ranged over by a binder (`∀`, `∃`, `each`, `count`, `min`, `max`) in the body.
     pub fn domain_types(&self) -> impl Iterator<Item = TyId> + '_ {
-        self.arena.ids().filter_map(move |id| {
-            let Form::Binder(Binder::Value { over, .. } | Binder::ByKeys { over, .. }) =
-                &self.arena.get(id).kind
-            else {
-                return None;
-            };
-            match over {
-                Domain::Type(ty) => Some(*ty),
-                Domain::Collection(_) | Domain::Range(..) => None,
-            }
+        self.bodies_read().filter_map(|(read, _)| match read {
+            BodyRead::Each(ty) => Some(ty),
+            BodyRead::Call(_) | BodyRead::Named(_) | BodyRead::Default(_) => None,
         })
     }
 
