@@ -187,13 +187,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut law = |w: &mut W, vars: &[W::Value]| -> LawRead<'m, W> {
             let frame = (head.clone(), Vec::new());
             let read = self.within(frame, Keeps::Reads, at, w, |s, w| {
-                let typed = s.each_of_its_type(vars, takes, at, w)?;
-                let (holds, calls) = says(s, vars, w)?;
-                let mut met = Vec::with_capacity(calls.len());
-                for values in calls {
-                    let applied = s.called_at(&call, &values, at, w)?;
-                    met.push(s.value(applied, w)?);
-                }
+                let (typed, (holds, met)) = s.where_stated((vars, takes), &[], at, w, |s, w| {
+                    let (holds, calls) = says(s, vars, w)?;
+                    let mut met = Vec::with_capacity(calls.len());
+                    for values in calls {
+                        let applied = s.called_at(&call, &values, at, w)?;
+                        met.push(s.value(applied, w)?);
+                    }
+                    Ok((holds, met))
+                })?;
                 Ok((w.implies(typed, holds), vec![met]))
             });
             read.unwrap_or_else(|_: Why| (w.truth_of(true), Vec::new()))
