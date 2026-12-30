@@ -83,12 +83,18 @@ impl Modelled {
     /// for the type may lead to another.
     #[must_use]
     pub fn tests_itself(&self, ty: TyId) -> bool {
+        let asks = self.signed().asks(ty);
+        asks.iter().any(|ask| self.is_circular(ask.refine))
+    }
+
+    /// Whether the condition of `refine`, or a body that it calls, leads back to it.
+    #[must_use]
+    pub fn is_circular(&self, refine: RefineId) -> bool {
         let circular = self.circular_conditions.get_or_init(|| {
             let calls = self.model.elaborated.calls();
             circular(self.bodies(), calls, self.running_given(), self.signed())
         });
-        let asks = self.signed().asks(ty);
-        asks.iter().any(|ask| circular.contains(&ask.refine))
+        circular.contains(&refine)
     }
 
     fn running_given(&self) -> &BTreeSet<Callable> {

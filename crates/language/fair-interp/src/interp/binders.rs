@@ -3862,8 +3862,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(None) => return Err(Why::NoBody(stated_by)),
             Err(why) => return Err(Why::Error(why.clone())),
         };
-        // A condition that tests for the type it is of nests as deep as the value does.
-        if self.refining.contains(&refine) {
+        // A condition that comes back to itself nests as deep as the value does.
+        if model.is_circular(refine) {
             self.past_frames(condition.root().at())?;
         }
         let rests = (self.rests_here(false), self.reaches);

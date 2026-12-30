@@ -615,7 +615,8 @@ fn a_condition_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
     let circles = [
         (
             through_wrong,
-            "type fits = int where wrong(self)\nfn wrong(n: int) → bool = n ∉ fits\n",
+            "type fits = int where wrong(self)\nfn wrong(n: int) → bool = n ∉ fits\n\
+             fn uses(n: int) → bool = wrong(n)\n  rule r_never must then n = n + 1\n",
         ),
         (
             through_wrong,
