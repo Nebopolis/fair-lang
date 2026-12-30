@@ -51,7 +51,7 @@ pub(crate) enum GoalForms<'m> {
     /// A rule over the model holds, computed once.
     #[is(ty = "OverModel<'m>", built(from))]
     OverModel(OverModel<'m>),
-    /// A rule over a std record's declared values holds for each tuple of
+    /// A rule over a record's declared values holds for each tuple of
     /// them whose latest-declared member is one value.
     #[is(ty = "OverDeclared<'m>", built(from))]
     OverDeclared(OverDeclared<'m>),

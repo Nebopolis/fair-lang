@@ -12,6 +12,7 @@ use std::sync::Arc;
 use fair_syntax::NodeRef;
 
 use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
+use crate::eval::FRAMES;
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
@@ -36,7 +37,7 @@ use super::atom::{Atom, Run, Site};
 use super::courses::Course;
 pub use super::forms::SkolemPlan;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
-use super::interpreted::{Interpreted, Kept, KnownAs};
+use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
 use super::picks::Picks;
 use super::plan::StepPlan;
@@ -1180,6 +1181,8 @@ pub struct Session<'m, W: World<'m>> {
     /// The frames open beneath it in the sessions whose computation opened
     /// it: none for a goal's.
     pub(super) beneath: usize,
+    /// The most frames that were open where it asked whether more may be.
+    pub(super) deepest: usize,
     /// The goal's own scope, always open.
     pub(super) outer: Layer<'m, W>,
     /// The scopes a binder or a law opened inside it, the outermost first.
@@ -1245,6 +1248,9 @@ pub struct Session<'m, W: World<'m>> {
     /// The rules that bodies and contracts show, so that one the goal is not
     /// given is no doubt.
     pub(super) shown: Vec<RuleId>,
+    /// What the question was told of the functions whose promises may keep it from an
+    /// answer, once it was given its laws.
+    pub(super) told: Told,
     /// Which definitions of the design its calls are read by: each where it is
     /// none.
     bodies: Option<Bodies<'m>>,
@@ -1316,6 +1322,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             long_ranges: LongRanges::ByEnds,
             env: Env::new(Opening::root(instance)),
             beneath: 0,
+            deepest: 0,
             outer: Layer::new(false),
             inner: Vec::new(),
             memo: Memo::new(),
@@ -1342,6 +1349,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             pins: Vec::new(),
             alone: None,
             shown: Vec::new(),
+            told: Told::default(),
             bodies: None,
             contracts: Contracts::Given,
             unsaid: BTreeSet::new(),
@@ -1523,6 +1531,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.env.depth().saturating_add(self.beneath)
     }
 
+    /// Whether more frames are open than a goal may open.
+    pub(super) fn is_past_frames(&mut self) -> bool {
+        let depth = self.depth();
+        self.deepest = self.deepest.max(depth);
+        depth > FRAMES
+    }
+
     /// Drops what the goal's frames bound and what its scopes made, gives
     /// the next goal a whole budget of work, and keeps what the session
     /// holds for the whole goal: an evaluation asks one goal after another
@@ -1614,6 +1629,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// given, and ties what each call of the step gave to the call: done
     /// before each question the domain asks.
     pub fn give_laws(&mut self, w: &mut W) {
+        self.told = w.told();
         self.tie_gaves(w);
         self.laws_given(w);
     }

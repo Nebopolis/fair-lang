@@ -87,12 +87,34 @@ fn widening_inside(outer: list[Widening], next: Widening) → Result[list[Wideni
 
 section kept_for_every_goal
 
-type Found
+record Found { value: EvalValue?, frames: (int where self ≥ 0) }
 
-record Memo { found: map[Kept, Found] }
-  op computed_once(self, kept: Kept, fresh: Found) → Found writes self.found
-    rule the_first_value_found_is_every_goals_value must then (
-      lookup(self.found', kept) = result
-      ∧ (match lookup(self.found, kept) | none → result = fresh | @was → result = was)
-      ∧ (∀ other ∈ Kept · other ≠ kept ⇒ lookup(self.found', other) = lookup(self.found, other))
+record InRoom { kept: Kept, room: int? = none }
+
+fn kept_at(kept: Kept, room: int, found: Found) → InRoom = (
+  match found.frames ≤ room | true → InRoom { kept } | false → InRoom { kept, room }
+)
+
+record Memo { found: map[InRoom, Found] }
+  op found_before(self, kept: Kept, room: int) → Found? = (
+    match lookup(self.found, InRoom { kept })
+    | none → lookup(self.found, InRoom { kept, room })
+    | @whole when whole.frames ≤ room → whole
+    | _ → lookup(self.found, InRoom { kept, room })
+  )
+  op computed_once(self, kept: Kept, room: int, fresh: Found) → Found writes self.found
+    rule the_first_value_found_is_the_value_of_every_goal_with_the_room must then (
+      match self.found_before(kept, room)
+      | none → (
+        result = fresh
+        ∧ lookup(self.found', kept_at(kept, room, fresh)) = fresh
+        ∧ (
+          ∀ other ∈ InRoom
+          · (
+            other ≠ kept_at(kept, room, fresh)
+            ⇒ lookup(self.found', other) = lookup(self.found, other)
+          )
+        )
+      )
+      | @was → result = was ∧ self.found' = self.found
     )
