@@ -3,7 +3,7 @@
 use super::{Listing, Plain};
 use crate::kind::{NoVar, TyId, TyVar};
 use fair_names::layout::Layouts;
-use fair_names::symbols::{RecordId, Symbols, VariantId};
+use fair_names::symbols::{RecordId, VariantId};
 
 /// One way a value of a type is built: a variant, `none`, a present
 /// value, a truth, a record, the empty list, a list's first member and
@@ -56,13 +56,12 @@ impl<V> Way<V> {
 impl<V: TyVar> Way<V> {
     /// How it lists its values, decided for each way.
     #[must_use]
-    pub(crate) fn listing(&self, symbols: &Symbols, layouts: &Layouts) -> Listing<V> {
+    pub(crate) fn listing(&self, layouts: &Layouts) -> Listing<V> {
         match self {
             Way::Truth(truth) => Listing::Whole(Plain::Truth(*truth)),
             Way::None => Listing::Whole(Plain::None),
             Way::Variant(of) if !layouts.carries(*of) => Listing::Whole(Plain::Variant(*of)),
             Way::Present(of) | Way::Arm(of) => Listing::Each(*of),
-            Way::Record(of, _) if !symbols.is_design(*of) => Listing::Declared(*of),
             Way::Variant(_) | Way::Record(..) | Way::Tuple(_) | Way::Nil | Way::Cons(_) => {
                 Listing::Open
             }

@@ -17,7 +17,7 @@ use fair_names::symbols::{
     RuleId, SectionId, SubsetId, Sym, Symbols, VarId, VariantId,
 };
 use fair_syntax::{FlowDecl, NodeId, NodeRef};
-use fair_terms::{Callee, LocalRef, TermRef, Terms};
+use fair_terms::{Callee, TermRef, Terms};
 use fair_types::StateSet;
 use fair_types::kind::TyId;
 
@@ -31,8 +31,9 @@ use super::{
     Modelled,
     declared::{Any, kind},
 };
-use crate::circles::declared_values;
-use crate::elaborated::{HasTerms as _, calls_reading_design, enum_named, reads_nodes};
+use crate::elaborated::{
+    HasTerms as _, calls_reading_design, declared_type, enum_named, reads_nodes,
+};
 use crate::flow::FlowItem;
 use crate::form::{AttrSite, BodyKey, StepLine, StepOn};
 
@@ -761,14 +762,13 @@ impl ImpactGraph {
     /// each that reads the design whole.
     fn index_unnamed_reads(&mut self, model: &Modelled) {
         let symbols = model.signed().names().symbols();
-        let declared = declared_values(model.signed());
         for (key, body) in model.bodies().every::<BodyKey>() {
             let terms = body.built();
             let owners = match key {
                 BodyKey::Attribute(site) => self.attribute_targets(site, model),
                 _ => vec![body_owner(key, terms.owner(), symbols)],
             };
-            match unnamed_reads(key, terms, model, &declared) {
+            match unnamed_reads(terms, model) {
                 Some(read) => {
                     for (&from, &owner) in
                         (read.iter()).flat_map(|from| owners.iter().map(move |owner| (from, owner)))
@@ -1286,29 +1286,20 @@ impl ImpactGraph {
     }
 }
 
-/// Each declaration the body `key` reads with no name of it written: the enum
-/// of a value whose case it names by `name_of`, and each of the values
-/// `declared` of a std record it lists. None where it reads the design whole.
-fn unnamed_reads(
-    key: BodyKey,
-    terms: &Terms,
-    model: &Modelled,
-    declared: &BTreeMap<RecordId, Vec<Sym>>,
-) -> Option<BTreeSet<Sym>> {
-    let signed = model.signed();
+/// Each declaration that `terms` reads with no name of it written: the enum
+/// of a value whose case it names by `name_of`, and each value that a
+/// `declared` gives it. None where it reads the design whole.
+fn unnamed_reads(terms: &Terms, model: &Modelled) -> Option<BTreeSet<Sym>> {
+    let (signed, vocab) = (model.signed(), model.vocab());
     if reads_nodes(terms, signed) {
         return None;
     }
     let mut read = BTreeSet::new();
-    for call in calls_reading_design(terms, model.vocab()) {
-        read.insert(Sym::from(enum_named(call, signed, model.vocab())?));
-    }
-    // A rule of the design is asked at every value of its locals.
-    let is_asked = matches!(key, BodyKey::Rule(rule) if signed.names().symbols().is_design(rule));
-    let locals = terms.locals().filter(|_| is_asked).map(LocalRef::ty);
-    for ty in terms.domain_types().chain(locals) {
-        for record in signed.declared_records_listed(ty) {
-            read.extend(declared.get(&record).into_iter().flatten());
+    for call in calls_reading_design(terms, vocab) {
+        if let Some(ty) = declared_type(call, vocab) {
+            read.extend(signed.declared_of(ty));
+        } else {
+            read.insert(Sym::from(enum_named(call, signed, vocab)?));
         }
     }
     Some(read)

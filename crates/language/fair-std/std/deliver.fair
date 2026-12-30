@@ -1,4 +1,5 @@
 # fair
+use std.world { declared }
 record deliverable { path: path given deliverable_path }
 record grouping { ...deliverable, public: set[NAME] = {} given grouping_public }
 record covering {

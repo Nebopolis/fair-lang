@@ -320,7 +320,6 @@ pub fn lists_values(files: SignedFiles, ty: Ty) → bool
   | _, Ty.sum { @arms } → (∀ one ∈ arms · lists_values(files, one))
   | _, Ty.variants { @held } → (∀ v ∈ held · files.carries_nothing(v))
   | _, Ty.arm { @variant } → files.carries_nothing(variant)
-  | _, Ty.holder { @of_sym } → of_sym ∈ files.std_records
   | _, Ty.error → true
   | _, _ → false
 

@@ -20,8 +20,6 @@ pub(crate) enum Listing<V> {
     Whole(Plain),
     /// Each value of this type.
     Each(TyId<V>),
-    /// The values the design declares of this std record.
-    Declared(RecordId),
     /// Its values are not listed.
     Open,
 }
@@ -56,11 +54,6 @@ pub trait ListValues {
     /// # Errors
     /// Why the plain value could not be built.
     fn whole(&mut self, plain: Plain) -> Result<Self::Output, Self::Error>;
-    /// The values the design declares of this std record.
-    ///
-    /// # Errors
-    /// Why the record's declared values could not be collected.
-    fn declared(&mut self, of: RecordId) -> Result<Self::Output, Self::Error>;
     /// Combines the values collected for each way of one type.
     fn combine(&mut self, parts: Vec<Self::Output>) -> Self::Output;
     /// Filters `values` of the unrefined type `own` by each refinement in

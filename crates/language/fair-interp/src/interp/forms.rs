@@ -18,7 +18,6 @@ use fair_terms::{
 use fair_types::kind::TyId;
 use fair_value::{Bound as Limit, Common, Interim, NoValue, Value};
 
-use crate::eval::FRAMES;
 use crate::moment::Moment;
 use fair_sema::form::Valued;
 use fair_sema::model::Modelled;
@@ -1018,7 +1017,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |memo| &mut memo.consts,
             of,
             |this, w| {
-                if this.depth() > FRAMES {
+                if this.is_past_frames() {
                     return Err(NoValue::Past(Limit::Depth, at).into());
                 }
                 match this.computed_once(Once::Kept(Kept::Const(of)), at) {
@@ -1095,7 +1094,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |memo| &mut memo.declared,
             of,
             |this, w| {
-                if this.depth() > FRAMES {
+                if this.is_past_frames() {
                     return Err(NoValue::Past(Limit::Depth, at).into());
                 }
                 match this.computed_once(Once::Kept(Kept::Declared(of)), at) {

@@ -15,7 +15,7 @@ use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
 use fair_names::symbols::{AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, RecordId};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Op, Operation, TermRef, Terms};
+use fair_terms::{CallRef, Callee, Op, Operation, QuantifiedType, TermRef, Terms, Written};
 use fair_types::SignedFiles;
 use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
@@ -179,10 +179,10 @@ impl Bodies {
 
     /// Fails each const, default and declared value of the layer that comes
     /// back to itself, so nothing reads it.
-    fn fail_circles(&mut self, signed: &SignedFiles) {
+    fn fail_circles(&mut self, signed: &SignedFiles, vocab: &Vocab) {
         let keys = self.0.own().keyed.keys();
         let values: Vec<Valued> = keys.filter_map(|key| key.as_value()).collect();
-        for (of, why) in circles(&values, self, signed) {
+        for (of, why) in circles(&values, self, signed, vocab) {
             let own = self.0.own_mut();
             if let Some(&id) = own.keyed.get(&of.key()) {
                 own.list.get_mut(id).terms.fails(why);
@@ -518,7 +518,7 @@ impl<K> Elaborating<K> {
             reader.fault_left();
             FlowLines::of(&reader)
         };
-        self.bodies.fail_circles(&self.signed);
+        self.bodies.fail_circles(&self.signed, &self.vocab);
         let calls = Calls::typed(self.std_calls, (self.made, self.giving), &self.signed);
         Elaborated {
             signed: self.signed,
@@ -576,6 +576,19 @@ pub(crate) fn enum_named(call: CallRef<'_>, signed: &SignedFiles, vocab: &Vocab)
     heads.into_iter().find_map(EnumId::of)
 }
 
+/// The type whose declared values alone `call` can give: a `declared` of a
+/// type written. None for every other call.
+pub(crate) fn declared_type(call: CallRef<'_>, vocab: &Vocab) -> Option<TyId> {
+    let given = vocab.given_fn(call.callee.fn_id()?);
+    if !matches!(given, Some(GivenFn::Model(ModelFn::Declared))) {
+        return None;
+    }
+    match call.args().next()?.form() {
+        fair_terms::Form::Known(Written::Type(ty)) => Some(ty),
+        _ => None,
+    }
+}
+
 /// Whether `terms` reads the design's nodes by a computed operation, or by the
 /// fields of a std record that hold a node's.
 pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
@@ -587,15 +600,16 @@ pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
 
 fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Vocab) -> RuleReads {
     let mut calls = calls_reading_design(terms, vocab);
-    // The name of a value of an enum is a value, as the value itself is.
-    let reflects =
-        calls.any(|call| enum_named(call, signed, vocab).is_none()) || reads_nodes(terms, signed);
+    // The name of a value of an enum is a value, and so is a declared value.
+    let reflects = calls.any(|call| {
+        enum_named(call, signed, vocab).is_none() && declared_type(call, vocab).is_none()
+    }) || reads_nodes(terms, signed);
     if rule.when.is_none()
         && rule.on.is_empty()
         && rule.stands.in_design()
-        && let Some(record) = over_declared(terms.term(rule.then), signed)
+        && over_declared(terms.term(rule.then), signed, vocab).is_some()
     {
-        RuleReads::Declared(record)
+        RuleReads::Declared
     } else if reflects {
         RuleReads::Model
     } else {
@@ -603,11 +617,18 @@ fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Voc
     }
 }
 
-fn over_declared(then: fair_terms::TermRef<'_>, signed: &SignedFiles) -> Option<RecordId> {
+/// The head of `then` over the declared values of an unrefined record type,
+/// with the record, where it reads no step and no run.
+pub(crate) fn over_declared<'b>(
+    then: TermRef<'b>,
+    signed: &SignedFiles,
+    vocab: &Vocab,
+) -> Option<(RecordId, QuantifiedType<'b>)> {
     if !then.body().reads_state_only() {
         return None;
     }
-    let quantified = then.quantified_type()?;
-    let record = signed.types().ty(quantified.ty).laid_out_by()?;
-    (!signed.names().symbols().is_design(record)).then_some(record)
+    let head = then.quantified_members(|of| declared_type(of.as_call()?, vocab))?;
+    let types = signed.types();
+    let record = types.ty(head.ty).laid_out_by()?;
+    (types.unrefined(head.ty) == head.ty).then_some((record, head))
 }
