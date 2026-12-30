@@ -86,17 +86,13 @@ fn middle[T](sorted: list[T]) → T? = (
 section path_natives
 
 pub fn under_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = (
-  match (p, q)
-  | (ValueOf.text { t = @a }, ValueOf.text { t = @b }) → Result.ok {
-    value = truth { holds = is_under(a, b) }
-  }
+  match (text_in(p), text_in(q))
+  | (@a, @b) when a ≠ none ∧ b ≠ none → Result.ok { value = truth { holds = is_under(a, b) } }
   | _ → Result.err { error = NoValue.outside { at } }
 )
 pub fn join_path_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = (
-  match (p, q)
-  | (ValueOf.text { t = @a }, ValueOf.text { t = @b }) → Result.ok {
-    value = ValueOf.text { t = read_from(a, b) }
-  }
+  match (text_in(p), text_in(q))
+  | (@a, @b) when a ≠ none ∧ b ≠ none → Result.ok { value = text_value(read_from(a, b)) }
   | _ → Result.err { error = NoValue.outside { at } }
 )
 fn unslashed(p: text) → text = strings.without_end(p, "/")
@@ -145,7 +141,5 @@ fn first_free(all: list[EvalValue], numbers: bool, at: NodeRef) → Evaluated = 
 )
   rule it_is_none_of_them must then match result | Result.ok { @value } → value ∉ all | _ → true
 fn nth_fresh(n: int, numbers: bool) → EvalValue = (
-  match numbers
-  | true → ValueOf.num { n }
-  | false → ValueOf.text { t = "fresh" ++ strings.decimal(n) }
+  match numbers | true → ValueOf.num { n } | false → text_value("fresh" ++ strings.decimal(n))
 )
