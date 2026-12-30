@@ -225,8 +225,8 @@ pub(crate) struct Sets {
     outside: HashSet<(TermId, TermId)>,
     /// The facts of the memberships that entered, not yet stated.
     facts: Vec<Axiom>,
-    /// The law that tells each `every` leaf over a type at the values its calls have.
-    by_calls: HashMap<TermId, TermId>,
+    /// The `every` leaves over a type that a law tells at the values their calls have.
+    by_calls: HashSet<TermId>,
     /// The `(univ_set, member)` pairs for which `Axiom::UniverseAt` has been stated.
     universe_done: HashSet<(TermId, TermId)>,
     /// The sets an operation makes in the tree.
@@ -396,7 +396,7 @@ impl Enters for Sets {
                 && let Some(law) = store.law_over_types(every.leaf)
             {
                 let every = every.leaf;
-                self.by_calls.insert(every, law);
+                self.by_calls.insert(every);
                 out.push(Axiom::OverTypes { every, law });
             }
         }
@@ -621,56 +621,32 @@ impl Refines for Sets {
     }
 }
 
+/// Where what is told is told as it fits, leaves of `all` those at whose `value` the
+/// `body` of a statement of `var` fails with a value for each call it comes to: where
+/// there is one, or givens are left to tell.
+fn keep_fitting<K: Clone + Eq + Hash, T>(
+    store: &Store<K>,
+    (held, model): (&Reader<'_, K>, &Valuation),
+    (var, body): (TermId, TermId),
+    all: &mut Vec<T>,
+    mut value: impl FnMut(&T) -> Option<Value>,
+) {
+    if store.telling != Telling::AsFits {
+        return;
+    }
+    let mut fits = |one: &T| {
+        let mut at = held.computing(model, None);
+        value(one).is_some_and(|value| at.holds_at(var, value, body) == Ok(false))
+            && !at.reads_untold_call()
+    };
+    let fit: Vec<bool> = all.iter().map(&mut fits).collect();
+    if store.few.is_some() || fit.contains(&true) {
+        let mut fit = fit.into_iter();
+        all.retain(|_| fit.next() == Some(true));
+    }
+}
+
 impl Sets {
-    /// Whether the model has a value for a call by which a law tells `every`, with `value`
-    /// for its variable, and none for another call `every` comes to there: whether it
-    /// holds there is open, though the search speaks of that call.
-    fn is_called_at<K: Clone + Eq + Hash>(
-        &self,
-        store: &Store<K>,
-        (held, model): (&Reader<'_, K>, &Valuation),
-        every: Every,
-        value: &Value,
-    ) -> bool {
-        let law = self.by_calls.get(&every.leaf).map(|&law| &store.get(law).node);
-        let Some(Node::Forall(law)) = law else {
-            return false;
-        };
-        let is_told = |calls: &[TermId]| {
-            (held.computing(model, None)).is_told_at(every.var, value, calls)
-        };
-        law.triggers().iter().any(|calls| is_told(calls)) && !is_told(&[every.body])
-    }
-
-    /// Where what is told is told as it fits, leaves of `all` those at whose `value`
-    /// `every` fails with a value for each call it comes to, or is called: where there is
-    /// one, givens are left to tell, or a law tells it by its calls.
-    fn keep_fitting<K: Clone + Eq + Hash, T>(
-        &self,
-        store: &Store<K>,
-        (held, model): (&Reader<'_, K>, &Valuation),
-        every: Every,
-        all: &mut Vec<T>,
-        mut value: impl FnMut(&T) -> Option<Value>,
-    ) {
-        if store.telling != Telling::AsFits {
-            return;
-        }
-        let mut fits = |one: &T| {
-            let mut at = held.computing(model, None);
-            value(one).is_some_and(|value| {
-                (at.holds_at(every.var, value.clone(), every.body) == Ok(false)
-                    && !at.reads_untold_call())
-                    || self.is_called_at(store, (held, model), every, &value)
-            })
-        };
-        let fit: Vec<bool> = all.iter().map(&mut fits).collect();
-        if self.by_calls.contains_key(&every.leaf) || store.few.is_some() || fit.contains(&true) {
-            let mut fit = fit.into_iter();
-            all.retain(|_| fit.next() == Some(true));
-        }
-    }
-
     fn every_differs<K: Clone + Eq + Hash>(
         &self,
         store: &Store<K>,
@@ -691,6 +667,9 @@ impl Sets {
             let Some(&said) = self.said.get(&leaf) else {
                 continue;
             };
+            if said && self.by_calls.contains(&leaf) {
+                continue;
+            }
             let found = eval.of::<BoolS>(leaf)?;
             if said {
                 let present = of(set);
@@ -709,7 +688,7 @@ impl Sets {
                             }
                         }
                     }
-                    self.keep_fitting(store, (held, model), every, &mut fails, |member| {
+                    keep_fitting(store, (held, model), (var, body), &mut fails, |member| {
                         eval.value(*member).ok()
                     });
                     if !fails.is_empty() {
@@ -796,9 +775,7 @@ impl Sets {
             if !is_of_it {
                 continue;
             }
-            let fails = is_nested
-                || computed.holds_at(var, value.clone(), body) != Ok(true)
-                || self.is_called_at(store, (held, model), every, &value);
+            let fails = is_nested || computed.holds_at(var, value.clone(), body) != Ok(true);
             let left = untold.len();
             if !fails {
                 untold.retain_mut(|one| one.holds_at(var, value.clone(), body) != Ok(false));
@@ -807,9 +784,13 @@ impl Sets {
                 missing.push((member, value));
             }
         }
-        self.keep_fitting(store, (held, model), every, &mut missing, |(_, value)| {
-            Some(value.clone())
-        });
+        keep_fitting(
+            store,
+            (held, model),
+            (var, body),
+            &mut missing,
+            |(_, value)| Some(value.clone()),
+        );
         out.extend(
             (missing.into_iter()).map(|(member, _)| Differs::UniverseMissing {
                 every,

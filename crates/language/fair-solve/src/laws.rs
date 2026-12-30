@@ -23,7 +23,7 @@ use crate::store::head::{Combine, DecimalOp, MapOp, Moving, SeqOp, SetOp, Symbol
 use crate::store::node::{Node, forms};
 use crate::store::sort::TermId;
 use crate::store::sort::held::{AnySort, Family, Sort};
-use crate::store::term::Store;
+use crate::store::term::{Store, Telling};
 use crate::theory::{
     Consistency, Enters, Levels, Lit, Refines, Steps, Theory, TheoryLeaf, Told, Var,
 };
@@ -272,13 +272,36 @@ impl Refines for Instances {
         model: &Valuation,
     ) -> Result<Vec<Contradicted>, Unanswered> {
         let mut out = Vec::new();
-        if held.wrong().is_empty() || self.done.len() >= MOST_INSTANCES {
+        let is_as_fits = store.telling == Telling::AsFits;
+        if (held.wrong().is_empty() && !is_as_fits) || self.done.len() >= MOST_INSTANCES {
             return Ok(out);
         }
         let told: HashSet<TermId> = (self.said.told().iter())
             .filter_map(|(law, holds)| holds.then_some(*law))
             .collect();
         let at = AtValues::of(store, held, model);
+        let calls = |pattern: TermId| {
+            let of = TriggerKey::of_term(store, pattern).and_then(|key| self.by_key.get(&key));
+            of.map_or(&[][..], Vec::as_slice)
+        };
+        for (place, stated) in self.laws.iter().enumerate() {
+            if !is_as_fits || !told.contains(&stated.leaf) {
+                continue;
+            }
+            for instance in at.unmet(stated, calls, |one| self.done.contains(one)) {
+                let generation = (instance.values().iter())
+                    .filter_map(|value| self.generations.get(value))
+                    .max()
+                    .map_or(1, |at| at + 1);
+                if generation <= stated.law.unfolds().generations() {
+                    out.push(Contradicted {
+                        place,
+                        instance,
+                        generation,
+                    });
+                }
+            }
+        }
         for wrong in held.wrong() {
             let found = (self.laws.iter().enumerate())
                 .filter(|(_, stated)| told.contains(&stated.leaf))
