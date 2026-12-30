@@ -23,12 +23,13 @@ use fair_types::read::Reader;
 
 use crate::HasTypes;
 use crate::calls::{Caller, Calls, CallsMade, PreCalls};
+use crate::circles::circles;
 use crate::flow::FlowLines;
 use crate::form::reads::RuleReads;
 use crate::form::shaped::Form;
 use crate::form::{
     AttrParts, AttrSite, BodyKey, CondParts, EffectParts, FnParts, KeptRule, RuleParts, StepParts,
-    ValueParts,
+    ValueParts, Valued,
 };
 use crate::model::{Modelled, StageGround, StdModel};
 use crate::std_items::role::ModelFn;
@@ -154,12 +155,17 @@ impl Bodies {
     }
 
     pub(crate) fn every<K: Keyed>(&self) -> impl Iterator<Item = (K, Viewed<'_, K::Parts>)> {
+        self.every_body().filter_map(viewed)
+    }
+
+    /// The terms of each body, std's too.
+    pub(crate) fn every_terms(&self) -> impl Iterator<Item = &Terms> {
+        self.every_body().map(|(_, body)| &body.terms)
+    }
+
+    fn every_body(&self) -> impl Iterator<Item = (BodyId, &Body)> {
         let layers: Vec<&BodyTable> = self.0.layers().collect();
-        layers
-            .into_iter()
-            .rev()
-            .flat_map(BodyTable::iter)
-            .filter_map(viewed)
+        layers.into_iter().rev().flat_map(BodyTable::iter)
     }
 
     fn get(&self, id: BodyId) -> &Body {
@@ -169,6 +175,19 @@ impl Bodies {
     fn iter(&self) -> impl Iterator<Item = (BodyId, &Body)> {
         let kept: Vec<&BodyTable> = self.0.kept().collect();
         kept.into_iter().rev().flat_map(BodyTable::iter)
+    }
+
+    /// Fails each const, default and declared value of the layer that comes
+    /// back to itself, so nothing reads it.
+    fn fail_circles(&mut self, signed: &SignedFiles) {
+        let keys = self.0.own().keyed.keys();
+        let values: Vec<Valued> = keys.filter_map(|key| key.as_value()).collect();
+        for (of, why) in circles(&values, self, signed) {
+            let own = self.0.own_mut();
+            if let Some(&id) = own.keyed.get(&of.key()) {
+                own.list.get_mut(id).terms.fails(why);
+            }
+        }
     }
 
     fn settle_unread(
@@ -499,6 +518,7 @@ impl<K> Elaborating<K> {
             reader.fault_left();
             FlowLines::of(&reader)
         };
+        self.bodies.fail_circles(&self.signed);
         let calls = Calls::typed(self.std_calls, (self.made, self.giving), &self.signed);
         Elaborated {
             signed: self.signed,

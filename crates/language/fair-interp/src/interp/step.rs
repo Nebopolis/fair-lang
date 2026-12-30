@@ -29,6 +29,7 @@ use fair_types::kind::TyId;
 use fair_value::{Common, Interim, NoValue};
 
 use super::atom::{Atom, AtomOf, Run, Site};
+use super::calls::interface_of;
 use super::case::Case;
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
@@ -1314,6 +1315,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         for (rule, _) in self.model.promised(ReadBy::Op(op)) {
             let holds = opened_rule(self.model, rule).and_then(|contract| {
+                // Where the definition is known, the rule is asked of this very call too.
+                if definition.is_none() {
+                    self.is_stated_at(interface_of(layer, op), types)?;
+                }
                 let (head, bound) = self.op_rule_frame(
                     (contract, definition),
                     (site, argued, types),
@@ -1411,6 +1416,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Ok(passes) = callee.passes(layer.signed().sigs()) else {
             return;
         };
+        let kept = self.is_stated_at(interface_of(layer, op), types);
         for written in layer.written_refinements(op) {
             let (place, ty, ask) = (written.place(), written.ty(), written.ask());
             // Each argument stands where the call passes it.
@@ -1429,7 +1435,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     return;
                 }
                 let nested = is_of_members(&ask.path);
-                let holds = (session.atom(&left, ty, at, w)).and_then(|left| {
+                let value = kept.clone();
+                let value = value.and_then(|()| session.atom(&left, ty, at, w));
+                let holds = value.and_then(|left| {
                     if nested {
                         w.nested_ask(|w| session.asked_at(left, ty, &ask.path, ask.refine, at, w))
                     } else {

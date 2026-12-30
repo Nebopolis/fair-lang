@@ -19,7 +19,7 @@ use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_terms::{LocalRef, ReadBy};
-use fair_types::asks::{Again, Ask};
+use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
@@ -278,30 +278,28 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
 }
 
 impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
-    /// Whether the type of a value the model gives rules it out, but for what
-    /// a call of the step wrote, which is asked of. Of a type that holds
-    /// itself, the domain was given what it says a few values down, and
-    /// evaluation reads the value to its end.
-    pub fn inputs_ruled_out(&mut self) -> bool {
+    /// Whether each value that the domain was given to be of a type is of it in the model.
+    /// The domain may know less of a value than its type says, and evaluation reads all
+    /// of it. A call the design says nothing of gives what the model gives it.
+    ///
+    /// # Errors
+    /// Why evaluation does not tell.
+    pub fn is_of_types(&mut self) -> Result<bool, ModelNoValue<'m>> {
         let session = self.session;
-        let signed = session.model.signed();
-        let mut given = Vec::new();
-        for (atom, value, ty) in session.layers().flat_map(|layer| layer.atoms.iter()) {
-            if atom.is_written() {
-                continue;
-            }
-            let holder = |again: &Again| signed.types().ty(again.ty).holder();
-            let at = signed.again_of(*ty).first().and_then(holder);
-            let at = at.and_then(|of| signed.names().symbols().node(of));
-            given.extend(at.zip(self.model.value(value)).map(|read| (read, *ty)));
+        let mut typed = Vec::new();
+        for (value, ty, at) in session.layers().flat_map(|layer| layer.typed.iter()) {
+            typed.extend((self.model.value(value)).map(|value| (value, *ty, *at)));
         }
         let (mut eval, mut w) = self.second();
-        given.into_iter().any(|((at, value), ty)| {
+        w.vocabulary().seeks_one = true;
+        for (value, ty, at) in typed {
             let value = Meant::known(Interim::from(value), ty);
-            let holds = eval.of_type(&value, ty, at, &mut w);
-            let holds = holds.and_then(|holds| holds.into_truth(&mut w));
-            matches!(holds.map(|holds| eval.truth_read(holds, &w)), Ok(Ok(false)))
-        })
+            let of_type = eval.said_of_type(&value, (ty, at), &mut w);
+            if !of_type.map_err(|why| ModelNoValue::new(session.model, why))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Each value the session read, by what it stands for, with the value
@@ -549,10 +547,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let (mut eval, mut w) = self.second();
         let of_type = inputs.iter().zip(takes).all(|(value, ty)| {
             let value = Meant::known(Interim::from(value.clone()), ty);
-            let in_ty = eval.of_type(&value, ty, at, &mut w);
-            let in_ty = in_ty.and_then(|in_ty| in_ty.into_truth(&mut w));
-            let in_ty = eval.truth_or_failed(in_ty, &mut w);
-            matches!(eval.truth_read(in_ty, &w), Ok(true))
+            matches!(eval.said_of_type(&value, (ty, at), &mut w), Ok(true))
         });
         let symbols = model.signed().names().symbols();
         let named = params.iter().zip(inputs).map(|(param, value)| {
@@ -597,11 +592,8 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             let value = eval
                 .atom(&atom, resolved, at, &mut w)
                 .map_err(|why| ModelNoValue::new(model, why.no_value()))?;
-            let in_ty = eval.of_type(&value, resolved, at, &mut w);
-            let in_ty = in_ty.and_then(|in_ty| in_ty.into_truth(&mut w));
-            let in_ty = eval.truth_or_failed(in_ty, &mut w);
             if !eval
-                .truth_read(in_ty, &w)
+                .said_of_type(&value, (resolved, at), &mut w)
                 .map_err(|why| ModelNoValue::new(model, why))?
             {
                 return Ok(true);

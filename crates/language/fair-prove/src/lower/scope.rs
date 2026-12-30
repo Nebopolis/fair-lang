@@ -650,7 +650,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 }
             };
             let unstated;
-            (confirmed, unstated) = self.domain.read_model(s, &model, &mut confirm);
+            (confirmed, unstated) = self.domain.confirm_model(s, &model, &mut confirm);
             if !self.restated(s, &confirmed, &unstated) {
                 break;
             }
@@ -1270,7 +1270,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 }
                 RefuteStep::Model(model) => model,
             };
-            let (confirmed, unstated) = self.domain.read_model(s, &model, &mut confirm);
+            let (confirmed, unstated) = self.domain.confirm_model(s, &model, &mut confirm);
             let restated = self.restated(s, &confirmed, &unstated);
             lacked = confirmed.as_ref().err().filter(|_| restated).cloned();
             if confirmed.is_err() && (state.defer_defines || restated) {
@@ -1438,6 +1438,29 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }))
     }
 
+    /// What `confirm` shows of `model`, as [`Self::read_model`] reads it, where each
+    /// value of it is of its type. That is read first, so `confirm` knows the calls that
+    /// the types make. Where one is not, `confirm` still reads the calls the model gives
+    /// no value, which the search goes on from.
+    fn confirm_model<T, Over: Standing<'m> + Clone>(
+        &self,
+        s: &Interpreting<'m, Self, Over>,
+        model: &Model<'s>,
+        confirm: &mut impl FnMut(
+            &mut ReadBack<'_, 'm, Self, Over>,
+            &ModelRead<'_, 'm, 'e, 's>,
+        ) -> Result<T, NoTerm<'m>>,
+    ) -> (Result<T, NoTerm<'m>>, Vec<Unstated<'m>>) {
+        self.read_model(s, model, &mut |read, found| {
+            let is_of_types = read.is_of_types();
+            let confirmed = confirm(read, found);
+            if !is_of_types? {
+                return Err(NoTerm::NOT_OF_TYPE);
+            }
+            confirmed
+        })
+    }
+
     /// What `confirm` shows of `model` by the interpreter's read of it over `s`, or
     /// the first fault reading the model met, with each call read by its
     /// contract that the read evaluated where the model gives it no value.
@@ -1456,8 +1479,6 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         let mut shown = confirm(&mut readback, &read);
         if shown.is_ok() && !self.share.is_met() {
             shown = Err(NoTerm::LESS_STATED);
-        } else if shown.is_ok() && readback.inputs_ruled_out() {
-            shown = Err(NoTerm::NOT_OF_TYPE);
         }
         let shown = shown.map_err(|why| why.at(|| readback.named()));
         let unstated = readback.unstated();

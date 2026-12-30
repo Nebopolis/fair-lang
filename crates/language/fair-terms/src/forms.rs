@@ -1097,6 +1097,9 @@ pub enum Arose {
     Input(OpId),
     /// What this callee is defined by.
     Result(Callee),
+    /// What a call of this callee gives, which the callee's own check may not show at the
+    /// types the call gives.
+    Again(Callee),
     /// The value of this const.
     Const(ConstId),
     /// The default of this field.
@@ -1125,7 +1128,7 @@ impl Arose {
             Arose::Input(op) => CitedText::new()
                 .text("the input of ")
                 .cite(symbols.path(*op)),
-            Arose::Result(of) => CitedText::new()
+            Arose::Result(of) | Arose::Again(of) => CitedText::new()
                 .text("the result of ")
                 .cite(symbols.path(of.symbol())),
             Arose::Const(of) => CitedText::new().text("the const ").cite(symbols.path(*of)),
