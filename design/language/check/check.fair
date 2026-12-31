@@ -1,5 +1,6 @@
 # fair
 via deliver.code { path = "../crates/language/fair-check", adopted = true, lang = rust }
+use std.num
 use std.sets
 use language.base { NonNeg, Severity, Weight }
 use language.prove {
@@ -156,6 +157,42 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
   rule who_decides_the_goals_changes_no_answer must then (
     ∀ other ∈ EachBelow · result = check_with_limits(design, limits, other)
   )
+
+pub record CheckPart { first: NonNeg, step: (int where self > 0) } where first < step
+  pub op holds(self, turn: NonNeg) → bool = num.is_whole((turn - self.first) / self.step)
+rule one_part_of_a_step_asks_each_goal must then (
+  ∀ step ∈ 1 .. 6
+  · ∀ turn ∈ 0 .. 20 · (count first ∈ 0 .. step - 1 · CheckPart { first, step }.holds(turn)) = 1
+)
+
+fn of_part(draft: Draft, part: CheckPart) → Draft = Draft {
+  ...draft,
+  entries = sets.at_places(
+    draft.entries,
+    each at ∈ 0 .. length(draft.entries) - 1 where part.holds(at) · at
+  )
+}
+
+pub fn check_part(
+  design: HoldsDelivered,
+  limits: ProverLimits,
+  runner: EachBelow,
+  part: CheckPart
+) → Result[ModelCheck, StdError] = (
+  match drafted(design.delivered())
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @draft } → Result.ok {
+    value = checked(of_part(draft, part), prover_with(design.delivered(), limits))
+  }
+)
+  rule what_a_part_sees_wrong_is_never_dropped must then (
+    match result
+    | Result.ok { @value } → (
+      ∀ at ∈ design.delivered().seen · ∀ said ∈ found_of(at.1) · says(value.found, at.0, said)
+    )
+    | _ → true
+  )
+    via holds_by { rules = { checked.keeps_what_the_draft_found } }
 
 pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
   match drafted(design.delivered())

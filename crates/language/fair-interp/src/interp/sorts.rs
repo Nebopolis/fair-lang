@@ -218,7 +218,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             TyForm::Tuple(kinds::Tuple(elems)) => {
                 self.data(FamilyOf::Tuple(elems.len()), Some(elems))?
             }
-            TyForm::Param(kinds::Param { param, .. }) => Shape::Opaque(OpaqueOf::Param(*param)),
+            TyForm::Param(param) => Shape::Opaque(OpaqueOf::Param(*param)),
             // A path and a template are text, char for char, and any other reference's value is opaque.
             TyForm::Ref(form) => match form.value() {
                 RefValue::Text => Shape::Text,
@@ -460,7 +460,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let shape = self.shape(ty)?;
         // A type parameter a law's body or a family binds to a sort is that sort.
         if let Shape::Opaque(OpaqueOf::Param(param)) = *shape
-            && let Some(sort) = self.sort_is(param)
+            && let Some(sort) = param.of().and_then(|param| self.sort_is(param))
         {
             return Ok(sort);
         }
@@ -928,9 +928,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let arm = self.arm_at(ty, arm)?;
                 w.make(&sort, arm, each)
             }
-            Shape::Opaque(_) => {
-                // A value of an interface, provided or not, is a token too.
-                if !value.compares_by_identity() {
+            Shape::Opaque(of) => {
+                // A value of an interface, provided or not, is a token too, and so is the
+                // number that stands for a value of a type parameter.
+                let stands_for_one = matches!((of, value), (OpaqueOf::Param(_), EvalValue::Num(_)));
+                if !stands_for_one && !value.compares_by_identity() {
                     return Err(unwritten());
                 }
                 w.opaque(&sort, Token::new(value.clone()))

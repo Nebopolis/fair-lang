@@ -101,7 +101,7 @@ impl Reading<'_> {
     /// The type parameter `ty` is under its refinements.
     fn param(&self, ty: TyId) -> Option<TypeParamId> {
         match self.types.kind(self.types.unrefined(ty)) {
-            TyForm::Param(kinds::Param { param, .. }) => Some(*param),
+            TyForm::Param(param) => param.of(),
             _ => None,
         }
     }

@@ -63,8 +63,8 @@ pub use fair_prove::{GoalProfile, ProverLimits};
 pub use items::{declared, words};
 pub use ledger::{Became, Before, HeldBy, LeftOpen, RowOutcome};
 pub use run::{
-    EachBelow, GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
-    findings_selected, one_by_one, staged,
+    CheckPart, EachBelow, GoalSelection, ImpactSelection, NoSuchPart, check, check_part,
+    check_profiled, check_with_limits, costs, findings_selected, one_by_one, staged,
 };
 pub use shapes::RuleShape;
 pub use within::Subject;

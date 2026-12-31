@@ -179,10 +179,10 @@ impl Bodies {
 
     /// Fails each const, default and declared value of the layer that comes
     /// back to itself, so nothing reads it.
-    fn fail_circles(&mut self, signed: &SignedFiles, vocab: &Vocab) {
+    fn fail_circles(&mut self, calls: &Calls, signed: &SignedFiles, vocab: &Vocab) {
         let keys = self.0.own().keyed.keys();
         let values: Vec<Valued> = keys.filter_map(|key| key.as_value()).collect();
-        for (of, why) in circles(&values, self, signed, vocab) {
+        for (of, why) in circles(&values, self, calls, signed, vocab) {
             let own = self.0.own_mut();
             if let Some(&id) = own.keyed.get(&of.key()) {
                 own.list.get_mut(id).terms.fails(why);
@@ -523,8 +523,8 @@ impl<K> Elaborating<K> {
             reader.fault_left();
             FlowLines::of(&reader)
         };
-        self.bodies.fail_circles(&self.signed, &self.vocab);
         let calls = Calls::typed(self.std_calls, (self.made, self.giving), &self.signed);
+        self.bodies.fail_circles(&calls, &self.signed, &self.vocab);
         Elaborated {
             signed: self.signed,
             base: self.base,
@@ -581,11 +581,17 @@ pub(crate) fn enum_named(call: CallRef<'_>, signed: &SignedFiles, vocab: &Vocab)
     heads.into_iter().find_map(EnumId::of)
 }
 
+/// Whether `function` is std's `declared`, which gives the declared values of the type it is
+/// given.
+pub(crate) fn gives_declared(function: FnId, vocab: &Vocab) -> bool {
+    let given = vocab.given_fn(function);
+    matches!(given, Some(GivenFn::Model(ModelFn::Declared)))
+}
+
 /// The type whose declared values alone `call` can give: a `declared` of a
 /// type written. None for every other call.
 pub(crate) fn declared_type(call: CallRef<'_>, vocab: &Vocab) -> Option<TyId> {
-    let given = vocab.given_fn(call.callee.fn_id()?);
-    if !matches!(given, Some(GivenFn::Model(ModelFn::Declared))) {
+    if !gives_declared(call.callee.fn_id()?, vocab) {
         return None;
     }
     match call.args().next()?.form() {

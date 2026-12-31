@@ -27,7 +27,7 @@ use crate::called::Callee;
 use crate::forms::{
     Arose, Atom, Binder, Constructed, Domain, Fact, FieldSource, Form, HoleLimit, Kept,
     LocalBinding, LocalId, LocalRoot, MemberIn, Operation, Pat, PatId, Place, PlaceRoot, TermId,
-    Test, Undecided, Version, Viewed, Written, conjuncts_of, equated_of, refers_of,
+    Test, TypeArg, Undecided, Version, Viewed, Written, conjuncts_of, equated_of, refers_of,
 };
 use crate::ops::{Arith, Binding, Keyed, Logic, Modal, Ordered, SetMade, TemporalOp};
 use crate::{Op, ReadDepth};
@@ -163,15 +163,47 @@ pub enum BodyRead {
     Named(Atom),
     /// The default of a field it leaves out.
     Default(FieldId),
+    /// The values of a type it ranges over.
+    Each(TyId),
+    /// What a type asks of a value, which it tests for the type.
+    Tested(TyId),
+    /// The type that a call of this gives one of its type parameters.
+    Filled(Callee, TyId),
 }
 
 impl BodyRead {
-    /// What a term of the form `kind` reads itself, and not what its parts read.
-    fn of(kind: &Form<Kept>) -> impl Iterator<Item = BodyRead> + '_ {
-        let (one, fields) = match kind {
-            Form::Call(callee, ..) => (Some(BodyRead::Call(*callee)), None),
-            Form::Atom(atom) => (Some(BodyRead::Named(*atom)), None),
-            Form::Op(Operation::Make { fields, .. }) => (None, Some(fields)),
+    /// What a term of the form `kind` reads itself, and not what its parts or its patterns
+    /// read.
+    fn of(kind: &Form<Kept>) -> Vec<BodyRead> {
+        match kind {
+            Form::Call(callee, types, _) => {
+                let types = types.iter().filter_map(TypeArg::ty);
+                let filled = types.map(|ty| BodyRead::Filled(*callee, ty));
+                std::iter::once(BodyRead::Call(*callee))
+                    .chain(filled)
+                    .collect()
+            }
+            Form::Atom(atom) => vec![BodyRead::Named(*atom)],
+            Form::Op(Operation::Make { fields, .. }) => {
+                let default = |(field, source): &(_, FieldSource<_>)| {
+                    matches!(source, FieldSource::Default).then_some(BodyRead::Default(*field))
+                };
+                fields.iter().filter_map(default).collect()
+            }
+            Form::Op(Operation::Member {
+                of: MemberIn::Type(ty, _),
+                ..
+            }) => vec![BodyRead::Tested(*ty)],
+            Form::Binder(
+                Binder::Value {
+                    over: Domain::Type(ty),
+                    ..
+                }
+                | Binder::ByKeys {
+                    over: Domain::Type(ty),
+                    ..
+                },
+            ) => vec![BodyRead::Each(*ty)],
             Form::Known(_)
             | Form::Op(_)
             | Form::Computed(..)
@@ -185,12 +217,8 @@ impl BodyRead {
             | Form::Gave(_)
             | Form::Temporal(_)
             | Form::Undecided(_)
-            | Form::Error(..) => (None, None),
-        };
-        let defaults = fields.into_iter().flatten().filter_map(|(field, source)| {
-            matches!(source, FieldSource::Default).then_some(BodyRead::Default(*field))
-        });
-        one.into_iter().chain(defaults)
+            | Form::Error(..) => Vec::new(),
+        }
     }
 }
 
@@ -213,6 +241,7 @@ impl PureBodyDeps {
                 BodyRead::Call(callee) => self.fns.push(callee.fn_id()?),
                 BodyRead::Named(atom) => self.atoms.push(atom),
                 BodyRead::Default(field) => self.defaults.push(field),
+                BodyRead::Each(_) | BodyRead::Tested(_) | BodyRead::Filled(..) => {}
             }
         }
         Some(())
@@ -329,17 +358,28 @@ impl Terms {
     /// Everything a term of this body, or a value a pattern of it tests, reads that
     /// another body gives, each with where.
     pub fn bodies_read(&self) -> impl Iterator<Item = (BodyRead, NodeRef)> + '_ {
-        self.arena.ids().flat_map(move |id| {
+        let by_terms = self.arena.ids().flat_map(move |id| {
             let term = self.arena.get(id);
-            BodyRead::of(&term.kind).map(|read| (read, term.at))
-        })
+            let read = BodyRead::of(&term.kind).into_iter();
+            read.map(|read| (read, term.at))
+        });
+        let by_pats = self.pats.ids().filter_map(move |id| {
+            let pat = self.pats.get(id);
+            Some((BodyRead::Tested(pat.kind.tested()?), pat.at))
+        });
+        by_terms.chain(by_pats)
     }
 
     /// Each `const` symbol referenced by any term in this body (including pattern value tests).
     pub fn const_refs(&self) -> impl Iterator<Item = ConstId> + '_ {
         self.bodies_read().filter_map(|(read, _)| match read {
             BodyRead::Named(Atom::Const(of)) => Some(of),
-            BodyRead::Named(Atom::Value(_)) | BodyRead::Call(_) | BodyRead::Default(_) => None,
+            BodyRead::Named(Atom::Value(_))
+            | BodyRead::Call(_)
+            | BodyRead::Default(_)
+            | BodyRead::Each(_)
+            | BodyRead::Tested(_)
+            | BodyRead::Filled(..) => None,
         })
     }
 
@@ -1966,9 +2006,10 @@ impl<'b> TermRef<'b> {
         (calls, primed)
     }
 
-    /// Every call under `self` (none when `self`'s root is a free choice) paired
-    /// with structural subterm and equality flows from `params` into its arguments,
-    /// where `lists` says what each function called lists.
+    /// Everything under `self` that another body gives (none when `self`'s root is a free
+    /// choice) paired with structural subterm and equality flows from `params` into the
+    /// arguments of a call and into a value tested for a type, where `lists` says what each
+    /// function called lists.
     #[must_use]
     pub fn recursion_calls(
         self,
@@ -1982,20 +2023,36 @@ impl<'b> TermRef<'b> {
             return Vec::new();
         }
         let takes = Takes::under(self, lists);
-        self.calls()
-            .map(|call| {
-                let mut hands_on = HandsOn::new();
-                for (at, arg) in call.args().enumerate() {
-                    let held = by_place(params, &takes.stands(arg));
-                    hands_on.extend(held.into_iter().map(|(param, held)| ((param, at), held)));
-                }
-                RecursionCall {
-                    callee: call.callee,
-                    at: call.term.at(),
-                    hands_on,
-                }
-            })
-            .collect()
+        let mut calls = Vec::new();
+        let mut add = |read, at, passed: &mut dyn Iterator<Item = Stands>| {
+            let mut hands_on = HandsOn::new();
+            for (at, stands) in passed.enumerate() {
+                let held = by_place(params, &stands).into_iter();
+                hands_on.extend(held.map(|(param, held)| ((param, at), held)));
+            }
+            calls.push(RecursionCall { read, at, hands_on });
+        };
+        for term in self.descendants() {
+            for read in BodyRead::of(term.raw_kind()) {
+                let passed = match (read, term.raw_kind()) {
+                    (BodyRead::Call(_), Form::Call(_, _, args)) => &args[..],
+                    (BodyRead::Tested(_), Form::Op(Operation::Member { elem, .. })) => {
+                        std::slice::from_ref(elem)
+                    }
+                    _ => &[],
+                };
+                let mut passed = (passed.iter()).map(|arg| takes.stands(self.body.term(*arg)));
+                add(read, term.at(), &mut passed);
+            }
+        }
+        for (pat, of) in &takes.tests {
+            let pat = self.body.pats.get(pat.0);
+            if let Some(ty) = pat.kind.tested() {
+                let of = takes.followed(of.clone());
+                add(BodyRead::Tested(ty), pat.at, &mut std::iter::once(of));
+            }
+        }
+        calls
     }
 
     /// How each member of the list or set that `self` gives stands to `params`, where
@@ -2504,15 +2561,17 @@ impl ArgRelation {
 }
 
 /// What a call hands on: of a parameter of the caller and one of the function
-/// called, each by its place, what the second takes of the first.
+/// called, each by its place, what the second takes of the first. A test for a type hands
+/// the value tested on to the first place.
 pub type HandsOn = BTreeMap<(usize, usize), ArgRelation>;
 
-/// One call within a body, with what of the body's parameters it hands on.
+/// One read within a body of what another gives, with what of the body's parameters it
+/// hands on.
 #[derive(Clone, Debug)]
 pub struct RecursionCall {
-    /// The called routine.
-    pub callee: Callee,
-    /// Source node of the call expression.
+    /// What it reads.
+    pub read: BodyRead,
+    /// Source node of the expression that reads it.
     pub at: NodeRef,
     /// What it hands on of the parameters.
     pub hands_on: HandsOn,
@@ -2557,6 +2616,8 @@ struct Takes<'t, 'b> {
     body: &'b Terms,
     /// Of what is matched, by the patterns that bind it.
     by_pattern: BTreeMap<LocalId, BTreeSet<(LocalId, ArgRelation)>>,
+    /// Of what is matched, by each pattern that tests it for a type.
+    tests: BTreeMap<PatId, Vec<(LocalId, ArgRelation)>>,
     /// The list or set of which it is any member, by the binder that binds it.
     over: BTreeMap<LocalId, TermId>,
     /// What each function called lists.
@@ -2569,10 +2630,19 @@ impl<'t, 'b> Takes<'t, 'b> {
         let mut takes = Takes {
             body: root.body,
             by_pattern: BTreeMap::new(),
+            tests: BTreeMap::new(),
             over: BTreeMap::new(),
             lists,
         };
         for t in root.descendants() {
+            let mut pats: Vec<PatId> = t.raw_kind().all_parts();
+            while let Some(pat) = pats.pop() {
+                let kind = &root.body.pats.get(pat.0).kind;
+                if kind.tested().is_some() {
+                    takes.tests.entry(pat).or_default();
+                }
+                pats.extend(Parts::<PatId>::all_parts(kind));
+            }
             match t.raw_kind() {
                 Form::Match(subjects, arms) => {
                     for (subject, pat) in arms.iter().flat_map(|arm| subjects.iter().zip(&arm.pats))
@@ -2633,6 +2703,9 @@ impl<'t, 'b> Takes<'t, 'b> {
     /// matches stands as `held`.
     fn taken(&mut self, pat: PatId, root: LocalId, held: ArgRelation) {
         let smaller = held.then(ArgRelation::Strict);
+        if let Some(of) = self.tests.get_mut(&pat) {
+            of.push((root, held));
+        }
         let within: Vec<(PatId, ArgRelation)> = match &self.body.pats.get(pat.0).kind {
             Pat::Bind(local) | Pat::Test(Test::InType(Some(local), _), _) => {
                 self.note(*local, root, held);
@@ -2660,12 +2733,17 @@ impl<'t, 'b> Takes<'t, 'b> {
         }
     }
 
-    /// How `term` stands to each local that it takes of. Where it takes one in more than
-    /// one way, which is not known, so it is the least of them.
+    /// How `term` stands to each local that it takes of.
     fn stands(&self, term: TermRef<'b>) -> Stands {
+        self.followed(local_of(self.body, term.id).into_iter().collect())
+    }
+
+    /// How a value that stands to some locals as `open` says stands to each local that it
+    /// takes of. Where it takes one in more than one way, which is not known, so it is the
+    /// least of them.
+    fn followed(&self, mut open: Vec<(LocalId, ArgRelation)>) -> Stands {
         let mut stands = Stands::new();
         let mut met = BTreeSet::new();
-        let mut open: Vec<_> = local_of(self.body, term.id).into_iter().collect();
         while let Some((local, held)) = open.pop() {
             if !met.insert((local, held)) {
                 continue;
