@@ -857,7 +857,7 @@ impl LawTable {
         let called_again = (recursive.iter().copied())
             .filter(|of| !back.contains(of))
             .collect();
-        let reading = layer.resting_on_a_place();
+        let reading = layer.resting_on_a_place().clone();
         let declarative = declarative(layer, &reading, &observed);
         let typed = typed(layer);
         LawTable {

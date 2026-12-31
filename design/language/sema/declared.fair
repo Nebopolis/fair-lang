@@ -7,11 +7,18 @@ use std.sets
 
 section what_a_design_states_of_what_no_body_gives
 
-record OpenReads { route: Route, open: set[ReadBy], says_of: set[ReadBy] }
+record OpenReads {
+  route: Route,
+  open: set[ReadBy],
+  says_of: set[ReadBy],
+  rests_on_a_place: bool,
+  is_held: bool
+}
   op stated_law(self) → bool = (
     self.route.rule.stands = RuleStands.design
     ∧ self.route.not_asked() = none
     ∧ ¬ self.route.rule.reads_state
+    ∧ ¬ (self.is_held ∧ self.rests_on_a_place)
     ∧ ¬ self.route.over_run()
     ∧ self.open ≠ {}
   )
