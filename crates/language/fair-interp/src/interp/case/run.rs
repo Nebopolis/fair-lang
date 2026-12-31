@@ -32,7 +32,7 @@ use fair_value::{EvalValue, Evaluated, NoValue, ValueOf};
 
 use super::along::{Along, Carried};
 use super::mail::{Mail, Sent};
-use super::{Case, Cases, Input, Said};
+use super::{Case, Cases, Cut, Input, Said};
 use crate::eval::{Evaluator, GivenHolds, Vocabulary};
 use crate::interp::atom::{Atom, AtomOf};
 use crate::interp::handles::{CallAt, Entity};
@@ -1379,11 +1379,15 @@ impl<'m> Cases<'_, 'm> {
         if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
             return Err(Said::Refused);
         }
-        // What may change between two steps is any value there.
+        // What an op may change between two steps is any value there. Nothing says
+        // that a call no step makes comes, so a run without it is one of the design's.
         let model = self.within.model();
         for ((root, path), value) in &mut held {
-            if model.changes_beside_steps(&Place::at(*root, path)) {
+            let place = Place::at(*root, path);
+            if model.changes_by_an_op(&place) {
                 *value = None;
+            } else if model.changes_by_a_call(&place) {
+                self.values.borrow_mut().cut.insert(Cut::Alone);
             }
         }
         let mut lost = BTreeSet::new();

@@ -12,8 +12,8 @@ use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 pub(crate) use fair_prove::{
     Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds,
-    Instances, Keeps, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
-    Reached, Starts, StillMeets, Taken,
+    Instances, Keeps, KeepsAlone, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel,
+    PairCovered, Reached, Starts, StillMeets, Taken,
 };
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{Graded, StepRef};
@@ -260,8 +260,9 @@ impl<'m> Asked<'_, 'm> {
     }
 
     /// Records why no goal is asked of each rule of `cx` that no entry is
-    /// about yet. One that rests on an error, which is shown as itself, has
-    /// none.
+    /// about yet, and of each that says what a call does, whatever is asked
+    /// where it stands. One that rests on an error, which is shown as itself,
+    /// has none.
     pub(crate) fn rest(&mut self, cx: &Cx<'m>) {
         let entries = self.draft.entries.iter();
         let known: BTreeSet<NodeRef> = entries.map(|entry| entry.meta.about.node).collect();
@@ -269,8 +270,9 @@ impl<'m> Asked<'_, 'm> {
             let (Some(node), Some(route)) = (rule.at(), rule.route()) else {
                 continue;
             };
+            let is_known = known.contains(&node) && !route.says_of_a_call();
             // A rule over declared values is asked where each value is.
-            if known.contains(&node) || rule.ranged().is_some() {
+            if is_known || rule.ranged().is_some() {
                 continue;
             }
             let why = match rule.grade() {

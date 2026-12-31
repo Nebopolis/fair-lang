@@ -448,6 +448,11 @@ impl MachineModels {
             .map(|(id, each)| (*id, each.events.as_ref().map(Option::as_ref)))
     }
 
+    /// Whether several machines of one home of the own layer could each serve `op`.
+    pub(crate) fn is_ambiguous(&self, op: OpId) -> bool {
+        self.0.own().ambiguous.contains_key(&op)
+    }
+
     /// The model of `machine`, of the layer that declares it, or why it
     /// has none; none where no layer declares it.
     pub(crate) fn get(&self, machine: MachineId) -> Option<Result<&MachineModel, &Reported>> {
@@ -728,6 +733,28 @@ pub(super) fn said_by(rule: &RuleParts) -> Vec<TermId> {
     rule.when.into_iter().chain([rule.then]).collect()
 }
 
+/// The places the rule `rule`, whose instance is `doer`, reads, where a step is
+/// asked to keep it.
+pub(super) fn kept_reads<L: HasTerms + ?Sized>(
+    layer: &L,
+    effects: &Effects,
+    rule: Viewed<'_, KeptRule>,
+    doer: &Place,
+) -> Reach {
+    let parts = &rule.parts().parts;
+    let terms = said_by(parts);
+    let reads = effects.reads(layer, rule, (rule.built().owner(), doer), &terms);
+    // One that turns on no place but by what a function with no body may give is asked by
+    // itself, of whatever that gives.
+    if reads.places().is_none() && !parts.names_steps() {
+        let said = terms.iter().map(|term| rule.built().term(*term));
+        if effects.name_no_place(layer, said.collect()) {
+            return Reach::NOTHING;
+        }
+    }
+    reads
+}
+
 /// The places the terms `terms` of `body` read after the step: each place
 /// they prime.
 pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[TermId]) -> Reach {
@@ -863,19 +890,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 continue;
             };
             let rule = parts.parts.rule;
-            let terms = said_by(&parts.parts);
             let doer =
                 (parts.parts.machine()).map_or_else(Place::doer, |of| Place::instance(layer, of));
-            let ours = (viewed.built().owner(), &doer);
-            let mut reads = self.effects.reads(layer, *viewed, ours, &terms);
-            // One that turns on no place but by what a function with no body may give is asked by
-            // itself, of whatever that gives.
-            if reads.places().is_none() && !parts.parts.names_steps() {
-                let said = terms.iter().map(|term| viewed.built().term(*term));
-                if self.effects.name_no_place(layer, said.collect()) {
-                    reads = Reach::NOTHING;
-                }
-            }
+            let reads = kept_reads(layer, self.effects, *viewed, &doer);
             // Another machine's rule that names the steps it is asked across
             // names steps of an instance of its own, where it reads one.
             let instance = |place: &Place| place.root().is_instance();
@@ -930,7 +947,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             }
             let reads_after = match &over {
                 HeldWhen::State => reads.clone(),
-                HeldWhen::Across(_) => primed(*viewed, &doer, &terms),
+                HeldWhen::Across(_) => primed(*viewed, &doer, &said_by(&parts.parts)),
             };
             let of = parts.parts.machine();
             held.push(MachineRule {

@@ -12,9 +12,10 @@ use fair_value::Culprit;
 
 use fair_interp::eval::Met;
 use fair_interp::interp::case::{Ran, Stuck};
+use fair_interp::interp::handles::{AskedOf, CallCheck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
-use crate::goal::{Goal, GoalForms, Meets, ReachGoal};
+use crate::goal::{Goal, GoalForms, Meets, ReachGoal, StepGoal};
 use crate::lower::{Concluding, Fault, NoTerm, Source};
 use crate::profile::GoalProfile;
 
@@ -162,26 +163,11 @@ impl<'m> Decided<'m> {
                     .then(&asked.obligation.asked_by())
                     .text(" asks: ")
                     .then(&why.reason()),
-                GoalForms::Step(step) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&step.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::LeftWithin(left) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&left.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::CanTake(calls) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&calls.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::Ends(ends) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&ends.asked())
-                    .text(": ")
-                    .then(&why.reason()),
+                GoalForms::Step(step) => not_decided(&step.asked(), why),
+                GoalForms::KeepsAlone(asked) => not_decided(&asked.asked(), why),
+                GoalForms::LeftWithin(left) => not_decided(&left.asked(), why),
+                GoalForms::CanTake(calls) => not_decided(&calls.asked(), why),
+                GoalForms::Ends(ends) => not_decided(&ends.asked(), why),
                 GoalForms::ForInputs(_)
                 | GoalForms::Narrows(_)
                 | GoalForms::Describes(_)
@@ -198,6 +184,9 @@ impl<'m> Decided<'m> {
             }
             .text(match &self.goal.0 {
                 GoalForms::CanGive(asked) if !asked.states_an_answer() => why.hint_of_an_answer(),
+                GoalForms::LeftWithin(_) | GoalForms::Step(StepGoal::StillMeets(_)) => {
+                    why.hint_of_a_place()
+                }
                 _ => crate::small::named_on(&self.goal).map_or("", |of| why.hint(of)),
             }),
             Verdict::Faulted(fault) => CitedText::new()
@@ -364,7 +353,6 @@ impl<'m> Evidence<'m> {
             Evidence::Satisfied => EvidenceKind::Satisfied,
             Evidence::Unstated => EvidenceKind::Unstated,
             Evidence::Unwritten => EvidenceKind::Unwritten,
-            Evidence::Kept => EvidenceKind::Kept,
             Evidence::Runs => EvidenceKind::Runs,
             Evidence::Stated {
                 fits: Fits::Undecided(_),
@@ -390,7 +378,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -406,7 +393,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -423,7 +409,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -439,12 +424,20 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => &[],
         }
     }
+}
+
+/// That whether `asked` is so is not decided, and why.
+fn not_decided(asked: &CitedText<Cited>, why: &Blocker<'_>) -> CitedText<Cited> {
+    CitedText::new()
+        .text("not decided whether ")
+        .then(asked)
+        .text(": ")
+        .then(&why.reason())
 }
 
 /// That `shown` breaks what a type asks of the value of `asked`, in one sentence.
@@ -532,6 +525,7 @@ impl<'m> Witness<'m> {
                 .then(&shown)
                 .text(", and no step writes what it reads"),
             GoalForms::Step(goal) => goal.broken(&shown),
+            GoalForms::KeepsAlone(goal) => goal.broken(&shown),
             GoalForms::LeftWithin(goal) => goal.broken(&shown),
             GoalForms::CanTake(goal) => match self {
                 Witness::UnmetCalls { .. } => goal.unmet(&shown),
@@ -691,6 +685,9 @@ impl Witness<'_> {
             Witness::Held(state) => (CitedText::new().text(": it comes to "))
                 .cite(state.path())
                 .text(", and no transitions lead from there to a terminal state or an exit"),
+            Witness::Contradicts(rules) if rules.is_empty() => {
+                CitedText::new().text("no value meets the type of a place or an input")
+            }
             Witness::Contradicts(rules) => {
                 cited_list(CitedText::new(), rules.iter().map(Declared::path))
             }
@@ -929,9 +926,6 @@ pub(crate) enum Evidence<'m> {
     Unstated,
     /// The step changes nothing it reads.
     Unwritten,
-    /// Each model that breaks it rests on a value no rule of the step
-    /// states, and such a value keeps what its type asks.
-    Kept,
     /// It breaks in no state a run comes to, and every such state was gone on
     /// from.
     Runs,
@@ -1065,27 +1059,53 @@ pub(crate) enum Witness<'m> {
     },
 }
 
-/// One call in a step reached from a state where its rules cannot hold.
+/// One call in a step reached from a state where what its rules ask does not hold.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct UnmetCall<'m> {
-    /// Cited name of the called effect or op, or `None` for a writing definition's own rules.
-    pub(crate) callee: Option<CitedText<Cited>>,
+    /// What does not hold there, of the call or of the step's own rules.
+    said: CitedText<Cited>,
     /// Values read in the counterexample state.
-    pub(crate) reads: ModelReads<'m>,
+    reads: ModelReads<'m>,
     /// Optional assumption note if confirming prior calls depended on an uncalled op result.
-    pub(crate) assumed: Option<Assumed<'m>>,
+    assumed: Option<Assumed<'m>>,
 }
 
-impl UnmetCall<'_> {
-    fn shown(&self) -> CitedText<Cited> {
-        let head = match &self.callee {
-            Some(callee) => CitedText::new()
-                .text("calls ")
-                .then(callee)
-                .text(" in a state its rules cannot hold from"),
-            None => CitedText::new().text("cannot meet its rules from a state it can be called in"),
+impl<'m> UnmetCall<'m> {
+    /// That `breaks` of what `check` asks does not hold where the step reads `reads`.
+    pub(crate) fn of(
+        check: &CallCheck<'m>,
+        breaks: AskedOf,
+        (reads, assumed): (ModelReads<'m>, Option<Assumed<'m>>),
+    ) -> UnmetCall<'m> {
+        let head = CitedText::new();
+        let head = match (check.said(), check.allowed_by()) {
+            (Some(callee), _) => head.text("calls ").then(&callee).text(" in a state "),
+            (None, Some(by)) => {
+                (head.text("states an outcome by its rule ").then(&by)).text(" in a state ")
+            }
+            (None, None) if matches!(breaks, AskedOf::Before(_)) => {
+                head.text("cannot meet its rules from a state it can be called in")
+            }
+            (None, None) => head.text("can be called in a state "),
         };
-        let mut out = head.then(&read_shown(": ", &self.reads));
+        let said = match breaks {
+            AskedOf::Before(_) if check.said().is_none() && check.allowed_by().is_none() => head,
+            AskedOf::Before(_) => head.text("its rules cannot hold from"),
+            AskedOf::Rule(rule) => (head.text("where what its rules say it leaves breaks "))
+                .then(&check.rule_said(rule))
+                .text(" (a rule graded `may` states one of several outcomes)"),
+            AskedOf::Typed => head.text("where what its rules say it leaves is not of its type"),
+            AskedOf::Step => head.text("where what its rules say it leaves is no step it has"),
+        };
+        UnmetCall {
+            said,
+            reads,
+            assumed,
+        }
+    }
+
+    fn shown(&self) -> CitedText<Cited> {
+        let mut out = self.said.clone().then(&read_shown(": ", &self.reads));
         if let Some(assumed) = &self.assumed {
             out = out.text("; ").then(&assumed.said());
         }
@@ -1411,7 +1431,7 @@ impl<'m> Witness<'m> {
     /// That the givens `used` cannot all hold at once, by the rules of the
     /// calls among them.
     pub(crate) fn contradicts(used: &[Source<'m>]) -> Witness<'m> {
-        Witness::Contradicts(used.iter().filter_map(Source::called_rule).collect())
+        Witness::Contradicts(each_once(used.iter().filter_map(Source::called_rule)))
     }
 
     /// That a law cannot hold with the givens `used`, by the rules and the
@@ -1431,6 +1451,19 @@ impl<'m> Witness<'m> {
     /// That the givens `used` of a definition's call cannot all hold at
     /// once, by the rules among them: its own and those of its calls.
     pub(crate) fn contradicts_stated(used: &[Source<'m>]) -> Witness<'m> {
-        Witness::Contradicts(used.iter().filter_map(Source::stated_rule).collect())
+        Witness::Contradicts(each_once(used.iter().filter_map(Source::stated_rule)))
     }
+}
+
+/// Each of `rules` once, in the order they come.
+fn each_once<'m>(
+    rules: impl Iterator<Item = Declared<'m, kind::Rule>>,
+) -> Vec<Declared<'m, kind::Rule>> {
+    let mut each = Vec::new();
+    for rule in rules {
+        if !each.contains(&rule) {
+            each.push(rule);
+        }
+    }
+    each
 }

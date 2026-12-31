@@ -133,7 +133,7 @@ enum FollowStep =
 record Following { fate: Fate, taken: int?, free: set[int] }
 
 effect take_row(near: set[int]) writes taken, free
-  rule take_row_spends_it must then taken' ∈ near ∧ free' = free ∖ near
+  rule take_row_spends_it must then taken' = sets.one_of(near) ∧ free' = free ∖ near
 effect let_go(near: set[int]) writes free
   rule let_go_spends_them_for_no_one must then free' = free ∖ near
 

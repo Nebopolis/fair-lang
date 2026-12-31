@@ -1,4 +1,5 @@
 # fair
+use std.sets
 use language.lang_base { Arena, Id, Span }
 
 section which_layer_answers
@@ -76,30 +77,24 @@ fn settled_as[N, V](was: Settled[N, V], rules: Settles[V], node: N, value: V, at
   | (_, @met) when met ≠ none → rules.twice(met, value, at)
   | _ → value
 )
-fn takes[N, V](was: Layered[map[N, V]], now: Layered[map[N, V]], node: N, fact: V) → bool = (
-  now.below = was.below
-  ∧ lookup(now.own, node) = fact
-  ∧ (∀ at ∈ N · at ≠ node ⇒ lookup(now.own, at) = lookup(was.own, at))
-)
+fn with_fact[N, V](was: Layered[map[N, V]], node: N, fact: V) → Layered[map[N, V]] = Layered {
+  ...was,
+  own = sets.with_entry(was.own, node, fact)
+}
 
 rule a_settle_answers_its_node must then (
-  ∀ was, now ∈ Layered[map[int, int]]
-  · ∀ node, fact ∈ int · takes(was, now, node, fact) ⇒ nearest(now, node) = fact
+  ∀ was ∈ Layered[map[int, int]]
+  · ∀ node, fact ∈ int · nearest(with_fact(was, node, fact), node) = fact
 )
-rule an_answer_is_the_own_facts_or_the_one_below must then (
-  ∀ was, now ∈ Layered[map[int, int]]
+rule a_settle_changes_no_other_answer must then (
+  ∀ was ∈ Layered[map[int, int]]
   · (
-    ∀ other, met ∈ int
-    · (
-      now.below = was.below
-      ∧ lookup(now.own, other) = lookup(was.own, other)
-      ∧ nearest(was, other) = met
-      ⇒ nearest(now, other) = met
-    )
+    ∀ node, fact, other ∈ int
+    · other ≠ node ⇒ nearest(with_fact(was, node, fact), other) = nearest(was, other)
   )
 )
 rule a_second_settle_in_one_layer_is_a_conflict must then (
-  ∀ was, now ∈ Settled[int, int]
+  ∀ was ∈ Settled[int, int]
   · (
     ∀ rules ∈ Settles[int]
     · (
@@ -107,8 +102,8 @@ rule a_second_settle_in_one_layer_is_a_conflict must then (
       · (
         ∀ at ∈ Span
         · (
-          takes(was.table, now.table, node, fact)
-          ⇒ settled_as(now, rules, node, later, at) = rules.twice(fact, later, at)
+          settled_as(Settled { table = with_fact(was.table, node, fact) }, rules, node, later, at)
+          = rules.twice(fact, later, at)
         )
       )
     )

@@ -28,11 +28,12 @@ pub opaque record Arena[T] { first: NonNeg, items: list[T] }
   pub op new() → Arena[T] = Arena.after(0)
   pub op after(first: NonNeg) → Arena[T] = Arena { first, items = [] }
   pub op next(self) → NonNeg = self.first + length(self.items)
+  pub op has_room(self) → bool = self.next() < usize_most
   pub op holds(self, id: Id[T]) → bool = self.first ≤ id.index ∧ id.index < self.next()
   pub op get(self, id: Id[T]) → T? = nth(self.items, id.index - self.first)
   pub op alloc(self, item: T) → Id[T] writes self
     rule alloc_takes_the_next_place must then (
-      self.next() < usize_most ∧ self' = with_item(self, item) ∧ result.index = self.next()
+      self.has_room() ∧ self' = with_item(self, item) ∧ result.index = self.next()
     )
   pub op get_mut(self, id: Id[T], item: T) writes self.items
     rule get_mut_changes_one_value_in_place must then (

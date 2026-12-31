@@ -4,7 +4,6 @@
 //! to a size.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -164,15 +163,6 @@ pub(crate) fn ends<'m>(
     of_runs(OfRuns::Ends(machine, untold), within, bounds)
 }
 
-/// Each of the events of `step`, by number, that a run over small values takes
-/// it on, each sought in as many `steps` of evaluation.
-pub(crate) fn taken_on(step: StepRef<'_>, within: &Interpreted, steps: u64) -> BTreeSet<usize> {
-    let events = step.on_events().map_or(0, <[_]>::len);
-    (0..events)
-        .filter(|nth| taking((step, Some(*nth)), within, steps, |_| ()).is_some())
-        .collect()
-}
-
 /// What `read` reads of a run over small values that ends by taking `step`,
 /// on the `on`th of its events where one is given, found in as many `steps`
 /// of evaluation, so all that says what it does can hold together.
@@ -300,6 +290,7 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
         GoalForms::Holds(goal) => Some(goal.rule.any()),
         GoalForms::Step(StepGoal::Keeps(goal)) => Some(goal.held.rule().any()),
         GoalForms::Step(StepGoal::Instances(goal)) => Some(goal.member.rule().any()),
+        GoalForms::KeepsAlone(goal) => Some(goal.rule.rule().any()),
         _ => None,
     }
 }

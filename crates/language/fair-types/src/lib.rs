@@ -870,6 +870,12 @@ impl SignedFiles {
         }
     }
 
+    /// Whether every value of `had` is one of `asked`, with no refinement left to ask.
+    #[must_use]
+    pub fn fits(&self, had: TyId, asked: TyId) -> bool {
+        (fit::Relation::new(self.types(), self.records()).fit(had, asked)).fits()
+    }
+
     /// Every refinement `ty` asks of a value, each once.
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {

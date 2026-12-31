@@ -124,7 +124,6 @@ impl<'m> Tables<'m> {
         Ok(Question {
             part: match told.part {
                 Part::Goal => "goal".to_owned(),
-                Part::Event(nth) => format!("event {nth}"),
                 Part::Call(nth) => format!("call {nth}"),
                 Part::Order => "order".to_owned(),
                 Part::Start(nth) => format!("start {nth}"),
@@ -135,7 +134,6 @@ impl<'m> Tables<'m> {
                 Asks::Always => "always",
                 Asks::Sometimes => "sometimes",
                 Asks::Kept => "kept",
-                Asks::Takes => "takes",
                 Asks::Stated => "stated",
                 Asks::Condition => "condition",
             }

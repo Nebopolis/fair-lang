@@ -122,11 +122,14 @@ fn an_error_is_told_where_it_is_and_by_what_rests_on_it_and_by_no_machine_beside
     let names = "rule r_names must then ∀ n ∈ int · nothing_here(n) > n\n";
     let found = beside_a_machine("", names);
     assert_eq!(found, ["names.unresolved", "steps.undecided"]);
-    // A rule that also reads a place is held where that place is written.
+    // A rule that also reads a place is held where that place is written: by the effect alone,
+    // or by the step that calls it.
     let reads = "fn wrong(n: int) → int = \"a\"\nrule r_reads must then seen ≥ wrong(1)\n";
-    let left = beside_a_machine("", reads);
-    let written = beside_a_machine(" do note(1)", reads);
-    assert!(left.len() < written.len(), "{left:?} {written:?}");
+    for does in ["", " do note(1)"] {
+        let found = beside_a_machine(does, reads);
+        let told = ["steps.undecided", "steps.undecided", "types.mismatch"];
+        assert_eq!(found, told, "{does}");
+    }
 }
 
 #[test]

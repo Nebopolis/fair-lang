@@ -334,12 +334,16 @@ fn a_write_that_breaks_its_type_under_a_condition_is_found() {
         "  rule less must when n > 100 then m' = 0\n",
         "  rule some must when n > 3 then m' = 1\n  rule less must when n < 0 ∧ k > n then m' = n\n",
     ] {
+        // Where a rule limits the write and none states it, that is the error.
+        let expected = if rules.contains("m' =") {
+            "steps.breaks"
+        } else {
+            "steps.undecided"
+        };
+        let found = found(&put(rules));
         assert!(
-            found(&put(rules))
-                .iter()
-                .any(|(code, _)| code == "steps.breaks"),
-            "{rules}{:?}",
-            found(&put(rules))
+            found.iter().any(|(code, _)| code == expected),
+            "{rules}{found:?}"
         );
     }
 }
@@ -361,10 +365,10 @@ fn a_write_that_a_definition_alone_rules_out_of_its_type_is_found() {
 #[test]
 fn a_write_no_rule_gives_under_a_condition_keeps_its_type() {
     for rules in [
-        "  rule more must then m' > n\n",
+        "  rule more must when n > 0 then m' = n + 1\n",
         "  rule more must when n = 5 then m' = 1\n",
         "  rule more must when n > 5 then m' = n\n",
-        "  rule more must when low then m' = 3\n  rule most must when n > k then m' ≥ 2\n",
+        "  rule more must when low then m' = 3\n  rule most must when n > k ∧ ¬ low then m' = 2\n",
     ] {
         assert_eq!(found(&put(rules)), [], "{rules}");
     }

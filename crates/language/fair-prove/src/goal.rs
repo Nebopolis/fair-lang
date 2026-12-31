@@ -12,10 +12,10 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, ObligationRef, Promised, Under, kind};
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
-    DefinitionRefinement, HeldRule, MachineRef, MemberRule, Overlap, Pair, Refinement, State,
-    StepRef,
+    HeldRule, MachineRef, MemberRule, Overlap, Pair, Refinement, State, StepRef,
 };
 use fair_sema::model::lines::Narrowing;
+use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 use fair_sema::model::start::Start;
 
 use crate::lower::NoTerm;
@@ -371,19 +371,44 @@ pub struct StillMeets<'m> {
     pub refinement: Refinement<'m>,
 }
 
-/// A refinement a place's type asks, of the place after one call of a
-/// writing definition that writes it, from every value of the provider and
-/// every input that meet their types.
+/// A rule of the design, across a step no machine takes: after it where it
+/// held before, or across it where it reads what the step leaves. The step may
+/// be taken in every state that meets the rules of the design.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KeepsAlone<'m> {
+    /// The rule, with the step it is asked across.
+    pub rule: LoneRule<'m>,
+}
+
+impl KeepsAlone<'_> {
+    /// What it asks, in words an undecided finding names it by.
+    pub(crate) fn asked(&self) -> CitedText<Cited> {
+        (CitedText::new().then(&self.rule.step().said()))
+            .text(" keeps ")
+            .cite(self.rule.rule().path())
+    }
+
+    /// Its break in one sentence, around `shown`, what shows it breaks.
+    pub(crate) fn broken(&self, shown: &CitedText<Cited>) -> CitedText<Cited> {
+        (CitedText::new().then(&self.rule.step().said()))
+            .text(" breaks ")
+            .cite(self.rule.rule().path())
+            .then(shown)
+    }
+}
+
+/// A refinement a place's type asks, of the place after a step no machine
+/// takes that writes it, from every value it may be given.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LeftWithin<'m> {
     /// The refinement and the place whose type asks it.
-    pub refinement: DefinitionRefinement<'m>,
+    pub refinement: LoneRefinement<'m>,
 }
 
 impl LeftWithin<'_> {
     /// What it asks, in words an undecided finding names it by.
     pub(crate) fn asked(&self) -> CitedText<Cited> {
-        (CitedText::new().then(&self.refinement.definition().said()))
+        (CitedText::new().then(&self.refinement.step().said()))
             .text(" leaves a place it writes within the refinement ")
             .cite(self.refinement.written().stated_by().path())
             .text(" states")
@@ -391,7 +416,7 @@ impl LeftWithin<'_> {
 
     /// Its break in one sentence, around `shown`, what shows it breaks.
     pub(crate) fn broken(&self, shown: &CitedText<Cited>) -> CitedText<Cited> {
-        (CitedText::new().then(&self.refinement.definition().said()))
+        (CitedText::new().then(&self.refinement.step().said()))
             .text(" leaves ")
             .then(shown)
             .text(" outside the refinement ")
@@ -413,17 +438,16 @@ pub struct CanTake<'m> {
 pub enum Taken<'m> {
     /// A step of a machine.
     Machine(StepRef<'m>),
-    /// One call of a writing definition, from every value of its provider
-    /// and every input: the step of its op.
-    Definition(Declared<'m, kind::Answer>),
+    /// A step no machine takes, from every value it may be given.
+    Lone(Lone<'m>),
 }
 
 impl<'m> CanTake<'m> {
-    /// The error a part it reads holds: its machine's, or the definition's.
+    /// The error a part it reads holds: its machine's, or that of what is called.
     pub(crate) fn failure(&self) -> Option<&'m Reported> {
         match self.step {
             Taken::Machine(step) => step.failure(),
-            Taken::Definition(answer) => Declared::<kind::CallableDecl>::from(answer).open().err(),
+            Taken::Lone(step) => step.failure(),
         }
     }
 
@@ -431,7 +455,7 @@ impl<'m> CanTake<'m> {
     fn is_served(&self) -> bool {
         match self.step {
             Taken::Machine(step) => step.serves().next().is_some(),
-            Taken::Definition(_) => false,
+            Taken::Lone(step) => step.doer().is_none(),
         }
     }
 
@@ -446,9 +470,11 @@ impl<'m> CanTake<'m> {
             Taken::Machine(step) => of
                 .then(&step.said_of_machine())
                 .text(" can all hold where it is taken"),
-            Taken::Definition(answer) => of
-                .then(&Declared::<kind::CallableDecl>::from(answer).said())
-                .text(" can all hold where it is called"),
+            Taken::Lone(step) => (of.then(&step.said())).text(if self.is_served() {
+                " can all hold where it is taken"
+            } else {
+                " can all hold where it is called"
+            }),
         }
     }
 
@@ -457,9 +483,11 @@ impl<'m> CanTake<'m> {
         let of = CitedText::<Cited>::new();
         let taken = match self.step {
             Taken::Machine(step) => of.then(&step.said_of_machine()).text(" can be taken"),
-            Taken::Definition(answer) => of
-                .then(&Declared::<kind::CallableDecl>::from(answer).said())
-                .text(" can be called"),
+            Taken::Lone(step) => (of.then(&step.said())).text(if self.is_served() {
+                " can be taken"
+            } else {
+                " can be called"
+            }),
         };
         let rules = if self.is_served() {
             ", and the rules of its op cannot all hold: "
@@ -475,9 +503,7 @@ impl<'m> CanTake<'m> {
         let of = CitedText::<Cited>::new();
         let head = match self.step {
             Taken::Machine(step) => of.then(&step.said_of_machine()),
-            Taken::Definition(answer) => {
-                of.then(&Declared::<kind::CallableDecl>::from(answer).said())
-            }
+            Taken::Lone(step) => of.then(&step.said()),
         };
         head.text(" ").then(shown)
     }

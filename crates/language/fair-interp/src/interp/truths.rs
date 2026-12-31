@@ -27,15 +27,12 @@ pub(super) enum Reach<T> {
     /// Where a join's right side decides it, or a named call is made: the calls
     /// made there alone, and what is stated of the calls read there.
     Opening(T),
-    /// Where a part that reads what a call leaves holds, of which this is what it asks
-    /// before the call: it shows of no value that it is of its type.
-    Asked(T),
 }
 
 impl<T> Reach<T> {
     /// The truth that reaches the part.
     pub(super) const fn truth(&self) -> &T {
-        let (Reach::Case(holds) | Reach::Opening(holds) | Reach::Asked(holds)) = self;
+        let (Reach::Case(holds) | Reach::Opening(holds)) = self;
         holds
     }
 }
@@ -248,7 +245,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.reach.push((nth, reach.clone()));
         let read = match reach {
             Reach::Case(holds) => World::under(w, holds, |w| read(self, w)),
-            Reach::Opening(_) | Reach::Asked(_) => read(self, w),
+            Reach::Opening(_) => read(self, w),
         };
         self.reach.pop();
         read

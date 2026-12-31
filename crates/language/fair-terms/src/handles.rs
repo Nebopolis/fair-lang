@@ -1313,7 +1313,9 @@ impl<'b> TermRef<'b> {
         self.body.arena.get(self.id.0).at
     }
 
-    fn children(self) -> Vec<TermRef<'b>> {
+    /// The terms right under it, in the order they are written: none of an error.
+    #[must_use]
+    pub fn children(self) -> Vec<TermRef<'b>> {
         if matches!(self.raw_kind(), Form::Error(..)) {
             return Vec::new();
         }
@@ -1340,6 +1342,28 @@ impl<'b> TermRef<'b> {
     #[must_use]
     pub fn rests_on_facts(self) -> bool {
         self.body.resting.contains(&self.id)
+    }
+
+    /// The place the term reads after the step, with the type of the place, where it is a
+    /// primed place, through any narrowing and coercions.
+    #[must_use]
+    pub fn place_after(self) -> Option<(PlaceRef<'b>, TyId)> {
+        let term = self.peel();
+        let Form::Primed(path) = term.raw_kind() else {
+            return None;
+        };
+        let place = PlaceRef {
+            at: term.at(),
+            terms: self.body,
+            path: path.clone(),
+        };
+        Some((place, term.ty()))
+    }
+
+    /// The type the term has before any narrowing and coercions of it.
+    #[must_use]
+    pub fn own_ty(self) -> TyId {
+        self.peel().ty()
     }
 
     fn peel(mut self) -> TermRef<'b> {

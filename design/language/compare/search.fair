@@ -12,8 +12,10 @@ record Search { found: Found, far: (int where self ∈ 2 .. 8) = 2, left: int }
 
 effect read_more writes left
   rule read_more_costs_a_step must then left' < left
+  rule one_reading_may_cost_one_step may then left' = left - 1
 effect look_further writes far, left
   rule look_further_by_one must then far < 8 ∧ far' = far + 1 ∧ left' ≤ left
+  rule looking_further_may_cost_nothing may then left' = left
 
 machine searching over Search.found on SearchStep initial looking terminal nothing, candidate, spent
   looking on turned { @unread, @stands, @round }

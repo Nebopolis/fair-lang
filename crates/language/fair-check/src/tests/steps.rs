@@ -100,6 +100,70 @@ fn a_step_that_writes_a_field_no_rule_gives_keeps_its_type() {
     assert_eq!(decisions, [Decision::Holds], "{found:?}");
 }
 
+/// What a value's own type says holds of it wherever it is written, so the step is asked the
+/// rest alone: a place that asks more, a type a parameter stands for, a value read amid the
+/// step or after it, and one a rule states in some states only.
+#[test]
+fn a_step_is_not_asked_what_the_type_of_a_value_it_writes_whole_says() {
+    const HOLDS: Decision = Decision::Holds;
+    const BREAKS: Decision = Decision::Breaks;
+    let rows: [(&str, &str, &[Decision]); 7] = [
+        (
+            "one(q)",
+            "one(v: pos) writes n\n  rule r must then n' = v",
+            &[],
+        ),
+        (
+            "one(q)",
+            "one(v: int) writes n\n  rule r must then n' = v + 1",
+            &[HOLDS],
+        ),
+        (
+            "one(q, b)",
+            "one(v: pos, to: pos) writes to\n  rule r must then to' = v",
+            &[BREAKS],
+        ),
+        (
+            "one(n, 0)",
+            "one[T](to: T, v: T) writes to\n  rule r must then to' = v",
+            &[BREAKS],
+        ),
+        (
+            "one, two, three",
+            "one writes m\n  rule r must then m' = -4\n\
+             effect two writes n\n  rule r must then n' = m\n\
+             effect three writes m\n  rule r must then m' = 1",
+            &[BREAKS, HOLDS],
+        ),
+        (
+            "one",
+            "one writes n, m\n  rule r must then n' = m' ∧ m' = n' ∧ n' < 1",
+            &[BREAKS, BREAKS],
+        ),
+        (
+            "one(q, false)",
+            "one(v: pos, is_v: bool) writes n\n  rule r must when is_v then n' = v\n  \
+             rule s must when ¬ is_v then n' = 0",
+            &[BREAKS],
+        ),
+    ];
+    for (calls, effects, decisions) in rows {
+        let design = Design::load(&format!(
+            "type pos = int where self > 0\ntype big = int where self > 5\n\
+             enum state = idle | busy\nenum event = go {{ q: pos }}\n\
+             record desk {{ state: state, n: pos, m: pos, b: big }}\n\
+             machine d over desk.state on event initial idle otherwise stay\n  \
+             idle on go {{ @q }} → busy do {calls}\neffect {effects}\n"
+        ));
+        let mut found: Vec<Decision> = all_still_meets(&design)
+            .iter()
+            .map(Decided::decision)
+            .collect();
+        found.sort_by_key(|one| *one != BREAKS);
+        assert_eq!(found, decisions, "{calls}\n{effects}");
+    }
+}
+
 /// A lit lamp is wired. `on` is the step that lights one.
 fn lamp(on: &str) -> String {
     format!(
@@ -279,8 +343,8 @@ fn a_held_rules_goal_stays_at_the_rule_while_the_goal_of_a_steps_calls_moves_to_
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' = long(many ++ [p.weight])\n\
-         rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 0\n";
+         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n\
+         rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 2\n";
     let design = Design::load(text);
     let checked = design.checked();
     let undecided: Vec<_> = checked
@@ -321,8 +385,7 @@ fn undecided_words_and_nodes(text: &str) -> Vec<(String, NodeRef)> {
 }
 
 #[test]
-fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules_leave_it_at_the_step()
- {
+fn an_undecided_goal_of_a_steps_calls_names_the_rule_of_the_first_call_that_is_open() {
     let one = "enum stage = idle | sending | done\nenum signal = go | sent\n\
          record parcel { stage: stage, weight: int }\n\
          pub interface Courier\n  op Ship(int) → bool\n\
@@ -334,7 +397,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         effect dispatch writes p\n  rule d_heavy must then p.weight' = long(many ++ [p.weight])\n";
+         effect dispatch writes p\n  rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n";
     let said = undecided_words_and_nodes(one);
     let [(words, _)] = said.as_slice() else {
         panic!("one undecided goal, not {said:?}");
@@ -345,7 +408,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
     );
 
     let two = format!(
-        "{}effect notify writes p\n  rule n_heavy must then p.weight' = long(many ++ [p.weight])\n",
+        "{}effect notify writes p\n  rule n_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n",
         one.replace("do dispatch", "do dispatch, notify")
     );
     let said = undecided_words_and_nodes(&two);
@@ -353,19 +416,15 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
         panic!("one undecided goal, not {said:?}");
     };
     assert!(
-        words.contains(
-            "the rule `a.dispatch.d_heavy` of a call, the rule `a.notify.n_heavy` of a call"
-        ),
+        words.contains("the rule `a.dispatch.d_heavy` of a call"),
         "{words}"
     );
     let design = Design::load(&two);
-    let at = steps(design.modelled())
-        .into_iter()
-        .map(|(_, at)| at)
-        .collect::<Vec<_>>();
     assert!(
-        at.contains(node),
-        "two blocking rules leave the goal at the step: {at:?}"
+        steps(design.modelled())
+            .into_iter()
+            .all(|(_, at)| at != *node),
+        "the first call that is open is told of at its rule"
     );
 }
 
@@ -821,24 +880,12 @@ fn can_take_breaks(text: &str) -> Vec<String> {
         "test design has unexpected errors: {unexpected:#?}"
     );
     let mut out = Vec::new();
-    for (step, _) in steps(design.modelled()) {
-        let want = Goal::from(CanTake {
-            step: Taken::Machine(step),
-        });
-        for decided in decided_of(&checked.ledger, &want) {
-            if decided.decision() == Decision::Breaks {
-                out.push(fair_base::Plainly(&decided.words()).to_string());
-            }
-        }
-    }
-    for answer in design
-        .modelled()
-        .declared::<fair_sema::model::declared::kind::Answer>()
-    {
-        let want = Goal::from(CanTake {
-            step: Taken::Definition(answer),
-        });
-        for decided in decided_of(&checked.ledger, &want) {
+    let modelled = design.modelled();
+    let of_machines = steps(modelled)
+        .into_iter()
+        .map(|(step, _)| Taken::Machine(step));
+    for step in of_machines.chain(modelled.lone_steps().map(Taken::Lone)) {
+        for decided in decided_of(&checked.ledger, &Goal::from(CanTake { step })) {
             if decided.decision() == Decision::Breaks {
                 out.push(fair_base::Plainly(&decided.words()).to_string());
             }
@@ -910,13 +957,14 @@ machine m over task.stage on signal initial idle otherwise stay
 effect grab writes held
   rule r_grab must then held' = free ∧ held'
 effect sort writes ok
-  rule r_sort must then (k = file ∧ ok') ∨ (k = dir ∧ ¬ ok')
+  rule r_sort must then k ∈ { file, dir } ∧ (ok' ⇔ k = file)
 effect keep writes held, ok
-  rule r_keep must then (k = file ∧ held') ∨ (k ≠ file ∧ ¬ held' ∧ ok' = free)
+  rule r_keep must then (held' ⇔ k = file) ∧ (k ≠ file ⇒ ok' = free)
 effect inc writes n
-  rule r_inc must then n' > n ∧ n' ≤ lim
+  rule r_inc must then n' = n + 1 ∧ n' ≤ lim
 effect span writes lo, hi
   rule r_span must then floor ≤ lo' ∧ lo' < hi' ∧ hi' ≤ cap
+  rule r_widest may when floor < cap then lo' = floor ∧ hi' = cap
 ";
     let breaks = can_take_breaks(text);
     assert_eq!(breaks.len(), 2, "go_a and go_b should break: {breaks:#?}");
@@ -946,7 +994,7 @@ fn a_calls_precondition_is_not_shown_by_what_its_rules_read_under_it() {
     let (breaks, undecided) = ("steps.breaks", "steps.undecided");
     for (rules, code) in [
         ("r_put must then n ≥ 0 ∧ j' = f(n)", breaks),
-        ("r_put must then k' = n ∧ k' ≥ 0 ∧ j' = f(n)", breaks),
+        ("r_put must then k' = n ∧ k' ≥ 0 ∧ j' = f(n)", undecided),
         (
             "r_put must then (n ≥ 0 ⇒ j' = f(n)) ∧ (n < 0 ⇒ k > 0)",
             breaks,
@@ -1082,13 +1130,11 @@ effect need writes ok
 #[test]
 fn each_call_a_rule_names_is_made_and_answers_for_itself() {
     let breaks = can_take_breaks(MARKS);
-    // `spread` puts two values and says no order, and `need` calls where `ready` is false.
+    // `some` does not say which of two calls it makes, `spread` puts two values and says no
+    // order, and `need` calls where `ready` is false.
     let said = |event: &str| breaks.iter().filter(|w| w.contains(event)).count();
-    assert_eq!(
-        (breaks.len(), said("go_spread"), said("go_need")),
-        (2, 1, 1),
-        "{breaks:#?}"
-    );
+    let each = ["go_some", "go_spread", "go_need"].map(said);
+    assert_eq!((breaks.len(), each), (3, [1, 1, 1]), "{breaks:#?}");
 }
 
 #[test]
@@ -1168,7 +1214,8 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
         "int",
         &format!("{make}effect uses(x: int) writes seen\n"),
     );
-    assert_eq!(unsaid, [(TypesCode::Form.declared(), "r_seen".to_owned())]);
+    let form = (TypesCode::Form.declared(), "r_seen".to_owned());
+    assert_eq!(unsaid, [form]);
 }
 
 #[test]
@@ -1182,14 +1229,14 @@ record task { stage: stage, flag: bool }
 machine m over task.stage on signal initial idle otherwise stay
   idle on go → busy do e_no, e_maybe
 effect e_no writes fa, flag
-  rule r_no must then ¬ store.write(fa)
+  rule r_no must then ¬ store.write(fa) ∧ ¬ flag'
 effect e_maybe writes fa
   rule r_maybe must when flag then store.write(fa)
 ";
     let breaks = can_take_breaks(text);
     assert!(
         breaks.is_empty(),
-        "e_no writes flag so flag' = false satisfies ¬store.write(fa): {breaks:#?}"
+        "e_no leaves flag false, so e_maybe does not write fa: {breaks:#?}"
     );
 }
 
@@ -1270,7 +1317,7 @@ component node
     )
 
   effect push_unguarded writes queue
-    rule r_push_bad must then queue' = cmd_queue { commands = queue.commands ++ [cur] }
+    rule r_push_bad must then queue'.commands = queue.commands ++ [cur]
 
   machine lifecycle over cur.state on ev initial ready terminal done otherwise stay
     ready on take_ok
@@ -1362,7 +1409,7 @@ enum ev = go
 fn bad_pos → Pos = -1
 record box { stage: stage, n: Pos }
 effect set_bad writes n
-  rule r_set must then n' = bad_pos
+  rule r_set must then n' = bad_pos + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_bad
 ";
@@ -1382,7 +1429,7 @@ enum ev = go
 fn id_pos(x: Pos) → Pos = x
 record box { stage: stage, n: Pos }
 effect set_bad_arg writes n
-  rule r_set must then n' = id_pos(-1)
+  rule r_set must then n' = id_pos(-1) + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_bad_arg
 ";
@@ -1407,7 +1454,7 @@ fn bad → Pos = -1
 fn wrap → Pos = bad
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap
+  rule r_set must then n' = wrap + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1422,7 +1469,7 @@ const bad_c: Pos = -1
 fn wrap → Pos = bad_c
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap
+  rule r_set must then n' = wrap + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1434,10 +1481,10 @@ type Pos = int where self > 0
 enum stage = idle | busy
 enum ev = go
 record inner { x: Pos = -1 }
-fn wrap → inner = inner {}
+fn wrap(k: int) → inner = inner {}
 record box { stage: stage, w: inner }
 effect set_wrap writes w
-  rule r_set must then w' = wrap
+  rule r_set must then w'.x = wrap(0).x + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1452,7 +1499,7 @@ fn bad_rec(k: int) → Pos = (match k ≤ 0 | true → -1 | false → bad_rec(k 
 fn wrap(k: int) → Pos = bad_rec(k)
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap(0)
+  rule r_set must then n' = wrap(0) + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1701,16 +1748,24 @@ fn a_step_of_one_member_is_asked_what_its_collection_says() {
 
 #[test]
 fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
-    for (held, says) in [
-        ("list[two]", "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)"),
+    for (held, left, says) in [
+        (
+            "list[two]",
+            "x' = [two { a = A, b = B }]",
+            "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)",
+        ),
         (
             "list[(pos, pos)]",
+            "x' = [(A, B)]",
             "x' ≠ [] ∧ (∀ p ∈ x' · p.0 = A ∧ p.1 = B)",
         ),
-        ("map[pos, pos]", "sets.keys(x') = { A } ∧ lookup(x', A) = B"),
+        (
+            "map[pos, pos]",
+            "x' = { A: B }",
+            "sets.keys(x') = { A } ∧ lookup(x', A) = B",
+        ),
     ] {
-        let of = |first: &str, second: &str| {
-            let says = says.replace('A', first).replace('B', second);
+        let errors = |says: &str| {
             error_codes(&format!(
                 "use std.sets\ntype pos = int where self > 0\nrecord two {{ a: pos, b: pos }}\n\
                  enum state = idle | ended\nenum tick = go\nvar at: state\nvar x: {held}\n\
@@ -1719,9 +1774,23 @@ fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
                  effect one writes x\n  rule r_one must then {says}\n"
             ))
         };
-        assert_eq!(of("1", "2"), Vec::<String>::new(), "{held}");
-        assert_eq!(of("0", "2"), ["steps.breaks"], "{held}");
-        assert_eq!(of("1", "0"), ["steps.breaks"], "{held}");
+        let of = |says: &str, first: &str, second: &str| {
+            errors(&says.replace('A', first).replace('B', second))
+        };
+        assert_eq!(of(left, "1", "2"), Vec::<String>::new(), "{held}");
+        for (first, second) in [("0", "2"), ("1", "0")] {
+            // It is an error where the value is written, or where the step leaves it, or both.
+            let found = of(left, first, second);
+            let is_of_value = |code: &String| code == "types.refinement" || code == "steps.breaks";
+            assert!(
+                !found.is_empty() && found.iter().all(is_of_value),
+                "{held}: {found:?}"
+            );
+        }
+        // Where a rule limits what `x` holds, that no rule says it is the finding.
+        for (first, second) in [("1", "2"), ("0", "2"), ("1", "0")] {
+            assert_eq!(of(says, first, second), ["steps.undecided"], "{held}");
+        }
     }
 }
 

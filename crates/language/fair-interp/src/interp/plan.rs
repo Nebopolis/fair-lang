@@ -7,10 +7,10 @@
 use std::ops::Range;
 
 use crate::moment::Moment;
-use fair_names::symbols::{Doer, Group as _, OpId, RuleId, Sym};
-use fair_sema::model::declared::{Declared, kind};
+use fair_names::symbols::{Group as _, RuleId, Sym};
 use fair_sema::model::effects::Site;
-use fair_sema::model::handles::StepRef;
+use fair_sema::model::handles::{MachineRef, StepRef};
+use fair_sema::model::lone::Lone;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, Reach, ReachesAll};
 use fair_sema::model::{EffectCalls, Modelled};
@@ -38,15 +38,13 @@ pub struct StepPlan<'m> {
     pub(super) replaces: bool,
 }
 
-/// What a plan is of: a step of a machine, or one call of a provider's
-/// definition of an op that writes, asked as a step of its own.
+/// What a plan is of.
 #[derive(Clone, Copy)]
 pub(super) enum Planned<'m> {
     /// A step of a machine.
     Step(StepRef<'m>),
-    /// A call of the definition of the op, whose parameters stand at the
-    /// places a call passes.
-    Definition(Declared<'m, kind::Answer>, OpId),
+    /// A step no machine takes.
+    Lone(Lone<'m>),
 }
 
 /// One call a step makes, at any depth.
@@ -119,31 +117,36 @@ impl<'m> StepPlan<'m> {
         plan
     }
 
-    /// The plan of one call of `answer`, the writing definition of `op`:
-    /// the calls of its `do` list in order, then what it writes that they
-    /// leave alone.
-    pub(super) fn of_definition(
-        layer: &'m Modelled,
-        answer: Declared<'m, kind::Answer>,
-        op: OpId,
-    ) -> StepPlan<'m> {
+    /// The plan of `lone`: where it is a call, the calls of the `do` list of
+    /// what it calls in order, then what it writes that they leave alone.
+    pub(super) fn of_lone(layer: &'m Modelled, lone: Lone<'m>) -> StepPlan<'m> {
         let mut plan = StepPlan {
-            of: Planned::Definition(answer, op),
+            of: Planned::Lone(lone),
             calls: Vec::new(),
             stretches: Vec::new(),
             sets: Reach::NOTHING,
             stops: None,
-            replaces: false,
+            replaces: lone.member().is_some(),
         };
-        let doer = Doer::Answer(answer.id());
-        let callee = Callee::from(doer);
-        let all = layer.footprint(callee).writes().clone();
+        let mut all = lone.writes().clone();
+        // Every step advances the clock. A call of an op is a part of one.
+        if !lone.is_of_definition() && !lone.is_promised() {
+            all.join(layer.clock());
+        }
+        // One that changes an instance leaves the collection with that member replaced.
+        if let Some(each) = lone.member().and_then(|of| of.collection()) {
+            all.join([each.clone()].into_iter().collect());
+        }
+        let Some((doer, site)) = lone.doer().zip(lone.site()) else {
+            plan.stretches.push(Stretch::Writes(all));
+            return plan;
+        };
         match layer.effect_calls(doer) {
             EffectCalls::Calls(inner) => {
+                let within = [Callee::from(doer)];
                 for one in inner {
-                    if let Some(made) = plan.plan(layer, doer.symbol(), one, None, &[callee]) {
-                        plan.calls.push(made);
-                    }
+                    let made = plan.plan(layer, doer.symbol(), one, Some(&site), &within);
+                    plan.calls.extend(made);
                 }
                 let calls = 0..plan.stretches.len();
                 plan.stretches.push(Stretch::Rest { all, calls });
@@ -154,11 +157,36 @@ impl<'m> StepPlan<'m> {
         plan
     }
 
-    /// The step of a machine it is the plan of, none for a definition's call.
+    /// The step of a machine it is the plan of, none where no machine takes it.
     pub(super) const fn step(&self) -> Option<StepRef<'m>> {
         match self.of {
             Planned::Step(step) => Some(step),
-            Planned::Definition(..) => None,
+            Planned::Lone(_) => None,
+        }
+    }
+
+    /// The machine whose instance the step changes, or may.
+    pub(super) fn machine(&self) -> Option<MachineRef<'m>> {
+        match self.of {
+            Planned::Step(step) => Some(step.machine()),
+            Planned::Lone(lone) => lone.member(),
+        }
+    }
+
+    /// The machine of whose many instances the rule of a state `rule` is given
+    /// before the step of every one.
+    pub(super) fn given_of_every(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        match self.of {
+            Planned::Step(step) => step.given_of_every(rule),
+            Planned::Lone(lone) => lone.given_of_every(rule),
+        }
+    }
+
+    /// The same, of any one, where none of them takes the step.
+    pub(super) fn given_of_any(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        match self.of {
+            Planned::Step(step) => step.given_of_any(rule),
+            Planned::Lone(lone) => lone.given_of_any(rule),
         }
     }
 
@@ -185,11 +213,10 @@ impl<'m> StepPlan<'m> {
                 return None;
             }
         };
-        // A call within another is written in an effect's body, as one a
-        // definition makes is in the definition's.
+        // A call within another is written in the body of what that calls.
         let doer = match (outer, self.of) {
             (None, Planned::Step(step)) => step.machine().doer(),
-            (Some(_), _) | (None, Planned::Definition(..)) => Place::doer(),
+            (Some(_), _) | (None, Planned::Lone(_)) => Place::doer(),
         };
         let Some(here) = Site::of(layer, (owner, &doer), call) else {
             self.open(ReachesAll::failed(owner));
@@ -288,6 +315,19 @@ impl<'m> StepPlan<'m> {
         self.moment(self.ends_at(moment).unwrap_or(0))
     }
 
+    /// Whether the calls of the step alone say what it leaves in `place`: one writes it, or a
+    /// part of it, and the step's target does not.
+    pub(super) fn is_of_calls(&self, place: &Place) -> bool {
+        let meets = |one: &Place| one.meets(place);
+        match self.of {
+            Planned::Step(step) => {
+                let is_moved = step.moves() && meets(step.machine().state());
+                step.writes().raw().touches(meets) && !is_moved
+            }
+            Planned::Lone(lone) => lone.writes().touches(meets),
+        }
+    }
+
     /// Whether what `place` holds at `moment` is any value of its type.
     pub(super) fn sets(&self, moment: Moment, place: &Place) -> bool {
         moment == Moment::After && self.sets.touches(|one| one.holds(place))
@@ -297,24 +337,6 @@ impl<'m> StepPlan<'m> {
     pub(super) fn frame(&self, moment: Moment, place: &Place) -> Frame {
         let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));
         stretch.map_or(Frame::Kept, |stretch| self.stretch(stretch, place))
-    }
-
-    /// What the calls of the `do` list of the body whose own stretch ends at
-    /// `moment` write.
-    pub(super) fn done(&self, moment: Moment) -> Reach {
-        let ends = self.ends_at(moment);
-        let calls = match ends.and_then(|at| self.stretches.get(at)) {
-            Some(Stretch::Rest { calls, .. }) => calls.clone(),
-            // A step's own stretch is after every call it makes.
-            Some(Stretch::Writes(_)) if moment == Moment::After => 0..ends.unwrap_or(0),
-            Some(Stretch::Writes(_)) | None => 0..0,
-        };
-        let mut done = Reach::NOTHING;
-        for one in self.stretches.get(calls).unwrap_or_default() {
-            let (Stretch::Writes(all) | Stretch::Rest { all, .. }) = one;
-            done.join(all.clone());
-        }
-        done
     }
 
     fn stretch(&self, stretch: &Stretch, place: &Place) -> Frame {

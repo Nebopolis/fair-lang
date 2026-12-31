@@ -30,6 +30,7 @@ use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Opa
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, Moments, said_at};
+pub use super::outcome::AskedOf;
 pub use super::precondition::CallCheck;
 
 /// What an arm of a data or finite sort is of the design.
@@ -1601,6 +1602,11 @@ pub(super) enum Why {
     /// A type parameter that a call gives a type which shares a value with one its own are told
     /// apart from. What the check shows of the declaration is shown where they share none.
     Shares(Shared),
+    /// An effect or an op that a rule of a call names, whose own calls no `do` makes here,
+    /// so what it leaves is not read.
+    Unlisted(fair_names::symbols::Sym),
+    /// What a call leaves or gives that its rules limit, and that none says the value of.
+    Unsaid(Atom),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1613,13 +1619,14 @@ impl Why {
             Why::Error(why) => NoValue::Error(why),
             Why::Fault(what) => NoValue::Fault(what),
             Why::Uncomputed(why) => why,
-            Why::NoBody(of) | Why::Unprovided(of) => NoValue::Model(of),
+            Why::NoBody(of) | Why::Unprovided(of) | Why::Unlisted(of) => NoValue::Model(of),
             Why::Nested(at) | Why::QuantifiedSend(at, _) | Why::Spent(at) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
             Why::Shares((param, _)) => NoValue::Model(param.symbol()),
+            Why::Unsaid(_) => NoValue::State,
         }
     }
 }
@@ -1655,6 +1662,9 @@ pub enum UnmeantKind<'m> {
     CheckerFault(CitedText<Cited>),
     /// A design reason why the term has no meaning, in a reader's words.
     Unlowered(CitedText<Cited>),
+    /// The rules of a call limit a place or its result and none states what that is,
+    /// in a reader's words.
+    Unsaid(CitedText<Cited>),
     /// What another function promises of one the goal reads, which the goal
     /// was not given: the function, and why in a reader's words.
     LeftOut(Declared<'m, kind::CallableDecl>, CitedText<Cited>),
@@ -1689,7 +1699,9 @@ impl<'m> Unmeant<'m> {
             | Why::QuantifiedSend(..)
             | Why::Owed(_)
             | Why::Grows(_)
+            | Why::Unlisted(_)
             | Why::Shares(_) => UnmeantKind::Unlowered(words),
+            Why::Unsaid(_) => UnmeantKind::Unsaid(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
                 Some(under) => UnmeantKind::LeftOut(under, words),
@@ -1749,6 +1761,24 @@ impl<'m> Unmeant<'m> {
                     ", and what is stated of a call it reads is shown where the two share no \
                      value: state it of a function over that type",
                 ),
+            Why::Unlisted(of) => CitedText::new()
+                .text("a rule names ")
+                .cite(symbols.path(*of))
+                .text(
+                    ", which makes calls of its own, so what it leaves is read only where a `do` \
+                     makes it: list it in the `do` of what calls it",
+                ),
+            // A rule names a place that a call leaves as one after the step, whichever call it is.
+            Why::Unsaid(left) => {
+                let left = left.at(Moment::After).shown(symbols);
+                (CitedText::new().text("its rules limit ").then(&left))
+                    .text(" and none says what that is: say it by ")
+                    .then(&left)
+                    .text(
+                        " = … or `is` with a pattern, or state one outcome that they allow in a \
+                         rule graded `may`",
+                    )
+            }
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }
     }

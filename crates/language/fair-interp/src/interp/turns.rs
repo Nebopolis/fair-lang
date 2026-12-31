@@ -407,7 +407,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     gave_of: OfCall::first(),
                 });
                 if is_known(&one.holds, true, w) {
-                    s.find_left(contract, (&head, &bound), w);
+                    s.find_left((*rule, contract), (&head, &bound), w);
                 }
                 s.rule_in(contract, (head, bound), w)
             });

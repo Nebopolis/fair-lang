@@ -9,6 +9,7 @@ use language.base {
   crate_words,
   Failure,
   FileChanges,
+  FileWrite,
   FileWrites,
   PathChange,
   RepoDir,
@@ -154,7 +155,7 @@ fn bytes_at(t: map[path, Facts], p: path) → Bytes? = (
   match lookup(t, p) | @f when f ≠ none ∧ f.kind = NodeKind.file → f.bytes | _ → none
 )
 fn bytes_asked(files: FileWrites, p: RepoPath) → Bytes? = (
-  match lookup(files.writes, p) | none → none | @s → utf8_bytes(s)
+  match lookup(files.writes, p) | FileWrite.holds { @printed } → utf8_bytes(printed) | _ → none
 )
 fn file_landed(
   w: WorkingTree,

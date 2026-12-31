@@ -28,7 +28,7 @@ use fair_types::StateSet;
 use fair_types::asks::{Ask, PartStep, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
-use super::effects::{CallReach, CallSite, StopsIn};
+use super::effects::{CallReach, CallSite, Site, StopsIn};
 use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
@@ -2024,6 +2024,16 @@ impl<'m> StepRef<'m> {
 
     /// The rules that state what it does where it serves an op.
     pub fn serves(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        self.on_served().filter(|rule| !rule.is_may())
+    }
+
+    /// The rules graded `may` that state an outcome of it where it serves an op.
+    pub fn allows(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        self.on_served().filter(Declared::is_may)
+    }
+
+    /// The rules on the op it serves.
+    fn on_served(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
         let model = self.machine.model;
         let machine = self.machine.of.machine;
         let served = self.step.by.served();
@@ -2137,10 +2147,18 @@ impl<'m> StepRef<'m> {
     }
 
     /// Whether some rule may say what it does: one of an entry of its list of
-    /// calls, or one that serves its op.
+    /// calls, or one that serves its op, beyond the op's contract.
     #[must_use]
     pub fn may_be_ruled(&self) -> bool {
-        !self.step.calls.is_empty() || self.serves().next().is_some()
+        let is_served = || self.on_served().next().is_some() && !self.is_of_a_contract_alone();
+        !self.step.calls.is_empty() || is_served()
+    }
+
+    /// Whether it serves an op of which the contract alone says all: that is asked of each
+    /// definition of the op, or of the contract, and says nothing of this machine.
+    pub(super) fn is_of_a_contract_alone(&self) -> bool {
+        let served = self.step.by.served();
+        served.is_some_and(|op| self.on_served().all(|rule| rule.is_of_contract(op)))
     }
 
     /// Each rule of its machine asked across it, in the machine's order.
@@ -2386,43 +2404,42 @@ impl<'m> StepRef<'m> {
     /// collection is asked as a whole too.
     #[must_use]
     pub fn refinements(&self) -> Vec<Refinement<'m>> {
-        let mut found = Vec::new();
         let Some(places) = self.step.writes.places() else {
-            return found;
+            return Vec::new();
         };
         let moved = self.moves().then_some(&self.machine.of.state);
-        let mut seen: BTreeSet<AskedAt> = BTreeSet::new();
         let instance = self.machine.doer();
         let exits = self.exits();
+        // An instance that exits holds nothing after.
+        let is_left = |written: &&Place| !(exits && instance.holds(written));
+        let written: Vec<&Place> = places.iter().chain(moved).filter(is_left).collect();
         let of_one = self.writes_member() || exits;
         let among = self.machine.collection().filter(|_| of_one);
-        let own = (among.and(self.machine.instance_ty()))
-            .map_or_else(Vec::new, |ty| self.machine.model.signed().asks(ty));
-        for written in places.iter().chain(moved).chain(among) {
-            // An instance that exits holds nothing after.
-            if exits && instance.holds(written) {
-                continue;
-            }
-            let ty = |place: &Place| self.machine.place_ty(place);
-            for (place, _, ask) in asked(self.machine.model, written, ty) {
-                // The member is asked what its own type says at its own place.
-                if let [PartStep::Element, of_one @ ..] = &*ask.path
-                    && among == Some(&place)
-                    && !places.contains(&place)
-                    && (own.iter()).any(|own| own.refine == ask.refine && *own.path == *of_one)
-                {
-                    continue;
-                }
-                if seen.insert(asked_at(&place, &ask)) {
-                    found.push(Refinement {
-                        step: *self,
-                        place,
-                        ask,
-                    });
-                }
-            }
-        }
-        found
+        let among = among.map(|each| (each, self.machine.instance_ty()));
+        let ty = |place: &Place| self.machine.place_ty(place);
+        let mut asked = asked_of_each(self.machine.model, &written, among, ty);
+        let left = self.left_by_type();
+        asked.retain(|(place, _, ask)| !left.contains(&asked_at(place, ask)));
+        let of_step = |(place, _, ask)| Refinement {
+            step: *self,
+            place,
+            ask,
+        };
+        asked.into_iter().map(of_step).collect()
+    }
+
+    /// Each refinement its one call leaves true by the type alone of a value
+    /// it writes: none where it makes several, as each may write over what
+    /// another reads.
+    fn left_by_type(&self) -> BTreeSet<AskedAt> {
+        let machine = self.machine;
+        let mut calls = self.planned_calls().into_iter().flatten();
+        let (Some(Ok((_, call))), None) = (calls.next(), calls.next()) else {
+            return BTreeSet::new();
+        };
+        let doer = machine.doer();
+        let site = Site::of(machine.model, (machine.declared().sym(), &doer), call);
+        site.map_or_else(BTreeSet::new, |site| machine.model.left_by_type(&site))
     }
 
     /// Whether its target exits, so the instance holds nothing after.
@@ -2519,10 +2536,10 @@ impl<'m> Refinement<'m> {
     }
 }
 
-/// A refinement a call of a writing op leaves true of a place its `writes`
-/// names: the place, under an input, whose type as the op's line states it
-/// asks it, and the refinement of a part of it. A step's call through the
-/// op's interface assumes it, and each definition of the op is asked it.
+/// A refinement a call leaves true of a place it writes: the place, whose type
+/// asks it, and the refinement of a part of it. A step's call through an op's
+/// interface assumes those of the places the op's line names, and each
+/// definition of the op is asked them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WrittenRefinement<'m> {
     place: Place,
@@ -2532,6 +2549,16 @@ pub struct WrittenRefinement<'m> {
 }
 
 impl<'m> WrittenRefinement<'m> {
+    /// What `ask`, which `stated_by` states, asks of `place`, of the type `ty`.
+    pub(super) fn new((place, ty): (Place, TyId), ask: Ask, stated_by: Declared<'m, Any>) -> Self {
+        WrittenRefinement {
+            place,
+            ty,
+            ask,
+            stated_by,
+        }
+    }
+
     /// The place whose type asks this refinement, under the op's input.
     #[must_use]
     pub const fn place(&self) -> &Place {
@@ -2577,61 +2604,11 @@ impl Modelled {
             for (place, ty, ask) in asked(self, &written, ty_of) {
                 if seen.insert(asked_at(&place, &ask)) {
                     let stated_by = self.stated_by(&ask);
-                    found.push(WrittenRefinement {
-                        place,
-                        ty,
-                        ask,
-                        stated_by,
-                    });
+                    found.push(WrittenRefinement::new((place, ty), ask, stated_by));
                 }
             }
         }
         found
-    }
-}
-
-/// A refinement a call of a writing definition is asked to leave true: one
-/// its op's call leaves true of a place it writes.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct DefinitionRefinement<'m> {
-    answer: Declared<'m, kind::Answer>,
-    written: WrittenRefinement<'m>,
-}
-
-impl<'m> DefinitionRefinement<'m> {
-    /// The definition whose call is asked it.
-    #[must_use]
-    pub const fn answer(&self) -> Declared<'m, kind::Answer> {
-        self.answer
-    }
-
-    /// The definition, as the routine its words name.
-    #[must_use]
-    pub fn definition(&self) -> Declared<'m, kind::CallableDecl> {
-        Declared::<kind::CallableDecl>::from(self.answer)
-    }
-
-    /// The refinement its op's call leaves true.
-    #[must_use]
-    pub const fn written(&self) -> &WrittenRefinement<'m> {
-        &self.written
-    }
-}
-
-impl<'m> Declared<'m, kind::Answer> {
-    /// Each refinement a call of it is asked to leave true of a place it
-    /// writes, where its op writes: each a call of its op through the op's
-    /// interface leaves true.
-    #[must_use]
-    pub fn refinements(&self) -> Vec<DefinitionRefinement<'m>> {
-        let layer: &'m Modelled = self.model;
-        let Some(op) = layer.signed().sigs().stepped_op(self.id()) else {
-            return Vec::new();
-        };
-        let answer = *self;
-        (layer.written_refinements(op).into_iter())
-            .map(|written| DefinitionRefinement { answer, written })
-            .collect()
     }
 }
 
@@ -2650,14 +2627,47 @@ pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Opti
 
 /// The part of a state that a refinement is asked of: its root, the whole way
 /// from there to it, and the refinement.
-type AskedAt = (Root, Vec<PartStep>, RefineId);
+pub(super) type AskedAt = (Root, Vec<PartStep>, RefineId);
 
 /// Where `ask` is asked, of the place `place` whose type asks it. The type of
 /// a place that holds that one asks the same there.
-fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
+pub(super) fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
     let way = place.path().iter().copied().map(PartStep::Field);
     let way = way.chain(ask.path.iter().copied());
     (place.root(), way.collect(), ask.refine)
+}
+
+/// Each refinement that the writes `written` of a step may break, once each,
+/// as [`asked`] gives it of each. Where the step changes one member of the
+/// collection `among`, beside whose place stands the type of a member, the
+/// collection is asked as a whole too.
+pub(super) fn asked_of_each(
+    layer: &Modelled,
+    written: &[&Place],
+    among: Option<(&Place, Option<TyId>)>,
+    place_ty: impl Fn(&Place) -> Option<TyId>,
+) -> Vec<(Place, TyId, Ask)> {
+    let mut seen: BTreeSet<AskedAt> = BTreeSet::new();
+    let mut found = Vec::new();
+    let of_member = among.and_then(|(_, of_member)| of_member);
+    let own = of_member.map_or_else(Vec::new, |ty| layer.signed().asks(ty));
+    let among = among.map(|(each, _)| each);
+    for one in written.iter().copied().chain(among) {
+        for (place, ty, ask) in asked(layer, one, &place_ty) {
+            // The member is asked what its own type says at its own place.
+            if let [PartStep::Element, of_one @ ..] = &*ask.path
+                && among == Some(&place)
+                && !written.contains(&&place)
+                && (own.iter()).any(|own| own.refine == ask.refine && *own.path == *of_one)
+            {
+                continue;
+            }
+            if seen.insert(asked_at(&place, &ask)) {
+                found.push((place, ty, ask));
+            }
+        }
+    }
+    found
 }
 
 /// Each refinement a write of `written` may break, with the place whose

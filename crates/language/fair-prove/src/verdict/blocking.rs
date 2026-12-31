@@ -103,6 +103,9 @@ pub(crate) enum Blocker<'m> {
     /// The goal, or something it was given, has no meaning for the solver,
     /// for a reason of the design the interpreter gives in its words.
     Unmeant(CitedText<Cited>),
+    /// The rules of a call limit a place or its result and none states what that is, in
+    /// the interpreter's words: no search finds it.
+    Unsaid(CitedText<Cited>),
     /// What another function, this one, promises of one the goal reads was not
     /// given it, in the interpreter's words, and a model was found.
     LeftOut(Declared<'m, kind::CallableDecl>, CitedText<Cited>),
@@ -275,7 +278,7 @@ impl<'m> Blocker<'m> {
         match self {
             Blocker::Solver(..) => BlockerKind::Solver,
             Blocker::Unlowered(_) => BlockerKind::Unlowered,
-            Blocker::Unmeant(_) | Blocker::LeftOut(..) => BlockerKind::Unmeant,
+            Blocker::Unmeant(_) | Blocker::Unsaid(_) | Blocker::LeftOut(..) => BlockerKind::Unmeant,
             Blocker::NoTactic => BlockerKind::NoTactic,
             Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
@@ -339,6 +342,16 @@ impl<'m> Blocker<'m> {
         }
     }
 
+    /// What to write so that whether a step leaves a place within its type, which it blocks,
+    /// can be decided: nothing where the definitions the goal is asked by make no difference.
+    pub(crate) fn hint_of_a_place(&self) -> &'static str {
+        if self.is_of_work() {
+            "; write there what a function gives whose result has that type, and name under the function what shows it, by `via holds_by { rules = { … } }`"
+        } else {
+            ""
+        }
+    }
+
     /// The one rule of a call that blocked it, where one alone did.
     pub(crate) fn call(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
@@ -354,6 +367,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Solver(..)
             | Blocker::Unlowered(_)
             | Blocker::Unmeant(_)
+            | Blocker::Unsaid(_)
             | Blocker::LeftOut(..)
             | Blocker::NoTactic
             | Blocker::Unconfirmed(Loosely::Goal(..) | Loosely::Asked | Loosely::EveryValue)
@@ -393,6 +407,7 @@ impl<'m> Blocker<'m> {
             Blocker::Solver(unknown, None) => CitedText::new().text(&Unknown::to_string(unknown)),
             Blocker::Unlowered(why) => why.said(),
             Blocker::Unmeant(why)
+            | Blocker::Unsaid(why)
             | Blocker::LeftOut(_, why)
             | Blocker::Open(why)
             | Blocker::Unstated(why) => why.clone(),

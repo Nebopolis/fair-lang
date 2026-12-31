@@ -2380,14 +2380,18 @@ effect put_taken reads flag writes total
   rule r_taken must then (match flag | true → put(10) | false → put(1))
 effect put_either writes total
   rule r_either must then put(1) ∨ put(10)
+  rule r_first may then put(1)
 effect put_one writes total
   rule r_one must then ∃ v ∈ { 1, 2, 3 } · put(v)
+  rule r_least may then put(1)
 effect put_said reads flag writes total
   rule r_when must when flag then put(1)
   rule r_else must when ¬ flag then total' = 7
 effect put_barred writes total
   rule r_barred must then (put(1) ∨ put(10)) ∧ ¬ put(10)
-effect put_twice writes total do put(1), put(1)
+  rule r_left may then put(1)
+effect put_twice writes total
+  rule r_twice must then total' = total + 2
 effect put_inner reads flag writes total
   rule r_inner must when flag then put_twice()
   rule r_outer must when ¬ flag then total' = 7
@@ -2444,15 +2448,18 @@ effect put_do_nine writes total do put(1)
   rule r_do_nine must then total' = 9
 effect dec_from(v: int) reads total writes total
   rule r_from must when total ≥ v then dec(2)
-effect dec_done reads total writes total do dec(2), dec(2)
+effect dec_done reads total writes total
+  rule r_done must then total ≥ 4 ∧ total' = total - 4
 effect dec_deep(v: int) reads total writes total
   rule r_deep must when total ≥ v then dec_done()
 effect dec_stated(v: int) reads total writes total
   rule r_stated must when total ≥ 4 then dec_done() ∧ total' = total - v
 effect put_either(v: int) reads total writes total
   rule r_either must then (put(1) ∨ put(2)) ∧ total' = total + v
+  rule r_by may when v ∈ 1 .. 2 then put(v)
 effect put_one(v: int) reads total writes total
   rule r_one must then ∃ c ∈ { 1, 2, 3 } · put(c) ∧ total' = total + v
+  rule r_some may when v ∈ 1 .. 3 then put(v)
 effect grow_to(v: int) reads total writes total
   rule r_to must when total ≤ v then grow() ∧ total' = 9
 machine m over job.s on ev initial own

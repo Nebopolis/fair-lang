@@ -1503,7 +1503,7 @@ pub fn long(xs: list[int]) → int
   | [_, ...@rest] → 1 + long(rest)
 pub var p: parcel
 pub effect inner reads p writes p.weight
-  rule r_inner must then p.weight' = long(many ++ [p.weight])
+  rule r_inner must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0
 pub effect outer reads p writes p.weight do inner
 ";
     let effs_shifted = effs_src.replace(

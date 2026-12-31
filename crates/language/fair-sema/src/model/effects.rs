@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elaborated::HasTerms;
-use crate::form::{BodyKey, Does, EffectParts};
+use crate::form::{Does, EffectParts};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
 use fair_base::NodePath;
@@ -97,6 +97,7 @@ pub struct Footprint {
     writes: Reach,
     declared_writes: Reach,
     rules: Vec<RuleId>,
+    allows: Vec<RuleId>,
     does: Vec<CallSite>,
     step: Option<StepOf>,
 }
@@ -140,6 +141,12 @@ impl Footprint {
         self.step
     }
 
+    /// The places it reads.
+    #[must_use]
+    pub(crate) const fn reads(&self) -> &Reach {
+        &self.reads
+    }
+
     /// The places it writes: those its line names, and those each call
     /// of its `do` list writes. A function writes nothing.
     #[must_use]
@@ -154,10 +161,17 @@ impl Footprint {
         &self.declared_writes
     }
 
-    /// The rules under it.
+    /// The rules under it that each call of it keeps.
     #[must_use]
     pub fn rules(&self) -> &[RuleId] {
         &self.rules
+    }
+
+    /// The rules under it graded `may`, each of which states an outcome that
+    /// the others allow.
+    #[must_use]
+    pub fn allows(&self) -> &[RuleId] {
+        &self.allows
     }
 
     /// The calls of its `do` list, in order.
@@ -234,18 +248,8 @@ impl Effects {
         self.0.layers().find_map(|layer| layer.own.get(&of))
     }
 
-    /// Whether `body` is a rule of an effect or a writing definition with a
-    /// `do`, which only reads the calls the list makes.
-    pub(crate) fn lists_calls_of<L: HasTerms>(&self, body: BodyKey, layer: &L) -> bool {
-        let BodyKey::Rule(rule) = body else {
-            return false;
-        };
-        let doer = (layer.bodies().view(rule)).and_then(|rule| rule.parts().parts.doer());
-        doer.is_some_and(|doer| self.lists_calls(doer))
-    }
-
-    /// Whether `doer` has a `do`. One that gives a value makes no step, so
-    /// it has no signature of one and no `do`.
+    /// Whether `doer` has a `do`, whose calls its rules only read. One that
+    /// gives a value makes no step, so it has no signature of one and no `do`.
     pub(crate) fn lists_calls(&self, doer: Doer) -> bool {
         let signature = self.try_signature(Callee::from(doer));
         signature.is_some_and(Footprint::lists_calls)
@@ -512,11 +516,16 @@ impl Effects {
         let mut effects = Effects::start(base, |std| &std.model().effects);
         let symbols = layer.signed().names().symbols();
         let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
+        let mut allows: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
         for (_, viewed) in layer.bodies().each::<RuleId>() {
             let rule = viewed.parts();
             // One graded `may` allows a value and promises none.
-            if let Some(stands) = rule.parts.callee().filter(|_| rule.parts.binds().is_some()) {
-                rules.entry(stands).or_default().push(rule.parts.rule);
+            let of = match rule.parts.binds() {
+                Some(_) => &mut rules,
+                None => &mut allows,
+            };
+            if let Some(stands) = rule.parts.callee() {
+                of.entry(stands).or_default().push(rule.parts.rule);
             }
         }
         let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, layer.signed().sigs()));
@@ -559,6 +568,7 @@ impl Effects {
                 writes: drafted.writes,
                 declared_writes: drafted.declared_writes,
                 rules: rules.remove(&id).unwrap_or_default(),
+                allows: allows.remove(&id).unwrap_or_default(),
                 does: drafted.does,
                 step: step_of(layer, applied, id),
             };

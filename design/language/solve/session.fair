@@ -14,7 +14,7 @@ pub opaque record Question {
 }
   pub op is_poisoned(self) → bool = self.at = SessionAt.poisoned
   pub op remaining_budget(self) → Work = self.budget.goal
-  pub op deduct_budget(self, work: Work) writes self.budget
+  pub op deduct_budget(self, work: Work) writes self.budget do self.budget.spend(work)
     rule the_work_is_taken must then self.budget'.goal = less(self.budget.goal, work)
   pub op take_no_model(self) → bool writes self.owing
     rule the_next_model_keeps_every_fact must then self.owing' = Owing.every_term_and_law
@@ -28,6 +28,12 @@ pub opaque record Question {
     )
     rule an_addition_that_worked_leaves_every_given_told must when result = none then (
       extra ≠ [] ⇒ self.at' = SessionAt.sound ∧ self.told' = self.givens'
+    )
+    rule an_addition_of_none_changes_nothing must when extra = [] then (
+      result = none ∧ self.at' = self.at ∧ self.told' = self.told ∧ self.budget' = self.budget
+    )
+    rule an_addition_that_failed_leaves_all_as_it_was_or_spoils_it must when result ≠ none then (
+      self.at' = SessionAt.poisoned ∨ (self.at' = self.at ∧ self.told' = self.told)
     )
   op own_share(self, most: Work) → Work ∈ Work where self ≤ most ∧ most ≤ 4 × self
   pub op check(self, c: Computes, step_cap: Work) → Answer writes self.budget, self.told, self.at
