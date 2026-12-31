@@ -1308,24 +1308,41 @@ impl Modelled {
         self.none_told().unkept(interface)
     }
 
-    /// The type parameter by which what is stated of `of` may be false where its own type
+    /// The type parameter by which what is shown of a text may be false where its type
     /// parameters are `types`. It is shown where each value of a type parameter is something,
-    /// and may be false of an optional where the parameter tells `none` apart. What an
-    /// interface promises is shown of each type that provides it, by that type's parameters
-    /// too.
-    pub fn unshown(
+    /// and may be false of an optional where the parameter tells `none` apart.
+    pub fn unshown_at(
         &self,
-        of: Generic,
         types: impl IntoIterator<Item = (TypeParamId, TyId)>,
     ) -> Option<TypeParamId> {
         let signed = self.signed().types();
         let mut given = types.into_iter();
         let told =
             given.find(|(param, ty)| signed.ty(*ty).may_be_none() && self.tells_none(*param));
-        told.map(|(param, _)| param).or_else(|| match of {
+        told.map(|(param, _)| param)
+    }
+
+    /// The type parameter by which what is stated of `of` may be false where its own type
+    /// parameters are `types`, as [`Self::unshown_at`] says. What an interface promises is
+    /// shown of each type that provides it, by that type's parameters too.
+    pub fn unshown(
+        &self,
+        of: Generic,
+        types: impl IntoIterator<Item = (TypeParamId, TyId)>,
+    ) -> Option<TypeParamId> {
+        self.unshown_at(types).or_else(|| match of {
             Generic::Interface(of) => self.unkept(of),
             _ => None,
         })
+    }
+
+    /// Those type parameters of `of` that tell `none` apart and that one call or type gives a
+    /// type it is a value of, with the optional of any one type beside each: one run for each
+    /// such set. What a text of `of` owes is asked again where they stand for those.
+    #[must_use]
+    pub fn given_optional(&self, of: Generic) -> &[Vec<(TypeParamId, TyId)>] {
+        let symbols = self.signed().names().symbols();
+        self.none_told().optional(of, symbols)
     }
 
     fn none_told(&self) -> &none::NoneTold {

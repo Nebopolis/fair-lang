@@ -11218,6 +11218,8 @@ cfedkcwa	ym64b9sr:src/scope.rs	keep	c9c48626
 
 cfp6f61k	fpyqczw9:src/record.rs	Tables::question	fe6547a3
 
+cfqje23r	s8an18b8:src/model/mod.rs	Modelled::given_optional	de12c1e1
+
 cgk1bn46	s8an18b8:src/model/place.rs	Place::holds	ed6c9dc3
 
 cgmwddha	6x2qb4ms:src/layout.rs	Fields	4a48fc53
@@ -17230,6 +17232,8 @@ hq491kds	s8an18b8:src/model/start.rs	Modelled::every_at_start	a64e2dc6
 
 hq491kds	s8an18b8:src/model/start.rs	Modelled::starts	8fe691c5
 
+hq6x7tp3	n7ntmxj9:src/eval/mod.rs	Eval::meets	38a80081
+
 hrdj3hmv	tsvfx1ns:src/deliver.rs	KindRecord	c453004d
 
 hrdj3hmv	tsvfx1ns:src/deliver.rs	KindRecord::checks	7860b658
@@ -19446,6 +19450,8 @@ m6ekmpw5	46e774mr:src/design.rs	<FolderPath as FromStr>::from_str	bf48aeb5
 
 m6tgdcwm	z0ys07xq:src/run.rs	Run::leaving	da4aa082
 
+m7az9d6m	n7ntmxj9:src/interp/session.rs	Session::is_read_as_shown	d85d03d2
+
 m7az9d6m	n7ntmxj9:src/interp/session.rs	Session::takes_passed_in	496fe1cc
 
 m7h4tnzx	brwbsx4t:src/cost.rs	Judged::worst	46f28c80
@@ -20213,6 +20219,10 @@ n4pyqtf2	brwbsx4t:src/surface.rs	shapeless_headers	20169fc8
 n5a25hmz	s8an18b8:src/model/view.rs	<OutputMisfit as fmt::Display>::fmt	93136d41
 
 n5a25hmz	s8an18b8:src/model/view.rs	OutputMisfit	55e272b8
+
+n5gqzfc9	s8an18b8:src/model/declared.rs	Modelled::obligations	4b406b3c
+
+n5gqzfc9	s8an18b8:src/model/none.rs	NoneTold::read_at_optional	afb87b67
 
 n5sb5kzx	tg5w6s9t:src/same.rs	owner_of	2853cf6e
 
@@ -26072,6 +26082,8 @@ w8grxbew	brwbsx4t:src/routines.rs	SccEdge	cfd4ea1e
 
 w8j5nvp1	qg8jwzjv:src/changes.rs	File::lettering	4a7d0135
 
+w8meajfq	s8an18b8:src/model/none.rs	NoneTold	2cb291e0
+
 w93bh4rb	tyxavpnq:src/codes.rs	expand_codes::CODE	93714fda
 
 w93bh4rb	tyxavpnq:src/codes.rs	expand_codes::DECLARED	7d63fb78
@@ -31800,6 +31812,8 @@ cfedkcwa	70783d6d
 
 cfp6f61k	0a14c3ba
 
+cfqje23r	c14bd2d1
+
 chhch51f	919011fb
 
 chk1r1bx	e55b1f65
@@ -33094,6 +33108,8 @@ m6ekmpw5	405bf106
 
 m6tgdcwm	22aeafdc
 
+m7az9d6m	6ea7d444
+
 m7h4tnzx	76e693b4
 
 m7jb7d4b	301336df
@@ -33259,6 +33275,8 @@ n3dc8ke8	b911c6fa
 n3rqbb59	a4dc7c93
 
 n4pyqtf2	d48e4435
+
+n5gqzfc9	1bd144c6
 
 n5sb5kzx	7f3b5d78
 
@@ -34495,6 +34513,8 @@ w8db5342	db7386b3
 w8grxbew	632d3241
 
 w8j5nvp1	eff549e2
+
+w8meajfq	430dfc32
 
 w93bh4rb	4d4b4d3d
 
