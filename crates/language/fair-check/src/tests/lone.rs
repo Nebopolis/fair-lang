@@ -96,13 +96,10 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
         ),
         // What an op it calls answers.
         (
-            "interface Srv\n  op Get(int) → int\nvar top: int\neffect one writes top do Srv.Get(1)\n  \
+            "interface S\n  op G(int) → int\nvar top: int\neffect one writes top do S.G(1)\n  \
              rule a must then SAYS"
                 .into(),
-            [
-                "top' = Srv.Get(1).answer",
-                "top' = Srv.Get(1).answer ∧ top' > Srv.Get(1).answer",
-            ],
+            ["top' = S.G(1).answer", "top' = S.G(1).answer ∧ top' > S.G(1).answer"],
         ),
         // An op of a type, a provider's definition, and an op that rules serve.
         (
