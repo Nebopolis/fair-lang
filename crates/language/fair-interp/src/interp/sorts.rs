@@ -222,9 +222,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             TyForm::Tuple(kinds::Tuple(elems)) => {
                 self.data(FamilyOf::Tuple(elems.len()), Some(elems), None)?
             }
-            TyForm::Param(kinds::Param::Read(param) | kinds::Param::Any(param)) => {
-                Shape::Opaque(OpaqueOf::Param(*param))
-            }
+            TyForm::Param(kinds::Param { param, .. }) => Shape::Opaque(OpaqueOf::Param(*param)),
             // A path and a template are text, char for char, and any other reference's value is opaque.
             TyForm::Ref(form) => match form.value() {
                 RefValue::Text => Shape::Text,
@@ -484,14 +482,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
     pub(super) fn sort_of(&mut self, ty: TyId, w: &mut W) -> Result<W::Sort, Why> {
         let ty = self.resolved(ty);
         let shape = self.shape(ty)?;
+        // A type parameter a law's body or a family binds to a sort is that sort.
+        if let Shape::Opaque(OpaqueOf::Param(param)) = *shape
+            && let Some(sort) = self.sort_is(param)
+        {
+            return Ok(sort);
+        }
         // A type that reads no type parameter has one sort in every frame.
-        let by = if self.generic(ty) {
-            // A type parameter a law's body or a family binds to a sort is that sort.
-            if let Shape::Opaque(OpaqueOf::Param(param)) = *shape
-                && let Some(TypeIs::Sort(sort)) = self.type_is(param)
-            {
-                return Ok(sort);
-            }
+        let by = if self.model.signed().types().ty(ty).reads_param() {
             self.sorts_by()
         } else {
             None

@@ -86,7 +86,7 @@ impl Records<'_> {
             | TyForm::Listed(_)
             | TyForm::Map(_)
             | TyForm::Tuple(_)
-            | TyForm::Param(_)
+            | TyForm::Param(kinds::Param { .. })
             | TyForm::Refined(_)
             | TyForm::Ref(_) => return Err(NoField(NoFieldKind::NoFields)),
             TyForm::Met(_) => return Err(NoField(NoFieldKind::Interface)),

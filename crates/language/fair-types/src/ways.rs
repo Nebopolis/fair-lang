@@ -184,7 +184,7 @@ impl Records<'_> {
             | TyForm::Opaque(kinds::OpaqueTy(_))
             | TyForm::Listed(_)
             | TyForm::Map(_)
-            | TyForm::Param(_)
+            | TyForm::Param(kinds::Param { .. })
             | TyForm::Refined(_)
             | TyForm::Ref(_)
             | TyForm::Var(kinds::Var(_))

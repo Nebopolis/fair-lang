@@ -413,8 +413,8 @@ impl<'a, V: TyVar> Relation<'a, V> {
 
     /// `at`, or what its type parameter stands for where it is read.
     fn look(self, mut at: TypeIn<'_, V>) -> TypeIn<'_, V> {
-        while let TyForm::Param(kinds::Param::Read(param)) = self.types.kind(at.ty)
-            && let Some((ty, env)) = at.env.and_then(|frame| frame.bound(*param))
+        while let Some(param) = self.types.ty(at.ty).as_param()
+            && let Some((ty, env)) = at.env.and_then(|frame| frame.bound(param))
         {
             at = TypeIn { ty, env };
         }
@@ -844,7 +844,7 @@ impl<'a, V: TyVar> Relation<'a, V> {
                         .all(|(stated, had)| self.bind(*stated, have.part(*had), binds))
             };
         match (stated, had) {
-            (TyForm::Param(kinds::Param::Read(param)), _) => {
+            (TyForm::Param(kinds::Param { param, .. }), _) => {
                 match binds.iter().find(|(one, _)| one == param) {
                     Some((_, bound)) => *bound == have.ty && have.env.is_none(),
                     None if have.env.is_none() => {
@@ -1278,7 +1278,9 @@ impl<'a, V: TyVar> Relation<'a, V> {
             (TyForm::Refined(kinds::Refined { of, by: _ }), _) => self.apart_in(a.part(*of), b),
             (_, TyForm::Refined(kinds::Refined { of, by: _ })) => self.apart_in(a, b.part(*of)),
             // A type parameter may be any type.
-            (TyForm::Param(_), _) | (_, TyForm::Param(_)) => Apart::Meet,
+            (TyForm::Param(kinds::Param { .. }), _) | (_, TyForm::Param(kinds::Param { .. })) => {
+                Apart::Meet
+            }
             (TyForm::Optional(kinds::Optional(x)), TyForm::Optional(kinds::Optional(y))) => {
                 self.apart_in(a.part(*x), b.part(*y))
             }
@@ -1368,7 +1370,7 @@ impl<'a, V: TyVar> Relation<'a, V> {
             | TyForm::None(_)
             | TyForm::Optional(kinds::Optional(_))
             | TyForm::Sum(kinds::Sum(_))
-            | TyForm::Param(_)
+            | TyForm::Param(kinds::Param { .. })
             | TyForm::Refined(_)
             | TyForm::Var(kinds::Var(_))
             | TyForm::Error(kinds::Error(_)) => Apart::Disjoint,
@@ -1431,8 +1433,9 @@ impl<'a, V: TyVar> Relation<'a, V> {
                     // which fits. A type parameter may be the other type.
                     (TypeOf::Is(x), TypeOf::Is(y)) => {
                         let (x, y) = (self.look(a.part(*x)), self.look(b.part(*y)));
-                        let param =
-                            |at: TypeIn<'_, V>| matches!(self.types.kind(at.ty), TyForm::Param(_));
+                        let param = |at: TypeIn<'_, V>| {
+                            matches!(self.types.kind(at.ty), TyForm::Param(kinds::Param { .. }))
+                        };
                         if let TyForm::Var(kinds::Var(var)) = self.types.kind(x.ty) {
                             Apart::Open(Waits::new(var, RelSide::Have, y))
                         } else if let TyForm::Var(kinds::Var(var)) = self.types.kind(y.ty) {
@@ -1720,7 +1723,7 @@ impl Records<'_> {
             | TyForm::Opaque(kinds::OpaqueTy(_))
             | TyForm::Arm(kinds::ArmOf(_))
             | TyForm::Sum(kinds::Sum(_))
-            | TyForm::Param(_)
+            | TyForm::Param(kinds::Param { .. })
             | TyForm::Ref(_)
             | TyForm::None(_)
             | TyForm::Optional(kinds::Optional(_))

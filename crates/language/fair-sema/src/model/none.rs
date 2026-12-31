@@ -57,7 +57,7 @@ impl NoneTold {
         let together = reading.together(&apart);
         let given_none: BTreeSet<_> = together.values().flatten().flatten().collect();
         hidden.retain(|(_, param)| given_none.contains(param));
-        let stands = |param: &TypeParamId| (*param, reading.types.any_or_none(*param));
+        let stands = |param: &TypeParamId| (*param, reading.types.own_or_none(*param));
         let runs = |sets: &BTreeSet<BTreeSet<_>>| {
             let runs = sets.iter().map(|set| set.iter().map(stands).collect());
             runs.collect()
@@ -158,7 +158,7 @@ impl Reading<'_> {
     /// The type parameter `ty` is under its refinements.
     fn param(&self, ty: TyId) -> Option<TypeParamId> {
         match self.types.kind(self.types.unrefined(ty)) {
-            TyForm::Param(kinds::Param::Read(param)) => Some(*param),
+            TyForm::Param(kinds::Param { param, .. }) => Some(*param),
             _ => None,
         }
     }
@@ -199,14 +199,15 @@ impl Reading<'_> {
             let own = self.symbols.type_params_of(Generic::Interface(*of));
             let stands = own.into_iter().zip(args).filter_map(|(own, arg)| {
                 let param = self.param(*arg)?;
-                Some((param, self.types.of_param(own)))
+                Some((param, self.types.own_param(own)))
             });
             let stands: Vec<_> = stands.collect();
             let mut left = BTreeSet::from_iter(self.types.ty(provider).params());
             left.retain(|param| stands.iter().all(|(told, _)| told != param));
             hidden.extend(left.into_iter().map(|param| (*of, param)));
             if let Some((param, _)) = stands.first() {
-                self.give(None, self.symbols.owner(*param), stands);
+                let provider = self.symbols.owner(*param);
+                self.give(Some(Generic::Interface(*of)), provider, stands);
             }
         }
         hidden

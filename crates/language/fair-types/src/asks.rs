@@ -587,8 +587,9 @@ impl Asking<'_> {
                 });
                 self.ty(*of, env);
             }
-            TyForm::Param(kinds::Param::Read(param)) => {
-                if let Some((bound, outer)) = env.and_then(|frame| frame.bound(*param)) {
+            TyForm::Param(kinds::Param { param, is_own }) => {
+                let bound = env.filter(|_| !is_own).and_then(|frame| frame.bound(*param));
+                if let Some((bound, outer)) = bound {
                     self.ty(bound, outer);
                 }
             }
@@ -658,7 +659,6 @@ impl Asking<'_> {
             | TyForm::Quantity(kinds::QuantityOf(_))
             | TyForm::Opaque(kinds::OpaqueTy(_))
             | TyForm::None(_)
-            | TyForm::Param(kinds::Param::Any(_))
             | TyForm::Var(kinds::Var(_))
             | TyForm::Error(kinds::Error(_))
             // What an interface's value holds is its provider's, which no
