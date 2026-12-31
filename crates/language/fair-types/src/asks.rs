@@ -582,7 +582,6 @@ impl Asking<'_> {
                     self.ty(bound, outer);
                 }
             }
-            TyForm::Param(kinds::Param::Own(_) | kinds::Param::Unshown) => {}
             TyForm::Optional(kinds::Optional(of)) => self.part(PartStep::Present, *of, env),
             TyForm::Listed(kinds::ListedOf { of, .. }) => self.part(PartStep::Element, *of, env),
             TyForm::Map(kinds::Map { key, value }) => {
@@ -649,6 +648,7 @@ impl Asking<'_> {
             | TyForm::Quantity(kinds::QuantityOf(_))
             | TyForm::Opaque(kinds::OpaqueTy(_))
             | TyForm::None(_)
+            | TyForm::Param(kinds::Param::Own(_) | kinds::Param::Unshown)
             | TyForm::Var(kinds::Var(_))
             | TyForm::Error(kinds::Error(_))
             // What an interface's value holds is its provider's, which no
