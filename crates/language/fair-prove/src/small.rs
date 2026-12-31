@@ -352,7 +352,8 @@ struct Bounds {
 fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<'m> {
     match &goal.0 {
         GoalForms::Meets(goal) => {
-            let asked = Asked::Meets(goal.obligation);
+            let given = goal.obligation.given_in();
+            let asked = Asked::Meets(goal.obligation, &given);
             at_sizes(asked, within, bounds, |cases| {
                 Witness::broken(cases.met(goal.obligation), || cases.named()).ok()
             })

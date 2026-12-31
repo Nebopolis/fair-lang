@@ -7,7 +7,16 @@ section the_rules_a_run_starts_by
 
 enum GivenTo = every | later | later_of_machines
 
-record AtStart { rule: RuleId, of_each: MachineId?, reads: Reach, to: GivenTo, ends: bool }
+record AtStart {
+  rule: RuleId,
+  under: MachineId?,
+  of_each: MachineId?,
+  reads: Reach,
+  to: GivenTo,
+  ends: bool,
+  stays: bool,
+  gives_where_asked: bool
+}
 
 fn is_at_start(one: Holding, stated: StatedRule) → bool = (
   one.holds(stated)
@@ -54,6 +63,7 @@ fn at_start_of(one: Holding, stated: StatedRule, conditions: set[Place]) → AtS
   match one.is_own(stated) ∧ one.one_of_many(stated) ≠ none
   | @of_each → AtStart {
     rule = stated.route.rule.rule,
+    under = match one.is_own(stated) | true → one.model.id | false → none,
     of_each = match of_each | true → one.model.id | false → none,
     reads = tied(stated.reads, conditions).join(
       match (of_each, one.model.collection)
@@ -61,16 +71,21 @@ fn at_start_of(one: Holding, stated: StatedRule, conditions: set[Place]) → AtS
       | _ → Reach.places { each = {} }
     ),
     to = given_to(stated, GivenTo.later_of_machines),
-    ends = one.is_own(stated) ∧ may_end(one)
+    ends = one.is_own(stated) ∧ may_end(one),
+    stays = false,
+    gives_where_asked = stated.gives_where_asked
   }
 )
 
 fn at_rest(stated: StatedRule, conditions: set[Place]) → AtStart = AtStart {
   rule = stated.route.rule.rule,
+  under = none,
   of_each = none,
   reads = tied(stated.reads, conditions),
   to = given_to(stated, GivenTo.later),
-  ends = false
+  ends = false,
+  stays = true,
+  gives_where_asked = stated.gives_where_asked
 }
 
 fn every_at_start(design: EveryStep, rules: set[StatedRule], conditions: set[Place]) → set[
@@ -202,6 +217,50 @@ fn start_of(
 )
   rule the_rule_asked_comes_last must then result.asked() = start_rule(asked)
   rule the_machine_it_starts_is_read_first must then starter ≠ none ⇒ nth(result.first, 0) = starter
+
+section what_is_known_where_a_type_asks_a_condition
+
+pub enum GivenBy =
+  | a_rule { under: MachineId? }
+  | a_step { under: MachineId, written: Reach }
+  | what_a_step_may_call
+  pub op machine_read(self) → MachineId?
+    | GivenBy.a_rule { @under } → under
+    | GivenBy.a_step { @under, etc } → under
+    | GivenBy.what_a_step_may_call → none
+  op is_between_steps_for(self, `reads`: Reach) → bool
+    | GivenBy.a_rule { etc }, _ → true
+    | GivenBy.a_step { @written, etc }, @there → ¬ written.meets(there)
+    | GivenBy.what_a_step_may_call, _ → false
+
+pub record WhereAsked { given: GivenBy, reads: Reach }
+
+fn given_by_the_guard(under: MachineId) → GivenBy = GivenBy.a_step {
+  under,
+  written = written_by([])
+}
+fn given_by_a_call(
+  under: MachineId,
+  step: Step,
+  nth: (int where self ≥ 0)
+) → GivenBy = GivenBy.a_step { under, written = written_by(take(step.calls, nth)) }
+
+fn is_known(at: WhereAsked, one: AtStart) → bool = (
+  (at.given is a_step ∨ ¬ one.gives_where_asked)
+  ∧ (one.ends ⇒ one.under = at.given.machine_read())
+  ∧ (one.stays ∨ at.given.is_between_steps_for(one.reads))
+)
+  rule a_rule_that_gives_a_value_where_one_is_asked_shows_no_other_such_rule must then (
+    result ∧ one.gives_where_asked ⇒ at.given is a_step
+  )
+  rule what_a_step_may_change_is_not_known_in_the_middle_of_one must then (
+    result ∧ at.given is what_a_step_may_call ⇒ one.stays
+  )
+
+fn known_where(all: list[AtStart], at: WhereAsked) → list[StartRule] = (
+  match gathered(at.reads, each one ∈ sets.set_of(all) where is_known(at, one) · one)
+  | @found → (each one ∈ all where one ∈ found · start_rule(one))
+)
 
 section what_a_start_guarantees
 

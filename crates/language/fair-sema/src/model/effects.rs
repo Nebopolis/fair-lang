@@ -278,10 +278,20 @@ impl Effects {
         let Viewing::Sound(opened) = body.0 else {
             return Reach::NOTHING;
         };
-        let sound = opened.terms;
+        let terms = terms.iter().map(|term| opened.terms.term(*term));
+        self.reads_of(layer, (owner, doer), terms)
+    }
+
+    /// What `terms`, each of a sound body, read, through each call they make.
+    pub(crate) fn reads_of<'t, L: HasTerms + ?Sized>(
+        &self,
+        layer: &L,
+        (owner, doer): (Sym, &Place),
+        terms: impl IntoIterator<Item = TermRef<'t>>,
+    ) -> Reach {
         let mut walker = Walker::new(layer, owner, doer);
         for term in terms {
-            walker.value(sound.term(*term));
+            walker.value(term);
         }
         self.settle(walker.out).0
     }
