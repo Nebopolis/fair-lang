@@ -91,7 +91,7 @@ fn overlap(types: &Types, a: TyId, b: TyId) -> bool {
             && (lefts.iter().zip(rights)).all(|(one, other)| overlap(types, *one, *other))
     };
     match (types.kind(a), types.kind(b)) {
-        (TyForm::Param(kinds::Param { .. }), _) | (_, TyForm::Param(kinds::Param { .. })) => true,
+        (TyForm::Param(_), _) | (_, TyForm::Param(_)) => true,
         (
             TyForm::Record(kinds::RecordOf {
                 of: one,
