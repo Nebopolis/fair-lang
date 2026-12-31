@@ -179,6 +179,8 @@ pub struct Modelled {
     running_given: OnceLock<BTreeSet<Callable>>,
     /// The conditions that lead back to themselves, built on the first ask.
     circular_conditions: OnceLock<BTreeSet<RefineId>>,
+    /// What has a value that rests on a place, built on the first ask.
+    resting_on_a_place: OnceLock<BTreeSet<ReadBy>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, AtRest>>,
@@ -264,6 +266,7 @@ impl Modelled {
             none_told: OnceLock::new(),
             running_given: OnceLock::new(),
             circular_conditions: OnceLock::new(),
+            resting_on_a_place: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
@@ -1142,7 +1145,24 @@ impl Modelled {
     /// it gives reads one, by the condition of a type it names too, or calls one that does. An op
     /// of an interface gives what some definition of it does.
     #[must_use]
-    pub fn resting_on_a_place(&self) -> BTreeSet<ReadBy> {
+    pub fn resting_on_a_place(&self) -> &BTreeSet<ReadBy> {
+        (self.resting_on_a_place).get_or_init(|| self.every_resting_on_a_place())
+    }
+
+    /// Whether `terms` read a place: they name one, by the condition of a type they name too, or
+    /// call what has a value that rests on one.
+    pub(crate) fn rest_on_a_place<'m>(
+        &'m self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'m>>,
+    ) -> bool {
+        let sigs = self.signed().sigs();
+        let resting = self.resting_on_a_place();
+        let rests = |callee: Callee| callee.read_by(sigs).is_some_and(|by| resting.contains(&by));
+        (self.with_conditions(terms).iter())
+            .any(|term| term.reads_state() || term.calls().any(|call| rests(call.callee)))
+    }
+
+    fn every_resting_on_a_place(&self) -> BTreeSet<ReadBy> {
         let sigs = self.signed().sigs();
         let every = self.signed().names().symbols().every_id();
         let every = every.filter_map(|of| {

@@ -1607,8 +1607,8 @@ impl<'m> Declared<'m, kind::Rule> {
     pub fn stated_law(&self) -> Option<crate::term::Contract<'m>> {
         let route = self.route()?;
         let (contract, _) = route.asked().ok()?;
-        let stepped = (contract.when().into_iter().chain([contract.then()]))
-            .any(fair_terms::TermRef::reads_state);
+        let said = contract.when().into_iter().chain([contract.then()]);
+        let stepped = self.model.rest_on_a_place(said);
         let open = self.stands_alone() && !stepped && !route.over_run();
         (open && self.model.calls_open(contract)).then_some(contract)
     }
@@ -1623,8 +1623,8 @@ impl<'m> Declared<'m, kind::Rule> {
         }
         let route = self.route()?;
         let contract = route.assumed()?;
-        let stepped = (contract.when().into_iter().chain([contract.then()]))
-            .any(fair_terms::TermRef::reads_state);
+        let said = contract.when().into_iter().chain([contract.then()]);
+        let stepped = self.model.rest_on_a_place(said);
         let said = self.stands_alone() && !stepped && !route.over_run();
         (said && !self.says_of().is_empty()).then_some(contract)
     }
