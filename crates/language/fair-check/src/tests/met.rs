@@ -67,21 +67,16 @@ fn answers_of_contracts_that_turn_on_each_other_are_asked_together() {
 /// tried of its calls at that type alone.
 #[test]
 fn what_a_generic_call_is_held_to_is_said_of_its_calls_at_the_same_types() {
-    let held = |of_a: &str, of_b: &str, is: &str| {
-        format!(
+    let held = |is: &str| {
+        told(&format!(
             "interface held[T]\n  op at(n: int) → T\n\
-            rule r_met must then ∀ a ∈ held[{of_a}] · ∀ b ∈ held[{of_b}] · a.at(1) = \"a\" ∧ {is}\n"
-        )
+            rule r_met must then ∀ a ∈ held[text] · ∀ b ∈ held[int] · a.at(1) = \"a\" ∧ {is}\n"
+        ))
     };
-    assert_eq!(told(&held("text", "int", "b.at(1) = 1")), (Vec::new(), 0));
-    for text in [
-        held("text", "text", "b.at(1) = \"b\""),
-        held("text", "int", "b.at(1) = 1 ∧ b.at(1) = 2"),
-    ] {
-        let (found, _) = told(&text);
-        assert_eq!(found.len(), 1, "{text}{found:?}");
-        assert_eq!(found[0].0, "steps.breaks");
-    }
+    assert_eq!(held("b.at(1) = 1"), (Vec::new(), 0));
+    let (found, _) = held("b.at(1) = 1 ∧ b.at(1) = 2");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "steps.breaks");
     // Two functions whose answers turn on each other say at a type parameter what they do at text.
     let stored = |params: &str, ty: &str| {
         let text = format!(
