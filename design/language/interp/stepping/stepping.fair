@@ -79,7 +79,7 @@ fn held_at_start(start: Start) → list[HeldRule] = held_of_each(
 )
 
 fn held_where_asked(at: WhereAsked, known: list[StartRule]) → list[HeldRule] = held_of_each(
-  match at.of | none → {} | @one → { one },
+  match at.given.machine_read() | none → {} | @one → { one },
   known
 )
 

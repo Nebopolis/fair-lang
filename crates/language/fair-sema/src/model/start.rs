@@ -1,11 +1,11 @@
 //! What a run starts with: the rules of a state each state it starts in meets,
-//! and of those, the ones that bear on a rule through the places they read. A
-//! run keeps them, so they hold wherever a value is given too.
+//! and of those, the ones that bear on a rule through the places they read. Each
+//! step keeps them, so a value given between two steps is given them too.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use fair_base::Parts as _;
-use fair_names::symbols::{Callable, Group as _, MachineId, RuleId, Sym};
+use fair_names::symbols::{Group as _, MachineId, RuleId, Sym};
 use fair_terms::{Owed, TermRef};
 use fair_types::kind::TyId;
 
@@ -14,7 +14,8 @@ use super::declared::{Declared, ObligationRef, kind};
 use super::handles::{MachineRef, StepRef, asked, field_ty};
 use super::machine::{MachineRule, StepCase};
 use super::place::{Place, Reach};
-use crate::form::BodyKey;
+use super::rests::owner_of;
+use crate::form::{BodyKey, Does};
 use crate::route::NotAsked;
 
 /// Which rules a rule is given to where a run starts.
@@ -45,8 +46,11 @@ pub(super) struct AtStart {
     /// Whether it stands under a machine with one instance that may exit, after
     /// which it need not hold.
     ends: bool,
-    /// Whether it, or what it calls, gives a value of a state where a type asks
-    /// a condition of it.
+    /// Whether nothing in the design changes what it reads, so that it holds
+    /// between two calls of a step too.
+    stays: bool,
+    /// Whether it says something only where a value of a state meets the
+    /// condition a type asks of it, in its own text or in one that it reads.
     asks: bool,
 }
 
@@ -56,7 +60,8 @@ pub(super) struct AtStart {
 pub struct GivenIn<'m> {
     /// The machine whose instance the names there read, none where they read none.
     pub machine: Option<MachineRef<'m>>,
-    /// The steps the value is given in, one of which leaves the state.
+    /// The steps the value is given in, one of which leaves the state: none where
+    /// that is not known.
     pub steps: Vec<StepRef<'m>>,
     /// The rules that hold there and bear on the value, or on the condition.
     pub rules: Vec<StartRule<'m>>,
@@ -223,10 +228,51 @@ impl<'m> ObligationRef<'m> {
         self.model.machine(id)?.ok()
     }
 
-    /// What is known of the state it is given in, which a run comes to by its
-    /// steps: each rule of a state holds there. One that itself gives a value of
-    /// a state where a condition is asked says something only where that holds, so
-    /// it is given to a step alone, which no rule rests on.
+    /// The places written, where it is given, since a state between two steps:
+    /// none in a rule over such states and before the first call of a step, and
+    /// before a later one what the calls before it write. No answer where that is
+    /// not known: a call made anywhere in a step comes to a function or an effect.
+    fn written_since(&self, doer: &Place) -> Option<Reach> {
+        let bodies = self.model.bodies();
+        match self.of {
+            BodyKey::Rule(rule) => {
+                let stands = bodies.view(rule)?.parts().parts.callee();
+                stands.is_none().then_some(Reach::NOTHING)
+            }
+            BodyKey::Transition(line) => {
+                let viewed = bodies.view(line)?;
+                let text = self.owed.value.body();
+                let is_in = |call| text.term(call).descendants().contains(&self.owed.value);
+                let mut written = Reach::NOTHING;
+                for case in &viewed.parts().cases {
+                    let mut calls = case.does.iter().map(Does::call);
+                    if let Some(nth) = calls.position(|call| call.is_some_and(is_in)) {
+                        let effects = &self.model.model.effects;
+                        let ours = (text.owner(), doer);
+                        let calls = effects.calls(self.model, viewed, ours, &case.does);
+                        for call in calls.iter().take(nth) {
+                            written.join(call.writes().clone());
+                        }
+                    }
+                }
+                Some(written)
+            }
+            BodyKey::Fn(_)
+            | BodyKey::Method(_)
+            | BodyKey::Definition(_)
+            | BodyKey::Refinement(_)
+            | BodyKey::Value(_)
+            | BodyKey::Effect(_)
+            | BodyKey::MethodFrame(_)
+            | BodyKey::Frame(_)
+            | BodyKey::Attribute(_) => None,
+        }
+    }
+
+    /// What is known of the state it is given in. Each rule of a state holds
+    /// between two steps, and after a call of a step still, where no call before
+    /// wrote what it reads. One that says something only where such a value meets
+    /// a condition is given to a step alone, which no rule rests on.
     #[must_use]
     pub fn given_in(&self) -> GivenIn<'m> {
         let machine = self.machine();
@@ -236,18 +282,25 @@ impl<'m> ObligationRef<'m> {
         };
         let doer = machine.map_or_else(Place::doer, |of| of.doer());
         let mut read = self.model.reads_where(self.owed, &doer);
+        let written = self.written_since(&doer);
+        let is_kept = |reads: &Reach| written.as_ref().is_some_and(|by| !by.meets(reads));
         let mut rules = Vec::new();
         if read.touches(|place| !place.root().given_by_call()) {
             let ours = machine.map(|of| of.of.machine);
-            let all = self.model.at_starts().iter();
-            let given =
-                all.filter(|one| (line.is_some() || !one.asks) && (!one.ends || one.under == ours));
+            let holds = |one: &&AtStart| {
+                (line.is_some() || !one.asks)
+                    && (!one.ends || one.under == ours)
+                    && (one.stays || is_kept(&one.reads))
+            };
+            let given = self.model.at_starts().iter().filter(holds);
             rules = read.gather(given.collect(), |one| &one.reads);
         }
         let symbols = self.model.signed().names().symbols();
         rules.sort_by_key(|one| symbols.path(one.rule.symbol()));
         let mut steps = Vec::new();
-        if let (Some(of), Some(line)) = (machine, line) {
+        if let (Some(of), Some(line)) = (machine, line)
+            && is_kept(&[of.of.state.clone()].into_iter().collect())
+        {
             let all = &of.of.steps;
             let is_here = |case: &StepCase| case.step == line;
             let here = all.ids();
@@ -359,18 +412,21 @@ impl Modelled {
         effects.reads_of(self, (text.owner(), doer), terms)
     }
 
-    /// Whether the body `of` gives a value of a state where a type asks a
+    /// Each declaration whose text gives a value of a state where a type asks a
     /// condition of it.
-    fn asks_of_a_state(&self, of: BodyKey) -> bool {
-        let Some(viewed) = self.bodies().view(of) else {
-            return false;
-        };
+    fn asking_of_a_state(&self) -> BTreeSet<Sym> {
         let doer = Place::doer();
-        let mut owed = viewed.built().owed();
-        owed.any(|owed| {
-            let reads = self.reads_where(owed, &doer);
-            reads.touches(|place| !place.root().given_by_call())
-        })
+        let texts = self.bodies().every::<BodyKey>();
+        let asking = texts.filter_map(|(key, viewed)| {
+            let text = viewed.built();
+            let mut owed = text.owed();
+            let is_asking = owed.any(|owed| {
+                let reads = self.reads_where(owed, &doer);
+                reads.touches(|place| !place.root().given_by_call())
+            });
+            is_asking.then(|| owner_of(key, text))?
+        });
+        asking.collect()
     }
 
     fn at_starts(&self) -> &[AtStart] {
@@ -379,21 +435,7 @@ impl Modelled {
 
     /// The rules of a state each state a run starts in meets, by name.
     fn every_at_start(&self) -> Vec<AtStart> {
-        let mut known: BTreeMap<Callable, bool> = BTreeMap::new();
-        let mut asks = |rule: RuleId| {
-            let Some(opened) = self.bodies().sound(rule) else {
-                return true;
-            };
-            let calls = opened.roots().flat_map(TermRef::descendants);
-            let calls = calls.filter_map(|term| Some(term.as_call()?.callee));
-            let (_, called) = self.called_through(calls.collect());
-            let is_asking = |of: Callable| {
-                *known
-                    .entry(of)
-                    .or_insert_with(|| self.asks_of_a_state(BodyKey::from(of)))
-            };
-            self.asks_of_a_state(BodyKey::Rule(rule)) || called.into_iter().any(is_asking)
-        };
+        let asks = self.circles().says_by_types(&self.asking_of_a_state());
         let is_assumed = |rule| matches!(self.not_asked(rule), Some(NotAsked::Assumed));
         let given = |rule, to| if is_assumed(rule) { GivenTo::Every } else { to };
         let mut out: Vec<AtStart> = Vec::new();
@@ -416,6 +458,7 @@ impl Modelled {
                     reads,
                     to: given(held.rule, GivenTo::LaterOfMachines),
                     ends: held.of.is_some() && machine.ends(),
+                    stays: false,
                     asks: asks(held.rule),
                 });
             }
@@ -427,6 +470,7 @@ impl Modelled {
             reads: self.tied(&reads, None),
             to: given(rule, GivenTo::Later),
             ends: false,
+            stays: true,
             asks: asks(rule),
         });
         out.extend(at_rest);

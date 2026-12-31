@@ -2155,9 +2155,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// Holds the rules of `given` back until a model needs one, and gives the
-    /// domain that a step a value is given in leaves the state, which a rule of
-    /// the machine may turn on.
+    /// Holds the rules of `given` back until a model needs one, and states that
+    /// one of its steps leaves the state, since a rule may hold in some states
+    /// alone.
     pub(super) fn hold_where_given(&mut self, given: &GivenIn<'m>, w: &mut W) {
         self.pending_held = HeldRule::of_each(&given.rules, |of| given.machine == Some(of));
         if self.pending_held.is_empty() || given.steps.is_empty() {

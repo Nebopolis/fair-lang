@@ -227,9 +227,8 @@ pub struct ImpactGraph {
     asked_with: BTreeMap<Sym, BTreeSet<Sym>>,
     /// The definitions of each op with a rule: a finding of one is keyed by that rule, as the others' are.
     answers_ruled: BTreeMap<Sym, BTreeSet<Sym>>,
-    /// The rules each declaration takes as holding that it does not name: a machine those that no
-    /// step changes, and one that gives a value where a type asks a condition those of a state that
-    /// bear on it.
+    /// The rules that the goals of each declaration take as holding though its text does not name
+    /// them: before a step, and where it gives a value that a type asks a condition of.
     takes_as_held: BTreeMap<Sym, BTreeSet<Sym>>,
     /// Direct children under each `Holder::parent` (`Module -> Section/Decl`, `Section -> Decl`, `Decl -> Decl`).
     holder_children: BTreeMap<Sym, Vec<Sym>>,
