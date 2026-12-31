@@ -1,16 +1,38 @@
 # fair
 fn disjoint[T](a: set[T], b: set[T]) = a ∩ b = {}
 fn sym_diff[T](a: set[T], b: set[T]) → set[T] = a ∖ b ∪ (b ∖ a)
-fn with_one[T](held: set[T], one: T) → set[T] = held ∪ { one }
+fn alone[T](one: T) → set[T] = { one }
+  rule has_one_member must then length(result) = 1
+fn with_one[T](held: set[T], one: T) → set[T] = held ∪ alone(one)
   rule holds_no_other must then ∀ x ∈ result · x ∈ held ∨ x = one
   rule is_one_longer_at_most must then length(result) ≤ length(held) + 1
+    via holds_by { rules = { alone.has_one_member } }
 fn is_part_of[T](some: set[T], held: set[T]) → bool = some ⊆ held ∧ some ≠ held
   rule is_shorter must when result then length(some) < length(held)
 fn is_an_order[T](under: set[(T, T)]) → bool = (
   (∀ a, b ∈ under · a.1 = b.0 ⇒ (a.0, b.1) ∈ under) ∧ (∀ a ∈ under · (a.1, a.0) ∉ under)
 )
+fn above[T](x: T, among: set[T], under: set[(T, T)]) → set[T] = (
+  each y ∈ among where (x, y) ∈ under · y
+)
+  rule are_those_it_stands_under must then ∀ y ∈ result · y ∈ among ∧ (x, y) ∈ under
+  rule hold_those_above_each_of_them must when is_an_order(under) then (
+    ∀ y ∈ result · above(y, among, under) ⊆ result ∧ y ∉ above(y, among, under)
+  )
+  rule the_one_with_the_fewest_has_none must when is_an_order(under) then (
+    ∀ y ∈ result
+    · (
+      length(above(y, among, under)) = (min z ∈ result · length(above(z, among, under)))
+      ⇒ above(y, among, under) = {}
+    )
+  )
+    via holds_by { rules = { above.hold_those_above_each_of_them } }
+  rule have_one_with_none_above_it must when is_an_order(under) ∧ result ≠ {} then (
+    ∃ top ∈ result · above(top, among, under) = {}
+  )
+    via holds_by { rules = { above.the_one_with_the_fewest_has_none } }
 fn tops[T](among: set[T], under: set[(T, T)]) → set[T] = (
-  each x ∈ among where ¬ (∃ y ∈ among · (x, y) ∈ under) · x
+  each x ∈ among where above(x, among, under) = {} · x
 )
   rule are_among_them_and_under_none must then (
     ∀ x ∈ result · x ∈ among ∧ (∀ y ∈ among · (x, y) ∉ under)
@@ -18,20 +40,63 @@ fn tops[T](among: set[T], under: set[(T, T)]) → set[T] = (
   rule stand_over_each_other_one must when is_an_order(under) then (
     ∀ x ∈ among · x ∈ result ∨ (∃ top ∈ result · (x, top) ∈ under)
   )
+    via holds_by { rules = { above.are_those_it_stands_under, above.have_one_with_none_above_it } }
 fn set_of[T](l: list[T]) → set[T]
   given set_of
 fn without_place[T](l: list[T], at: int) → list[T] = take(l, at) ++ drop(l, at + 1)
   rule is_one_shorter must when 0 ≤ at ∧ at < length(l) then length(result) = length(l) - 1
+  rule holds_what_the_other_places_hold must when 0 ≤ at ∧ at < length(l) then (
+    ∀ other ∈ 0 .. length(l) - 1 where other ≠ at · nth(l, other) ∈ result
+  )
+  rule holds_no_other must then ∀ x ∈ result · x ∈ l
   rule holds_all_where_its_value_is_left must when 0 ≤ at ∧ at < length(l) then (
     match nth(l, at) | none → false | @x → x ∈ result ⇒ set_of(result) = set_of(l)
   )
-fn at_places[T](l: list[T], places: set[int]) → list[T] = flatten(
-  each at ∈ places by at · match nth(l, at) | none → [] | @one → [one]
-)
+    via holds_by {
+      rules = { without_place.holds_what_the_other_places_hold, without_place.holds_no_other }
+    }
+fn ascending(ns: set[int]) → list[int] = each n ∈ ns by n · n
+  rule holds_them must then set_of(result) = ns
+  rule is_as_long must then length(result) = length(ns)
+  rule goes_up must then (
+    ∀ i, j ∈ 0 .. length(result) - 1 where i < j · nth(result, i) < nth(result, j)
+  )
+  rule each_start_holds_each_once must then ∀ most ∈ int · distinct(take(result, most))
+    via holds_by { rules = { ascending.goes_up, distinct.is_so_where_no_two_places_are_alike } }
+fn those_below(ns: set[int], n: int) → set[int] = each other ∈ ns where other < n · other
+  rule come_first_where_they_ascend must when n ∈ ns then (
+    match index(ascending(ns), n) | none → false | @at → set_of(take(ascending(ns), at)) = result
+  )
+    via holds_by { rules = { ascending.holds_them, ascending.goes_up } }
+  rule are_as_many_as_come_first must when n ∈ ns then nth(ascending(ns), length(result)) = n
+    via holds_by {
+      rules = { those_below.come_first_where_they_ascend, ascending.each_start_holds_each_once }
+    }
+fn at_each[T](l: list[T], places: list[int]) → list[T]
+  | _, [] → []
+  | _, [@at, ...@rest] → (
+    match nth(l, at) | none → at_each(l, rest) | @one → [one] ++ at_each(l, rest)
+  )
+  rule holds_one_for_each must when (∀ at ∈ places · at ∈ 0 .. length(l) - 1) then (
+    length(result) = length(places)
+    ∧ (
+      ∀ turn ∈ 0 .. length(places) - 1
+      · (match nth(places, turn) | none → false | @at → nth(result, turn) = nth(l, at))
+    )
+  )
+fn at_places[T](l: list[T], places: set[int]) → list[T] = at_each(l, ascending(places))
   rule holds_each_in_its_turn must when places ⊆ 0 .. length(l) - 1 then (
     length(result) = length(places)
-    ∧ (∀ at ∈ places · nth(result, count other ∈ places · other < at) = nth(l, at))
+    ∧ (∀ at ∈ places · nth(result, length(those_below(places, at))) = nth(l, at))
   )
+    via holds_by {
+      rules = {
+        at_each.holds_one_for_each,
+        ascending.holds_them,
+        ascending.is_as_long,
+        those_below.are_as_many_as_come_first
+      }
+    }
 fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
   rule holds_each_value_at_one_place must when result then (
     ∀ at ∈ 0 .. length(l) - 1
@@ -43,15 +108,37 @@ fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
   rule holds_unlike_values_at_two_places must when result then (
     ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
   )
+    via holds_by {
+      rules = {
+        distinct.holds_each_value_at_one_place,
+        without_place.holds_what_the_other_places_hold
+      }
+    }
+  rule is_so_where_none_is_repeated must when repeated(l) = {} then result
+    via holds_by { rules = { repeated.is_empty_only_where_no_two_are_alike } }
   rule is_so_where_no_two_places_are_alike must when (
     ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
   ) then result
-fn repeated[T](l: list[T]) → set[T] = (
-  each x ∈ set_of(l) where (count one ∈ l · one = x) ≥ 2 · x
-)
+    via holds_by {
+      rules = {
+        distinct.is_so_where_none_is_repeated,
+        repeated.is_empty_where_no_two_places_are_alike
+      }
+    }
+fn repeated[T](l: list[T]) → set[T]
+  | [] → {}
+  | [@one, ...@rest] → (
+    match one ∈ rest | true → { one } ∪ repeated(rest) | false → repeated(rest)
+  )
   rule holds_no_other must then ∀ x ∈ result · x ∈ l
+  rule is_empty_where_no_two_places_are_alike must when (
+    ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
+  ) then result = {}
+  rule one_more_it_lacks_keeps_it_distinct must when distinct(l) then (
+    ∀ one ∈ T · one ∉ l ⇒ distinct([one] ++ l)
+  )
   rule is_empty_only_where_no_two_are_alike must when result = {} then distinct(l)
-    via holds_by { rules = { distinct.is_so_where_no_two_places_are_alike } }
+    via holds_by { rules = { repeated.one_more_it_lacks_keeps_it_distinct } }
 fn precedes[T](l: list[T], x: T, y: T) = (
   match index(l, x)
   | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)
@@ -87,7 +174,17 @@ fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
   rule lists_each_of_them must then set_of(result) = held
   rule holds_each_of_them must then ∀ one ∈ held · one ∈ result
   rule holds_no_other must then ∀ one ∈ result · one ∈ held
+  rule is_as_long_as_the_set must then length(result) = length(held)
   rule lists_each_once must then distinct(result)
+    via holds_by { rules = { listed.lists_each_of_them, listed.is_as_long_as_the_set } }
+  rule each_start_lists_each_once must then ∀ most ∈ int · distinct(take(result, most))
+    via holds_by {
+      rules = {
+        listed.lists_each_once,
+        distinct.holds_unlike_values_at_two_places,
+        distinct.is_so_where_no_two_places_are_alike
+      }
+    }
 fn one_of[T](held: set[T]) → T? = first(listed(held))
   rule is_a_member_where_there_is_one must then (
     match result | none → held = {} | @one → one ∈ held
@@ -100,15 +197,22 @@ fn some_of[T](held: set[T], most: (int where self ≥ 0)) → set[T] = set_of(ta
   rule takes_all_where_they_fit must when length(held) ≤ most then result = held
     via holds_by { rules = { listed.lists_each_of_them, listed.lists_each_once } }
   rule is_full_where_they_do_not_fit must when most < length(held) then length(result) = most
-    via holds_by { rules = { listed.lists_each_of_them, listed.lists_each_once } }
+    via holds_by { rules = { listed.is_as_long_as_the_set, listed.each_start_lists_each_once } }
 fn rank[T](v: T) → ratio
   rule each_value_has_its_own must then ∀ other ∈ T · rank(other) = result ⇒ other = v
 fn stands_before[T](a: T, b: T) → bool = rank(a) < rank(b)
   rule goes_one_way must when result then ¬ stands_before(b, a)
   rule parts_any_two must when a ≠ b then result ∨ stands_before(b, a)
   rule runs_on must when result then ∀ c ∈ T · stands_before(b, c) ⇒ stands_before(a, c)
-fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
+fn any_of[T](held: (set[T] where self ≠ {})) → T ∈ held
+fn left_out[T](s: set[T]) → T? = min one ∈ T where one ∉ s by 0
+  rule is_none_only_where_none_is must then (
+    match result | none → (∀ one ∈ T · one ∈ s) | @one → one ∉ s
+  )
+fn fresh[T](s: set[T]) → T ∈ T where self ∉ s ∨ (∀ one ∈ T · one ∈ s)
   given fresh
+  via met_by { answer = match left_out(s) | none → any_of(s) | @one → one }
+  via holds_by { rules = { left_out.is_none_only_where_none_is } }
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
   rule is_free must then result ∉ s
 fn least(counts: set[(int where self ≥ 0)]) → (int where self ≥ 0)? = (

@@ -133,9 +133,9 @@ fn resting_on_a_place(said: set[SaidOfValue]) → set[ReadBy] = graph.reach(
   )
     via holds_by { rules = { graph.reach.follows_each_edge } }
 
-record ValueOf { of: ReadBy, at: Moment? }
+record CallRead { of: ReadBy, at: Moment? }
 
-fn value_of(said: set[SaidOfValue], `of`: ReadBy, now: Moment) → ValueOf = ValueOf {
+fn value_of(said: set[SaidOfValue], `of`: ReadBy, now: Moment) → CallRead = CallRead {
   `of`,
   at = match `of` ∈ resting_on_a_place(said) | true → now | false → none
 }
