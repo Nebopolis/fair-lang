@@ -2161,7 +2161,7 @@ impl<'m> ObligationRef<'m> {
             && let Form::Call(_, given, _) = owed.value.form()
         {
             let by = callee.callable();
-            if by.is_some_and(|by| model.shows_type_at_optional(by)) {
+            if by.is_some_and(|by| model.shows_type_where_shared(by)) {
                 return None;
             }
             let signed = model.signed();
@@ -2263,11 +2263,12 @@ impl<'m> ObligationRef<'m> {
 }
 
 impl Modelled {
-    /// Each obligation of each body of the own layer, and again at each optional that some call
-    /// reads that body at, which may break there what holds of values that are all something.
+    /// Each obligation of each body of the own layer, and again at the types that some call
+    /// reads that body at which may break there what holds of a type parameter as a type of
+    /// its own.
     pub fn obligations(&self) -> impl Iterator<Item = ObligationRef<'_>> {
         self.bodies().each::<BodyKey>().flat_map(move |(of, body)| {
-            let again = self.read_at_optional(of, body.built());
+            let again = self.read_where_shared(of, body.built());
             let each = std::iter::once(&[][..]).chain(again);
             each.flat_map(move |types| {
                 let owed = body.built().owed();
@@ -2276,20 +2277,22 @@ impl Modelled {
         })
     }
 
-    /// Whether the obligations of the body of `of` show that what it gives is of its type at an
-    /// optional too. Those of a body that tells `none` apart are asked again there. Those of any
-    /// other are not, as what is shown of it where each value is something is so of an optional.
+    /// Whether the obligations of the body of `of` show that what it gives is of its type
+    /// whatever types its calls give it. Those of a body are asked again where a call gives it a
+    /// type that shares a value with one it tells apart. What is shown of any other body is so
+    /// of every type.
     #[must_use]
-    pub fn shows_type_at_optional(&self, of: Callable) -> bool {
+    pub fn shows_type_where_shared(&self, of: Callable) -> bool {
         self.signed().names().symbols().is_design(of.symbol())
             && self.bodies().view(of).is_some()
             && !self.is_open(of)
     }
 
     /// What the type parameters that the body `terms` of `key` reads stand for where a call gives
-    /// it optionals: one run for each such call that gives no fewer than another. What is stated
-    /// of a function is taken of no such call.
-    fn read_at_optional(&self, key: BodyKey, terms: &Terms) -> Vec<&[(TypeParamId, TyId)]> {
+    /// them types that share a value with those they are told apart from: one run for each such
+    /// call that gives no less than another. What is stated of a function is taken of no such
+    /// call.
+    fn read_where_shared(&self, key: BodyKey, terms: &Terms) -> Vec<&[(TypeParamId, TyId)]> {
         let is_stated = match key {
             BodyKey::Rule(rule) => self.handle::<kind::Rule>(rule).callable().is_some(),
             _ => Callable::of(terms.owner()).is_some_and(|of| self.is_left_open(of.symbol())),
@@ -2299,7 +2302,7 @@ impl Modelled {
         }
         let signed = self.signed();
         let read = (signed.types(), signed.names().symbols());
-        self.none_told().read_at_optional(terms, read)
+        self.told().read_where_shared(terms, read)
     }
 
     /// Each body of the own layer as written, whatever its state.

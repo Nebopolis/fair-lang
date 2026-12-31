@@ -2654,24 +2654,32 @@ fn an_optional_that_a_provider_comes_to_be_given_is_reached_through_its_interfac
     assert!(has_file(&cleared, "kinds/kinds.fair"), "{cleared:?}");
 }
 
-/// Each type parameter of `both` is given an optional before the edit too, and never both.
+/// Each type parameter of `both` is given such a type before the edit too, and never both.
 #[test]
-fn optionals_that_a_function_comes_to_be_given_together_are_asked_of_its_body() {
-    let using = |given: &str| {
-        format!(
-            "# fair\nuse kinds {{ both }}\n\
-             fn used(x: int?, y: int, z: {given}) → int = both(x, y) + both(y, x) + both(x, z)\n"
-        )
-    };
-    let kinds = "# fair\ntype plus = int where self > 0\nfn half(n: plus) → int = n\n\
-        fn weight[T](x: T) → int = (match x = none | true → 0 | false → 1)\n\
-        pub fn both[T, U](x: T, y: U) → int = half(weight(x) + weight(y))\n";
-    let before = keyed_of(&[("kinds/kinds.fair", kinds), ("use/use.fair", &using("int"))]);
-    let after = apply_written(&before, &[("use/use.fair", &using("int?"))]);
-    let refused = assert_scoped(&before, &after).refused;
-    assert!(has_file(&refused, "kinds/kinds.fair"), "{refused:?}");
-    let cleared = assert_scoped(&after, &before).cleared;
-    assert!(has_file(&cleared, "kinds/kinds.fair"), "{cleared:?}");
+fn types_that_a_function_comes_to_be_given_together_are_asked_of_its_body() {
+    for (tested, ty) in [("x = none", "int?"), ("tagged(x) = \"a\"", "text")] {
+        let using = |given: &str| {
+            format!(
+                "# fair\nuse kinds {{ both }}\n\
+                fn used(x: {ty}, y: int, z: {given}) → int = both(x, y) + both(y, x) + both(x, z)\n"
+            )
+        };
+        let kinds = format!(
+            "# fair\ntype plus = int where self > 0\nfn half(n: plus) → int = n\n\
+            fn tagged[T](x: T) → T ∪ text = x\n\
+            fn weight[T](x: T) → int = (match {tested} | true → 0 | false → 1)\n\
+            pub fn both[T, U](x: T, y: U) → int = half(weight(x) + weight(y))\n"
+        );
+        let before = keyed_of(&[
+            ("kinds/kinds.fair", &kinds),
+            ("use/use.fair", &using("int")),
+        ]);
+        let after = apply_written(&before, &[("use/use.fair", &using(ty))]);
+        let refused = assert_scoped(&before, &after).refused;
+        assert!(has_file(&refused, "kinds/kinds.fair"), "{refused:?}");
+        let cleared = assert_scoped(&after, &before).cleared;
+        assert!(has_file(&cleared, "kinds/kinds.fair"), "{cleared:?}");
+    }
 }
 
 /// `used` takes no rule of a call that gives an optional, so it rests on the body alone.

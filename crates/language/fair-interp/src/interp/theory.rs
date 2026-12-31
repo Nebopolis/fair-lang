@@ -101,6 +101,10 @@ pub trait Sorts<'m> {
     fn lay_out(&mut self, sort: Self::Unlaid, parts: DataShape<'m, Self::Sort>);
     /// The sort of values the domain knows nothing of but their identity.
     fn opaque_sort(&mut self, of: OpaqueSort<'m>) -> Self::Sort;
+    /// Has a law over `param`, one of its type parameters, say nothing of a sort that may share
+    /// a value with `sort`, or of any sort where there is none. A domain that puts no sort for
+    /// the parameter of a law has nothing to do.
+    fn tell_apart(&mut self, _param: &Self::Sort, _sort: Option<&Self::Sort>) {}
     /// The sort of a type that holds an error.
     fn failed_sort(&mut self, why: Unmeant<'m>) -> Self::Sort;
 }

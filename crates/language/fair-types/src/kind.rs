@@ -1645,13 +1645,6 @@ impl<'t, V: TyVar> Ty<'t, V> {
         self.unrefined().as_optional().is_some()
     }
 
-    /// Whether a value of it may be `none`, under its refinements: it is an
-    /// optional, or the type of `none` alone.
-    #[must_use]
-    pub fn may_be_none(self) -> bool {
-        self.holds_none() || matches!(self.types.kind(self.unrefined().id), TyForm::None(_))
-    }
-
     /// The one arm of it whose collection, under refinements, is of the
     /// kind `kind`, where exactly one is: an arm of a sum, of what an
     /// optional holds, or itself (set 131), with the type it holds.
@@ -2175,11 +2168,28 @@ impl Types {
         Makes::intern(&mut table, TyForm::Param(kinds::Param::Unshown))
     }
 
-    /// The optional of [`Self::own_param`], for `param` to stand for.
+    /// The sum of [`Self::own_param`] and each of `with`, for `param` to stand for.
     #[must_use]
-    pub fn own_or_none(&self, param: TypeParamId) -> TyId {
+    pub fn any_with(&self, param: TypeParamId, with: impl IntoIterator<Item = TyId>) -> TyId {
         let mut table = self;
-        Makes::optional(&mut table, self.own_param(param))
+        Makes::sum(
+            &mut table,
+            std::iter::once(self.own_param(param)).chain(with),
+        )
+    }
+
+    /// The type parameter `param` alone, as its declaration reads it.
+    #[must_use]
+    pub fn param_alone(&self, param: TypeParamId) -> TyId {
+        let mut table = self;
+        Makes::intern(&mut table, TyForm::Param(kinds::Param::Given(param)))
+    }
+
+    /// The type of `none` alone.
+    #[must_use]
+    pub fn none_alone(&self) -> TyId {
+        let mut table = self;
+        Makes::none(&mut table)
     }
 
     /// Whether no number of `had` is a value of the base type `asked`; none

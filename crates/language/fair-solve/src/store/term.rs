@@ -185,6 +185,12 @@ pub(crate) struct Store<K> {
     set_apart: HashSet<AnySort>,
     /// Each parameter of a law that stands for no sort set apart.
     kept_apart: HashSet<AnySort>,
+    /// Each family, by its sort at its parameters, whose sorts hold each value of each sort
+    /// they are at.
+    unions: HashSet<AnySort>,
+    /// Each sort that a parameter of a law shares no value with: none where it stands for no
+    /// sort.
+    told_apart: HashMap<AnySort, HashSet<Option<Sort>>>,
     sorts: usize,
     /// How many binders are open.
     open: usize,
@@ -288,6 +294,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.data_sorts.retain(|_, sort| old(sort));
         self.set_apart.retain(old);
         self.kept_apart.retain(old);
+        self.unions.retain(old);
+        self.told_apart.retain(|param, _| old(param));
         self.named_sorts.retain(|_, sort| match sort.0 {
             SortForm::Any(any) => old(&any),
             SortForm::Fin(fin) => fin.id <= mark.sorts,
@@ -323,6 +331,8 @@ impl<K: Clone + Eq + Hash> Store<K> {
             data_sorts: HashMap::new(),
             set_apart: HashSet::new(),
             kept_apart: HashSet::new(),
+            unions: HashSet::new(),
+            told_apart: HashMap::new(),
             sorts: 0,
             open: 0,
             held: HashMap::new(),
@@ -2771,14 +2781,77 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.kept_apart.insert(param);
     }
 
-    /// Whether the parameter `param` of a law may stand for `sort`.
-    fn may_stand_for(&self, param: Sort, sort: Sort) -> bool {
-        let (SortForm::Any(param), SortForm::Any(sort)) = (param.0, sort.0) else {
+    /// Marks the family whose sort at its parameters is `family` as one whose sorts hold each
+    /// value of each sort they are at.
+    pub(crate) fn set_union(&mut self, family: AnySort) {
+        self.unions.insert(family);
+    }
+
+    /// Has the parameter `param` of a law stand for no sort that may share a value with `sort`,
+    /// or for no sort where there is none.
+    pub(crate) fn tell_apart(&mut self, param: AnySort, sort: Option<Sort>) {
+        self.told_apart.entry(param).or_default().insert(sort);
+    }
+
+    /// Whether `sort` is set apart, itself or by its family.
+    fn is_set_apart(&self, sort: Sort) -> bool {
+        let SortForm::Any(sort) = sort.0 else {
+            return false;
+        };
+        let family = self.data_form(sort).map_or(sort, |(family, _)| *family);
+        self.set_apart.contains(&family)
+    }
+
+    /// Each sort a value of `sort` is of one of: those a union is at, or itself.
+    fn members(&self, sort: Sort) -> Vec<Sort> {
+        if let SortForm::Any(any) = sort.0
+            && let Some((family, parts)) = self.data_form(any)
+            && self.unions.contains(family)
+        {
+            return parts.iter().flat_map(|part| self.members(*part)).collect();
+        }
+        vec![sort]
+    }
+
+    /// Whether some value may be one of both sorts. Two sorts of one form may share an empty
+    /// collection, or a value that holds none of their parts'.
+    fn may_share(&self, a: Sort, b: Sort) -> bool {
+        let is_text = |seq| self.element_of(seq).0 == SortForm::Char;
+        let shares = |a: Sort, b: Sort| match (a.0, b.0) {
+            (SortForm::Fin(_), SortForm::Fin(_)) => a == b,
+            (SortForm::Seq(one), SortForm::Seq(other)) => is_text(one) == is_text(other),
+            _ => a == b || self.one_form(a, b),
+        };
+        let others = self.members(b);
+        let mut each = self.members(a).into_iter();
+        (self.is_set_apart(a) && self.is_set_apart(b))
+            || each.any(|a| others.iter().any(|b| shares(a, *b)))
+    }
+
+    /// Whether the parameter `param` of a law over `params` may stand for `sort`, where each of
+    /// them stands for the sort that `sorts` holds at its place, if it does yet.
+    fn may_stand_for(
+        &self,
+        param: Sort,
+        sort: Sort,
+        params: &[AnySort],
+        sorts: &[Option<Sort>],
+    ) -> bool {
+        let SortForm::Any(param) = param.0 else {
             return true;
         };
-        let formed = self.data_forms.get(&sort);
-        let family = formed.map_or(sort, |(family, _)| *family);
-        !(self.kept_apart.contains(&param) && self.set_apart.contains(&family))
+        let shares = |told: Sort| match told.param_in(params) {
+            Some(at) => {
+                let stands = sorts.get(at).copied().flatten();
+                stands.is_some_and(|told| self.may_share(sort, told))
+            }
+            None => self.may_share(sort, told),
+        };
+        if self.kept_apart.contains(&param) && self.is_set_apart(sort) {
+            return false;
+        }
+        let mut told = self.told_apart.get(&param).into_iter().flatten();
+        !told.any(|told| told.is_none_or(shares))
     }
 
     /// Whether a term of `sort` stands where `pattern` is asked, with each
@@ -2792,9 +2865,12 @@ impl<K: Clone + Eq + Hash> Store<K> {
         sorts: &mut [Option<Sort>],
     ) -> bool {
         if let Some(at) = pattern.param_in(params) {
+            if let Some(Some(bound)) = sorts.get(at) {
+                return *bound == sort;
+            }
+            let stands = self.may_stand_for(pattern, sort, params, sorts);
             return match sorts.get_mut(at) {
-                Some(Some(bound)) => *bound == sort,
-                Some(open) if self.may_stand_for(pattern, sort) => {
+                Some(open) if stands => {
                     *open = Some(sort);
                     true
                 }

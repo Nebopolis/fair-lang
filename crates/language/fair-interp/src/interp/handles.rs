@@ -19,6 +19,7 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::MachineRef;
 use fair_sema::model::place::ReachesAll;
 use fair_sema::model::start::{Start, StartRule};
+use fair_sema::model::told::Shared;
 use fair_terms::{Callee, ReadBy};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
@@ -351,6 +352,12 @@ impl<'m> DeclaredData<'m> {
     #[must_use]
     pub fn is_optional(&self) -> bool {
         (self.arms.iter()).any(|(arm, _)| matches!(arm.of, ArmOf::Absent))
+    }
+
+    /// Whether each value of a type it is of is one of its own: it is the optionals or a sum.
+    #[must_use]
+    pub fn is_union(&self) -> bool {
+        (self.arms.iter()).any(|(arm, _)| matches!(arm.of, ArmOf::Held | ArmOf::Arm(..)))
     }
 
     /// Each arm, with how many parts it has.
@@ -1535,9 +1542,9 @@ pub(super) enum Why {
     /// grow without end, so its values have no sort, or a function that calls itself at such
     /// types and gives another value at each, so no laws say what it gives at all.
     Grows(fair_names::symbols::Generic),
-    /// A type parameter that a call gives a type `none` is a value of. What the check
-    /// shows of the declaration is shown where the parameter's values are all something.
-    MayBeNone(TypeParamId),
+    /// A type parameter that a call gives a type which shares a value with one its own are told
+    /// apart from. What the check shows of the declaration is shown where they share none.
+    Shares(Shared),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1556,7 +1563,7 @@ impl Why {
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
-            Why::MayBeNone(param) => NoValue::Model(param.symbol()),
+            Why::Shares((param, _)) => NoValue::Model(param.symbol()),
         }
     }
 }
@@ -1626,7 +1633,7 @@ impl<'m> Unmeant<'m> {
             | Why::QuantifiedSend(..)
             | Why::Owed(_)
             | Why::Grows(_)
-            | Why::MayBeNone(_) => UnmeantKind::Unlowered(words),
+            | Why::Shares(_) => UnmeantKind::Unlowered(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
                 Some(under) => UnmeantKind::LeftOut(under, words),
@@ -1678,11 +1685,14 @@ impl<'m> Unmeant<'m> {
                      check can read"
                 },
             ),
-            Why::MayBeNone(param) => CitedText::new().cite(symbols.path(param.symbol())).text(
-                " is given a type that `none` is a value of, and what is stated of a call it \
-                 reads is shown where each value of the parameter is something: state it of a \
-                 function over that type",
-            ),
+            Why::Shares((param, told)) => CitedText::new()
+                .cite(symbols.path(param.symbol()))
+                .text(" is given a type that shares a value with ")
+                .then(&self.model.signed().types().said(*told, symbols))
+                .text(
+                    ", and what is stated of a call it reads is shown where the two share no \
+                     value: state it of a function over that type",
+                ),
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }
     }
