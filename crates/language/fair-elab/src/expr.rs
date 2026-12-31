@@ -2323,7 +2323,7 @@ impl<'a> Elab<'_, 'a> {
                 let wanted = self.types.tables().1.ty(peeled);
                 let is_list = wanted.element().is_some_and(|(kind, _)| !kind.is_set());
                 let gathered = arg.is_binder() && (is_list || wanted.map_arm().is_some());
-                let unsaid = wanted.as_var().is_some();
+                let unsaid = self.types.tables().1.var_of(peeled).is_some();
                 let hint = (closed || typed || gathered).then_some(hint);
                 let term = match by.get(place) {
                     Some(by) => self.asked_by(*by, |elab| elab.infer(*arg, hint)),
