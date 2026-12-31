@@ -278,6 +278,13 @@ impl<'m> Row<'m> {
             }
             by.rests_on(unproved).map(OpenWhy::RestsOn)
         };
+        // A rule nothing is asked of is said so, under `code`.
+        let unasked = |code: StepsCode, why: &Skip, findings: &mut Findings<'m>| {
+            let code = code.declared();
+            let payload = Payload::Computed(CitedText::new().then(why));
+            findings.put(key(code), ModelFinding::new(code, None, payload));
+            None
+        };
         let open_for = match &self.outcome {
             Outcome::Asked { decided, breaks } => match decided.decision() {
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
@@ -316,12 +323,8 @@ impl<'m> Row<'m> {
                     None
                 }
                 Skipped::Contract | Skipped::OfCall => None,
-                Skipped::Nothing(_) => {
-                    let code = StepsCode::Unasked.declared();
-                    let payload = Payload::Computed(CitedText::new().then(skip));
-                    findings.put(key(code), ModelFinding::new(code, None, payload));
-                    None
-                }
+                Skipped::Untaken(..) => unasked(StepsCode::Unasked, skip, findings),
+                Skipped::NoStep | Skipped::OfExits => unasked(StepsCode::Undecided, skip, findings),
                 Skipped::Unasked(why) => match why {
                     NotAsked::Failed(error) => {
                         let payload = Payload::Unasked {
