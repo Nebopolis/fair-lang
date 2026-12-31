@@ -1838,6 +1838,25 @@ fn a_function_that_tests_for_a_type_that_grows_at_each_call_ends_the_check() {
     assert!(words.contains(grows), "{words}");
 }
 
+/// `deep` calls itself at a type that grows each time, and `turned` at its two in turn.
+#[test]
+fn a_function_that_calls_itself_at_other_types_is_read_at_each() {
+    let text = "\
+type nat = int where self ≥ 0
+fn deep[T](x: T, n: nat) → int = (match n > 0 | true → deep([x], n - 1) | false → 0)
+  rule r_nought must then result = 0
+fn claims(x: text) → int = deep(x, 3)
+  rule r_one must then result = 1
+fn turned[T, U](x: T, y: U, n: nat) → (T ∪ U) = (
+  match n > 0 | true → turned[U, T](y, x, n - 1) | false → x
+)
+  rule r_either must then result = x ∨ result = y
+  rule r_first must then result = x
+";
+    let breaks = super::binders::breaking(&["r_one", "r_first"]);
+    assert_eq!(super::binders::found(text), breaks);
+}
+
 /// A type of texts by what each letter is, which many texts meet.
 const ID: &str = "use std.strings\ntype id = text where length(self) = 8 \
     ∧ (∀ c ∈ strings.chars(self) · strings.contains(\"0123456789abcdef\", c))\n";
