@@ -210,7 +210,7 @@ fn a_step_that_removes_a_declared_dir_breaks_the_rule_that_keeps_each() {
 use std.observed
 use std.store
 use std.world
-store.dir cache { path = \"cache\" }
+store.dir cache { path = \"cache\", removed = swept }
 enum state = idle | busy
 enum event = go | wipe
 record task { state: state }
@@ -222,7 +222,7 @@ component sweeper
     idle on go → busy
     busy on wipe → idle do store.remove(cache)
 flow user → sweeper { go, wipe }
-rule r_kept must then ∀ d ∈ world.declared(store.dir) where d.removed = store.removal.never · ¬ store.remove(d)
+rule r_kept must then ∀ d ∈ world.declared(store.dir) where d.removed = store.removal.swept · ¬ store.remove(d)
 ";
     assert_eq!(found(text), breaking(&["r_kept"]));
 }
