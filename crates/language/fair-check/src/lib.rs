@@ -61,7 +61,7 @@ pub use codes::{KINDS, is_proved_code};
 pub use cost::{Breach, CommandCost, CostGrade, Regime, Weighed};
 pub use fair_prove::{GoalProfile, ProverLimits};
 pub use items::{declared, words};
-pub use ledger::{Became, Before, HeldBy, LeftOpen, RowOutcome};
+pub use ledger::{Became, HeldBy, RowOutcome};
 pub use run::{
     CheckPart, EachBelow, GoalSelection, ImpactSelection, NoSuchPart, check, check_part,
     check_profiled, check_with_limits, costs, findings_selected, one_by_one, staged,
