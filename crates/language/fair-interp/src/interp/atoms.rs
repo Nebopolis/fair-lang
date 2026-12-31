@@ -119,6 +119,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Frame::Open(why) => opened = Some((why, before)),
             }
         }
+        if let Some(told) = self.told_of(atom, ty, at, w)? {
+            return Ok(told);
+        }
         let value = self.variable(atom, ty, at, w)?;
         if let Some((why, before)) = opened {
             let place = atom.at(Moment::Before);
@@ -216,7 +219,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The domain's value of `atom`, with what its type asks given: a place
     /// is one value whichever scope first read it.
-    fn fresh(&mut self, atom: &Atom, ty: TyId, at: NodeRef, w: &mut W) -> Result<W::Value, Why> {
+    pub(super) fn fresh(
+        &mut self,
+        atom: &Atom,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
         self.once(
             |memo| &mut memo.fresh,
             atom.clone(),

@@ -106,8 +106,8 @@ impl<'m> StepPlan<'m> {
             stretches: Vec::new(),
         };
         let mut all = lone.writes().clone();
-        // Every step advances the clock. A call of a definition is a part of one.
-        if !lone.is_of_definition() {
+        // Every step advances the clock. A call of an op is a part of one.
+        if !lone.is_of_definition() && !lone.is_promised() {
             all.join(layer.clock());
         }
         // One that changes an instance leaves the collection with that member replaced.
@@ -283,24 +283,6 @@ impl<'m> StepPlan<'m> {
     pub(super) fn frame(&self, moment: Moment, place: &Place) -> Frame {
         let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));
         stretch.map_or(Frame::Kept, |stretch| self.stretch(stretch, place))
-    }
-
-    /// What the calls of the `do` list of the body whose own stretch ends at
-    /// `moment` write.
-    pub(super) fn done(&self, moment: Moment) -> Reach {
-        let ends = self.ends_at(moment);
-        let calls = match ends.and_then(|at| self.stretches.get(at)) {
-            Some(Stretch::Rest { calls, .. }) => calls.clone(),
-            // A step's own stretch is after every call it makes.
-            Some(Stretch::Writes(_)) if moment == Moment::After => 0..ends.unwrap_or(0),
-            Some(Stretch::Writes(_)) | None => 0..0,
-        };
-        let mut done = Reach::NOTHING;
-        for one in self.stretches.get(calls).unwrap_or_default() {
-            let (Stretch::Writes(all) | Stretch::Rest { all, .. }) = one;
-            done.join(all.clone());
-        }
-        done
     }
 
     fn stretch(&self, stretch: &Stretch, place: &Place) -> Frame {

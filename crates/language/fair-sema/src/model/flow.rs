@@ -745,14 +745,29 @@ pub(crate) fn served_by<L: HasTerms + ?Sized>(layer: &L, rule: &RuleParts, owner
     Served::Carried(carried_to(layer, &ops, folder))
 }
 
-/// The components a flow of `typed` carries one of `ops` to, or
-/// `otherwise` where it carries none.
+/// The components a flow of `typed` carries one of `ops` to. Where it carries none, those
+/// that take one all the same, or `otherwise` where none does.
 fn carried_to<L: HasTerms + ?Sized>(typed: &L, ops: &[OpId], otherwise: Home) -> BTreeSet<Home> {
     let to = typed.flow_lines().iter().filter_map(|(_, flow)| {
         let carries = ops.iter().any(|op| flow.states(FlowItem::Op(*op)));
         carries.then_some(Home::Component(flow.to))
     });
-    let to: BTreeSet<Home> = to.collect();
+    let mut to: BTreeSet<Home> = to.collect();
+    if to.is_empty() && !ops.is_empty() {
+        let symbols = typed.signed().names().symbols();
+        for (rule, viewed) in typed.bodies().each::<RuleId>() {
+            if viewed.parts().parts.ops().any(|op| ops.contains(&op)) {
+                to.extend(symbols.component_of(rule).map(Home::Component));
+            }
+        }
+        for (_, viewed) in typed.bodies().each::<StepLine>() {
+            let step = viewed.parts();
+            if (step.on.iter().filter_map(StepOn::op)).any(|op| ops.contains(&op)) {
+                let home = home(typed, step.machine);
+                to.extend(home.component().is_some().then_some(home));
+            }
+        }
+    }
     if to.is_empty() {
         BTreeSet::from([otherwise])
     } else {

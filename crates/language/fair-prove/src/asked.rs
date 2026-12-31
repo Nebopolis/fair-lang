@@ -520,21 +520,23 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     ) -> Result<Vec<OneAsked<'m, W>>, NoTerm<'m>> {
         let mut s = open()?;
         let mut w = (self.fresh)();
-        // A step whose calls state nothing can be taken whatever it reads.
-        if !s.states_calls(&mut w) {
-            let claim = w.truth_of(true);
-            return Ok(vec![question((Part::Goal, Asks::Always), (s, w), claim)]);
-        }
         let checks = s.call_checks();
         let may_be_unordered = s.may_be_unordered();
-        let mut taken = s.taken_on_each(&mut w);
-        let events = taken.len();
-        let mut each = vec![question((Part::Goal, asks), (s, w), taken.swap_remove(0))];
-        for nth in 1..events {
-            let mut s = open()?;
-            let mut w = (self.fresh)();
-            let claim = s.taken_on_each(&mut w).swap_remove(nth);
-            each.push(question((Part::Event(nth), asks), (s, w), claim));
+        let mut each = Vec::new();
+        if s.states_calls(&mut w) {
+            let mut taken = s.taken_on_each(&mut w);
+            let events = taken.len();
+            each.push(question((Part::Goal, asks), (s, w), taken.swap_remove(0)));
+            for nth in 1..events {
+                let mut s = open()?;
+                let mut w = (self.fresh)();
+                let claim = s.taken_on_each(&mut w).swap_remove(nth);
+                each.push(question((Part::Event(nth), asks), (s, w), claim));
+            }
+        } else {
+            // A step whose calls state nothing can be taken whatever it reads.
+            let claim = w.truth_of(true);
+            each.push(question((Part::Goal, Asks::Always), (s, w), claim));
         }
         if may_be_unordered {
             let mut s = open()?;
@@ -545,9 +547,8 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         for (nth, check) in checks.iter().enumerate() {
             let mut s = open()?;
             let mut w = (self.fresh)();
-            if let Some(claim) = s.call_precondition(check, &mut w) {
-                each.push(question((Part::Call(nth), Asks::Always), (s, w), claim));
-            }
+            let claim = s.call_precondition(check, &mut w);
+            each.push(question((Part::Call(nth), Asks::Always), (s, w), claim));
         }
         Ok(each)
     }

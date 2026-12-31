@@ -26,7 +26,7 @@ use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::case::Gave;
-use super::handles::{AtTypes, CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
+use super::handles::{AskedOf, AtTypes, CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
@@ -898,7 +898,7 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
         let (taking, touched, witnesses) = {
             let (mut eval, mut w) = self.second();
             eval.recording = true;
-            let _ = eval.call_precondition(check, &mut w);
+            let _ = eval.call_asked(check, &mut w);
             let (event, called) = eval.taking_calls_ready(true, &mut w);
             let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
             (taking, eval.session.touched, eval.session.witnesses)
@@ -907,29 +907,38 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
         taking
     }
 
-    /// Whether the model breaks the precondition extracted for call site `check`.
+    /// The first part of what the rules `check` is of ask that the model breaks.
     ///
     /// # Errors
-    /// Why the precondition does not compute.
+    /// Why some part does not compute, where the model breaks none.
     pub fn breaks_call_precondition(
         &mut self,
         check: &CallCheck<'m>,
-    ) -> Result<bool, ModelNoValue<'m>> {
+    ) -> Result<Option<AskedOf>, ModelNoValue<'m>> {
         let model = self.session.model;
         let (result, touched, witnesses) = {
             let (mut eval, mut w) = self.second();
             eval.recording = true;
-            let result = match eval.call_precondition(check, &mut w) {
-                Some(truth) => eval
-                    .truth_read(truth, &w)
-                    .map(|kept| !kept)
-                    .map_err(|why| ModelNoValue::new(model, why)),
-                None => Ok(false),
-            };
+            let mut result = Ok(None);
+            match eval.call_asked(check, &mut w) {
+                Ok(asked) => {
+                    for one in asked {
+                        match eval.truth_read(one.holds, &w) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                result = Ok(Some(one.of));
+                                break;
+                            }
+                            Err(why) => result = result.and(Err(why)),
+                        }
+                    }
+                }
+                Err(why) => result = Err(why.no_value()),
+            }
             (result, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
-        result
+        result.map_err(|why| ModelNoValue::new(model, why))
     }
 }
 

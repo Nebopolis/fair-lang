@@ -1872,6 +1872,16 @@ impl<'m> StepRef<'m> {
 
     /// The rules that state what it does where it serves an op.
     pub fn serves(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        self.on_served().filter(|rule| !rule.is_may())
+    }
+
+    /// The rules graded `may` that state an outcome of it where it serves an op.
+    pub fn allows(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        self.on_served().filter(Declared::is_may)
+    }
+
+    /// The rules on the op it serves.
+    fn on_served(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
         let model = self.machine.model;
         let machine = self.machine.of.machine;
         let served = self.step.by.served();
@@ -1988,7 +1998,7 @@ impl<'m> StepRef<'m> {
     /// calls, or one that serves its op.
     #[must_use]
     pub fn may_be_ruled(&self) -> bool {
-        !self.step.calls.is_empty() || self.serves().next().is_some()
+        !self.step.calls.is_empty() || self.on_served().next().is_some()
     }
 
     /// Each rule of its machine asked across it, in the machine's order.

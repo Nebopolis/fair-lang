@@ -173,6 +173,8 @@ State the named rules so that each follows from the one before it:
 
 A function with no body is right only where some value meets all that is stated of it. Where the check finds none, it reports the function as `steps.undecided`. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
 
+An effect, an op or a definition that writes is right only where the outcome its rules state meets all of them. State what a call leaves and gives as a value, `n' = n + 1`, and not only as a condition, `n' > n`. A place that no rule states stays as it was. Where several outcomes are right, keep the condition as the `must` rule and state one outcome beside it by a rule graded `may`, `rule by_one may then n' = n + 1`. The outcome may be the plainest one, since the code may leave another that the `must` rules allow. For an op that writes `this`, give a type that provides it.
+
 Answer every finding by changing the design.
 
 ### 12. Report the findings

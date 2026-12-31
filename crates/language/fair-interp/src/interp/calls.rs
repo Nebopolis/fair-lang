@@ -37,8 +37,7 @@ use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
 use super::session::{
     BoundLocals, GaveRead, Inlined, Inlining, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc,
-    MadeRead, Meaning, Meant, Opens, Provider, ReadAt, Rests, Session, StatedOf, StepGiven,
-    Truthful,
+    MadeRead, Meaning, Meant, Opens, Provider, ReadAt, Session, StatedOf, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
 use super::truths::{self, Reach, is_known, then};
@@ -62,7 +61,7 @@ pub(super) struct Applied<'m, W: super::theory::Theory<'m>> {
 }
 
 /// The arguments of a call, each with its term and what it means.
-type Passed<'m, W> = Vec<(TermRef<'m>, Meant<'m, W>)>;
+pub(super) type Passed<'m, W> = Vec<(TermRef<'m>, Meant<'m, W>)>;
 
 /// The type of each input a call's line states, with what the call passes for it.
 type Inputs<'a, 'm, W> = Vec<(TyId, &'a Meant<'m, W>)>;
@@ -703,7 +702,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The value of the call `t` of `target` (`of`) at `lowered`, with each
     /// rule under it that holds at every call given of the call.
-    fn call_at(
+    pub(super) fn call_at(
         &mut self,
         t: TermRef<'m>,
         (target, of): (CallTarget, Callable),
@@ -1306,7 +1305,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let lasts = |under| self.reach.iter().any(|(nth, _)| *nth == under);
         let known = alike.iter().find(|one| one.under.is_none_or(lasts));
         let again = || {
-            let mut alike = alike.iter().filter(|_| self.show_types(&rests));
+            let mut alike = alike.iter().filter(|_| !rests.is_unshown);
             alike.find(|one| one.stated.iter().all(|one| !one.of_member))
         };
         let one = known.or_else(again)?;
@@ -1441,7 +1440,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if rests.on_nothing() || self.is_told_to_take((of, t), args, w) {
             return Some((holds, Vec::new()));
         }
-        if self.show_types(&rests) {
+        if !rests.is_unshown {
             return Some((holds, rests.reach));
         }
         let taken = self.is_taken((of, t), args, w)?;
@@ -1462,15 +1461,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((holds, rests)) => self.assume_where_reached(&rests, holds, given, w),
             None => {}
         }
-    }
-
-    /// Whether the goal may take it as shown, where the truths of `rests` hold, that the
-    /// values which rest on these are of their types.
-    fn show_types(&self, rests: &Rests) -> bool {
-        let asked = |(nth, reach): &(usize, Reach<W::Truth>)| {
-            matches!(reach, Reach::Asked(_)) && rests.reach.contains(nth)
-        };
-        !rests.is_unshown && !self.reach.iter().any(asked)
     }
 
     /// Gives `holds`, which is so of the call read now where each of `rests`, the numbers
@@ -1501,7 +1491,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn give_stated(&mut self, stated: &StatedOf<'m, W>, rests: &[usize], w: &mut W) {
         // The domain follows the cases around the part itself.
         let opened = self.reach.iter().filter_map(|(nth, reach)| match reach {
-            Reach::Opening(holds) | Reach::Asked(holds) => rests.contains(nth).then_some(holds),
+            Reach::Opening(holds) => rests.contains(nth).then_some(holds),
             Reach::Case(_) => None,
         });
         let reach: Vec<W::Truth> = opened.chain(&stated.reach).cloned().collect();

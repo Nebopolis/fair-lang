@@ -67,6 +67,7 @@ pub struct Footprint {
     writes: Reach,
     declared_writes: Reach,
     rules: Vec<RuleId>,
+    allows: Vec<RuleId>,
     does: Vec<CallSite>,
     step: Option<StepOf>,
 }
@@ -130,10 +131,17 @@ impl Footprint {
         &self.declared_writes
     }
 
-    /// The rules under it.
+    /// The rules under it that each call of it keeps.
     #[must_use]
     pub fn rules(&self) -> &[RuleId] {
         &self.rules
+    }
+
+    /// The rules under it graded `may`, each of which states an outcome that
+    /// the others allow.
+    #[must_use]
+    pub fn allows(&self) -> &[RuleId] {
+        &self.allows
     }
 
     /// The calls of its `do` list, in order.
@@ -371,11 +379,16 @@ impl Effects {
         let mut effects = Effects::start(base, |std| &std.model().effects);
         let symbols = layer.signed().names().symbols();
         let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
+        let mut allows: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
         for (_, viewed) in layer.bodies().each::<RuleId>() {
             let rule = viewed.parts();
             // One graded `may` allows a value and promises none.
-            if let Some(stands) = rule.parts.callee().filter(|_| rule.parts.binds().is_some()) {
-                rules.entry(stands).or_default().push(rule.parts.rule);
+            let of = match rule.parts.binds() {
+                Some(_) => &mut rules,
+                None => &mut allows,
+            };
+            if let Some(stands) = rule.parts.callee() {
+                of.entry(stands).or_default().push(rule.parts.rule);
             }
         }
         let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, layer.signed().sigs()));
@@ -418,6 +431,7 @@ impl Effects {
                 writes: drafted.writes,
                 declared_writes: drafted.declared_writes,
                 rules: rules.remove(&id).unwrap_or_default(),
+                allows: allows.remove(&id).unwrap_or_default(),
                 does: drafted.does,
                 step: step_of(layer, applied, id),
             };

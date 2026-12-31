@@ -3,7 +3,7 @@
 //! the rules on it alone. Nothing says when one is taken, so one may be taken
 //! in every state that meets the rules of the design.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Reported;
@@ -12,7 +12,7 @@ use fair_names::symbols::{
     AnswerId, ComponentId, Doer, FieldId, Group as _, MachineId, OpId, RuleId, Sym, VarId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{Callee, Passed};
+use fair_terms::{Callee, Passed, ReadBy};
 use fair_types::asks::{Ask, RefineId};
 use fair_types::kind::TyId;
 
@@ -34,6 +34,8 @@ enum LoneOf {
     Call(Doer),
     /// The op, served by the rules on it.
     Served(OpId),
+    /// One call of the op of an interface, by the rules of its contract alone.
+    Promised(OpId),
 }
 
 /// A step no machine takes, with what the model says of it.
@@ -52,6 +54,8 @@ pub(crate) struct LoneStep {
     given: Vec<(Passed, Place)>,
     /// The rules that say what it does.
     says: Vec<RuleId>,
+    /// Those graded `may`, each of which states an outcome the others allow.
+    allows: Vec<RuleId>,
     writes: Reach,
     /// The machine it changes one of the many instances of.
     member: Option<MachineId>,
@@ -146,15 +150,15 @@ impl<'m> Lone<'m> {
     pub const fn doer(&self) -> Option<Doer> {
         match self.of.of {
             LoneOf::Call(doer) => Some(doer),
-            LoneOf::Served(_) => None,
+            LoneOf::Served(_) | LoneOf::Promised(_) => None,
         }
     }
 
-    /// The op it takes: the one a definition is of, or the one served.
+    /// The op it takes: the one a definition is of, the one served, or the one called.
     #[must_use]
     pub fn op(&self) -> Option<OpId> {
         match self.of.of {
-            LoneOf::Served(op) => Some(op),
+            LoneOf::Served(op) | LoneOf::Promised(op) => Some(op),
             LoneOf::Call(Doer::Answer(of)) => self.model.signed().sigs().stepped_op(of),
             LoneOf::Call(Doer::Effect(_) | Doer::Method(_)) => None,
         }
@@ -166,6 +170,13 @@ impl<'m> Lone<'m> {
     #[must_use]
     pub const fn asks_its_caller(&self) -> bool {
         matches!(self.of.of, LoneOf::Call(Doer::Effect(_) | Doer::Method(_)))
+    }
+
+    /// Whether it is one call of an op of which the design states the contract alone, and
+    /// not a step.
+    #[must_use]
+    pub const fn is_promised(&self) -> bool {
+        matches!(self.of.of, LoneOf::Promised(_))
     }
 
     /// Whether it is one call of a provider's definition, and not a step.
@@ -183,6 +194,20 @@ impl<'m> Lone<'m> {
     #[must_use]
     pub fn says(&self) -> &'m [RuleId] {
         &self.of.says
+    }
+
+    /// The rules graded `may` that state an outcome of it, each of which those of
+    /// [`Self::says`] have to allow.
+    #[must_use]
+    pub fn allows(&self) -> &'m [RuleId] {
+        &self.of.allows
+    }
+
+    /// Whether its calls are asked where a step makes them, so that it is asked of the
+    /// outcomes [`Self::allows`] states alone.
+    #[must_use]
+    pub const fn is_asked_in_place(&self) -> bool {
+        self.of.is_made && self.asks_its_caller()
     }
 
     /// The places it writes.
@@ -246,7 +271,7 @@ impl<'m> Lone<'m> {
     pub fn declared(&self) -> Declared<'m, Any> {
         let of = match self.of.of {
             LoneOf::Call(doer) => doer.symbol(),
-            LoneOf::Served(op) => op.symbol(),
+            LoneOf::Served(op) | LoneOf::Promised(op) => op.symbol(),
         };
         Declared::of(self.model, of)
     }
@@ -262,7 +287,7 @@ impl<'m> Lone<'m> {
     pub fn failure(&self) -> Option<&'m Reported> {
         match self.of.of {
             LoneOf::Call(doer) => self.model.bodies().open(doer).err(),
-            LoneOf::Served(_) => None,
+            LoneOf::Served(_) | LoneOf::Promised(_) => None,
         }
     }
 
@@ -275,6 +300,7 @@ impl<'m> Lone<'m> {
                 Declared::<kind::RoutineDecl>::of(self.model, doer.symbol()).said()
             }
             LoneOf::Served(_) => (CitedText::new().text("a step on ")).cite(self.declared().path()),
+            LoneOf::Promised(_) => CitedText::new().cite(self.declared().path()),
         };
         let mut word = " on ";
         for (passed, place) in &self.of.given {
@@ -359,7 +385,7 @@ impl Modelled {
         for lone in self.lone_steps().filter(|lone| !lone.of.is_made) {
             let by = match lone.of.of {
                 LoneOf::Served(_) => &mut written.by_ops,
-                LoneOf::Call(_) => &mut written.by_calls,
+                LoneOf::Call(_) | LoneOf::Promised(_) => &mut written.by_calls,
             };
             by.join(lone.of.writes.clone());
         }
@@ -387,6 +413,14 @@ fn call_given(doer: Doer, at: NodeRef, given: &[(Passed, Place)]) -> Site {
 /// What one call is given, each with the place it stands for, and the machine
 /// of whose many instances one of the places is.
 type Way = (Vec<(Passed, Place)>, Option<MachineId>);
+
+/// The rules on an op that a home serves by them alone: those that say what it does, and
+/// those that state an outcome it may have.
+#[derive(Default)]
+struct Serving {
+    says: Vec<RuleId>,
+    allows: Vec<RuleId>,
+}
 
 /// What the steps no machine takes are built from.
 struct Building<'m> {
@@ -538,8 +572,10 @@ impl<'m> Building<'m> {
         let Some(footprint) = model.model().effects.try_signature(callee) else {
             return Vec::new();
         };
-        // A step of a machine that an effect takes is asked as that step.
-        if !writes_op || footprint.step().is_some() || is_made && !is_definition {
+        // A step of a machine that an effect takes is asked as that step, and a call that a
+        // step makes is asked there, but for the outcomes it is allowed.
+        let is_in_place = footprint.step().is_some() || is_made && !is_definition;
+        if !writes_op || is_in_place && footprint.allows().is_empty() {
             return Vec::new();
         }
         let Ok(passes) = callee.passes(model.signed().sigs()) else {
@@ -578,6 +614,14 @@ impl<'m> Building<'m> {
         let Some(any) = (ways.next()).and_then(|(given, _)| self.call(doer, given, None)) else {
             return Vec::new();
         };
+        if is_in_place {
+            return vec![LoneStep {
+                is_first: true,
+                is_made: true,
+                asks: Vec::new(),
+                ..any
+            }];
+        }
         let asked: BTreeSet<RefineId> = any.asks.iter().map(|(.., ask)| ask.refine).collect();
         let mut each = vec![LoneStep {
             is_first: true,
@@ -655,6 +699,7 @@ impl<'m> Building<'m> {
             is_first: false,
             given,
             says: footprint.rules().to_vec(),
+            allows: footprint.allows().to_vec(),
             writes,
             member,
             keeps: Vec::new(),
@@ -728,8 +773,54 @@ impl<'m> Building<'m> {
         step.before = before;
     }
 
+    /// One call of each op of the design of which `allowed` and the rules of its contract say
+    /// all, by no definition and no step in `others`: nothing else shows that some outcome
+    /// meets the contract.
+    fn promised(
+        &self,
+        mut allowed: BTreeMap<OpId, Vec<RuleId>>,
+        others: &BTreeSet<OpId>,
+    ) -> Vec<LoneStep> {
+        let model = self.model;
+        let symbols = model.signed().names().symbols();
+        let given = model.declared_by_design::<kind::Answer>();
+        let given: BTreeSet<OpId> = given.filter_map(|by| Some(by.op()?.id())).collect();
+        let alone = (symbols.design_ids().filter_map(OpId::of))
+            .filter(|op| !given.contains(op) && !others.contains(op));
+        let mut each = Vec::new();
+        for op in alone {
+            let says = model.promised(ReadBy::Op(op)).map(|(rule, _)| rule);
+            let says: Vec<RuleId> = says.collect();
+            let allows = allowed.remove(&op).unwrap_or_default();
+            let first = says.first().or(allows.first());
+            let at = first.and_then(|rule| Declared::<kind::Rule>::of(model, rule.symbol()).at());
+            let (Some(at), Ok(sig)) = (at, model.signed().sigs().of(op)) else {
+                continue;
+            };
+            let passes = (sig.made().then_some(Passed::Answering).into_iter())
+                .chain((0..sig.inputs.len()).map(Passed::Input));
+            each.push(LoneStep {
+                of: LoneOf::Promised(op),
+                at,
+                is_made: false,
+                is_first: true,
+                given: passes
+                    .map(|passed| (passed, Place::passed(passed)))
+                    .collect(),
+                says,
+                allows,
+                writes: sig.writes.iter().map(Place::of_op).collect(),
+                member: None,
+                keeps: Vec::new(),
+                before: Vec::new(),
+                asks: Vec::new(),
+            });
+        }
+        each
+    }
+
     /// Each op of a home that no machine there takes and that rules say what
-    /// the home does on.
+    /// the home does on, and each op that its contract alone says all of.
     fn served(&self) -> Vec<LoneStep> {
         let model = self.model;
         let machines = &model.model().machines;
@@ -745,14 +836,22 @@ impl<'m> Building<'m> {
                 }
             }
         }
-        let mut serving: Vec<((Home, OpId), Vec<RuleId>)> = Vec::new();
+        let mut serving: Vec<((Home, OpId), Serving)> = Vec::new();
+        let mut allowed: BTreeMap<OpId, Vec<RuleId>> = BTreeMap::new();
         for (rule, viewed) in model.bodies().each::<RuleId>() {
             let parts = &viewed.parts().parts;
             let route = model.bodies().route(viewed);
             let is_allowed = route.asked().is_err_and(|not| not.allowed());
             let is_of_design = matches!(parts.stands(), RuleStands::Design);
-            if is_allowed || !is_of_design || viewed.opened().is_err() {
+            if !is_of_design || viewed.opened().is_err() {
                 continue;
+            }
+            // One that reads what a step holds, or is a component's, is of what serves the op.
+            let mut terms = parts.when.into_iter().chain([parts.then]);
+            let is_of_contract = model.signed().names().symbols().component_of(rule).is_none()
+                && !terms.any(|term| viewed.built().term(term).reads_state());
+            for op in parts.ops().filter(|_| is_allowed && is_of_contract) {
+                allowed.entry(op).or_default().push(rule);
             }
             let homes = match served_by(model, parts, viewed.built().owner()) {
                 Served::OnValues => continue,
@@ -765,26 +864,47 @@ impl<'m> Building<'m> {
                     if taken.contains(&of) || machines.is_ambiguous(op) {
                         continue;
                     }
-                    match serving.iter_mut().find(|(one, _)| *one == of) {
-                        Some((_, rules)) => rules.push(rule),
-                        None => serving.push((of, vec![rule])),
-                    }
+                    let nth = (serving.iter()).position(|(one, _)| *one == of);
+                    let nth = nth.unwrap_or_else(|| {
+                        serving.push((of, Serving::default()));
+                        serving.len() - 1
+                    });
+                    let Some((_, by)) = serving.get_mut(nth) else {
+                        continue;
+                    };
+                    let by = if is_allowed { &mut by.allows } else { &mut by.says };
+                    by.push(rule);
                 }
             }
         }
+        // Rules that are all of its contract say what a call of it does, and no home's step.
+        serving.retain(|((_, op), by)| {
+            let promised = model.promised(ReadBy::Op(*op)).map(|(rule, _)| rule);
+            let allowed = allowed.get(op).into_iter().flatten().copied();
+            let contract: BTreeSet<RuleId> = promised.chain(allowed).collect();
+            let mut each = by.says.iter().chain(&by.allows);
+            !each.all(|rule| contract.contains(rule))
+        });
+        let served = serving.iter().map(|((_, op), _)| *op);
+        let others = taken.iter().map(|(_, op)| *op).chain(served).collect();
+        let promised = self.promised(allowed, &others);
         (serving.into_iter())
-            .filter_map(|(of, says)| self.serves(of, says))
+            .filter_map(|(of, by)| self.serves(of, by))
+            .chain(promised)
             .collect()
     }
 
-    /// The step of `home` on `op` that `says` say all of.
-    fn serves(&self, (home, op): (Home, OpId), says: Vec<RuleId>) -> Option<LoneStep> {
+    /// The step of `home` on `op` that `by` says all of.
+    fn serves(&self, (home, op): (Home, OpId), by: Serving) -> Option<LoneStep> {
+        let Serving { says, allows } = by;
         let model = self.model;
-        let at = Declared::<kind::Rule>::of(model, says.first()?.symbol()).at()?;
+        let first = says.first().or(allows.first())?;
+        let at = Declared::<kind::Rule>::of(model, first.symbol()).at()?;
         let effects = &model.model().effects;
         let (mut reads, mut writes) = (Reach::NOTHING, Reach::NOTHING);
         let doer = Place::doer();
-        for viewed in says.iter().filter_map(|rule| model.bodies().view(*rule)) {
+        let each = says.iter().chain(&allows);
+        for viewed in each.filter_map(|rule| model.bodies().view(*rule)) {
             let parts = &viewed.parts().parts;
             let owner = viewed.built().owner();
             reads.join(effects.reads(model, viewed, (owner, &doer), &said_by(parts)));
@@ -804,6 +924,7 @@ impl<'m> Building<'m> {
             is_first: true,
             given: Vec::new(),
             says,
+            allows,
             writes,
             member: None,
             keeps: Vec::new(),

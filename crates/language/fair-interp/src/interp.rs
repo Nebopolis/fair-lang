@@ -23,6 +23,7 @@ pub mod interpreted;
 mod kin;
 pub(crate) mod laws;
 pub mod machine;
+mod outcome;
 mod parts;
 mod picks;
 mod plan;

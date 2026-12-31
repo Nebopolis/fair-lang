@@ -30,6 +30,7 @@ use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Opa
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, Moments, said_at};
+pub use super::outcome::AskedOf;
 pub use super::precondition::CallCheck;
 
 /// What an arm of a data or finite sort is of the design.
@@ -1586,6 +1587,9 @@ pub(super) enum Why {
     /// A type parameter that a call gives a type which shares a value with one its own are told
     /// apart from. What the check shows of the declaration is shown where they share none.
     Shares(Shared),
+    /// An effect or an op that a rule of a call names, whose own calls no `do` makes here,
+    /// so what it leaves is not read.
+    Unlisted(fair_names::symbols::Sym),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1598,7 +1602,7 @@ impl Why {
             Why::Error(why) => NoValue::Error(why),
             Why::Fault(what) => NoValue::Fault(what),
             Why::Uncomputed(why) => why,
-            Why::NoBody(of) | Why::Unprovided(of) => NoValue::Model(of),
+            Why::NoBody(of) | Why::Unprovided(of) | Why::Unlisted(of) => NoValue::Model(of),
             Why::Nested(at) | Why::QuantifiedSend(at, _) | Why::Spent(at) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
@@ -1674,6 +1678,7 @@ impl<'m> Unmeant<'m> {
             | Why::QuantifiedSend(..)
             | Why::Owed(_)
             | Why::Grows(_)
+            | Why::Unlisted(_)
             | Why::Shares(_) => UnmeantKind::Unlowered(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
@@ -1733,6 +1738,13 @@ impl<'m> Unmeant<'m> {
                 .text(
                     ", and what is stated of a call it reads is shown where the two share no \
                      value: state it of a function over that type",
+                ),
+            Why::Unlisted(of) => CitedText::new()
+                .text("a rule names ")
+                .cite(symbols.path(*of))
+                .text(
+                    ", which makes calls of its own, so what it leaves is read only where a `do` \
+                     makes it: list it in the `do` of what calls it",
                 ),
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }

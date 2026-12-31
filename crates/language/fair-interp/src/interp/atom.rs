@@ -95,6 +95,13 @@ pub(super) enum AtomOf {
     Taken,
 }
 
+impl AtomOf {
+    /// Whether it is what a call gives: its result, or the answer to an op.
+    pub(super) const fn is_given(&self) -> bool {
+        matches!(self, AtomOf::Result(_) | AtomOf::Answer(_))
+    }
+}
+
 /// One value, read of its root through its fields.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Atom {

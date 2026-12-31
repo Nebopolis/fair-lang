@@ -41,6 +41,7 @@ pub use super::forms::SkolemPlan;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
+use super::outcome::Telling;
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -1343,9 +1344,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) given: StepGiven<'m, W>,
     /// Each call of the `do` list of a call a rule names, in the order read.
     pub(super) turns: Vec<Turn<W::Truth>>,
-    /// Each place that the `do` list of a call a rule names wrote, where what
-    /// that call asks is read.
-    pub(super) stayed: Vec<Place>,
+    /// The rules of the call whose question is read, which say what it leaves.
+    pub(super) telling: Option<Telling<'m, W>>,
     /// Each two calls that the rules of one body name, whose order is said by
     /// no `do` list and changes what the body leaves.
     pub(super) unordered: Vec<Unordered<'m, W>>,
@@ -1466,7 +1466,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             inlining: Vec::new(),
             given: StepGiven::Before,
             turns: Vec::new(),
-            stayed: Vec::new(),
+            telling: None,
             unordered: Vec::new(),
             reach: Vec::new(),
             reaches: 0,

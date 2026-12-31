@@ -1109,7 +1109,11 @@ impl<'a> BySolver<'_, 'a> {
             }
         }
         let checks = checks.into_inner();
-        if !matches!(first, Concluded::Holds(Evidence::Satisfied)) || checks.is_empty() {
+        let is_taken = matches!(
+            first,
+            Concluded::Holds(Evidence::Satisfied | Evidence::Unstated)
+        );
+        if !is_taken || checks.is_empty() {
             return Ok(first);
         }
         let mut unmet = Vec::new();

@@ -12,6 +12,7 @@ use fair_value::Culprit;
 
 use fair_interp::eval::Met;
 use fair_interp::interp::case::{Ran, Stuck};
+use fair_interp::interp::handles::{AskedOf, CallCheck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
 use crate::goal::{Goal, GoalForms, Meets, ReachGoal, StepGoal};
@@ -1063,27 +1064,53 @@ pub(crate) enum Witness<'m> {
     },
 }
 
-/// One call in a step reached from a state where its rules cannot hold.
+/// One call in a step reached from a state where what its rules ask does not hold.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct UnmetCall<'m> {
-    /// Cited name of the called effect or op, or `None` for a writing definition's own rules.
-    pub(crate) callee: Option<CitedText<Cited>>,
+    /// What does not hold there, of the call or of the step's own rules.
+    said: CitedText<Cited>,
     /// Values read in the counterexample state.
-    pub(crate) reads: ModelReads<'m>,
+    reads: ModelReads<'m>,
     /// Optional assumption note if confirming prior calls depended on an uncalled op result.
-    pub(crate) assumed: Option<Assumed<'m>>,
+    assumed: Option<Assumed<'m>>,
 }
 
-impl UnmetCall<'_> {
-    fn shown(&self) -> CitedText<Cited> {
-        let head = match &self.callee {
-            Some(callee) => CitedText::new()
-                .text("calls ")
-                .then(callee)
-                .text(" in a state its rules cannot hold from"),
-            None => CitedText::new().text("cannot meet its rules from a state it can be called in"),
+impl<'m> UnmetCall<'m> {
+    /// That `breaks` of what `check` asks does not hold where the step reads `reads`.
+    pub(crate) fn of(
+        check: &CallCheck<'m>,
+        breaks: AskedOf,
+        (reads, assumed): (ModelReads<'m>, Option<Assumed<'m>>),
+    ) -> UnmetCall<'m> {
+        let head = CitedText::new();
+        let head = match (check.said(), check.allowed_by()) {
+            (Some(callee), _) => head.text("calls ").then(&callee).text(" in a state "),
+            (None, Some(by)) => {
+                (head.text("states an outcome by its rule ").then(&by)).text(" in a state ")
+            }
+            (None, None) if matches!(breaks, AskedOf::Before(_)) => {
+                head.text("cannot meet its rules from a state it can be called in")
+            }
+            (None, None) => head.text("can be called in a state "),
         };
-        let mut out = head.then(&read_shown(": ", &self.reads));
+        let said = match breaks {
+            AskedOf::Before(_) if check.said().is_none() && check.allowed_by().is_none() => head,
+            AskedOf::Before(_) => head.text("its rules cannot hold from"),
+            AskedOf::Rule(rule) => (head.text("where what its rules say it leaves breaks "))
+                .then(&check.rule_said(rule))
+                .text(" (a rule graded `may` states one of several outcomes)"),
+            AskedOf::Typed => head.text("where what its rules say it leaves is not of its type"),
+            AskedOf::Step => head.text("where what its rules say it leaves is no step it has"),
+        };
+        UnmetCall {
+            said,
+            reads,
+            assumed,
+        }
+    }
+
+    fn shown(&self) -> CitedText<Cited> {
+        let mut out = self.said.clone().then(&read_shown(": ", &self.reads));
         if let Some(assumed) = &self.assumed {
             out = out.text("; ").then(&assumed.said());
         }

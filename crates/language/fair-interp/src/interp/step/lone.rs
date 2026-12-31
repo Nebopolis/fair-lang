@@ -2,7 +2,7 @@
 //! an inherent op or a provider's definition, or an op served by the rules on
 //! it alone.
 
-use fair_names::symbols::{Doer, Group as _};
+use fair_names::symbols::{Doer, Group as _, RuleId};
 use fair_sema::model::declared::Promised;
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
@@ -16,13 +16,14 @@ use super::super::atom::{Atom, AtomOf};
 use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::machine::opened_rule;
 use super::super::plan::{Planned, StepPlan};
-use super::super::precondition::{CallIndex, CallRule, post_of};
+use super::super::outcome::{Outcome, Typing};
+use super::super::precondition::{CallIndex, CallRule};
 use super::super::session::{
     Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Opening, Opens, Session,
     Truthful,
 };
 use super::super::theory::{Theory, World};
-use super::{CallStop, Called, Parts, Taking, taken_op};
+use super::{CallAsked, CallStop, Called, Parts, Taking, taken_op};
 use crate::moment::Moment;
 
 /// What the locals `params` of a body of what `lone` calls stand for: each the
@@ -41,7 +42,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// for: what it is given and what it answers.
     fn lone_locals(&self, lone: Lone<'m>, contract: Contract<'m>) -> BoundLocals<'m, W> {
         if lone.doer().is_none() {
-            return taken_op(lone.op(), contract);
+            let mut bound = taken_op(lone.op(), contract);
+            let inputs = contract.answering().inputs;
+            for (passed, place) in lone.given() {
+                let Passed::Input(at) = passed else { continue };
+                // The call may write what it is given.
+                for (local, stands) in &mut bound {
+                    if inputs.get(at) == Some(&Some(*local)) {
+                        *stands = LocalBound::Place(Atom::held(place, Moment::Before));
+                    }
+                }
+            }
+            return bound;
         }
         let mut bound = passed_locals(lone, &contract.params());
         let answer = match lone.op() {
@@ -60,7 +72,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         lone: Lone<'m>,
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
-    ) -> (Taking<'m, W>, Option<Truthful<'m, W>>) {
+    ) -> (Taking<'m, W>, CallAsked<'m, W>) {
         let opened = lone.doer().map(|doer| self.model.bodies().open(doer));
         let params = match opened {
             Some(Ok(Some(opened))) => opened.params(),
@@ -81,8 +93,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.assume(part, given, w);
         }
         let asked = match cursor {
-            CallStop::All => None,
-            CallStop::At { extracted, .. } => extracted.take().and_then(Result::transpose),
+            CallStop::All => Ok(Vec::new()),
+            CallStop::At { extracted, .. } => std::mem::replace(extracted, Ok(Vec::new())),
         };
         let taking = Taking {
             event: lone.op().map(Event::Op),
@@ -148,76 +160,82 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.tie_gaves(w);
             }
             CallStop::At {
-                target: CallIndex::Own,
+                target,
                 recording,
-                extracted,
-                ..
-            } => {
-                self.tie_gaves(w);
-                let (rules, err) = self.lone_call_rules(lone, moments);
-                let prev_recording = self.recording;
-                self.recording = *recording;
-                *extracted = Some(match err {
-                    Some(why) => Err(why),
-                    None => self.call_asks(rules, moments.1, w),
-                });
-                self.recording = prev_recording;
-            }
-            CallStop::At {
-                target: CallIndex::Direct(_),
-                target_from,
                 extracted,
                 later: following,
                 ..
             } => {
                 self.tie_gaves(w);
-                // Whoever calls an effect meets what its rules ask of the state before.
-                if lone.asks_its_caller() {
-                    let (rules, _) = self.lone_call_rules(lone, moments);
-                    if let Ok(Some(met)) = self.call_asks(rules, moments.1, w) {
-                        parts.push((GivenOf::Step, Ok(met)));
+                let nth = match target {
+                    CallIndex::Direct(_) => {
+                        self.met_by_caller(lone, parts, w);
+                        self.register_later_calls(std::mem::take(following), w);
+                        return;
                     }
-                }
-                if self.has_waiting_made_reads() {
-                    let following = std::mem::take(following);
-                    let mut touched_post = self.register_later_calls(following, *target_from, w);
-                    let (rules, _) = self.lone_call_rules(lone, moments);
-                    let before_atoms = self.atom_count();
-                    self.register_deterministic_made_calls(&rules, w);
-                    if let Some(from) = *target_from
-                        && self.has_unkept_atoms_since(before_atoms, from)
-                    {
-                        touched_post = true;
-                    }
-                    if touched_post {
-                        *extracted = Some(Ok(None));
-                    }
-                }
+                    CallIndex::Own => None,
+                    CallIndex::May(nth) => Some(*nth),
+                };
+                let was_recording = std::mem::replace(&mut self.recording, *recording);
+                *extracted = self.lone_asked(lone, nth, w);
+                self.recording = was_recording;
             }
         }
     }
 
-    /// The rules that say what `lone` does, as those of one call between
-    /// `moments`, with why the first that does not read does not.
-    fn lone_call_rules(
+    /// Gives what the rules of `lone` ask of the state before it, where it is a call that
+    /// whoever makes it meets that.
+    fn met_by_caller(&mut self, lone: Lone<'m>, parts: &mut Parts<'m, W>, w: &mut W) {
+        if !lone.asks_its_caller() {
+            return;
+        }
+        let met = self.lone_rules(lone, lone.says());
+        match met.and_then(|rules| self.asked_before(&rules, w)) {
+            Ok(met) => {
+                parts.extend((met.into_iter()).map(|one| (GivenOf::Step, Ok(one.holds))));
+            }
+            Err(why) => parts.push((GivenOf::Step, Err(why))),
+        }
+    }
+
+    /// What the rules that say what `lone` does ask, or those with the outcome that the
+    /// `nth` graded `may` states. What an effect asks of the state before is its caller's to
+    /// meet.
+    fn lone_asked(&mut self, lone: Lone<'m>, nth: Option<usize>, w: &mut W) -> CallAsked<'m, W> {
+        let must = self.lone_rules(lone, lone.says())?;
+        let may = self.lone_rules(lone, lone.allows())?;
+        let mut met = Vec::new();
+        self.met_by_caller(lone, &mut met, w);
+        for (of, met) in met {
+            self.assume(met, Given::new(of, None, self.model), w);
+        }
+        let outcome = Outcome {
+            to: Moment::After,
+            otherwise: Vec::new(),
+            // Nothing else asks what an op's contract alone leaves to be of its type.
+            typing: if lone.is_promised() {
+                Typing::Every
+            } else {
+                Typing::WrittenAgain
+            },
+        };
+        self.own_asked((must, may), nth, outcome, &mut |_, _| Vec::new(), w)
+    }
+
+    /// The rules `rules`, which say what `lone` does, as those of one call.
+    fn lone_rules(
         &self,
         lone: Lone<'m>,
-        moments: (Moment, Moment),
-    ) -> (Vec<CallRule<'m, W>>, Option<Why>) {
-        let mut rules = Vec::new();
-        let mut err = None;
-        for rule in lone.says() {
-            match opened_rule(self.model, *rule) {
-                Ok(contract) => rules.push(CallRule {
-                    contract,
-                    frame: (self.head()).over(Opens::Callee, (moments.0, Some(moments.1))),
-                    bound: self.lone_locals(lone, contract),
-                    post: post_of(self.model, contract),
-                }),
-                Err(why) => err = err.or(Some(why)),
-            }
-        }
-        (rules, err)
+        rules: &[RuleId],
+    ) -> Result<Vec<CallRule<'m, W>>, Why> {
+        let each = rules.iter().map(|rule| {
+            let contract = opened_rule(self.model, *rule)?;
+            let moments = (Moment::Before, Some(Moment::After));
+            let frame = self.head().over(Opens::Callee, moments);
+            let bound = self.lone_locals(lone, contract);
+            Ok(self.rule_of_call((*rule, contract), frame, bound))
+        });
+        each.collect()
     }
 }
 

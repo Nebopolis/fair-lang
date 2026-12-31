@@ -208,25 +208,21 @@ pub(crate) fn can_take_alone<'m, 'e, 's>(
     calls_hold(w, s, always, Witness::contradicts_stated)
 }
 
-/// Asks the solver whether the preconditions extracted for `check` hold in
-/// every state where the step reaches `check`.
+/// Asks the solver whether what the rules `check` is of ask holds in every
+/// state where the step reaches it.
 pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
     check: &CallCheck<'m>,
 ) -> Concluding<'m> {
-    let Some(asked) = s.call_precondition(check, w.domain()) else {
-        return Ok(Concluded::Holds(Evidence::Satisfied));
-    };
+    let asked = s.call_precondition(check, w.domain());
     w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken_for_call(check))?;
-        confirmed(read.breaks_call_precondition(check), true)?;
+        let Some(breaks) = read.breaks_call_precondition(check)? else {
+            return Err(NoTerm::UNCONFIRMED);
+        };
         Ok(Witness::UnmetCalls {
-            first: UnmetCall {
-                callee: check.said(),
-                reads: read.named(),
-                assumed,
-            },
+            first: UnmetCall::of(check, breaks, (read.named(), assumed)),
             rest: Box::default(),
         })
     })
