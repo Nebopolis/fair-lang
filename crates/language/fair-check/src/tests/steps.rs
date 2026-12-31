@@ -1129,24 +1129,24 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
         ("fill(x) ∧ seen' = fill(x).result", "x", "int", "", fill),
         (twice, "none", "int", "", make),
         (
-            "of.add(x) ∧ seen' = of.add(x).result",
+            "held.add(x) ∧ seen' = held.add(x).result",
             "x",
             "bag[int]",
-            ", of.items",
+            ", held.items",
             add,
         ),
         (
-            "of.push(x) ∧ seen' = of.push(x).answer",
+            "held.push(x) ∧ seen' = held.push(x).answer",
             "x",
             "stack[int]",
-            ", of",
+            ", held",
             push,
         ),
     ];
-    let told = |then: &str, of: &str, rest: &str| {
+    let told = |then: &str, held: &str, rest: &str| {
         let text = format!(
             "enum state = idle | busy\nenum event = go\n\
-            record task {{ state: state, seen: int?, x: int, of: {of} }}\n\
+            record task {{ state: state, seen: int?, x: int, held: {held} }}\n\
             machine m over task.state on event initial idle terminal busy otherwise stay\n\
             \x20 idle on go → busy do uses(x)\n{rest}  rule r_seen must then {then}\n"
         );
@@ -1155,13 +1155,13 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
         assert_eq!(first, (FlowsCode::Unbrought.declared(), "m".to_owned()));
         found
     };
-    for (then, is, of, writes, called) in rows {
+    for (then, is, held, writes, called) in rows {
         let rest = format!(
             "rule is_so for m must when state = idle then seen' = {is}\n\
             rule is_not_so for m must when state = idle then seen' ≠ {is}\n\
             {called}effect uses(x: int) writes seen{writes}\n"
         );
-        assert_eq!(told(then, of, &rest), breaking(&["is_not_so"]), "{then}");
+        assert_eq!(told(then, held, &rest), breaking(&["is_not_so"]), "{then}");
     }
     // Neither the arguments nor the line that calls it say what `T` is.
     let unsaid = told(
