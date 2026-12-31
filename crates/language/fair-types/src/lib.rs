@@ -844,13 +844,20 @@ impl SignedFiles {
     /// Two types of one form are taken to share one, as every list has `[]`.
     #[must_use]
     pub fn share_a_value(&self, a: TyId, b: TyId) -> bool {
-        let none = self.types().none_alone();
-        if a == none || b == none {
-            return a == b;
-        }
-        let relation = fit::Relation::new(self.types(), self.records());
-        let is_one_form = self.types().parts_beside(a, b).is_some();
-        is_one_form || relation.apart(a, b).disjoint() != Ok(true)
+        self.records().share_a_value(self.types(), a, b)
+    }
+
+    /// Whether some value of `a` may be one of `b` as it is, of two types that
+    /// [`SignedFiles::share_a_value`] takes.
+    #[must_use]
+    pub fn share_as_is(&self, a: TyId, b: TyId) -> bool {
+        self.records().share_as_is(self.types(), a, b)
+    }
+
+    /// Whether some value of the sum of `arms` may be one of two of them.
+    #[must_use]
+    pub fn arms_share(&self, arms: &[TyId]) -> bool {
+        !self.records().arms_before(self.types(), arms).is_empty()
     }
 
     /// How a value of `had` is read as one of `asked`, where the types let
@@ -866,7 +873,7 @@ impl SignedFiles {
     /// Every refinement `ty` asks of a value, each once.
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {
-        self.said_of(ty).refines
+        asks::Asking::asks(self.records(), self.types(), ty)
     }
 
     /// Each refinement that says which values a binder over `ty` ranges over: those `ty`
@@ -884,7 +891,8 @@ impl SignedFiles {
     }
 
     /// What `ty` says of each value of it that the value's form does not:
-    /// the refinements it asks and the variants its parts are among.
+    /// the refinements it asks, the variants its parts are among, and the
+    /// arms that a part at a later one is none of. Asked of a finished design.
     #[must_use]
     pub fn said_of(&self, ty: TyId) -> asks::Said {
         asks::Asking::said(self.records(), self.types(), ty)

@@ -9,15 +9,15 @@ use std::rc::Rc;
 use fair_base::Parts as _;
 use fair_lang_base::Reported;
 use fair_names::symbols::{EnumId, FieldId, Generic, RecordId, TypeParamId, VariantId};
-use fair_sema::model::Modelled;
+use fair_types::asks::RefineId;
 use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
-use fair_value::{EvalValue, NoValue};
+use fair_value::{EvalValue, Interim, NoValue};
 
 use super::handles::{
     ArmAt, ArmOf, DataShape, DeclaredData, Enumerated, OpaqueOf, OpaqueSort, PartAt, PartOf, Token,
     Why,
 };
-use super::session::{Opening, Opens, Session, TypeIs, TypesAre};
+use super::session::{Meant, Opening, Opens, Session, TypeIs, TypesAre};
 use super::theory::World;
 
 /// What names a type's sort in the session: the type, and what sorts its
@@ -920,7 +920,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 w.finite(&sort, arm)
             }
             Shape::Data { arms, .. } => {
-                let (arm, parts) = Self::arm_of(value, arms, self.model)?.ok_or_else(unwritten)?;
+                let (arm, parts) = self.arm_of(value, arms, w)?.ok_or_else(unwritten)?;
                 let mut each = Vec::with_capacity(parts.len());
                 for (part, part_ty) in parts {
                     each.push(self.write(&part, part_ty, w)?);
@@ -945,22 +945,60 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// answer to which arm a known value is at, which writing it, reading
     /// its parts and testing its arm all read.
     pub(super) fn arm_of(
+        &mut self,
         value: &EvalValue,
         arms: &[LaidArm],
-        model: &Modelled,
-    ) -> Result<Option<ArmParts>, NoValue> {
+        w: &mut W,
+    ) -> Result<Option<ArmParts>, Why> {
+        let signed = self.model.signed();
+        // The arm of its form that is found so far, with the type that something refines.
+        let mut found: Option<(ArmParts, TyId, RefineId)> = None;
         for (arm, parts) in arms {
-            if !arm.holds(value, model)? {
+            let ty = match arm {
+                ArmOf::Arm(_, ty) => *ty,
+                _ => None,
+            };
+            // A type parameter beside other arms has none of their values.
+            let types = signed.types();
+            let is_param = |ty| matches!(types.kind(types.unrefined(ty)), TyForm::Param(_));
+            if (found.is_some() && ty.is_some_and(is_param)) || !arm.holds(value, self.model)? {
                 continue;
             }
             let each = parts
                 .iter()
                 .map(|(part, ty)| Some((part.read(value)?.clone(), *ty)));
-            if let Some(parts) = each.collect::<Option<Vec<_>>>() {
-                return Ok(Some((*arm, parts)));
+            let Some(parts) = each.collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            // What refines an arm tells where a later one has the value too.
+            if let Some((before, ty, refine)) = found.take()
+                && self.is_known_of(value, ty, refine, w)?
+            {
+                return Ok(Some(before));
             }
+            let here = (*arm, parts);
+            let refined = ty.and_then(|ty| Some((ty, signed.asks(ty).first()?.refine)));
+            let Some((ty, refine)) = refined else {
+                return Ok(Some(here));
+            };
+            found = Some((here, ty, refine));
         }
-        Ok(None)
+        Ok(found.map(|(arm, ..)| arm))
+    }
+
+    /// Whether `value`, which is of the form of `ty`, is one of its values: `refine` is one of
+    /// the things that `ty` asks of them.
+    fn is_known_of(
+        &mut self,
+        value: &EvalValue,
+        ty: TyId,
+        refine: RefineId,
+        w: &mut W,
+    ) -> Result<bool, Why> {
+        let (at, ..) = self.model.signed().shapes().refine_site(refine);
+        let value = Meant::known(Interim::from(value.clone()), ty);
+        let meets = self.says_all(&value, ty, at, w)?.known_truth()?;
+        meets.ok_or_else(|| Why::from(NoValue::Unread(ty)))
     }
 
     /// A known map, the one value of the domain that stands for it, with

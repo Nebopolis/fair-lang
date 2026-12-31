@@ -267,15 +267,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Gives what the type `ty` of `atom`'s value says: that each part of it
-    /// is among the variants its type holds, and where the step does not
+    /// has the form its type gives it, and where the step does not
     /// write it, that it meets each refinement.
     fn typed(&mut self, atom: &Atom, value: W::Value, ty: TyId, at: NodeRef, w: &mut W) {
         let resolved = self.resolved(ty);
         let Ok(meant) = Meant::answer(value, resolved, w) else {
             return;
         };
-        let (among, asks): (Vec<Says>, Vec<Says>) =
-            (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Among(_)));
+        let (form, asks): (Vec<Says>, Vec<Says>) =
+            (self.says(ty).into_iter()).partition(Says::is_of_form);
         let give = |s: &mut Self, says: &Says, w: &mut W| {
             let holds = s.given_of(&meant, ty, says, at, w);
             let given = Given::new(says.given(), Some(atom.clone()), s.model);
@@ -285,7 +285,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // in a domain that reads by law.
         let whole = w.reads_by_law() && !atom.is_written();
         if !whole {
-            for says in &among {
+            for says in &form {
                 give(self, says, w);
             }
         }
