@@ -1175,8 +1175,11 @@ impl<'a> Elab<'_, 'a> {
         asked.is_some_and(|asked| self.types.tables().1.ty(asked).asks_a_name())
     }
 
-    fn names_a_value(&self, term: DraftTerm) -> bool {
+    /// Whether `term` is the name of a declared value that is no name itself.
+    fn names_a_value(&mut self, term: DraftTerm) -> bool {
+        let ty = self.ty_of(term);
         self.draft.build.term_ref(term).named_atom().is_some()
+            && matches!(self.types.tables().1.ty(ty).naming(), Naming::Plain)
     }
 
     /// `read`, which `node` is by itself, or `node` read as a name: where it
@@ -2320,12 +2323,14 @@ impl<'a> Elab<'_, 'a> {
                 let wanted = self.types.tables().1.ty(peeled);
                 let is_list = wanted.element().is_some_and(|(kind, _)| !kind.is_set());
                 let gathered = arg.is_binder() && (is_list || wanted.map_arm().is_some());
+                let unsaid = wanted.as_var().is_some();
                 let hint = (closed || typed || gathered).then_some(hint);
                 let term = match by.get(place) {
                     Some(by) => self.asked_by(*by, |elab| elab.infer(*arg, hint)),
                     None => self.infer(*arg, hint),
                 };
-                if self.names_a_value(term) {
+                // What the other arguments say it is asked as decides how it is read.
+                if unsaid && self.names_a_value(term) {
                     named.push((place, *arg, *asked, term));
                     continue;
                 }
