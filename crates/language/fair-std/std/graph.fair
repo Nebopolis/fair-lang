@@ -8,6 +8,11 @@ fn reach[T](es: set[edge[T]], from: set[T]) → set[T] ∈ set[T] where (
   ∧ (∀ s ∈ set[T] · from ⊆ s ∧ (∀ e ∈ es · e.from ∈ s ⇒ e.to ∈ s) ⇒ self ⊆ s)
 )
   given reach
+  via met_by {
+    answer = (
+      each x ∈ T where (∀ s ∈ set[T] · from ⊆ s ∧ (∀ e ∈ es · e.from ∈ s ⇒ e.to ∈ s) ⇒ x ∈ s) · x
+    )
+  }
   rule is_what_its_edges_lead_to must then result = from ∪ (each e ∈ es where e.from ∈ result · e.to)
   rule follows_each_edge must then ∀ e ∈ es · e.from ∈ result ⇒ e.to ∈ result
   rule goes_no_further must then ∀ x ∈ result · reach(es, { x }) ⊆ result
@@ -33,6 +38,10 @@ fn with_edge[T](es: set[edge[T]], one: edge[T]) → set[edge[T]] = es ∪ { one 
       }
     }
 fn how_far[T](es: set[edge[T]], x: T) → int = length(reach(es, { x }))
+  rule is_less_for_each_other_it_reaches must when acyclic(es) then (
+    ∀ y ∈ reach(es, { x }) · y ≠ x ⇒ how_far(es, y) < how_far(es, x)
+  )
+    via holds_by { rules = { reach.is_what_its_edges_lead_to, reach.goes_no_further } }
   rule an_edge_leaves_less must when acyclic(es) then (
     ∀ e ∈ es · how_far(es, e.to) < how_far(es, e.from)
   )
@@ -40,6 +49,9 @@ fn sinks[T](es: set[edge[T]], among: set[T]) → set[T] = (
   each x ∈ among where next_of(es, x) ∩ among = {} · x
 )
   rule leads_to_none_of_them must then ∀ x ∈ result · x ∈ among ∧ next_of(es, x) ∩ among = {}
+  rule leaves_out_only_what_leads_to_one must then (
+    ∀ x ∈ among · x ∈ result ∨ (∃ e ∈ es · e.from = x ∧ e.to ∈ among)
+  )
   rule the_nearest_is_one must when acyclic(es) then (
     ∀ x ∈ among · how_far(es, x) = (min y ∈ among · how_far(es, y)) ⇒ x ∈ result
   )
@@ -52,31 +64,291 @@ fn heads[T](es: set[edge[T]], among: set[T]) → set[T] = (
   rule no_other_reaches_one must then (
     ∀ x ∈ result · x ∈ among ∧ (∀ y ∈ among · x ∈ reach(es, { y }) ⇒ y = x)
   )
+  rule the_farthest_is_one must when acyclic(es) then (
+    ∀ x ∈ among · how_far(es, x) = (max y ∈ among · how_far(es, y)) ⇒ x ∈ result
+  )
+    via holds_by { rules = { how_far.is_less_for_each_other_it_reaches } }
   rule has_one must when acyclic(es) ∧ among ≠ {} then heads(es, among) ≠ {}
+    via holds_by { rules = { heads.the_farthest_is_one } }
+fn one_step_on[T](es: set[edge[T]], from: set[T]) → set[T] = (
+  from ∪ (each e ∈ es where e.from ∈ from · e.to)
+)
 fn within[T](es: set[edge[T]], from: set[T], steps: int) → set[T] = (
-  match steps ≤ 0
-  | true → from
-  | false → within(es, from ∪ (each e ∈ es where e.from ∈ from · e.to), steps - 1)
+  match steps ≤ 0 | true → from | false → within(es, one_step_on(es, from), steps - 1)
 )
+  rule is_led_to_in_no_more_steps must when 0 ≤ steps then (
+    ∀ x ∈ result
+    · (
+      starts_among(es, from, x, path_within(es, from, x, steps))
+      ∧ length(path_within(es, from, x, steps)) ≤ steps + 1
+    )
+  )
+    via holds_by {
+      rules = { path_within.leads_there_where_it_is_within, path_within.takes_no_more_steps }
+    }
 fn is_a_path[T](es: set[edge[T]], from: T, to: T, nodes: list[T]) → bool = (
-  first(nodes) = from
-  ∧ nth(nodes, length(nodes) - 1) = to
-  ∧ (∀ step ∈ zip(nodes, drop(nodes, 1)) · edge { from = step.0, to = step.1 } ∈ es)
+  match nodes
+  | [] → false
+  | [@one, ...@rest] → (
+    one = from
+    ∧ (
+      match rest
+      | [] → from = to
+      | [@next, etc] → edge { from, to = next } ∈ es ∧ is_a_path(es, next, to, rest)
+    )
+  )
 )
+fn is_a_simple_path[T](es: set[edge[T]], from: T, to: T, nodes: list[T]) → bool = (
+  match nodes
+  | [] → false
+  | [@one, ...@rest] → (
+    one = from
+    ∧ one ∉ rest
+    ∧ (
+      match rest
+      | [] → from = to
+      | [@next, etc] → edge { from, to = next } ∈ es ∧ is_a_simple_path(es, next, to, rest)
+    )
+  )
+)
+  rule is_a_path_too must when result then is_a_path(es, from, to, nodes)
+  rule starts_there must when result then first(nodes) = from
+  rule leads_where_the_edges_do must when result then to ∈ reach(es, { from })
+  rule holds_more_than_its_rest must when result then (
+    match nodes | [] → true | [_, ...@rest] → sets.is_part_of(sets.set_of(rest), sets.set_of(nodes))
+  )
+  rule meets_none_twice must when result then sets.distinct(nodes)
+    via holds_by { rules = { is_a_simple_path.holds_more_than_its_rest } }
+  rule goes_on_from_an_edge_to_its_start must when result then (
+    ∀ e ∈ es · e.to = from ⇒ is_a_simple_path(es, e.from, to, begun_at(nodes, e.from))
+  )
+    via holds_by { rules = { begun_at.is_a_simple_path_too } }
+fn from_on[T](l: list[T], x: T) → list[T] = (
+  match l | [] → [] | [@one, ...@rest] → (match one = x | true → l | false → from_on(rest, x))
+)
+  rule starts_with_it must when x ∈ l then first(result) = x
+  rule is_no_longer must then length(result) ≤ length(l)
+  rule still_leads_there must when x ∈ l then (
+    ∀ es ∈ set[edge[T]]
+    · ∀ from, to ∈ T · is_a_simple_path(es, from, to, l) ⇒ is_a_simple_path(es, x, to, result)
+  )
+fn begun_at[T](nodes: list[T], x: T) → list[T] = (
+  match x ∈ nodes | true → from_on(nodes, x) | false → [x] ++ nodes
+)
+  rule starts_with_it must then first(result) = x
+    via holds_by { rules = { from_on.starts_with_it } }
+  rule is_one_longer_at_most must then length(result) ≤ length(nodes) + 1
+    via holds_by { rules = { from_on.is_no_longer } }
+  rule is_a_simple_path_too must then (
+    ∀ es ∈ set[edge[T]]
+    · (
+      ∀ to ∈ T
+      · (
+        ∀ e ∈ es
+        · e.from = x ∧ is_a_simple_path(es, e.to, to, nodes) ⇒ is_a_simple_path(es, x, to, result)
+      )
+    )
+  )
+    via holds_by { rules = { from_on.still_leads_there } }
+fn with_no_path_to[T](es: set[edge[T]], to: T) → set[T] = (
+  each x ∈ T where ¬ (∃ nodes ∈ list[T] · is_a_simple_path(es, x, to, nodes)) · x
+)
+  rule follows_each_edge must then ∀ e ∈ es · e.from ∈ result ⇒ e.to ∈ result
+    via holds_by { rules = { is_a_simple_path.goes_on_from_an_edge_to_its_start } }
+  rule does_not_hold_it must then is_a_simple_path(es, to, to, [to]) ∧ to ∉ result
+  rule does_not_reach_it must then ∀ x ∈ result · to ∉ reach(es, { x })
+    via holds_by { rules = { with_no_path_to.follows_each_edge, with_no_path_to.does_not_hold_it } }
+fn shortest_simple_path[T](es: set[edge[T]], from: T, to: T) → list[T]? = (
+  min nodes ∈ list[T] where is_a_simple_path(es, from, to, nodes) by length(nodes)
+)
+  rule leads_there must then (
+    match result | none → true | @nodes → is_a_simple_path(es, from, to, nodes)
+  )
+  rule goes_on_to_another must when from ≠ to then (
+    match result | none → true | @nodes → 2 ≤ length(nodes)
+  )
+  rule is_no_longer_than_another must then (
+    match result
+    | none → true
+    | @nodes → (
+      ∀ other ∈ list[T] · is_a_simple_path(es, from, to, other) ⇒ length(nodes) ≤ length(other)
+    )
+  )
+  rule is_none_only_where_there_is_none must then result = none ⇔ from ∈ with_no_path_to(es, to)
+  rule is_none_only_where_none_leads must then result = none ⇔ to ∉ reach(es, { from })
+    via holds_by {
+      rules = {
+        shortest_simple_path.leads_there,
+        shortest_simple_path.is_none_only_where_there_is_none,
+        is_a_simple_path.leads_where_the_edges_do,
+        with_no_path_to.does_not_reach_it
+      }
+    }
+  rule fewer_steps_do_not_lead_there must when from ≠ to then (
+    match result | none → true | @path → to ∉ within(es, { from }, length(path) - 2)
+  )
+    via holds_by {
+      rules = {
+        within.is_led_to_in_no_more_steps,
+        shortest_simple_path.is_no_longer_than_another,
+        shortest_simple_path.goes_on_to_another
+      }
+    }
+fn starts_among[T](es: set[edge[T]], from: set[T], to: T, nodes: list[T]) → bool = (
+  match nodes | [] → false | [@one, etc] → one ∈ from ∧ is_a_simple_path(es, one, to, nodes)
+)
+fn begun_among[T](es: set[edge[T]], from: set[T], nodes: list[T]) → list[T] = (
+  match nodes
+  | [] → []
+  | [@one, etc] → (
+    match one ∈ from
+    | true → nodes
+    | false → (
+      match (min e ∈ es where e.from ∈ from ∧ e.to = one by 0)
+      | none → nodes
+      | @e → begun_at(nodes, e.from)
+    )
+  )
+)
+  rule is_one_longer_at_most must then length(result) ≤ length(nodes) + 1
+    via holds_by { rules = { begun_at.is_one_longer_at_most } }
+  rule starts_one_step_before must then (
+    ∀ to ∈ T
+    · starts_among(es, one_step_on(es, from), to, nodes) ⇒ starts_among(es, from, to, result)
+  )
+    via holds_by { rules = { begun_at.is_a_simple_path_too, begun_at.starts_with_it } }
+fn path_within[T](es: set[edge[T]], from: set[T], to: T, steps: (int where self ≥ 0)) → list[T] = (
+  match to ∈ from
+  | true → [to]
+  | false → (
+    match steps ≤ 0
+    | true → []
+    | false → begun_among(es, from, path_within(es, one_step_on(es, from), to, steps - 1))
+  )
+)
+  rule takes_no_more_steps must then length(result) ≤ steps + 1
+    via holds_by { rules = { begun_among.is_one_longer_at_most } }
+  rule leads_there_where_it_is_within must when to ∈ within(es, from, steps) then starts_among(
+    es,
+    from,
+    to,
+    result
+  )
+    via holds_by { rules = { begun_among.starts_one_step_before } }
 fn shortest_path[T](es: set[edge[T]], from: T, to: T) → list[T]?
+  via met_by { answer = shortest_simple_path(es, from, to) }
+  via holds_by {
+    rules = {
+      shortest_simple_path.is_none_only_where_none_leads,
+      shortest_simple_path.leads_there,
+      shortest_simple_path.fewer_steps_do_not_lead_there,
+      is_a_simple_path.is_a_path_too
+    }
+  }
   rule is_none_only_where_none_leads must then result = none ⇔ to ∉ reach(es, { from })
   rule leads_there must then match result | none → true | @path → is_a_path(es, from, to, path)
   rule fewer_steps_do_not_lead_there must when from ≠ to then (
     match result | none → true | @path → to ∉ within(es, { from }, length(path) - 2)
   )
 fn is_a_cycle[T](es: set[edge[T]], nodes: list[T]) → bool = (
-  nodes ≠ []
-  ∧ (
-    ∀ step ∈ zip(nodes, drop(nodes, 1) ++ take(nodes, 1))
-    · edge { from = step.0, to = step.1 } ∈ es
-  )
+  match nodes
+  | [] → false
+  | [@one, etc] → (∃ e ∈ es · e.to = one ∧ is_a_path(es, one, e.from, nodes))
 )
+fn cycle_from[T](es: set[edge[T]], start: T) → list[T] = (
+  match (min e ∈ es where e.to = start ∧ e.from ∈ reach(es, { start }) by 0)
+  | none → []
+  | @last → (match shortest_simple_path(es, start, last.from) | none → [] | @nodes → nodes)
+)
+  rule is_a_cycle_that_starts_there must then (
+    result = [] ∨ (is_a_cycle(es, result) ∧ sets.distinct(result) ∧ first(result) = start)
+  )
+    via holds_by {
+      rules = {
+        shortest_simple_path.leads_there,
+        is_a_simple_path.is_a_path_too,
+        is_a_simple_path.meets_none_twice,
+        is_a_simple_path.starts_there
+      }
+    }
+  rule reaches_all_that_its_next_ones_do must then (
+    reach(es, next_of(es, start)) ⊆ reach(es, { start })
+  )
+  rule is_empty_only_where_none_leads_back must when result = [] then (
+    start ∉ reach(es, next_of(es, start))
+  )
+    via holds_by {
+      rules = {
+        shortest_simple_path.leads_there,
+        is_a_simple_path.starts_there,
+        shortest_simple_path.is_none_only_where_none_leads,
+        reach.is_what_its_edges_lead_to,
+        cycle_from.reaches_all_that_its_next_ones_do
+      }
+    }
+fn with_one_unlike[T](held: list[list[T]], one: list[T]) → list[list[T]] = (
+  match one
+  | [] → held
+  | [@start, etc] → (match (∃ other ∈ held · start ∈ other) | true → held | false → [one] ++ held)
+)
+  rule holds_no_other must then ∀ other ∈ result · other ∈ held ∨ (other = one ∧ one ≠ [])
+  rule keeps_each must then ∀ other ∈ held · other ∈ result
+  rule holds_its_first_in_one must then (
+    match one | [] → true | [@start, etc] → (∃ other ∈ result · start ∈ other)
+  )
+  rule adds_none_like_another must then (
+    ∀ other ∈ result
+    · (
+      other ∈ held
+      ∨ (∀ c ∈ held · c ≠ [] ⇒ first(c) ≠ first(other) ∧ sets.set_of(c) ≠ sets.set_of(other))
+    )
+  )
+fn unlike_ones[T](lists: list[list[T]]) → list[list[T]] = (
+  match lists | [] → [] | [@one, ...@rest] → with_one_unlike(unlike_ones(rest), one)
+)
+  rule holds_no_other must then ∀ one ∈ result · one ∈ lists ∧ one ≠ []
+    via holds_by { rules = { with_one_unlike.holds_no_other } }
+  rule holds_the_first_of_each_in_one must then (
+    ∀ one ∈ lists · match one | [] → true | [@start, etc] → (∃ other ∈ result · start ∈ other)
+  )
+    via holds_by { rules = { with_one_unlike.keeps_each, with_one_unlike.holds_its_first_in_one } }
+  rule holds_no_two_alike must then (
+    ∀ one, other ∈ result
+    · one ≠ [] ∧ (sets.set_of(one) = sets.set_of(other) ∨ first(one) = first(other) ⇒ one = other)
+  )
+    via holds_by {
+      rules = { with_one_unlike.holds_no_other, with_one_unlike.adds_none_like_another }
+    }
+fn unlike_cycles[T](es: set[edge[T]], starts: list[T]) → list[list[T]] = unlike_ones(
+  each s ∈ starts · cycle_from(es, s)
+)
+  rule each_closes_from_a_start must then (
+    ∀ c ∈ result · sets.distinct(c) ∧ is_a_cycle(es, c) ∧ (∃ s ∈ starts · first(c) = s)
+  )
+    via holds_by { rules = { unlike_ones.holds_no_other, cycle_from.is_a_cycle_that_starts_there } }
+  rule each_start_on_one_is_in_one must then (
+    ∀ s ∈ starts · s ∈ reach(es, next_of(es, s)) ⇒ (∃ c ∈ result · s ∈ c)
+  )
+    via holds_by {
+      rules = {
+        unlike_ones.holds_the_first_of_each_in_one,
+        cycle_from.is_a_cycle_that_starts_there,
+        cycle_from.is_empty_only_where_none_leads_back
+      }
+    }
+  rule each_comes_once must then (
+    ∀ c, d ∈ result · sets.set_of(c) = sets.set_of(d) ∨ first(c) = first(d) ⇒ c = d
+  )
+    via holds_by { rules = { unlike_ones.holds_no_two_alike } }
 fn cycles[T](es: set[edge[T]], starts: list[T]) → list[list[T]]
+  via met_by { answer = unlike_cycles(es, starts) }
+  via holds_by {
+    rules = {
+      unlike_cycles.each_closes_from_a_start,
+      unlike_cycles.each_start_on_one_is_in_one,
+      unlike_cycles.each_comes_once
+    }
+  }
   rule each_closes_from_a_start must then (
     ∀ c ∈ result · sets.distinct(c) ∧ is_a_cycle(es, c) ∧ (∃ s ∈ starts · first(c) = s)
   )
@@ -86,7 +358,29 @@ fn cycles[T](es: set[edge[T]], starts: list[T]) → list[list[T]]
   rule each_comes_once must then (
     ∀ c, d ∈ result · sets.set_of(c) = sets.set_of(d) ∨ first(c) = first(d) ⇒ c = d
   )
+fn largest_without_a_cycle[T](held: set[edge[T]], more: set[edge[T]]) → set[edge[T]] = (
+  match (max all ∈ set[edge[T]] where held ⊆ all ∧ all ⊆ held ∪ more ∧ acyclic(all) by length(all))
+  | none → held ∪ more
+  | @all → all
+)
+  rule adds_only_these must then held ⊆ result ∧ result ⊆ held ∪ more
+  rule closes_no_cycle must when acyclic(held) then acyclic(result)
+  rule has_no_room_for_another must then ∀ e ∈ more ∖ result · ¬ acyclic(with_edge(result, e))
+  rule leaves_out_what_would_close_one must then (
+    ∀ e ∈ more ∖ result · e.from ∈ reach(result, { e.to })
+  )
+    via holds_by {
+      rules = { with_edge.closes_no_cycle, largest_without_a_cycle.has_no_room_for_another }
+    }
 fn most_without_a_cycle[T](held: set[edge[T]], more: set[edge[T]]) → set[edge[T]]
+  via met_by { answer = largest_without_a_cycle(held, more) ∖ held }
+  via holds_by {
+    rules = {
+      largest_without_a_cycle.adds_only_these,
+      largest_without_a_cycle.closes_no_cycle,
+      largest_without_a_cycle.leaves_out_what_would_close_one
+    }
+  }
   rule takes_none_but_these must then result ⊆ more
   rule closes_no_cycle must when acyclic(held) then acyclic(held ∪ result)
   rule leaves_out_what_would_close_one must then (
@@ -98,7 +392,104 @@ fn topo_order[T](es: set[edge[T]], l: list[T]) → list[T] ∈ list[T] where (
   ∧ (acyclic(es) ⇒ (∀ e ∈ es · e.from ∈ self ∧ e.to ∈ self ⇒ sets.precedes(self, e.to, e.from)))
 )
   given topo_order
-fn steady_order[T](es: set[edge[T]], l: list[T]) → list[T] = topo_order(es, l)
+  via met_by { answer = steady_order(es, l) }
+  via holds_by {
+    rules = { steady_order.holds_each_once, steady_order.puts_each_after_what_it_leads_to }
+  }
+fn place_in[T](l: list[T], x: T) → int = match index(l, x) | none → length(l) | @at → at
+  rule is_less_where_it_precedes must then (
+    ∀ y ∈ T · sets.precedes(l, x, y) ⇒ place_in(l, x) < place_in(l, y)
+  )
+fn next_in_turn[T](es: set[edge[T]], l: list[T], left: set[T]) → T? = (
+  min x ∈ sinks(es, left) where x ∈ l by place_in(l, x)
+)
+  rule is_the_first_that_waits_for_none must then (
+    match result
+    | none → left ⊆ sets.set_of(l) ⇒ sinks(es, left) = {}
+    | @next → (
+      next ∈ left
+      ∧ (∀ e ∈ es · e.from = next ⇒ e.to ∉ left)
+      ∧ (∀ x ∈ left · sets.precedes(l, x, next) ⇒ (∃ e ∈ es · e.from = x ∧ e.to ∈ left))
+    )
+  )
+    via holds_by {
+      rules = {
+        sinks.leads_to_none_of_them,
+        sinks.leaves_out_only_what_leads_to_one,
+        place_in.is_less_where_it_precedes
+      }
+    }
+  rule is_there_without_a_cycle must when acyclic(es) ∧ left ≠ {} ∧ left ⊆ sets.set_of(l) then (
+    result ≠ none
+  )
+    via holds_by { rules = { sinks.has_one, next_in_turn.is_the_first_that_waits_for_none } }
+fn is_next_first[T](es: set[edge[T]], l: list[T], order: list[T]) → bool = (
+  match order
+  | [] → true
+  | [@here, ...@rest] → (
+    (∀ e ∈ es · e.from = here ⇒ e.to ∉ order)
+    ∧ (∀ later ∈ rest · sets.precedes(l, later, here) ⇒ (∃ e ∈ es · e.from = later ∧ e.to ∈ order))
+  )
+)
+fn is_next_at[T](es: set[edge[T]], l: list[T], order: list[T], at: int) → bool = (
+  match order
+  | [] → true
+  | [_, ...@rest] → (
+    match at ≤ 0 | true → is_next_first(es, l, order) | false → is_next_at(es, l, rest, at - 1)
+  )
+)
+  rule waits_for_none_that_is_left must when result ∧ 0 ≤ at then (
+    match nth(order, at) | none → true | @here → (∀ e ∈ es · e.from = here ⇒ e.to ∉ drop(order, at))
+  )
+  rule lets_a_later_one_wait must when result ∧ 0 ≤ at then (
+    match nth(order, at)
+    | none → true
+    | @here → (
+      ∀ later ∈ drop(order, at + 1)
+      · sets.precedes(l, later, here) ⇒ (∃ e ∈ es · e.from = later ∧ e.to ∈ drop(order, at))
+    )
+  )
+fn in_turn[T](es: set[edge[T]], l: list[T], left: set[T], steps: (int where self ≥ 0)) → list[T] = (
+  match next_in_turn(es, l, left)
+  | @next when next ≠ none ∧ 0 < steps → [next] ++ in_turn(es, l, left ∖ { next }, steps - 1)
+  | _ → (each x ∈ left by place_in(l, x) · x)
+)
+  rule holds_each_once must then sets.set_of(result) = left ∧ sets.distinct(result)
+    via holds_by { rules = { next_in_turn.is_the_first_that_waits_for_none } }
+  rule starts_with_the_next must when (
+    acyclic(es) ∧ left ⊆ sets.set_of(l) ∧ length(left) ≤ steps
+  ) then is_next_first(es, l, result)
+    via holds_by {
+      rules = {
+        next_in_turn.is_the_first_that_waits_for_none,
+        next_in_turn.is_there_without_a_cycle,
+        in_turn.holds_each_once
+      }
+    }
+  rule goes_on_with_the_next must when (
+    acyclic(es) ∧ left ⊆ sets.set_of(l) ∧ length(left) ≤ steps
+  ) then (∀ at ∈ int · 0 ≤ at ⇒ is_next_at(es, l, result, at))
+    via holds_by {
+      rules = {
+        next_in_turn.is_the_first_that_waits_for_none,
+        next_in_turn.is_there_without_a_cycle,
+        in_turn.starts_with_the_next
+      }
+    }
+fn steady_order[T](es: set[edge[T]], l: list[T]) → list[T] = in_turn(
+  es,
+  l,
+  sets.set_of(l),
+  length(sets.set_of(l))
+)
+  rule holds_each_once must then sets.set_of(result) = sets.set_of(l) ∧ sets.distinct(result)
+    via holds_by { rules = { in_turn.holds_each_once } }
+  rule puts_each_after_what_it_leads_to must when acyclic(es) then (
+    ∀ e ∈ es · e.from ∈ result ∧ e.to ∈ result ⇒ sets.precedes(result, e.to, e.from)
+  )
+    via holds_by {
+      rules = { in_turn.goes_on_with_the_next, is_next_at.waits_for_none_that_is_left }
+    }
   rule puts_one_later_only_where_it_waits must when acyclic(es) then (
     ∀ i ∈ 0 .. length(result) - 1
     · (
@@ -113,3 +504,4 @@ fn steady_order[T](es: set[edge[T]], l: list[T]) → list[T] = topo_order(es, l)
       )
     )
   )
+    via holds_by { rules = { in_turn.goes_on_with_the_next, is_next_at.lets_a_later_one_wait } }
