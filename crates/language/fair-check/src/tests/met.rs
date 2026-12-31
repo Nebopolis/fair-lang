@@ -82,11 +82,21 @@ fn what_a_generic_call_is_held_to_is_said_of_its_calls_at_the_same_types() {
         assert_eq!(found.len(), 1, "{text}{found:?}");
         assert_eq!(found[0].0, "steps.breaks");
     }
-    let pick = "fn pick[T](x: list[T], d: T) → T\n  via met_by { answer = d }\n\
-        \x20 rule is_d must then result = d\n\
-        fn both(a: list[int], b: list[text]) → bool\n  via met_by { answer = true }\n\
-        \x20 rule r_is must then result ⇒ pick(a, 1) = 1 ∧ pick(b, \"a\") = \"a\"\n";
-    assert_eq!(told(pick), (Vec::new(), 0));
+    // Two functions whose answers turn on each other say at a type parameter what they do at text.
+    let stored = |params: &str, ty: &str| {
+        let text = format!(
+            "fn code{params}(value: {ty}) → list[int]\n\
+            fn kept{params}(value: {ty}) → list[int]\n  via met_by {{ answer = code(value) }}\n\
+            \x20 rule reads_back must then read_kept(result) = value\n\
+            fn read_kept{params}(bytes: list[int]) → {ty}?\n\
+            \x20 via met_by {{ answer = the value ∈ {ty} where kept(value) = bytes }}\n\
+            \x20 rule gives_only_what_was_kept must then (\n\
+            \x20   match result | none → true | @value → kept(value) = bytes\n  )\n"
+        );
+        let (found, _) = told(&text);
+        found.into_iter().map(|(code, _)| code).collect::<Vec<_>>()
+    };
+    assert_eq!(stored("[T]", "T"), stored("", "text"));
 }
 
 #[test]
