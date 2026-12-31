@@ -103,6 +103,22 @@ fn of_any[T](xs: list[T], ys: list[T]) → bool = make(xs) = make(ys)
     assert_eq!(found(text), breaking(&breaks));
 }
 
+/// A list shows no type for `U`, and a text none for `T` either.
+#[test]
+fn a_type_that_no_call_shows_is_the_same_at_each() {
+    let text = "\
+fn size_of[T, U](x: text ∪ list[T] ∪ set[U]) → int ∈ int where self ≥ 0
+fn is_empty[T, U](x: text ∪ list[T] ∪ set[U]) → bool ∈ bool where self ⇔ size_of(x) = 0
+fn of_list(xs: list[int]) → bool = is_empty(xs) ∧ size_of(xs) > 0
+  rule r_list must then ¬ result
+fn of_text(x: text) → bool = is_empty(x) ∧ size_of(x) > 0
+  rule r_text must then ¬ result
+fn text_size(x: text) → int = size_of(x)
+  rule r_no_size must then result = 0
+";
+    assert_eq!(found(text), breaking(&["r_no_size"]));
+}
+
 /// `reach` promises that it is within every set that holds what it starts from
 /// and follows each edge, whatever type its nodes are of.
 #[test]

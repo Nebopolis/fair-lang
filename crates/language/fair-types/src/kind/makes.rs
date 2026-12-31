@@ -185,7 +185,7 @@ pub(crate) trait Makes<V: TyVar>: Sized {
     fn rebuild_leaves(&mut self, ty: TyId<V>, leaf: &impl TyLeaf<V, Self>) -> TyId<V> {
         let kind = self.table().kind(ty).clone();
         let met = match &kind {
-            TyForm::Param(kinds::Param { param, is_own }) if !is_own => Some(Leaf::Param(*param)),
+            TyForm::Param(kinds::Param::Given(param)) => Some(Leaf::Param(*param)),
             TyForm::Var(kinds::Var(var)) => Some(Leaf::Var(var.clone())),
             _ => None,
         };

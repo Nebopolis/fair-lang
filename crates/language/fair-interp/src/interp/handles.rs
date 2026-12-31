@@ -412,7 +412,7 @@ impl<'m, S> DataShape<'m, S> {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum OpaqueOf {
     /// A type parameter no frame binds: every one is of the one sort.
-    Param(TypeParamId),
+    Param(fair_types::kind::kinds::Param),
     /// The design's own nodes, types, conditions and check codes as values.
     Ref,
     /// The values of every interface, whatever provides them.
@@ -1175,13 +1175,16 @@ impl<T> AtTypes<T> {
 }
 
 impl AtTypes<Sym> {
-    /// It, as a message names it: `tells`, `tells[int]`.
+    /// It, as a message names it: `tells`, `tells[int]`. Types of which none is shown are
+    /// left out.
     pub(super) fn cited(self, signed: &SignedFiles) -> CitedText<Cited> {
         let symbols = signed.names().symbols();
         let mut said = CitedText::new().cite(symbols.path(self.of));
+        let unshown = signed.types().unshown();
         let types = self
             .types
-            .and_then(|types| signed.types().ty(types).as_tuple());
+            .and_then(|types| signed.types().ty(types).as_tuple())
+            .filter(|types| types.iter().any(|ty| *ty != unshown));
         for (at, ty) in types.into_iter().flatten().enumerate() {
             said = said
                 .text(if at == 0 { "[" } else { ", " })
