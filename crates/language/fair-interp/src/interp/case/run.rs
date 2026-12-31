@@ -21,7 +21,7 @@ use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{FieldId, RuleId, Sym};
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{
-    Comes, HeldRule, Kept as KeptBy, MachineRef, MemberRule, State, StepRef, Stepping,
+    Comes, HeldRule, Kept as KeptBy, MachineRef, MemberRule, RunStep, State, StepRef, Stepping,
 };
 use fair_sema::model::machine::Event;
 use fair_sema::model::place::{Place, Root};
@@ -1166,7 +1166,7 @@ impl<'m> Cases<'_, 'm> {
     fn sends(
         &self,
         (by, step): (usize, StepRef<'m>),
-        s: &mut OverStep<'m, StepRef<'m>>,
+        s: &mut OverStep<'m, RunStep<'m>>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<(), Said> {
         let crossings = step.crossings().map_err(|_| self.no_answer(None))?;
@@ -1330,7 +1330,7 @@ impl<'m> Cases<'_, 'm> {
             return Err(self.no_answer(None));
         };
         self.running(|run| run.loose = false);
-        let (mut s, mut w) = self.crossing(&step, on)?;
+        let (mut s, mut w) = self.crossing(&RunStep(step), on)?;
         s.give_laws(&mut w);
         match w.given_holds() {
             _ if self.refused() => return Err(Said::Refused),
@@ -1422,7 +1422,7 @@ impl<'m> Cases<'_, 'm> {
         at: At,
         step: StepRef<'m>,
         (s, w): (
-            &mut OverStep<'m, StepRef<'m>>,
+            &mut OverStep<'m, RunStep<'m>>,
             &mut Evaluator<'m, InRun<'m>>,
         ),
         held: &mut Held,

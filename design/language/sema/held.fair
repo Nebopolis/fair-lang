@@ -143,8 +143,14 @@ record Holding {
       self.is_written(stated.reads) ∨ (stated.reads.reads_instance() ∧ self.writes_the_many(stated))
     )
   )
-  op reads_the_many(self, stated: StatedRule) → bool = (
-    match self.model.collection | none → false | @many → stated.reads.meets_place(many)
+  op reads_of_a_start(self, stated: StatedRule) → bool = (
+    (stated.stops_on(self.process) ≠ {} ∧ stated.reads.meets(self.model.holds))
+    ∨ (
+      stated.route.rule.on = []
+      ∧ ¬ stated.is_over_one_state()
+      ∧ (∃ step ∈ self.model.steps · step.starts_again())
+      ∧ stated.reads.meets(self.model.starts)
+    )
   )
   op stops_on(self, rules: set[StatedRule]) → set[ProcessEvent] = sets.union_all(
     each stated ∈ rules
@@ -163,7 +169,7 @@ record Holding {
     | (_, RuleStands.design) → (
       self.serves(stated)
       ∨ (self.near(stated) ∧ stated.reads.meets_place(self.clock))
-      ∨ (stated.stops_on(self.process) ≠ {} ∧ self.reads_the_many(stated))
+      ∨ self.reads_of_a_start(stated)
       ∨ self.is_written(stated.reads)
     )
     | _ → false

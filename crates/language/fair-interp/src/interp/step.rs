@@ -301,7 +301,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.pending_held
                 .extend(held.into_iter().filter_map(of_every));
         }
-        self.pending_replaced = plan.step().is_some_and(|step| step.writes_member());
+        self.pending_replaced = plan.replaces;
         let was_recording = self.recording;
         self.recording = false;
         // A run gives those that say something of what its steps read, once it
@@ -987,6 +987,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 cursor,
                 w,
             );
+        }
+        // A crash stops the step within it, so it says nothing of what it leaves.
+        if !made.ends {
+            return;
         }
         if self.intercept_made_call(
             made,

@@ -28,6 +28,14 @@ pub struct StepPlan<'m> {
     pub(super) calls: Vec<Made<'m>>,
     /// What the stretch that ends at each moment after the first writes.
     stretches: Vec<Stretch>,
+    /// The places it leaves with any value of their types.
+    sets: Reach,
+    /// How many calls end before a crash stops the step, none for one that
+    /// makes each.
+    stops: Option<usize>,
+    /// Whether it leaves the collection its machine runs over with one member
+    /// replaced.
+    pub(super) replaces: bool,
 }
 
 /// What a plan is of: a step of a machine, or one call of a provider's
@@ -52,6 +60,8 @@ pub(super) struct Made<'m> {
     pub(super) to: usize,
     /// The calls of the effect's `do` list.
     pub(super) nested: Vec<Made<'m>>,
+    /// Whether it ends: a crash may stop the step before.
+    pub(super) ends: bool,
 }
 
 /// What one stretch of a step writes.
@@ -64,17 +74,26 @@ enum Stretch {
 }
 
 impl<'m> StepPlan<'m> {
-    /// The plan of `step`, whose calls `layer`'s signatures say.
-    pub(super) fn of(layer: &'m Modelled, step: StepRef<'m>) -> StepPlan<'m> {
+    /// The plan of `step`, whose calls `layer`'s signatures say, which leaves
+    /// each of `sets` with any value of its type.
+    pub(super) fn of(layer: &'m Modelled, step: StepRef<'m>, sets: Reach) -> StepPlan<'m> {
+        let each = step.machine().collection();
+        let is_set = each.is_some_and(|each| sets.touches(|one| one.holds(each)));
         let mut plan = StepPlan {
             of: Planned::Step(step),
             calls: Vec::new(),
             stretches: Vec::new(),
+            sets: sets.clone(),
+            stops: step.stops_after(),
+            replaces: step.writes_member() && !is_set,
         };
         // A call of a transition that holds an error is planned as it is written.
         if let Some(calls) = step.planned_calls() {
             let owner = step.machine().declared().sym();
             for call in calls {
+                if plan.is_stopped() {
+                    break;
+                }
                 if let Some(made) = plan.plan(layer, owner, call, None, &[]) {
                     plan.calls.push(made);
                 }
@@ -91,8 +110,9 @@ impl<'m> StepPlan<'m> {
         }
         // Every step advances the clock, as std's laws of a step say.
         target.join(layer.clock());
+        target.join(sets);
         // A step of one instance leaves the collection with that member replaced.
-        if let (Some(each), true) = (step.machine().collection(), step.writes_member()) {
+        if let (Some(each), true) = (each, step.writes_member()) {
             target.join([each.clone()].into_iter().collect());
         }
         plan.stretches.push(Stretch::Writes(target));
@@ -111,6 +131,9 @@ impl<'m> StepPlan<'m> {
             of: Planned::Definition(answer, op),
             calls: Vec::new(),
             stretches: Vec::new(),
+            sets: Reach::NOTHING,
+            stops: None,
+            replaces: false,
         };
         let doer = Doer::Answer(answer.id());
         let callee = Callee::from(doer);
@@ -137,6 +160,12 @@ impl<'m> StepPlan<'m> {
             Planned::Step(step) => Some(step),
             Planned::Definition(..) => None,
         }
+    }
+
+    /// Whether a crash stops the step where the calls planned so far have ended.
+    fn is_stopped(&self) -> bool {
+        self.stops
+            .is_some_and(|after| self.stretches.len() >= after)
     }
 
     /// Plans the call `site` of `owner`, made where its parameters are
@@ -185,7 +214,21 @@ impl<'m> StepPlan<'m> {
                 let first = self.stretches.len();
                 let within: Vec<Callee> = within.iter().copied().chain([callee]).collect();
                 for one in inner {
+                    if self.is_stopped() {
+                        break;
+                    }
                     nested.extend(self.plan(layer, callee.symbol(), one, Some(&site), &within));
+                }
+                // What it says of its end, and writes there, a crash before leaves out.
+                if self.is_stopped() {
+                    return Some(Made {
+                        call,
+                        rules: &[],
+                        from,
+                        to: self.stretches.len(),
+                        nested,
+                        ends: false,
+                    });
                 }
                 let calls = first..self.stretches.len();
                 self.stretches.push(Stretch::Rest { all, calls });
@@ -203,6 +246,7 @@ impl<'m> StepPlan<'m> {
             from,
             to: self.stretches.len(),
             nested,
+            ends: true,
         })
     }
 
@@ -242,6 +286,11 @@ impl<'m> StepPlan<'m> {
     /// The moment before `moment`.
     pub(super) fn before(&self, moment: Moment) -> Moment {
         self.moment(self.ends_at(moment).unwrap_or(0))
+    }
+
+    /// Whether what `place` holds at `moment` is any value of its type.
+    pub(super) fn sets(&self, moment: Moment, place: &Place) -> bool {
+        moment == Moment::After && self.sets.touches(|one| one.holds(place))
     }
 
     /// What the stretch that ends at `moment` does to `place`.

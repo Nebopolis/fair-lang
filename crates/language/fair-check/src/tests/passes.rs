@@ -80,17 +80,27 @@ fn a_step_that_refuses_keeps_its_instance_and_one_that_exits_leaves_none() {
     breaks(&dropping("exit do spoil", earlier), "→ exit", 1);
 }
 
-/// A machine that saves and then sends, with `rules`.
-fn saving(rules: &str) -> String {
+/// A machine whose step makes the calls `does`, which write what a file keeps,
+/// with `rules`.
+fn keeping(does: &str, rules: &str) -> String {
     format!(
-        "use std.observed\nuse std.language\n\
+        "use std.observed\nuse std.language\nuse std.store\n\
          enum phase = idle | done\nenum ev = go via observed.observed\n\
-         record task {{ state: phase }}\nvar n: int\nvar other: int\n\
+         store.file saved {{ path = \"s.json\", holds = int }}\n\
+         record pair {{ held: int via store.kept {{ in = saved }}, lost: int }}\n\
+         record task {{ state: phase, own: pair, lost: (int where self ≥ 0) }}\n\
+         var n: int\n  via store.kept {{ in = saved }}\n\
+         var other: int\n  via store.kept {{ in = saved }}\nvar gone: int\n\
          effect dirty writes n\n  rule dirtied must then n' = 9\n\
          effect clean writes n\n  rule cleaned must then n' = 0\n\
          machine m over task.state on ev initial idle terminal done otherwise stay\n\
-         \x20 idle on go → done do dirty, clean\n{rules}"
+         \x20 idle on go → done do {does}\n{rules}"
     )
+}
+
+/// One whose step dirties what it then cleans, with `rules`.
+fn saving(rules: &str) -> String {
+    keeping("dirty, clean", rules)
 }
 
 #[test]
@@ -104,18 +114,71 @@ fn a_rule_on_a_crash_or_a_restart_is_asked_wherever_it_stands() {
     let restart = "must when process_event.restarted then n' ≤ 5\n";
     breaks(&saving(&format!("rule kept for m {restart}")), "kept", 1);
     breaks(&saving(&format!("rule kept {restart}")), "kept", 1);
-    // A rule over what no step of the machine writes holds it to no crash.
+    // What no step writes is asked too, as a start may set it.
     let apart = "rule kept must when process_event.crashed then other' = other\n";
     breaks(&saving(apart), "kept", 0);
+    let apart = "rule kept must when process_event.crashed then other' = other + 1\n";
+    breaks(&saving(apart), "kept", 2);
+}
+
+#[test]
+fn a_start_of_a_process_leaves_only_what_is_kept() {
+    let after = |event: &str, says: &str| {
+        saving(&format!(
+            "rule left for m must when process_event.{event} then {says}\n"
+        ))
+    };
+    for (event, times) in [("restarted", 1), ("crashed", 2)] {
+        for says in ["gone' = gone", "lost' = lost", "own.lost' = own.lost"] {
+            breaks(&after(event, says), "since it leaves only what", times);
+        }
+        // What it sets is of its type, and each machine is in its initial state.
+        for says in [
+            "own.held' = own.held",
+            "other' = other",
+            "lost' ≥ 0",
+            "state' = idle",
+        ] {
+            breaks(&after(event, says), "left", 0);
+        }
+    }
+    // A rule across every step is asked at a start, and one of a state holds where a run starts.
+    let restart = "rule own for m must when process_event.restarted then other' = other\n";
+    let every = format!("rule grows for m must then gone' ≥ gone\n{restart}");
+    breaks(&saving(&every), "grows", 1);
+    let state = format!("rule small for m must then gone ≤ 5\n{restart}");
+    breaks(&saving(&state), "small", 0);
+}
+
+#[test]
+fn a_crash_stops_a_step_between_the_calls_its_effects_make() {
+    let both = "effect both writes n do dirty, clean\n";
+    let outer = format!("effect outer writes n do both\n{both}");
+    let small = "rule small for m must when process_event.crashed then n' ≤ 5\n";
+    let left = "rule left for m must when process_event.crashed then n' = 9 ∨ n' = 0\n";
+    for (does, effects) in [("both", both), ("outer", &outer)] {
+        breaks(&keeping(does, &format!("{effects}{small}")), "small", 1);
+        breaks(&keeping(does, &format!("{effects}{left}")), "left", 0);
+    }
+    // What an effect writes besides its calls comes after them, and what its rules say of it.
+    let rest = "effect both writes n, other do dirty\n  rule more must then other' = 7\n";
+    let later = "rule later for m must when process_event.crashed then other' = 7\n";
+    breaks(&keeping("both", &format!("{rest}{later}")), "later", 1);
+    // A crash between two calls makes the first alone.
+    let made = "rule made for m must when process_event.crashed ∧ dirty then clean\n";
+    breaks(&keeping("both", &format!("{both}{made}")), "made", 1);
 }
 
 /// A writer that saves before it sends, whose copy a reader keeps, with `rules`.
 fn copied(does: &str, rules: &str) -> String {
     // An effect no step calls reads no instance.
-    let save = if does.contains("save") {
-        "effect save writes n\n  rule saved must then n' = 1\n"
-    } else {
-        ""
+    let save = match does {
+        "both" => {
+            "effect save writes n\n  rule saved must then n' = 1\n\
+             effect both writes n do save, tell\n"
+        }
+        _ if does.contains("save") => "effect save writes n\n  rule saved must then n' = 1\n",
+        _ => "",
     };
     format!(
         "use std.language\n\
@@ -133,7 +196,7 @@ fn copied(does: &str, rules: &str) -> String {
 
 #[test]
 fn a_crash_before_a_send_leaves_the_copy_behind() {
-    let on_crash = "rule crashed for m must when process_event.crashed then n' ≤ 1\n";
+    let on_crash = "rule crashed for m must when process_event.crashed then state' = idle\n";
     let behind = |does, rules| {
         let found = found(&copied(does, rules));
         found
@@ -149,6 +212,11 @@ fn a_crash_before_a_send_leaves_the_copy_behind() {
     assert!(
         !behind("tell", on_crash),
         "the crash after `tell` comes after the send"
+    );
+    assert!(!behind("both", ""), "every whole step sends");
+    assert!(
+        behind("both", on_crash),
+        "the crash after `save` within `both` sends nothing"
     );
 }
 

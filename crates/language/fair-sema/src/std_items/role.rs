@@ -147,6 +147,10 @@ pub enum ModelRole {
     /// The mark of an effect whose call blocks the caller.
     #[role(record, optional)]
     Blocking,
+    /// The mark of a var or a field that a start of its process leaves as
+    /// it was.
+    #[role(record, optional)]
+    Kept,
     /// The node an edge of a graph leads from.
     #[role(field, optional)]
     EdgeFrom,

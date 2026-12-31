@@ -12,7 +12,7 @@ use fair_names::symbols::{Group as _, Holder, OpId, RuleId, Sym};
 use fair_terms::{Callee, ReadBy};
 
 use super::applied::Applied;
-use super::effects::Effects;
+use super::effects::{CallSite, Effects, StopsIn};
 
 /// How many calls reach a body, which the step waits for and which it does not.
 #[derive(Clone, Copy, Default, Debug)]
@@ -155,6 +155,21 @@ impl<'a> Reaching<'a> {
             reached.take(&inside, waited);
         }
         reached
+    }
+
+    /// What the calls that ended of the `do` list of `at` reach, its body among them, and
+    /// whether the step waits for them, `waited` being whether it waits for the call of `at`.
+    pub(super) fn stopped(&mut self, at: StopsIn, waited: bool) -> (Reached, bool) {
+        let callee = Callee::from(at.doer);
+        let waited = waited && !self.detached(callee) && !self.blocks(callee);
+        let mut reached = Reached::default();
+        reached.body(BodyKey::from(at.doer), waited);
+        let list = self.effects.signature(callee).does().iter().take(at.ended);
+        for made in list.filter_map(CallSite::call) {
+            let inside = self.of(made.callee);
+            reached.take(&inside, waited);
+        }
+        (reached, waited)
     }
 
     /// The rules of the contract of `op`, which each call of it through its interface makes.
