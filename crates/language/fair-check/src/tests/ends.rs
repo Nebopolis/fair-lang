@@ -241,7 +241,11 @@ fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
     assert_ne!(brings("n = own.n", "n: (int where self > 0)", ""), []);
     let few = "type few = int where self > 0\nfn same_few(n: few) → few\n  \
                rule few_is_same must then result = n\n\
-               fn by_body(n: few) → int = same_few(n)\n";
+               fn by_body(n: few) → int = same_few(n)\n\
+               fn is_past(n: few, m: int) → bool = same_few(n) > m\n";
     assert_ne!(brings("same_few(n) = own.n", "n: few", few), []);
     assert_ne!(brings("by_body(n) = own.n", "n: few", few), []);
+    // What a body says of a call it makes is known of the event too.
+    assert_eq!(brings("by_body(n) > own.n", "n: few", few), []);
+    assert_eq!(brings("is_past(n, own.n)", "n: few", few), []);
 }

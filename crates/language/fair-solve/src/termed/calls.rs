@@ -16,8 +16,9 @@ use crate::store::term::Store;
 
 use super::bounded;
 
-/// `asked`, with each call that reads the variable `of` put as a term that `said` sets
-/// beside it, one that has its value in `model`.
+/// `asked`, with each call that reads the variable `of` put as a term that `said`, or the
+/// body of a call that the store holds back, sets beside it, one that has its value in
+/// `model`.
 pub(super) fn put_as_said<K: Clone + Eq + Hash>(
     store: &mut Store<K>,
     model: &Model<'_>,
@@ -25,15 +26,17 @@ pub(super) fn put_as_said<K: Clone + Eq + Hash>(
     said: &[TermId],
 ) -> Result<TermId, Unanswered> {
     let own = [of];
-    let reads = Reads::of(&own);
+    let made = calls_in(store, of, asked);
+    if made.is_empty() {
+        return Ok(asked);
+    }
+    let mut said = said.to_vec();
+    said.extend(bodies_of(store, of, made));
     let mut saying = Saying {
         store,
         model,
-        reads,
+        reads: Reads::of(&own),
     };
-    if !saying.makes_call(asked) {
-        return Ok(asked);
-    }
     let mut beside = Vec::new();
     for (call, term) in saying.beside(said)? {
         let is_same = model.whole_value(store, call)? == model.whole_value(store, term)?;
@@ -41,8 +44,12 @@ pub(super) fn put_as_said<K: Clone + Eq + Hash>(
             beside.push((call, term));
         }
     }
-    // A call that reads another is made after it.
-    beside.sort_by_key(|(call, _)| Reverse(*call));
+    // A call that reads another is made after it. What is asked of a call is asked of the
+    // variable only by a term that reads it, best with no further call.
+    beside.sort_by_cached_key(|&(call, term)| {
+        let is_open = !calls_in(store, of, term).is_empty();
+        (Reverse(call), !is_in(store, of, term), is_open)
+    });
     while let Some(&(call, term)) = beside.iter().find(|(call, _)| is_in(store, *call, asked)) {
         asked = store.subst(asked, call, term)?;
         beside.retain(|(other, term)| *other != call && !is_in(store, call, *term));
@@ -53,6 +60,44 @@ pub(super) fn put_as_said<K: Clone + Eq + Hash>(
 /// Whether `whole` is `part` or is built of it.
 fn is_in<K: Clone + Eq + Hash>(store: &Store<K>, part: TermId, whole: TermId) -> bool {
     Reads::of(&[part]).is(store, whole)
+}
+
+/// Whether `t` is what a function gives, and no part of a data value.
+fn is_made<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> bool {
+    let Node::App(app) = &store.get(t).node else {
+        return false;
+    };
+    matches!(app.head(), Symbol::Fn(f) if !store.reads_data(f))
+}
+
+/// Each call in `whole` that reads the variable `of`, in the order they were made.
+fn calls_in<K: Clone + Eq + Hash>(store: &Store<K>, of: TermId, whole: TermId) -> Vec<TermId> {
+    let own = [of];
+    let mut reads = Reads::of(&own);
+    reads.is(store, whole);
+    let mut calls: Vec<TermId> = reads.found().filter(|t| is_made(store, *t)).collect();
+    calls.sort_unstable();
+    calls
+}
+
+/// The body of each of `calls`, and of each call one of them makes, that the store holds
+/// back.
+fn bodies_of<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    of: TermId,
+    mut calls: Vec<TermId>,
+) -> Vec<TermId> {
+    let mut bodies = Vec::new();
+    let mut seen = HashSet::new();
+    while let Some(call) = calls.pop() {
+        if seen.insert(call)
+            && let Some(body) = store.held(call)
+        {
+            bodies.push(body);
+            calls.extend(calls_in(store, of, body));
+        }
+    }
+    bodies
 }
 
 /// What is said in a model of the calls that read a variable.
@@ -66,9 +111,9 @@ struct Saying<'a, 's, K> {
 impl<K: Clone + Eq + Hash> Saying<'_, '_, K> {
     /// Each call that what holds of `said` in the model sets a term beside, with the term:
     /// one that is the same, or a bound of it.
-    fn beside(&mut self, said: &[TermId]) -> Result<Vec<(TermId, TermId)>, Unanswered> {
+    fn beside(&mut self, said: Vec<TermId>) -> Result<Vec<(TermId, TermId)>, Unanswered> {
         let mut found = Vec::new();
-        let mut todo = said.to_vec();
+        let mut todo = said;
         let mut seen = HashSet::new();
         while let Some(t) = todo.pop() {
             if !seen.insert(t) || !self.reads.is(self.store, t) {
@@ -143,19 +188,8 @@ impl<K: Clone + Eq + Hash> Saying<'_, '_, K> {
         Ok(())
     }
 
-    /// Whether `asked` makes a call that reads the variable.
-    fn makes_call(&mut self, asked: TermId) -> bool {
-        self.reads.is(self.store, asked);
-        let found: Vec<TermId> = self.reads.found().collect();
-        found.into_iter().any(|t| self.is_call(t))
-    }
-
-    /// Whether `t` is what a function gives of the variable, and no part of a data value.
+    /// Whether `t` is a call that reads the variable.
     fn is_call(&mut self, t: TermId) -> bool {
-        let Node::App(app) = &self.store.get(t).node else {
-            return false;
-        };
-        matches!(app.head(), Symbol::Fn(f) if !self.store.reads_data(f))
-            && self.reads.is(self.store, t)
+        is_made(self.store, t) && self.reads.is(self.store, t)
     }
 }
