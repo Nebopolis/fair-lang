@@ -33,7 +33,7 @@ use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
     Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, clock, stood,
 };
-use super::place::{Place, Reach, ReachAt, ReachesAll};
+use super::place::{Place, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
@@ -2235,7 +2235,7 @@ impl<'m> StepRef<'m> {
             return found;
         };
         let moved = self.moves().then_some(&self.machine.of.state);
-        let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
+        let mut seen: BTreeSet<AskedAt> = BTreeSet::new();
         let instance = self.machine.doer();
         let exits = self.exits();
         let of_one = self.writes_member() || exits;
@@ -2257,7 +2257,7 @@ impl<'m> StepRef<'m> {
                 {
                     continue;
                 }
-                if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
+                if seen.insert(asked_at(&place, &ask)) {
                     found.push(Refinement {
                         step: *self,
                         place,
@@ -2410,10 +2410,10 @@ impl Modelled {
             // An interface states no refinement of the value that answers.
             Passed::Answering | Passed::Param(_) => None,
         };
-        let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
+        let mut seen: BTreeSet<AskedAt> = BTreeSet::new();
         for written in sig.writes.iter().map(Place::of_op) {
             for (place, ty, ask) in asked(self, &written, ty_of) {
-                if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
+                if seen.insert(asked_at(&place, &ask)) {
                     let stated_by = self.stated_by(&ask);
                     found.push(WrittenRefinement {
                         place,
@@ -2484,6 +2484,18 @@ pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Opti
         ty = *layer.signed().sigs().of(laid.member(*field)?.member).ok()?;
     }
     Some(ty)
+}
+
+/// The part of a state that a refinement is asked of: its root, the whole way
+/// from there to it, and the refinement.
+type AskedAt = (Root, Vec<PartStep>, RefineId);
+
+/// Where `ask` is asked, of the place `place` whose type asks it. The type of
+/// a place that holds that one asks the same there.
+fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
+    let way = place.path().iter().copied().map(PartStep::Field);
+    let way = way.chain(ask.path.iter().copied());
+    (place.root(), way.collect(), ask.refine)
 }
 
 /// Each refinement a write of `written` may break, with the place whose
