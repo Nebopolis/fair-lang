@@ -283,7 +283,8 @@ pub(crate) enum InterpRole {
     /// That spelling.
     #[role(field)]
     WireNameText,
-    /// The mark of a field no two elements of a collection share.
+    /// The mark of a field no two members of a collection share the value
+    /// of, which the types of collections are read by.
     #[role(record)]
     Unique,
     /// The mark of a rule or a law checked at each value up to a size.

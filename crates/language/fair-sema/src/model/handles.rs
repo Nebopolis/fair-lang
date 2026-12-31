@@ -24,7 +24,7 @@ use fair_names::symbols::{
 };
 use fair_terms::{CallRef, Callee, Passed, TermId, TermRef, Terms, Viewed as ViewedTerms};
 use fair_types::StateSet;
-use fair_types::asks::{Ask, RefineId};
+use fair_types::asks::{Ask, PartStep, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
 use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
@@ -2226,7 +2226,8 @@ impl<'m> StepRef<'m> {
     }
 
     /// Each refinement its calls' writes or the move of its state may break,
-    /// nearest first.
+    /// nearest first: of a step of one member of a collection, what the
+    /// collection is asked as a whole too.
     #[must_use]
     pub fn refinements(&self) -> Vec<Refinement<'m>> {
         let mut found = Vec::new();
@@ -2237,13 +2238,25 @@ impl<'m> StepRef<'m> {
         let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
         let instance = self.machine.doer();
         let exits = self.exits();
-        for written in places.iter().chain(moved) {
+        let of_one = self.writes_member() || exits;
+        let among = self.machine.collection().filter(|_| of_one);
+        let own = (among.and(self.machine.instance_ty()))
+            .map_or_else(Vec::new, |ty| self.machine.model.signed().asks(ty));
+        for written in places.iter().chain(moved).chain(among) {
             // An instance that exits holds nothing after.
             if exits && instance.holds(written) {
                 continue;
             }
             let ty = |place: &Place| self.machine.place_ty(place);
             for (place, _, ask) in asked(self.machine.model, written, ty) {
+                // The member is asked what its own type says at its own place.
+                if let [PartStep::Element, of_one @ ..] = &*ask.path
+                    && among == Some(&place)
+                    && !places.contains(&place)
+                    && (own.iter()).any(|own| own.refine == ask.refine && *own.path == *of_one)
+                {
+                    continue;
+                }
                 if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
                     found.push(Refinement {
                         step: *self,

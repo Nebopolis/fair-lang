@@ -13,10 +13,10 @@ use fair_lang_base::{
     Diagnosed, ErrorCode, FileId, Id, Message, Rational, Reported, Span, error_code,
 };
 use fair_syntax::{
-    AliasDecl, AnswerDecl, ComponentDecl, ConstDecl, ConstHead, Each, EffectDecl, EnumDecl, Expr,
-    FnDecl, InStore, InlineParts, InterfaceDecl, MachineDecl, MethodDecl, Node, NodeId, NodeRef,
-    OpDecl, OpHead, Path, ProvidesDecl, ProvidesHead, RecordDecl, RuleDecl, SectionDecl, Slot,
-    Stored, SubsetDecl, TypeFold, TypedName, UnitDecl, ValueDecl, VarDecl,
+    AliasDecl, AnswerDecl, CollectionKind, ComponentDecl, ConstDecl, ConstHead, Each, EffectDecl,
+    EnumDecl, Expr, FnDecl, InStore, InlineParts, InterfaceDecl, MachineDecl, MethodDecl, Node,
+    NodeId, NodeRef, OpDecl, OpHead, Path, ProvidesDecl, ProvidesHead, RecordDecl, RuleDecl,
+    SectionDecl, Slot, Stored, SubsetDecl, TypeFold, TypedName, UnitDecl, ValueDecl, VarDecl,
 };
 
 use crate::codes::TypesCode;
@@ -40,7 +40,7 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 
-use crate::asks::{Refine, Scaled};
+use crate::asks::{Refine, RefineId, Scaled};
 use crate::fit::Relation;
 use crate::kind::{
     Base, Chars, Holes, Infer, Makes as _, NameTarget, OpenTypes, RefTy, TyForm, TyId, TypeOf,
@@ -224,6 +224,7 @@ impl<'a, S> TypeFold<'a> for AsWritten<'_, 'a, S> {
                 pred: pred.at(),
                 scope: ctx.scope,
                 stated_by: ctx.owner,
+                apart_by: Box::default(),
             });
         reader.signed.typing.types.refined(of, refine)
     }
@@ -620,6 +621,49 @@ impl<'a, S> Reader<'a, S> {
             given.push(filled);
         }
         given
+    }
+
+    /// `made`, or where it is a list or a set of a record with a field `via unique`, those of
+    /// it in which no two members share the value of such a field.
+    fn apart(&mut self, made: TyId) -> TyId {
+        let types = &self.signed.typing.types;
+        let Some((kind, member)) = types.ty(made).collection() else {
+            return made;
+        };
+        let Some(record) = member.unrefined().as_record().map(|record| record.of) else {
+            return made;
+        };
+        let stated = self.signed.shapes().apart(record, kind);
+        match stated.or_else(|| self.state_apart(record, kind)) {
+            Some(refine) => self.signed.typing.types.refined(made, refine),
+            None => made,
+        }
+    }
+
+    /// States of every collection of `kind` of `record` that no two members share the value
+    /// of a field `via unique`: nothing where the record has none.
+    fn state_apart(&mut self, record: RecordId, kind: CollectionKind) -> Option<RefineId> {
+        let names = &self.signed.names;
+        let fields = names.layouts().fields_of(record)?.ok()?;
+        let unique = fields.filter_map(|of| Some((of, self.signed.shapes().unique_at(of)?)));
+        let unique: Vec<(FieldId, NodeRef)> = unique.collect();
+        let &(first, pred) = unique.first()?;
+        let scope = names.reads_in(pred.file, names.scopes().inside(record.symbol()));
+        let params = names.symbols().under::<TypeParamId>(record);
+        let types = &mut self.signed.typing.types;
+        let own = params.iter().map(|param| types.param(*param)).collect();
+        let member = types.record(record, own);
+        let of = types.collection(kind, member);
+        let shapes = self.signed.typing.shapes.0.own_mut();
+        let refine = shapes.refines.alloc(Refine {
+            of,
+            pred,
+            scope,
+            stated_by: first.symbol(),
+            apart_by: unique.into_iter().map(|(field, _)| field).collect(),
+        });
+        shapes.apart.insert((record, kind), refine);
+        Some(refine)
     }
 
     /// The type the type parameter `param` stands for where nothing gives
@@ -1120,8 +1164,21 @@ impl<'p, S> TypeFold<'p> for Looking<'_, '_, S> {
 // Each declaration's own types, read once and stored by its symbol.
 impl<'a> Reader<'a, Signing> {
     /// Reads the types of every declaration of the layer's own files, and
-    /// the op each of `answers`, a provider's definition, defines.
-    pub(crate) fn sign_all(&mut self, answers: &[(AnswerId, NodeId<Id<Name>>)]) {
+    /// the op each of `answers`, a provider's definition, defines. `on_fields` holds each
+    /// attribute of a field, by its record's name.
+    pub(crate) fn sign_all(
+        &mut self,
+        answers: &[(AnswerId, NodeId<Id<Name>>)],
+        on_fields: &[(FieldId, NodeRef)],
+    ) {
+        // The type of a collection says what such a field does.
+        let names = &self.signed.names;
+        let is_unique = |at: NodeRef| {
+            let record = names.symbol_at(at);
+            record.is_some_and(|record| names.is_unique_mark(record))
+        };
+        let unique = on_fields.iter().copied().filter(|(_, at)| is_unique(*at));
+        (self.signed.typing.shapes.0.own_mut().unique).extend(unique);
         self.sign_units();
         self.sign_aliases();
         self.sign_includes();
@@ -1505,6 +1562,7 @@ impl<'a> Reader<'a, Signing> {
                 pred: pred.at(),
                 scope,
                 stated_by: symbol,
+                apart_by: Box::default(),
             });
             shapes.invariants.insert(of, refine);
         }
@@ -2254,7 +2312,7 @@ impl<'a, S> OfRole<'_, 'a, '_, S> {
                 let what = unequal_key(&said);
                 reader.fail(error_code!(TypesCode::Interface), node, what)
             }
-            None => made,
+            None => reader.apart(made),
         }
     }
 

@@ -180,10 +180,10 @@ impl<'p, 'e> ItemFold<'p> for Filling<'_, 'e, 'p, '_> {
     fn bound(&mut self, _name: Node<'p, Name>) {}
 }
 
-struct FieldAsked {
-    field: FieldId,
+pub(super) struct FieldAsked {
+    pub(super) field: FieldId,
     name: Name,
-    ty: OpenTy,
+    pub(super) ty: OpenTy,
 }
 
 struct Spread {
@@ -583,7 +583,15 @@ impl<'a> Elab<'_, 'a> {
         Ok(given)
     }
 
-    fn slots(&mut self, of: RecordId, args: &[OpenTy]) -> Result<Vec<FieldAsked>, Reported> {
+    /// Each field of the record `of` at `args`, with its type.
+    ///
+    /// # Errors
+    /// The error of its own lines.
+    pub(super) fn slots(
+        &mut self,
+        of: RecordId,
+        args: &[OpenTy],
+    ) -> Result<Vec<FieldAsked>, Reported> {
         let holder = self.types.open_mut().record(of, args.to_vec());
         let laid = match LaidOut::found(self.types.tables().0.names().layouts(), of) {
             Some(Ok(laid)) => laid.members().to_vec(),

@@ -182,7 +182,7 @@ impl<'a, K> Driver<'a, K> {
                 self,
                 job,
                 |elab| {
-                    let (itself, root) = elab.refinement(pred, of);
+                    let (itself, root) = elab.refinement(id, pred, (of, at));
                     (
                         CondParts::<Building> {
                             of: id,
@@ -326,7 +326,8 @@ pub(crate) enum Defined<'p> {
     Default(FieldId, InStore<'p, ValueExpr>),
     Refine {
         id: RefineId,
-        pred: Node<'p, Expr>,
+        /// None where attributes of fields state it.
+        pred: Option<Node<'p, Expr>>,
         of: TyId,
     },
 }
@@ -404,13 +405,10 @@ fn refinements<'p>(signed: &SignedFiles, files: &'p Files, jobs: &mut Vec<Job<De
     let shapes = signed.shapes();
     for (id, of) in signed.refined_types() {
         let (pred_node, scope, stated_by) = shapes.refine_site(id);
-        let own = files.parsed().holds(pred_node.file);
-        if let (true, Some(slot)) = (own, pred_node.slot.of::<Expr>())
-            && let Some(pred) = files.node(NodeId {
-                file: pred_node.file,
-                slot,
-            })
-        {
+        let file = pred_node.file;
+        let written = (pred_node.slot.of::<Expr>()).filter(|_| files.parsed().holds(file));
+        let pred = written.and_then(|slot| files.node(NodeId { file, slot }));
+        if pred.is_some() || !shapes.apart_by(id).is_empty() {
             jobs.push(Job {
                 owner: stated_by,
                 at: pred_node,
