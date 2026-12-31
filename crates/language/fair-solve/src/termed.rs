@@ -57,8 +57,8 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         (inputs, name): Keys<'_, K>,
     ) -> Result<Option<Termed<'s>>, Unanswered> {
         let said: Vec<TermId> = said.iter().map(|said| said.id()).collect();
-        let asked = calls::put_as_said(self.store, model, (of.id(), asked.id()), &said)?;
-        let mut wanted = Wanted::of(self.store, (of.id(), asked), inputs)?;
+        let there = calls::put_as_said(self.store, model, (of.id(), asked.id()), &said)?;
+        let mut wanted = Wanted::of(self.store, (of.id(), asked.id(), there), inputs)?;
         let (leans, had): (&[Lean], &[Term<'s>]) = match rest {
             Rest::Kept => (&[Lean::Kept], &[]),
             Rest::Written(had, least) => {
@@ -119,6 +119,9 @@ pub struct ReadsLetters(pub bool);
 struct Wanted {
     of: TermId,
     asked: TermId,
+    /// The same as far as the model says, with each call put as what it gives there. At
+    /// other inputs it may ask something else.
+    there: TermId,
     beside: Beside,
     /// The terms that what is asked reads of the inputs alone.
     free: Vec<TermId>,
@@ -129,9 +132,13 @@ struct Wanted {
 impl Wanted {
     fn of<K: Clone + Eq + Hash>(
         store: &mut Store<K>,
-        (of, asked): (TermId, TermId),
+        (of, asked, there): (TermId, TermId, TermId),
         inputs: &dyn Fn(&K) -> bool,
     ) -> Result<Wanted, Unanswered> {
+        let mut beside = Beside::of(store, (of, asked), inputs)?;
+        if there != asked {
+            beside.0.extend(Beside::of(store, (of, there), inputs)?.0);
+        }
         let (reads, _) = store.of_inputs(&[asked], inputs);
         let mut free: Vec<TermId> = (reads.into_iter())
             .filter(|(t, reads)| *reads && !store.is_constant(*t))
@@ -141,7 +148,8 @@ impl Wanted {
         Ok(Wanted {
             of,
             asked,
-            beside: Beside::of(store, (of, asked), inputs)?,
+            there,
+            beside,
             free,
             least: None,
         })
@@ -753,7 +761,7 @@ impl<K: Clone + Eq + Hash> Making<'_, '_, K> {
     fn holds_with(&self, value: Value) -> bool {
         let mut model = self.model.clone();
         model.put(self.wanted.of, value);
-        Eval::new(self.store, &model).of::<BoolS>(self.wanted.asked) == Ok(true)
+        Eval::new(self.store, &model).of::<BoolS>(self.wanted.there) == Ok(true)
     }
 
     /// The term of `part`.
