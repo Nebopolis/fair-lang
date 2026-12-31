@@ -646,21 +646,20 @@ fn seed_optional_diffs(
     after: &mut Side<'_>,
     changed_fair: &BTreeSet<DesignPath>,
 ) {
-    let read = |side: &Side<'_>| -> BTreeMap<Sym, (bool, BTreeSet<Vec<bool>>)> {
+    type Told = (bool, Vec<bool>, BTreeSet<Vec<bool>>);
+    let read = |side: &Side<'_>| -> BTreeMap<Sym, Told> {
         let model = side.design.modelled();
         let symbols = model.signed().names().symbols();
         let each = symbols.every_id().filter_map(Generic::of).map(|of| {
             let own = symbols.type_params_of(of);
-            let among =
-                |is_one: &dyn Fn(TypeParamId) -> bool| own.iter().copied().map(is_one).collect();
+            let among = |is_one: &dyn Fn(TypeParamId) -> bool| -> Vec<bool> {
+                own.iter().copied().map(is_one).collect()
+            };
+            let whole = matches!(of, Generic::Interface(of) if model.unkept(of).is_some());
             let told = among(&|param| model.tells_none(param));
             let given = model.given_optional(of).iter();
             let given = given.map(|run| among(&|param| run.iter().any(|(one, _)| *one == param)));
-            let whole = matches!(of, Generic::Interface(of) if model.unkept(of).is_some());
-            (
-                of.symbol(),
-                (whole, std::iter::once(told).chain(given).collect()),
-            )
+            (of.symbol(), (whole, told, given.collect()))
         });
         each.collect()
     };
