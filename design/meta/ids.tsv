@@ -613,7 +613,7 @@
 1ydpd68p	case	language/types	dghx5ss0		1b6de044
 1ye9072b	provided	foundation/form	k00s508n		545d7a29
 1yg4s4jc	fn	language/elab		fit	7c25c60b
-1ypek8c5	rule	cli		r_a_function_no_answer_is_shown_for_fails_no_command	46050adb
+1ypek8c5	rule	cli		r_a_function_no_answer_is_shown_for_fails_no_command	3941f0ad
 1yyrhkyt	fn	language/edits		takes_each_by_its_pick	69f2284c
 1z057rev	fn	language/prove		ways_back	e673f495
 1z0pwgr3	case	language/base	emr4t244		d778ac7a
@@ -1432,7 +1432,7 @@
 4yebn9x6	rule	cli		r_fair_audit_passes_exactly_where_no_rule_failed	dcc8b2f5
 4ykvxwhv	op	language/check	93cv9486	spelled	da34e1cc
 4ys2kdbv	fn	language/check		is_listed	cf34d30d
-4z3kkxms	enum	cli		Seen	3de3b4ff
+4z3kkxms	enum	cli		Seen	76a6078d
 4z53t7aw	op	language/syntax	450c9d0m	then	27e74382
 4z70ep10	case	language/terms	dsm8sn20		46d12290
 4z71mage	fn	language/prove		state_stall	69cfd2b2

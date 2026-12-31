@@ -102,9 +102,11 @@ A function with no body states what its answer has to meet. `check` asks whether
 unanswered: 313 functions with no body, where no answer is shown to meet all that is stated (`--unanswered` lists them)
 ```
 
+With `--part`, the line counts those among the goals of that part, and is there also when the count is 0. The counts of all parts add up to that of the whole check.
+
 These do not fail the check. Either the design leaves something out, or `fair` cannot find the answer. Read each one to know which. If you know an answer, state it under the function, for example `via met_by { answer = min p ∈ prices by p }`. `check` then asks whether that answer meets all that is stated, for every input. If it does not, that is an error.
 
-The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes`, `unanswered` and `findings`. `unanswered` is left out where only a part of the design was checked. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
+The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes`, `unanswered` and `findings`. `unanswered` is left out for a check of a scope or with a limit of its own. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
 
 `check` keeps what it shows, so the next check of the design takes less time. It asks again each goal that a change since reaches, each goal that broke or that a finding says was not decided, and each goal that evaluation alone decides. Whether some value meets a contract is not asked again where the check could not decide it, since no finding tells it. The findings are the same as those of a check that asks every goal. When it takes answers from an earlier check, it says how many on standard error:
 

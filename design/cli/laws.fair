@@ -526,7 +526,7 @@ rule r_a_function_no_answer_is_shown_for_fails_no_command must then (
   · (
     ∀ seen ∈ list[Seen]
     · (
-      ∀ functions ∈ (int where self > 0)
+      ∀ functions ∈ (int where self ≥ 0)
       · outcome_of(c, none, [Seen.unanswered { functions }] ++ seen) = outcome_of(c, none, seen)
     )
   )
