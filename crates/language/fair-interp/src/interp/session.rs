@@ -2161,7 +2161,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let signed = self.model.signed();
         let is = |arg: Option<TyId>| match arg {
             Some(ty) => self.resolved(ty),
-            None => signed.types().unshown(),
+            None => signed.types().unshown_param(),
         };
         let params = signed.names().symbols().type_params_of(of);
         (params.into_iter().zip(args.iter()))

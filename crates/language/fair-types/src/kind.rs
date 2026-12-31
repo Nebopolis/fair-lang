@@ -2162,7 +2162,7 @@ impl Types {
     /// The one type of every parameter that nothing at a call shows, as [`Self::filled`] notes
     /// one.
     #[must_use]
-    pub fn unshown(&self) -> TyId {
+    pub fn unshown_param(&self) -> TyId {
         let mut table = self;
         Makes::intern(&mut table, TyForm::Param(kinds::Param::Unshown))
     }
