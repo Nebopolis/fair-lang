@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
+use fair_base::Parts as _;
 use fair_names::symbols::{EnumId, FieldId, Generic, RecordId, TypeParamId, VariantId};
 use fair_sema::model::Modelled;
 use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
@@ -561,13 +562,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 sort
             }
             Shape::Data { of, args, arms } => {
-                let family = match self.family(*of, w) {
+                let is_alone = self.folds(key.0)?;
+                let family = if is_alone {
+                    self.family_alone(key, arms, w)
+                } else {
+                    self.family(*of, w)
+                };
+                let family = match family {
                     Ok(family) => family,
                     Err(FamilyFailed::Refused(sort)) => return Ok(sort),
                     Err(FamilyFailed::Why(why)) => return Err(why),
                 };
                 let mut given = Vec::new();
-                for arg in args.iter().flatten() {
+                for arg in args.iter().flatten().filter(|_| !is_alone) {
                     given.push(self.sort_of(*arg, w)?);
                 }
                 if let Some(made) = self.made(key) {
@@ -595,6 +602,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(key) = key {
             self.memo.sorts.insert(key, Ok(sort.clone()));
         }
+        let (parts, failed) = self.laid_out(arms, w);
+        w.lay_out(unlaid, parts);
+        failed.map_or(Ok(sort), Err)
+    }
+
+    /// The sort of each part of `arms`, a failed one where it has none, with the
+    /// first such part's reason.
+    fn laid_out(&mut self, arms: &[LaidArm], w: &mut W) -> (DataShape<'m, W::Sort>, Option<Why>) {
         let mut first = None;
         let mut laid = Vec::with_capacity(arms.len());
         for (index, (arm, parts)) in (0..).zip(arms) {
@@ -613,8 +628,94 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             laid.push((arm, each));
         }
-        w.lay_out(unlaid, DataShape::new(laid));
-        first.map_or(Ok(sort), Err)
+        (DataShape::new(laid), first)
+    }
+
+    /// Whether the record or enum `ty`, or one that a part of it holds at its arguments, has a
+    /// part of another form there than its line states: `v: T?` is no optional of an optional
+    /// where `T` is one. Its family at the sorts of its arguments has that part as stated, so
+    /// its values are of no sort of the family.
+    pub(super) fn folds(&mut self, ty: TyId) -> Result<bool, Why> {
+        let ty = self.resolved(ty);
+        if let Some(known) = self.memo.folds.get(&ty) {
+            return Ok(*known);
+        }
+        let mut reached = vec![ty];
+        let mut nth = 0;
+        let mut folds = false;
+        while let Some(one) = reached.get(nth).copied()
+            && !folds
+        {
+            nth += 1;
+            folds = self.has_folded_part(one, &mut reached)?;
+        }
+        self.memo.folds.insert(ty, folds);
+        Ok(folds)
+    }
+
+    /// Whether a part that the line of the record or enum `ty` states is of another form at
+    /// the arguments of `ty`. Each record and enum in its parts that is at those arguments is
+    /// added to `reached`.
+    fn has_folded_part(&self, ty: TyId, reached: &mut Vec<TyId>) -> Result<bool, Why> {
+        let signed = self.model.signed();
+        let (of, generic, args) = match signed.types().kind(signed.types().unrefined(ty)) {
+            TyForm::Record(form) => (
+                FamilyOf::Record(form.of),
+                Generic::Record(form.of),
+                &form.args,
+            ),
+            TyForm::Enum(form) => (FamilyOf::Enum(form.of), Generic::Enum(form.of), &form.args),
+            _ => return Ok(false),
+        };
+        // One that grows has no sort at all.
+        if args.is_empty() || signed.grows(generic) {
+            return Ok(false);
+        }
+        let params = signed.names().symbols().under::<TypeParamId>(generic);
+        for part in self
+            .layout(of)?
+            .arms
+            .into_iter()
+            .flat_map(|(_, parts)| parts)
+        {
+            let stated = match part {
+                LaidPart::Field(field) => signed.sigs().of(field).ok().copied(),
+                LaidPart::Carried(_, stated) => Some(stated),
+                LaidPart::Param(_) | LaidPart::Slot(_) => None,
+            };
+            if stated.is_some_and(|stated| self.is_folded(stated, (params, args), reached)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the type `stated` with the arguments in place of their parameters is of another
+    /// form than it is, or has a part that is none of `stated` in its place.
+    fn is_folded(
+        &self,
+        stated: TyId,
+        (params, args): (&[TypeParamId], &[TyId]),
+        reached: &mut Vec<TyId>,
+    ) -> bool {
+        let types = self.model.signed().types();
+        let stated = types.unrefined(stated);
+        let form = types.kind(stated);
+        if matches!(form, TyForm::Param(_)) || !types.ty(stated).reads_param() {
+            return false;
+        }
+        let filled = |ty| types.unrefined(types.filled(ty, params, args));
+        let is = filled(stated);
+        if matches!(form, TyForm::Record(_) | TyForm::Enum(_)) && !reached.contains(&is) {
+            reached.push(is);
+        }
+        let (parts, parts_is) = (form.all_parts(), types.kind(is).all_parts());
+        std::mem::discriminant(form) != std::mem::discriminant(types.kind(is))
+            || parts.len() != parts_is.len()
+            || (parts.into_iter().zip(parts_is)).any(|(part, part_is)| {
+                filled(part) != types.unrefined(part_is)
+                    || self.is_folded(part, (params, args), reached)
+            })
     }
 
     /// The opaque sort of `of`, made once.
@@ -649,6 +750,39 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         made
+    }
+
+    /// The data family of the values of the type `key` names alone, with the parts `arms`,
+    /// made once for each such type of one sort. It is kept before its parts are read, as
+    /// [`Self::family`] keeps one.
+    fn family_alone(
+        &mut self,
+        (ty, by): SortKey,
+        arms: &[LaidArm],
+        w: &mut W,
+    ) -> Result<W::Family, FamilyFailed<'m, W>> {
+        for nth in 0..self.memo.alone.len() {
+            let Some(((one, one_by), known)) = self.memo.alone.get(nth).cloned() else {
+                break;
+            };
+            if one_by == by && self.one_sort(one, ty)? {
+                return known;
+            }
+        }
+        let each = (0..).zip(arms).map(|(index, (arm, parts))| {
+            let arm = ArmAt::new(index, *arm, self.model);
+            (arm, parts.len())
+        });
+        let family = w.family(DeclaredData::new(each.collect()), &[]);
+        let nth = self.memo.alone.len();
+        self.memo.alone.push(((ty, by), Ok(family.clone())));
+        let (parts, failed) = self.laid_out(arms, w);
+        let defined = w.define(&family, parts).map_err(FamilyFailed::Refused);
+        let made = failed.map_or(defined, |why| Err(why.into()));
+        if let (Err(why), Some((_, known))) = (&made, self.memo.alone.get_mut(nth)) {
+            *known = Err(why.clone());
+        }
+        made.map(|()| family)
     }
 
     /// Makes the family `of`, then defines its parts.

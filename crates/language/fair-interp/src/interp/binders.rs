@@ -2969,6 +2969,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     of: f2, args: a2, ..
                 } => {
                     f1 == f2
+                        && self.folds(a)? == self.folds(b)?
                         && self.same_data_args(a1.as_deref(), a2.as_deref())?
                         && (left.arms().zip(right.arms()))
                             .is_none_or(|(a, b)| self.arms_alike(a, b))

@@ -1001,6 +1001,10 @@ pub(super) struct Memo<'m, W: World<'m>> {
     /// Each data family made, once, with the failure of its first part
     /// whose sort failed or the domain's refusal where one did.
     pub(super) families: Vec<(super::sorts::FamilyOf, FamilyMemo<'m, W>)>,
+    /// The same of each family of one type alone.
+    pub(super) alone: Vec<(super::sorts::SortKey, FamilyMemo<'m, W>)>,
+    /// Whether each record and enum read at arguments has a part of another form there.
+    pub(super) folds: HashMap<TyId, bool>,
     /// Each opaque sort, once.
     pub(super) opaque: Vec<(super::handles::OpaqueOf, W::Sort)>,
     /// Each enum's finite sort, once, whatever type reaches it.
@@ -1046,6 +1050,8 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             of_text: HashMap::new(),
             sorts: HashMap::new(),
             families: Vec::new(),
+            alone: Vec::new(),
+            folds: HashMap::new(),
             opaque: Vec::new(),
             finite: Vec::new(),
             fresh: HashMap::new(),

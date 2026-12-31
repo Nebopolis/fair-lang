@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use super::Design;
 use super::binders::found;
+use crate::codes::{FlowsCode, StepsCode};
 use fair_types::codes::TypesCode;
 
 const WRAP: &str = "\
@@ -73,6 +74,36 @@ fn a_call_that_gives_an_optional_owes_what_its_result_type_asks() {
         fn keeps(x: int) → full[int] = fill(x)\n";
     let owed = TypesCode::Refinement.declared();
     assert_eq!(found(text), [(owed, "may_break(x:".to_owned())]);
+}
+
+/// The type of a part may fold at the arguments: `T?` where `T` is an optional is no optional
+/// of one, and `T ∪ int` where `T` is an int is no sum. A step writes and reads it all the same.
+#[test]
+fn a_part_whose_type_folds_at_the_arguments_is_written_and_read_there() {
+    let rows = [
+        ("T?", "int?", "int?"),
+        ("list[T?]", "int?", "list[int?]"),
+        ("inner[T]", "int?", "inner[int?]"),
+        ("T ∪ int", "int", "int"),
+        ("T ∪ int", "text ∪ bool", "int ∪ text ∪ bool"),
+        ("T ∪ int", "text?", "(int ∪ text)?"),
+    ];
+    for (stated, given, is) in rows {
+        let text = format!(
+            "enum state = idle | busy\nenum event = go\nrecord inner[T] {{ of: T? }}\n\
+            record box[T] {{ v: {stated} }}\n\
+            record task {{ state: state, held: box[{given}], x: {is} }}\n\
+            machine m over task.state on event initial idle terminal busy otherwise stay\n\
+            \x20 idle on go → busy do put(held, x)\n\
+            effect put(b: box[{given}], x: {is}) writes b.v\n  rule r_is must then b.v' = x\n\
+            rule is_put for m must when state = idle then held'.v = x\n\
+            rule is_kept for m must when state = idle then held'.v = held.v\n"
+        );
+        let mut found = found(&text);
+        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
+        let breaks = StepsCode::Breaks.declared();
+        assert_eq!(found, [(breaks, "is_kept".to_owned())], "{text}");
+    }
 }
 
 #[test]
