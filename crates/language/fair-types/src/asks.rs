@@ -11,7 +11,7 @@ use fair_lang_derive::Layers;
 use fair_syntax::NodeRef;
 
 use crate::Signatures;
-use crate::fit::Relation;
+use crate::fit::{Fit, Relation};
 use crate::kind::{
     Holes, Leaf, Makes, NameTarget, RefTy, TyForm, TyId, TyLeaf, TyVar, TypeOf, Types, kinds,
 };
@@ -474,6 +474,22 @@ impl<'a> Records<'a> {
         is_one_form || Relation::new(types, self).apart(a, b).disjoint() != Ok(true)
     }
 
+    /// Whether some value of `a` may be one of `b` as it is, of two such types: a record is read
+    /// as another value where it is read as one it takes its fields from, and so is a value read
+    /// as one of an interface.
+    pub(crate) fn share_as_is(self, types: &Types, a: TyId, b: TyId) -> bool {
+        let is_met = |ty: TyId| matches!(types.bare(ty), TyForm::Met(_));
+        let relation = Relation::new(types, self);
+        let is_another = |had, asked| match relation.fit(had, asked) {
+            Fit::Fits(how) | Fit::Owed(how) => how.changes_value(),
+            Fit::No(_) | Fit::Open(_) | Fit::Error(_) => false,
+        };
+        let is_one_form = || types.parts_beside(a, b).is_some();
+        !(is_met(a) || is_met(b))
+            && self.share_a_value(types, a, b)
+            && (is_one_form() || !(is_another(a, b) || is_another(b, a)))
+    }
+
     /// Each arm of `arms` that has others before it which may share a value with it, by its
     /// place, with those. A type parameter is a type of its own beside other arms, no value of
     /// which another has.
@@ -483,7 +499,7 @@ impl<'a> Records<'a> {
         for (nth, arm) in arms.iter().enumerate().filter(|(_, arm)| !is_param(**arm)) {
             let before = arms.iter().take(nth).copied().filter(|one| !is_param(*one));
             let before: Vec<TyId> = before
-                .filter(|one| self.share_a_value(types, *arm, *one))
+                .filter(|one| self.share_as_is(types, *arm, *one))
                 .collect();
             if !before.is_empty() {
                 shared.insert(nth, before);

@@ -24,16 +24,26 @@ use super::theory::World;
 #[derive(Clone, Copy)]
 pub(super) struct Asked {
     ty: TyId,
-    /// Whether a type parameter is a type of its own, no value of which is one of another, as it
-    /// is beside the other arms of a sum. A use may give it any type elsewhere.
-    params_are_own: bool,
+    by: AskedBy,
+}
+
+/// What asks a value to be of a type, which says when it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AskedBy {
+    /// A test: a use may give a type parameter any type.
+    Test,
+    /// A reading of a value as the type. A type parameter is a type of its own, no value of
+    /// which is one of another.
+    Reading,
+    /// The arm of a sum, which holds a value as it is: the reading gives no other value.
+    Arm,
 }
 
 impl From<TyId> for Asked {
     fn from(ty: TyId) -> Asked {
         Asked {
             ty,
-            params_are_own: false,
+            by: AskedBy::Test,
         }
     }
 }
@@ -41,15 +51,27 @@ impl From<TyId> for Asked {
 impl Asked {
     /// The arm `ty` of a sum.
     const fn arm(ty: TyId) -> Asked {
-        Asked {
-            ty,
-            params_are_own: true,
-        }
+        let by = AskedBy::Arm;
+        Asked { ty, by }
+    }
+
+    /// The type `ty` that a value is read as.
+    const fn read(ty: TyId) -> Asked {
+        let by = AskedBy::Reading;
+        Asked { ty, by }
     }
 
     /// The type `ty` of a part, asked in the same way.
     const fn part(self, ty: TyId) -> Asked {
         Asked { ty, ..self }
+    }
+
+    /// The type `ty` that a value is read as, once it is told to be one so asked.
+    const fn told(self, ty: TyId) -> Asked {
+        match self.by {
+            AskedBy::Test | AskedBy::Reading => Asked::read(ty),
+            AskedBy::Arm => Asked::arm(ty),
+        }
     }
 }
 
@@ -96,7 +118,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// How the values of `own` are among those of `ty`: the one match over
     /// the forms of the two.
     fn kin(&self, own: TyId, asked: impl Into<Asked>) -> Result<Kin, Why> {
-        let Asked { ty, params_are_own } = asked.into();
+        let Asked { ty, by } = asked.into();
         let signed = self.model.signed();
         let (types, symbols) = (signed.types(), signed.names().symbols());
         let taken = |records: (_, _)| match LaidOut::found(signed.names().layouts(), records.0) {
@@ -117,7 +139,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             (TyForm::Optional(kinds::Optional(held)), _) if *held == ty => Kin::Held(*held),
             // A type parameter may stand for any type.
-            (TyForm::Param(_), _) | (_, TyForm::Param(_)) if !params_are_own => Kin::Unsaid,
+            (TyForm::Param(_), _) | (_, TyForm::Param(_)) if by == AskedBy::Test => Kin::Unsaid,
             (TyForm::Optional(kinds::Optional(held)), TyForm::Optional(kinds::Optional(of))) => {
                 Kin::HeldBoth(*held, *of)
             }
@@ -127,6 +149,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             (_, TyForm::Optional(kinds::Optional(of))) => Kin::OfHeld(*of),
             (TyForm::Sum(kinds::Sum(arms)), _) => Kin::AtArm(arms.to_vec()),
             (_, TyForm::Sum(kinds::Sum(arms))) => Kin::OfArm(arms.to_vec()),
+            _ if by == AskedBy::Arm && !signed.share_as_is(own, ty) => Kin::Never,
             (TyForm::Ref(_), TyForm::Ref(_)) | (TyForm::Met(_), TyForm::Met(_)) => by_type(),
             (_, TyForm::Met(_)) => {
                 (signed.provided(own, ty)).map_or(Kin::Never, |by| Kin::Provides(Box::new(by)))
@@ -306,7 +329,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Logic::And,
                 under,
                 |s, w| {
-                    let read = s.narrowed(value.clone(), *of, at, w)?;
+                    let read = s.narrowed_by(value.clone(), by.told(*of), at, w)?;
                     // Its own condition tests for it: of a value not known, that goes on
                     // without end, so the test is held as one that a law states.
                     if W::TESTS_TYPES && read.whole().is_none() && s.refining.contains(refine) {
@@ -331,7 +354,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // What the type says leaves out a condition being read, which a test does not.
         if value.whole().is_none()
             && !self.is_read_now(ty)
-            && self.is_told_by_type(own, ty)?
+            && self.is_told_by_type(own, by.part(ty))?
             && self.one_sort(own, ty)?
         {
             let value = value.retyped(ty);
@@ -368,7 +391,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.joined(Logic::Implies, present, held, truth_ty, w)
             }
             Kin::OfHeld(of) => self.in_type(&value, by.part(of), at, w),
-            Kin::AtArm(arms) => self.in_type_at_arm(&value, &arms, by, at, w),
+            Kin::AtArm(arms) => match value.placed() {
+                Some(was) => self.in_type(was, by, at, w),
+                None => self.in_type_at_arm(&value, &arms, by, at, w),
+            },
             Kin::OfArm(arms) => {
                 let mut any = known(false)?;
                 for arm in arms {
@@ -471,10 +497,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Meant::answer_truth(same, self.truth_ty()?, w)
     }
 
-    /// Whether what `ty` says of its values tells which values of `own` are its: the two are one
+    /// Whether what the type asked says of its values tells which values of `own` are its: the two are one
     /// type but for what refines them and the types they are made of.
-    fn is_told_by_type(&self, own: TyId, ty: TyId) -> Result<bool, Why> {
-        let (own, ty) = (self.resolved(own), self.resolved(ty));
+    fn is_told_by_type(&self, own: TyId, by: Asked) -> Result<bool, Why> {
+        let (own, ty) = (self.resolved(own), self.resolved(by.ty));
         let types = self.model.signed().types();
         let (had, asked) = (types.unrefined(own), types.unrefined(ty));
         if had == asked {
@@ -482,13 +508,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let each = |had: &[TyId], asked: &[TyId]| -> Result<bool, Why> {
             for (had, asked) in had.iter().zip(asked) {
-                if !self.is_told_by_type(*had, *asked)? {
+                if !self.is_told_by_type(*had, by.part(*asked))? {
                     return Ok(false);
                 }
             }
             Ok(true)
         };
-        match self.kin(had, asked)? {
+        match self.kin(had, by.part(asked))? {
             Kin::Each => Ok(true),
             Kin::Members(had, asked) | Kin::HeldBoth(had, asked) => each(&[had], &[asked]),
             Kin::Pairs(keys, held) => each(&[keys.0, held.0], &[keys.1, held.1]),
@@ -800,7 +826,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let (from, to) = (self.resolved(value.ty), self.resolved(to));
+        self.narrowed_by(value, Asked::read(to), at, w)
+    }
+
+    /// The same, of a value that is one as `by` asks.
+    fn narrowed_by(
+        &mut self,
+        value: Meant<'m, W>,
+        by: Asked,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (from, to) = (self.resolved(value.ty), self.resolved(by.ty));
         let types = self.model.signed().types();
         let (had, asked) = (types.unrefined(from), types.unrefined(to));
         if had == asked {
@@ -808,7 +845,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let value = value.retyped(had);
         // What tells that it is one has read what a type parameter is.
-        let read = match self.kin(had, Asked::arm(asked))? {
+        let read = match self.kin(had, by.part(asked))? {
             Kin::Each => self.fitted_to(value, asked, w)?,
             Kin::Provides(by) => self.provided_value(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
@@ -828,13 +865,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Absent => known_of(Value::None, asked),
             Kin::Held(_) => {
                 let held = self.optional_part(value, had, w)?;
-                self.narrowed(held, asked, at, w)?
+                self.narrowed_by(held, by.part(asked), at, w)?
             }
             Kin::OfHeld(of) => {
-                let held = self.narrowed(value, of, at, w)?;
+                let held = self.narrowed_by(value, by.part(of), at, w)?;
                 self.optional_made(Some(held), asked, w)?
             }
-            Kin::AtArm(arms) => self.narrowed_at_arm(value, &arms, asked, at, w)?,
+            Kin::AtArm(arms) => match value.placed() {
+                Some(was) if self.settled(was.ty, by.part(asked))? != Some(false) => {
+                    self.narrowed_by(was.clone(), by.part(asked), at, w)?
+                }
+                _ => self.narrowed_at_arm(value, &arms, by.part(asked), at, w)?,
+            },
             Kin::OfArm(arms) => self.at_first_arm(&value, (asked, &arms), None, at, w)?,
             // A value of one sort with the type asked is held there as it is.
             Kin::HeldBoth(..) | Kin::Members(..) | Kin::Pairs(..) | Kin::Parts(_)
@@ -843,15 +885,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 value
             }
             // Where no value it may hold is of the other type, it holds none.
-            Kin::HeldBoth(held, of) if self.has_none_known(&value, held, Asked::arm(of))? => {
+            Kin::HeldBoth(held, of) if self.has_none_known(&value, held, by.part(of))? => {
                 self.optional_made(None, asked, w)?
             }
-            Kin::Members(held, of) if self.has_none_known(&value, held, Asked::arm(of))? => {
+            Kin::Members(held, of) if self.has_none_known(&value, held, by.part(of))? => {
                 self.emptied(asked)?
             }
             Kin::Pairs((key, as_key), (held, as_held))
-                if self.has_none_known(&value, key, Asked::arm(as_key))?
-                    || self.has_none_known(&value, held, Asked::arm(as_held))? =>
+                if self.has_none_known(&value, key, by.part(as_key))?
+                    || self.has_none_known(&value, held, by.part(as_held))? =>
             {
                 self.emptied(asked)?
             }
@@ -859,7 +901,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let present = self.optional_is(value.clone(), had, w)?;
                 let some = |s: &mut Self, w: &mut W| {
                     let held = s.optional_part(value, had, w)?;
-                    let held = s.narrowed(held, of, at, w)?;
+                    let held = s.narrowed_by(held, by.part(of), at, w)?;
                     s.optional_made(Some(held), asked, w)
                 };
                 let some = self.case_of(present, some, w)?;
@@ -870,21 +912,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.first_holding(asked, true, |_, _| cases.next().map(Ok), w)?
             }
             Kin::Members(_, of) => {
-                let one = |s: &mut Self, one, w: &mut W| s.narrowed(one, of, at, w);
+                let one = |s: &mut Self, one, w: &mut W| s.narrowed_by(one, by.part(of), at, w);
                 self.elements_read(&value, asked, at, one, w)?
             }
             Kin::Pairs((_, key), (_, held)) => {
-                let key = |s: &mut Self, one, w: &mut W| s.narrowed(one, key, at, w);
-                let held = |s: &mut Self, one, w: &mut W| s.narrowed(one, held, at, w);
+                let key = |s: &mut Self, one, w: &mut W| s.narrowed_by(one, by.part(key), at, w);
+                let held = |s: &mut Self, one, w: &mut W| s.narrowed_by(one, by.part(held), at, w);
                 self.pairs_read(value, asked, at, (key, held), w)?
             }
-            Kin::Parts(among) => self.narrowed_parts(&value, (asked, among.as_deref()), at, w)?,
+            Kin::Parts(among) => {
+                self.narrowed_parts(&value, (by.part(asked), among.as_deref()), at, w)?
+            }
             Kin::Taken => {
                 let mut fields = Vec::new();
                 for field in self.fields_of(asked)? {
                     let read = self.read_field(value.clone(), field, had, w)?;
                     let of = self.field_ty(field, asked)?;
-                    fields.push((field, self.narrowed(read, of, at, w)?));
+                    fields.push((field, self.narrowed_by(read, by.part(of), at, w)?));
                 }
                 self.record_made(asked, fields, w)?
             }
@@ -897,7 +941,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         value: Meant<'m, W>,
         arms: &[TyId],
-        to: TyId,
+        to: Asked,
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
@@ -905,39 +949,40 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(known) = value.whole() {
             for arm in self.arms_of_known(known, arms)? {
                 let there = Meant::known(Interim::from(known.clone()), arm);
-                let is = self.in_type(&there, Asked::arm(to), at, w)?;
+                let is = self.in_type(&there, to, at, w)?;
                 if is.known_truth()? == Some(true) {
-                    return self.narrowed(there, to, at, w);
+                    return self.narrowed_by(there, to, at, w);
                 }
             }
             return Err(Why::from(NoValue::Unread(sum)));
         }
         let mut reached = Vec::new();
         for (nth, arm) in arms.iter().enumerate() {
-            if self.settled(*arm, Asked::arm(to))? != Some(false) {
+            if self.settled(*arm, to)? != Some(false) {
                 reached.push(nth);
             }
         }
         if let [nth] = reached[..] {
             let there = self.sum_part(value, sum, nth, w)?;
-            return self.narrowed(there, to, at, w);
+            return self.narrowed_by(there, to, at, w);
         }
         let mut reached = reached.into_iter();
         let next = |s: &mut Self, w: &mut W| {
             let nth = reached.next()?;
             let there = |s: &mut Self, w: &mut W| {
                 let there = s.sum_part(value.clone(), sum, nth, w)?;
-                s.narrowed(there, to, at, w)
+                s.narrowed_by(there, to, at, w)
             };
             let is = s.sum_is(value.clone(), sum, nth, w);
             Some(is.and_then(|is| s.case_of(is, there, w)))
         };
-        self.first_holding(to, false, next, w)
+        self.first_holding(to.ty, false, next, w)
     }
 
     /// `value`, of no sum, read as a value of the sum `to` at the first of its `arms` that it is
-    /// of, so that two values of a sum that are one value are at one arm. Where `known` is the
-    /// place of one, it is of that one.
+    /// of, so that two values of a sum that are one value are at one arm. Where it is of none as
+    /// it is, it is at the first that it is read as another value of. Where `known` is the place
+    /// of one, it is of that one.
     pub(super) fn at_first_arm(
         &mut self,
         value: &Meant<'m, W>,
@@ -946,9 +991,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let mut takes = Vec::new();
-        for (nth, arm) in arms.iter().enumerate() {
-            let arm = Asked::arm(*arm);
+        let mut takes: Vec<(usize, Asked, bool)> = Vec::new();
+        let as_it_is = arms.iter().map(|arm| Asked::arm(*arm)).enumerate();
+        let as_another = arms.iter().map(|arm| Asked::read(*arm)).enumerate();
+        for (nth, arm) in as_it_is.chain(as_another) {
+            if takes.iter().any(|(taken, ..)| *taken == nth) {
+                continue;
+            }
             let is = if known == Some(nth) {
                 Some(true)
             } else {
@@ -962,7 +1011,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let made = |s: &mut Self, nth: usize, arm: Asked, w: &mut W| {
-            let there = s.narrowed(value.clone(), arm.ty, at, w)?;
+            let there = s.narrowed_by(value.clone(), arm, at, w)?;
             // A known value stands at the sum as it is.
             if there.whole().is_some() && known.is_none() {
                 return Ok(there.retyped(to));
@@ -973,6 +1022,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return made(self, nth, arm, w);
         }
         let covers = takes.last().is_some_and(|(.., is_of)| *is_of);
+        let is_as_it_is = takes.iter().all(|(_, arm, _)| arm.by == AskedBy::Arm);
         let always = known_of(Value::Truth(true), self.truth_ty()?);
         let mut takes = takes.into_iter();
         let next = |s: &mut Self, w: &mut W| {
@@ -984,7 +1034,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             Some(is.and_then(|is| s.case_of(is, |s, w| made(s, nth, arm, w), w)))
         };
-        self.first_holding(to, covers, next, w)
+        let placed = self.first_holding(to, covers, next, w)?;
+        Ok(if is_as_it_is {
+            placed.placed_from(value.clone())
+        } else {
+            placed
+        })
     }
 
     /// `value` read as a value of `to`, of the same declaration or length,
@@ -992,18 +1047,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn narrowed_parts(
         &mut self,
         value: &Meant<'m, W>,
-        (to, among): (TyId, Option<&[VariantId]>),
+        (by, among): (Asked, Option<&[VariantId]>),
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let own = value.ty;
-        let (arms, _) = self.arms_met((own, Asked::arm(to)), among, &mut Vec::new())?;
+        let (own, to) = (value.ty, by.ty);
+        let (arms, _) = self.arms_met((own, by), among, &mut Vec::new())?;
         let made = |s: &mut Self, arm: ArmOf, parts: &[(PartOf, TyId)], w: &mut W| {
             s.part_by_part(value, to, |s| {
                 let mut each = Vec::with_capacity(parts.len());
                 for (part, of) in parts {
                     let read = s.read_part(value.clone(), own, (arm, *part), w)?;
-                    each.push(s.narrowed(read, *of, at, w)?);
+                    each.push(s.narrowed_by(read, by.part(*of), at, w)?);
                 }
                 s.made_at(to, arm, each, w)
             })

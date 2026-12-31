@@ -284,6 +284,41 @@ fn a_value_is_not_held_at_an_arm_whose_refinement_it_breaks() {
     }
 }
 
+/// Read as the first arm, each value is another one, which has less: `b` may differ where `a`
+/// does not.
+#[test]
+fn a_value_stays_at_its_own_arm_beside_one_that_reads_it_as_another_value() {
+    let types = "record base { a: int }\ninterface Sized\n  op Size() → int\n\
+        interface Wider\n  ...Sized\n  op More() → int\ninterface Named\n  op Tag() → int\n\
+        record ext { ...base, b: int }\n  provides Sized\n    op Size = a\n\
+        \x20 provides Wider\n    op Size = a\n    op More = a\n  provides Named\n    op Tag = a\n\
+        record held[T] { it: T }\n";
+    let mut wrong = Vec::new();
+    for (less, form, value) in [
+        ("base", "_", "x"),
+        ("base", "list[_]", "[x]"),
+        ("base", "held[_]", "held { it = x }"),
+        ("Sized", "list[_]", "[x]"),
+        ("Wider", "map[int, _]", "{1: x}"),
+        ("Sized ∩ Named", "held[_]", "held { it = x }"),
+    ] {
+        let (less, own) = (form.replace('_', less), form.replace('_', "ext"));
+        let text = format!(
+            "{types}fn named(p: {less}, q: {own}) → {less} = p\n\
+            fn placed(x: ext) → {less} ∪ {own} = {value}\n\
+            fn tells(x: ext, y: ext) → bool = placed(x) = placed(y)\n\
+            \x20 rule never_that must when x.a = y.a then result\n\
+            fn is_own(x: ext) → bool = placed(x) ∈ {own}\n  rule is_so must then result\n\
+            fn is_less(x: ext) → bool = placed(x) ∈ {less}\n  rule is_so must then result\n"
+        );
+        let found = found(&text);
+        if found != breaking(&["never_that"]) {
+            wrong.push(format!("{less}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// What is so of the values of a sum that each arm alone holds stays so, and of what a type
 /// parameter beside another arm holds.
 #[test]

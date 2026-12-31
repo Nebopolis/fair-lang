@@ -846,6 +846,13 @@ impl SignedFiles {
         self.records().share_a_value(self.types(), a, b)
     }
 
+    /// Whether some value of `a` may be one of `b` as it is, of two types that
+    /// [`SignedFiles::share_a_value`] takes.
+    #[must_use]
+    pub fn share_as_is(&self, a: TyId, b: TyId) -> bool {
+        self.records().share_as_is(self.types(), a, b)
+    }
+
     /// Whether some value of the sum of `arms` may be one of two of them.
     #[must_use]
     pub fn arms_share(&self, arms: &[TyId]) -> bool {

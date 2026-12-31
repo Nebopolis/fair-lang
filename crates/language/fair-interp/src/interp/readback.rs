@@ -1274,9 +1274,10 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
     fn meant(&mut self, meant: &Meant<'m, W>) -> Option<EvalValue> {
         match &meant.held {
             Repr::Known(value) => value.clone().into_whole().and_then(Value::leave).ok(),
-            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => {
-                self.model.value(value)
-            }
+            Repr::Value(value)
+            | Repr::Made(value, _)
+            | Repr::Listed(value, _)
+            | Repr::Placed(value, _) => self.model.value(value),
             Repr::Truth(truth) => self.model.truth(truth).map(EvalValue::Truth),
         }
     }
@@ -1331,7 +1332,11 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
     /// or log, its declared record where the session evaluated it. None
     /// where the model gives the term no value.
     fn is_value(&mut self, meant: &Meant<'m, W>, arg: &EvalValue) -> Option<bool> {
-        if let Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) = &meant.held {
+        if let Repr::Value(value)
+        | Repr::Made(value, _)
+        | Repr::Listed(value, _)
+        | Repr::Placed(value, _) = &meant.held
+        {
             let model = self.session.model;
             let atoms = self.session.layers().flat_map(|layer| layer.atoms.iter());
             let stored = atoms

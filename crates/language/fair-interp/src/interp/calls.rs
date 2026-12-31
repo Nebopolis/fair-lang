@@ -1805,6 +1805,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     m.held,
                     super::session::Repr::Made(..)
                         | super::session::Repr::Listed(..)
+                        | super::session::Repr::Placed(..)
                         | super::session::Repr::Known(_)
                 )
                 .then(|| m.clone())

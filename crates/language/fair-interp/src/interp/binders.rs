@@ -1282,7 +1282,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for one in meant_out {
             let value = self.fit_value(one.clone(), element, w)?;
             let item_meant = match one.held {
-                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) => one.retyped(element),
+                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Placed(..) => {
+                    one.retyped(element)
+                }
                 Repr::Value(_) | Repr::Truth(_) => Meant::answer(value.clone(), element, w)?,
             };
             out_parts.push(ReadAt {
@@ -2240,24 +2242,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 truths::all(vec![above, below], w)
             }
             MemberIn::Type(ty, _) => {
-                let value = self.outside_a_sum(elem, w)?;
+                let value = self.meant(elem, w)?;
+                let value = self.read_at(value, elem.ty())?;
                 self.in_type(&value, *ty, at, w)?.into_truth(w)?
             }
         };
         Meant::answer_truth(holds, t.ty(), w)
-    }
-
-    /// The value of the term `t` as it is before `t` places it in a sum, which is no part of
-    /// what types it is of.
-    fn outside_a_sum(&mut self, t: TermRef<'m>, w: &mut W) -> Meaning<'m, W> {
-        if let Form::Op(Operation::Coerce(Coercion::Wrap(wrapped), of)) = t.form()
-            && let coercion::Wrapped(Wrap::Inject(arm), then) = &wrapped
-        {
-            let value = self.meant(of, w)?;
-            return self.coerced(then, value, (of.ty(), *arm), t.at(), w);
-        }
-        let value = self.meant(t, w)?;
-        self.read_at(value, t.ty())
     }
 
     /// A choice by cases of the term `t`: the value of the first case
@@ -2322,6 +2312,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }),
             Repr::Listed(value, parts) => Ok(Meant {
                 held: Repr::Listed(w.after(&evaluated, value), parts),
+                ..result
+            }),
+            Repr::Placed(value, was) => Ok(Meant {
+                held: Repr::Placed(w.after(&evaluated, value), was),
                 ..result
             }),
             Repr::Truth(truth) => {
@@ -2625,7 +2619,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             cases.push(case);
         }
         let mut cases = cases.into_iter();
-        self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)
+        let read = self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)?;
+        let is_another = each.iter().any(|(_, how)| how.changes_value());
+        Ok(match value.placed() {
+            Some(was) if !is_another => read.placed_from(was.clone()),
+            _ => read,
+        })
     }
 
     /// The collection of `to` of each element of `value` as `one` reads it.
