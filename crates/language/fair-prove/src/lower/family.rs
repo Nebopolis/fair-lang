@@ -171,7 +171,7 @@ pub(crate) struct Families<'s> {
     pub(crate) quotient: OnceCell<Family<'s>>,
     /// That one value comes before another, as the evaluator orders them.
     pub(crate) before: OnceCell<Family<'s>>,
-    /// A provider's value read as its interface's, one for each type it is read at.
+    /// A provider's value read as its interface's, one for each way it is read.
     pub(crate) provide: BTreeMap<ProvidedAt, Family<'s>>,
     /// The greatest int not above a ratio.
     pub(crate) whole_part: OnceCell<Family<'s>>,
