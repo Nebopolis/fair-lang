@@ -436,6 +436,35 @@ impl<'a> Records<'a> {
         }
         says && (is_held || of == Tested::Named)
     }
+
+    /// Whether a value of `ty` may be or hold the name of a node.
+    pub(crate) fn may_hold_a_name(self, types: &Types, ty: TyId) -> bool {
+        let mut seen = BTreeSet::new();
+        // Each type to read, and whether a declaration writes it: its type parameters then
+        // stand for its arguments, which are read beside it.
+        let mut open = vec![(ty, false)];
+        while let Some((ty, is_written)) = open.pop() {
+            if !seen.insert((ty, is_written)) {
+                continue;
+            }
+            let form = types.kind(ty);
+            let held = match form {
+                TyForm::Ref(RefTy::Name(_) | RefTy::Kind(_)) | TyForm::Met(_) => return true,
+                TyForm::Param(_) if !is_written => return true,
+                TyForm::Record(form) => self.held_by(form.of.into()),
+                TyForm::Enum(form) => self.held_by(form.of.into()),
+                TyForm::Arm(kinds::ArmOf(of)) => {
+                    let payload = self.sigs.payload(*of).into_iter().flatten();
+                    payload.map(|(_, held)| held).collect()
+                }
+                _ => Vec::new(),
+            };
+            open.extend(held.into_iter().map(|held| (held, true)));
+            let parts: Vec<TyId> = form.all_parts();
+            open.extend(parts.into_iter().map(|part| (part, is_written)));
+        }
+        false
+    }
 }
 
 /// The parts of a value where what a type says of it stops, each a value of a record or an

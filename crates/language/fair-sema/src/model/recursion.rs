@@ -1,14 +1,16 @@
 //! Each body that may come back to itself, with what it leads to and what it hands on.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 use fair_names::symbols::{Callable, Doer, Group as _, Routine, Sym};
 use fair_syntax::NodeRef;
-use fair_terms::{ArgRelation, BodyRead, Callee, HandsOn, RecursionCall};
+use fair_terms::{ArgRelation, BodyRead, Callee, HandsOn, RecursionCall, Walks};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 
 use super::Modelled;
+use crate::circles::{Given, Source, names_end};
 pub use crate::conditions::Condition;
 use crate::conditions::{circular, running_given};
 use crate::elaborated::HasTerms as _;
@@ -63,20 +65,52 @@ impl Modelled {
     #[must_use]
     pub fn leads(&self, of: Recurring) -> Vec<Leads> {
         let bodies = self.bodies();
-        let lists = |call| self.lists(call, &[]);
         let read: Vec<RecursionCall> = match of {
             Recurring::Routine(of) => {
-                let value = Callable::of(of.symbol()).and_then(|of| bodies.sound(of));
+                let value = Callable::of(of.symbol()).and_then(|of| Some((of, bodies.sound(of)?)));
                 let does = Doer::of(of.symbol()).and_then(|of| bodies.sound(of));
-                let value = value.map_or_default(|opened| opened.recursion_calls(&lists));
-                let does = does.map_or_default(|opened| opened.recursion_calls(&lists));
+                let value = value.map_or_default(|(of, opened)| {
+                    self.walking(Some(Given::Called(of)), |walks| {
+                        opened.recursion_calls(walks)
+                    })
+                });
+                // A `do` list makes each of its calls every time, so names that lead on lead
+                // round.
+                let does = does.map_or_default(|opened| {
+                    self.walking(None, |walks| opened.recursion_calls(walks))
+                });
                 value.into_iter().chain(does).collect()
             }
-            Recurring::Condition(of) => {
-                (bodies.sound(of.of)).map_or_default(|opened| opened.recursion_calls(&lists))
-            }
+            Recurring::Condition(of) => bodies.sound(of.of).map_or_default(|opened| {
+                self.walking(Some(Given::Asked(of)), |walks| {
+                    opened.recursion_calls(walks)
+                })
+            }),
         };
         read.into_iter().flat_map(|one| self.led_by(one)).collect()
+    }
+
+    /// What `read` gives of what the calls of a body hand on, where the names that the body
+    /// `by` reads values by may end. With none, they do not.
+    fn walking<'m, R>(&'m self, by: Option<Given>, read: impl FnOnce(Walks<'_, 'm>) -> R) -> R {
+        let known = OnceCell::new();
+        let names_end = || {
+            by.is_some_and(|by| {
+                *known.get_or_init(|| {
+                    let source = Source {
+                        bodies: self.bodies(),
+                        signed: self.signed(),
+                        vocab: self.vocab(),
+                        running_given: self.running_given(),
+                    };
+                    names_end(by, source)
+                })
+            })
+        };
+        read(Walks {
+            lists: &|call| self.lists(call, &[], &names_end),
+            names_end: &names_end,
+        })
     }
 
     /// Whether a condition that `ty` asks of its values leads back to itself, so that a test

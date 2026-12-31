@@ -1074,6 +1074,13 @@ impl SignedFiles {
             })
     }
 
+    /// Whether a value of `ty` may be or hold the name of a node. What a value of an
+    /// interface or of a type parameter holds is not known, so it may.
+    #[must_use]
+    pub fn may_hold_a_name(&self, ty: TyId) -> bool {
+        self.records().may_hold_a_name(self.types(), ty)
+    }
+
     /// What a value of `ty`, unrefined, holds directly by its form: the
     /// records and enums it is, the types of its parts, and the
     /// interfaces it is.
