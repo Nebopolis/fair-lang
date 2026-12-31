@@ -1225,8 +1225,8 @@ pub(super) enum CallingOf {
     ReadsAt(AtTypes<ReadBy>, Moment, Option<Moment>),
     /// A function the checker computes, or a callable whose body it evaluates.
     Computed(AtTypes<Callable>),
-    /// A call a step makes of an effect.
-    Step(Callee),
+    /// A call a step makes of an effect, at its types where what it gave is read.
+    Step(AtTypes<Callee>),
     /// A node's or a type's name read as a value of its type.
     Reflect,
     /// The member of a collection whose field `via unique` is this value.
@@ -1254,10 +1254,8 @@ impl CallingOf {
         match self {
             CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => of.types,
             CallingOf::Computed(of) => of.types,
-            CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Picked(_)
-            | CallingOf::Typed(_) => None,
+            CallingOf::Step(of) => of.types,
+            CallingOf::Reflect | CallingOf::Picked(_) | CallingOf::Typed(_) => None,
         }
     }
 }
@@ -1351,7 +1349,7 @@ impl<'m> CallAt<'m> {
     /// The effect or op a step's call calls, where it is one.
     pub(crate) const fn step_call(self) -> Option<Callee> {
         match self.calling.of {
-            CallingOf::Step(callee) => Some(callee),
+            CallingOf::Step(callee) => Some(callee.of),
             CallingOf::By(_)
             | CallingOf::ReadsAt(..)
             | CallingOf::Computed(_)
@@ -1411,7 +1409,7 @@ impl<'m> Calling<'m> {
             }
             CallingOf::Computed(of) => of.map(Callable::symbol).cited(self.model.signed()),
             CallingOf::Picked(field) => CitedText::new().cite(symbols.path(field.symbol())),
-            CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.symbol())),
+            CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.of.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
             CallingOf::Typed(ty) => {
                 let ty = self.model.signed().types().said(ty, symbols);
@@ -1445,7 +1443,7 @@ impl<'m> Calling<'m> {
                 format!("{} read at{now}{next}", read_by(of.of))
             }
             CallingOf::Computed(of) => read_by(ReadBy::from(of.of)),
-            CallingOf::Step(callee) => symbols.show(callee.symbol()),
+            CallingOf::Step(callee) => symbols.show(callee.of.symbol()),
             CallingOf::Reflect => "reflected".to_owned(),
             CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
             CallingOf::Typed(_) => fair_base::Plainly(&self.cite()).to_string(),
