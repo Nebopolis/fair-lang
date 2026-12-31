@@ -286,7 +286,7 @@ impl<'m> MachineMove<'m> {
 pub(super) type MoveKey<'s> = (&'s Name, &'s Name, GoesKey<'s>);
 
 /// A rule a machine is held to: one under it, or one of the design whose
-/// reads a step of the machine writes.
+/// reads a step of the machine writes or that is of what its steps leave.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed)]
 pub(crate) struct MachineRule {
     /// The rule.
@@ -827,9 +827,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
     }
 
     /// The rules `model` is held to, of the rules `rules`: those under it,
-    /// and those of the design or of std whose reads one of its steps
-    /// writes. A rule in prose, over the model, or on an op served is
-    /// not one.
+    /// those of the design or of std whose reads one of its steps writes,
+    /// and those of what a step leaves that one of its steps is asked. A
+    /// rule in prose, over the model, or on an op served is not one.
     fn held(&self, model: &MachineModel, rules: &[Viewed<'_, KeptRule>]) -> Box<[MachineRule]> {
         let layer = self.layer;
         let mut written = Reach::of_places(BTreeSet::from([model.state.clone()]));
@@ -850,6 +850,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         if writes_member && let Some(each) = &model.each {
             written.join(Reach::of_places(BTreeSet::from([each.clone()])));
         }
+        // What happens to a process, of whichever machine it is.
+        let process = layer.signed().names().process_events();
+        let happens = |on: &Event| matches!(on, Event::Variant(on) if process.case(*on).is_some());
         let mut held = Vec::new();
         for viewed in rules {
             let parts = viewed.parts();
@@ -873,20 +876,12 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             // A rule of no machine on an op is held at each step that takes the op.
             let serves = parts.parts.ops().any(|op| ops.contains(&Event::Op(op)));
             let component = flow::home(layer, self.machine).component();
-            let is_near = is_near(layer, rule, (component, self.machine.symbol()));
-            let timed = is_near && reads.meets(&clock(layer));
+            let near = is_near(layer, rule, (component, self.machine.symbol()));
+            let clocked = reads.meets(&clock(layer));
+            let timed = near && clocked;
             // A process that starts again moves the member the machine runs over.
             let restarted = process_events(layer, parts).next().is_some()
                 && (model.each.iter()).any(|each| reads.touches(|place| each.meets(place)));
-            let mine = stood(
-                parts.parts.stands(),
-                |machine| machine == self.machine || shared,
-                || serves || timed || restarted || reads.meets(&written),
-                false,
-            );
-            if !mine {
-                continue;
-            }
             let events: Vec<Event> = (parts.parts.on.iter())
                 .flat_map(|taken| taken.occasion.events(|of| subset_events(layer, model, of)))
                 .collect();
@@ -895,6 +890,29 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let Some(over) = crate::route::held_when(read, named) else {
                 continue;
             };
+            // A step keeps a rule of a state that reads nothing it writes. A rule across
+            // steps says something of each step it is of, whatever that writes.
+            let covered = (over.across()).is_some_and(|across| {
+                let is_of_all = layer
+                    .signed()
+                    .names()
+                    .symbols()
+                    .component_of(rule)
+                    .is_none();
+                let of_any = is_of_all && !(across.is_every() && clocked);
+                let mut steps = model.steps.ids().map(|id| model.steps.get(id));
+                let takes = |step: &Step| across.takes(step.completes().filter(|on| !happens(on)));
+                (near || of_any) && steps.any(takes)
+            });
+            let mine = stood(
+                parts.parts.stands(),
+                |machine| machine == self.machine || shared,
+                || serves || covered || timed || restarted || reads.meets(&written),
+                false,
+            );
+            if !mine {
+                continue;
+            }
             let reads_after = match &over {
                 HeldWhen::State => reads.clone(),
                 HeldWhen::Across(_) => primed(*viewed, &doer, &said_by(&parts.parts)),

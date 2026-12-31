@@ -1097,6 +1097,11 @@ impl<'m> MachineRef<'m> {
         Some(&held.over)
     }
 
+    /// Whether a step of it rests on an error.
+    pub(super) fn has_step_on_error(&self) -> bool {
+        self.steps().any(|step| step.rests_on_error())
+    }
+
     /// Whether the rule `rule`, which it is held to, reads the instance it runs
     /// over.
     #[must_use]
@@ -2080,18 +2085,21 @@ impl<'m> StepRef<'m> {
         if self.refuses() && self.step.by == StepBy::Otherwise {
             return false;
         }
-        // The error of a step is told. A rule beside its machine that names no place does not
-        // rest on it.
+        // The error of a step is told. A rule beside its machine that names no place, or that
+        // is of each step whatever it writes, does not rest on it.
         let is_own = held.of == Some(self.machine.of.machine);
-        if self.rests_on_error() && !is_own && held.reads.places().is_none() {
+        let is_of_any = held.reads.places().is_none() || !held.over.is_state();
+        if self.rests_on_error() && !is_own && is_of_any {
             return false;
         }
+        let many = self.runs_many(held);
         let asked = match held.over.across() {
-            Some(across) if !(across.is_every() && self.exits()) => {
+            // One of many instances says nothing of the step it exits by.
+            Some(across) if !(self.exits() && many.is_some()) => {
                 across.takes(self.step.completes())
             }
             Some(_) | None => {
-                let changes = (self.runs_many(held)).is_some_and(|of| self.moves_any(held, of));
+                let changes = many.is_some_and(|of| self.moves_any(held, of));
                 let is_written = if self.exits() {
                     held.reads.meets(&self.step.writes)
                 } else {
@@ -2291,6 +2299,12 @@ impl<'m> StepRef<'m> {
     #[must_use]
     pub fn exits(&self) -> bool {
         self.step.to.as_ref().is_ok_and(Goes::exits)
+    }
+
+    /// Whether `rule`, which its machine is held to, is of what it leaves.
+    pub(super) fn is_across(&self, rule: RuleId) -> bool {
+        let across = self.machine.held_when(rule).and_then(HeldWhen::across);
+        across.is_some_and(|across| across.takes(self.step.completes()))
     }
 }
 

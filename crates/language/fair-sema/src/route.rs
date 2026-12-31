@@ -238,15 +238,17 @@ impl<'b> Route<'b> {
     }
 
     /// Whether the steps check asks it in any state, where `held` says
-    /// whether a modelled machine is held to it: one over a run, or one of
-    /// the design no machine is held to. A rule on an op no machine's step
-    /// takes is the op's contract, which its component's step states, unless
-    /// it reads over a run.
+    /// whether a modelled machine is held to it: one over a run, or a state
+    /// rule of the design no machine is held to. A rule across steps says
+    /// nothing of a state. A rule on an op no machine's step takes is the
+    /// op's contract, which its component's step states, unless it reads over
+    /// a run.
     pub(crate) fn in_any_state(&self, held: bool) -> bool {
         match self.asked_by() {
             AskingCheck::Op { depth, .. } => depth.over_run(),
             AskingCheck::Steps { depth, machine } => {
-                depth.over_run() || (!held && machine.is_none())
+                let is_across = !depth.one_state() || self.rule.parts().parts.names_steps();
+                depth.over_run() || (!held && machine.is_none() && !is_across)
             }
             AskingCheck::Model
             | AskingCheck::Declared

@@ -1566,6 +1566,55 @@ impl<'m> Declared<'m, kind::Rule> {
         })
     }
 
+    /// Those of [`Self::on_events`] that a transition may take: each but what
+    /// happens to a process.
+    #[must_use]
+    pub fn on_taken(&self) -> Vec<Declared<'m, Any>> {
+        let process = self.model.signed().names().process_events();
+        let happens = |on: &Declared<'m, Any>| {
+            VariantId::of(on.sym()).is_some_and(|on| process.case(on).is_some())
+        };
+        let mut named = self.on_events();
+        named.retain(|on| !happens(on));
+        named
+    }
+
+    /// The machine or the component it stands under, whose steps it is of: none
+    /// for one of each machine's.
+    #[must_use]
+    pub fn steps_of(&self) -> Option<Declared<'m, Any>> {
+        let symbols = self.model.signed().names().symbols();
+        let machine = self.machine().map(|of| of.sym());
+        let component = || Some(symbols.component_of(self.sym())?.symbol());
+        Some(Declared::of(self.model, machine.or_else(component)?))
+    }
+
+    /// Whether an error, which is told as itself, leaves unknown what a step it may
+    /// be of does: the machine has no model, or the step rests on one.
+    #[must_use]
+    pub fn has_step_on_error(&self) -> bool {
+        let symbols = self.model.signed().names().symbols();
+        let of = self.steps_of().map(|of| of.sym());
+        let is_in = |machine: MachineId| {
+            let home = symbols.component_of(machine).map(Group::symbol);
+            of.is_none_or(|of| of == machine.symbol() || Some(of) == home)
+        };
+        (self.model.declared::<kind::Machine>()).any(|machine| match machine.model() {
+            Some(Ok(of)) => of.held_when(self.id()).is_some() && of.has_step_on_error(),
+            Some(Err(_)) => is_in(machine.id()),
+            None => false,
+        })
+    }
+
+    /// Whether a step it is of takes the instance out of its machine.
+    #[must_use]
+    pub fn is_of_an_exit(&self) -> bool {
+        let machines = self.model.declared::<kind::Machine>();
+        (machines.filter_map(|machine| machine.model()?.ok()))
+            .flat_map(|of| of.steps())
+            .any(|step| step.exits() && step.is_across(self.id()))
+    }
+
     /// Whether this rule has strength `must`.
     #[must_use]
     pub fn is_must(&self) -> bool {

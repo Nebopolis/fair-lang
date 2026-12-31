@@ -548,8 +548,8 @@ rule r_allowed may when go then t.state' = busy
     assert_eq!(
         unasked,
         [
-            "nothing is asked of this rule: no step takes `a.ev.stop`",
-            "nothing is asked of this rule: no step takes `a.other.halt`",
+            "nothing is asked of this rule: no step of `a.m` takes `a.ev.stop`",
+            "nothing is asked of this rule: no step of `a.m` takes `a.other.halt`",
         ]
     );
 }
