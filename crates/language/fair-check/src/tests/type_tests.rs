@@ -304,8 +304,7 @@ fn a_value_stays_at_its_own_arm_beside_one_that_reads_it_as_another_value() {
     ] {
         let (less, own) = (form.replace('_', less), form.replace('_', "ext"));
         let text = format!(
-            "{types}fn named(p: {less}, q: {own}) → {less} = p\n\
-            fn placed(x: ext) → {less} ∪ {own} = {value}\n\
+            "{types}fn placed(x: ext) → {less} ∪ {own} = {value}\n\
             fn tells(x: ext, y: ext) → bool = placed(x) = placed(y)\n\
             \x20 rule never_that must when x.a = y.a then result\n\
             fn is_own(x: ext) → bool = placed(x) ∈ {own}\n  rule is_so must then result\n\

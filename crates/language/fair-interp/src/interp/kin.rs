@@ -443,17 +443,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Some(was) => self.in_type(was, by, at, w),
                 None => self.in_type_at_arm(&value, &arms, by, at, w),
             },
-            Kin::OfArm(arms) => {
-                let mut any = known(false)?;
-                for arm in arms {
-                    let arm = by.part(arm);
-                    if self.settled(own, arm)? != Some(false) {
-                        let of = |s: &mut Self, w: &mut W| s.in_type(&value, arm, at, w);
-                        any = self.joined(Logic::Or, Ok(any), of, truth_ty, w)?;
-                    }
-                }
-                Ok(any)
-            }
+            Kin::OfArm(arms) => self.is_of_any(&value, (by, &arms), at, w),
             // Where no member may be of the other type, it is one where it has no member.
             Kin::Members(held, of) if self.has_none_known(&value, held, by.part(of))? => {
                 self.is_empty(value, at, w)
@@ -494,6 +484,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         Ok(all)
+    }
+
+    /// That `value`, of no sum, is of one of the `arms` of the sum `by`.
+    fn is_of_any(
+        &mut self,
+        value: &Meant<'m, W>,
+        (by, arms): (Asked, &[TyId]),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let mut any = known_of(Value::Truth(false), truth_ty);
+        for arm in arms {
+            let arm = by.part(*arm);
+            if self.settled(value.ty, arm)? != Some(false) {
+                let of = |s: &mut Self, w: &mut W| s.in_type(value, arm, at, w);
+                any = self.joined(Logic::Or, Ok(any), of, truth_ty, w)?;
+            }
+        }
+        Ok(any)
     }
 
     /// That `value`, at an arm of a sum, is of none of the arms `before` it.
