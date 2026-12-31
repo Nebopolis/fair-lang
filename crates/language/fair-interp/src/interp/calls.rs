@@ -1975,7 +1975,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 )
             })
             .collect();
-        self.call_at(called.t, (called.target, called.of), &lowered, w)?;
+        // The frames that the readback read it in are gone, and what they say of its types.
+        let mut head = self.head().clone();
+        head.rests.is_unshown |= one.at.is_unshown();
+        self.reheaded(head, |s| {
+            s.call_at(called.t, (called.target, called.of), &lowered, w)
+        })?;
         Ok(true)
     }
 
@@ -2044,7 +2049,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .map(|(arg, _)| self.resolved(arg.ty()))
             .collect();
         let func = self.func(named, &takes, self.resolved(t.ty()), w)?;
-        Ok((func, CallAt::new(Calling::new(named, model), t.at())))
+        let calling = CallAt::new(Calling::new(named, model), t.at());
+        Ok((func, calling.read_where(!self.is_read_as_shown())))
     }
 
     /// The application of the function of `of` at `values`, with no

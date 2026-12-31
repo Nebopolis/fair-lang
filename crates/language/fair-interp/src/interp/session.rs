@@ -386,7 +386,8 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
         self.over(opens, (self.now, self.next))
     }
 
-    /// The frame, where each type parameter of `types` stands for the type beside it.
+    /// The goal's own frame, where each type parameter of `types` stands for the type beside it.
+    /// A goal is asked in no law, so its frame has no sort of a law that `types` replaces.
     pub(super) fn at_types(&self, types: &[(TypeParamId, TyId)]) -> Self {
         let types = types.iter().map(|(param, ty)| (*param, TypeIs::Ty(*ty)));
         Opening {
@@ -1893,7 +1894,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether no type parameter that tells `none` apart stands for an optional here, in the
     /// text read now or in one around it that reads it.
-    fn is_read_as_shown(&self) -> bool {
+    pub(super) fn is_read_as_shown(&self) -> bool {
         (self.env.heads()).all(|head| self.model.unshown_at(types_given(&head.types)).is_none())
     }
 
