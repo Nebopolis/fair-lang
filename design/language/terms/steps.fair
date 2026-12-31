@@ -197,9 +197,29 @@ fn edges_of(taken: set[TakenPart]) → set[graph.edge[LocalRef]] = (
   each t ∈ taken · graph.edge { from = t.by, to = t.from.local }
 )
 
-pub record RecursionCall { callee: Callee, hands_on: map[(NonNeg, NonNeg), ArgRelation] }
+pub enum BodyRead =
+  | given_by { callee: Callee }
+  | tested { ty: TyId }
+  | each_of { ty: TyId }
+  | filled { callee: Callee, ty: TyId }
+pub record RecursionCall { read: BodyRead, hands_on: map[(NonNeg, NonNeg), ArgRelation] }
 pub fn calls_that_recur(body: TermRef) → set[TermRef] = (
   match body.form
   | undecided { how = { among, first_by_keys } } → {}
-  | _ → (each d ∈ descendants(body) where d.form is call · d)
+  | _ → (each d ∈ descendants(body) where read_of_others(d.form) ≠ {} · d)
 )
+pub fn read_of_others(form: Form) → set[BodyRead]
+  | call { @callee, @types } → (
+    { BodyRead.given_by { callee } } ∪ (each ty ∈ types · BodyRead.filled { callee, ty })
+  )
+  | operation { how = in_type { @ty } } → { BodyRead.tested { ty } }
+  | binder { domain = of_type { @ty }, etc } → { BodyRead.each_of { ty } }
+  | match_of { @arms } → sets.union_all(each arm ∈ arms · tested_by_each(arm.pats))
+  | takes { @pats } → tested_by_each(pats)
+  | _ → {}
+fn tested_by_each(pats: list[Pat]) → set[BodyRead] = sets.union_all(each p ∈ pats · tested_by(p))
+fn tested_by(p: Pat) → set[BodyRead]
+  | any { @alts } → tested_by_each(alts)
+  | test { how = of_a_type { @ty, etc }, etc } → { BodyRead.tested { ty } }
+  | test { @parts, etc } → tested_by_each(parts)
+  | _ → {}

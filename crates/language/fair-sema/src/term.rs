@@ -244,8 +244,8 @@ impl<'b> Opened<'b, FnParts> {
             .collect()
     }
 
-    /// Each call this body makes, with what of its parameters it hands on, where `lists`
-    /// says what each function called lists.
+    /// Everything this body reads that another gives, with what of its parameters it hands
+    /// on, where `lists` says what each function called lists.
     pub(crate) fn recursion_calls(
         &self,
         lists: &dyn Fn(CallRef<'b>) -> Lists,
@@ -265,6 +265,15 @@ impl<'b> Opened<'b, CondParts> {
     #[must_use]
     pub fn itself(&self) -> Option<LocalRef<'b>> {
         self.parts.itself.local().map(|id| self.terms.local(id))
+    }
+
+    /// Everything this condition reads that another body gives, with what of `self` it hands
+    /// on, where `lists` says what each function called lists.
+    pub(crate) fn recursion_calls(
+        &self,
+        lists: &dyn Fn(CallRef<'b>) -> Lists,
+    ) -> Vec<RecursionCall> {
+        self.root().recursion_calls(self.itself().as_slice(), lists)
     }
 }
 
@@ -291,8 +300,9 @@ impl<'b> Opened<'b, EffectParts> {
         (self.parts.does.iter()).filter_map(move |one| terms.term(one.call()?).as_call())
     }
 
-    /// Each call its `do` list makes or reads, with what of its parameters each
-    /// argument is, where `lists` says what each function called lists.
+    /// Everything the calls of its `do` list read that another body gives, themselves
+    /// included, with what of its parameters each hands on, where `lists` says what each
+    /// function called lists.
     pub(crate) fn recursion_calls(
         &self,
         lists: &dyn Fn(CallRef<'b>) -> Lists,
