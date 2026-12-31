@@ -70,6 +70,7 @@ kind	out-of-reach	Right in the new core: a step breaks the rule only from a stat
 kind	machine-end	The new core asks of each machine whether each run of it can go on to an end, or where it has none out of the state it is in. The old core asks no such thing.
 kind	endless-op	Right in the new core: a definition whose `do` calls its own op on `this` again never ends (LANGUAGE.md section 10, Recursion). The old core followed the calls of functions and of effects alone.
 kind	unshown-answer	Right in the new core: what is stated of a function with no body asks for an answer that meets it, and one that is not shown to have one fails the check (LANGUAGE.md section 14). The old core asked no such thing. A row that counts the same code of another kind counts these too.
+kind	no-step	Right in the new core: a step rule for which the design states no step is `steps.undecided`, and the message says what to state (LANGUAGE.md section 13, Scope). The old core asked it of any two states, and one it could meet between some two of them passed.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -525,6 +526,8 @@ rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	-	er
 rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	-	error[steps.breaks]	1	removed-prose
 rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	-	warning[machines.dead_end]	1	removed-prose
 rules__a_rule_tests_a_value_against_a_type_as_the_checker_does__01	-	error[steps.undecided]	1	d1-decided
+rules__a_rule_that_reads_state_only_primed_reads_state__01	+	error[steps.undecided]	1	no-step
+rules__a_rule_that_reads_state_only_primed_reads_state__01	-	error[steps.breaks]	1	no-step
 rules__a_rule_under_a_recursive_function_that_reads_the_designs_nodes_holds_at_each_shorter_call__01	-	error[model.undecided]	1	one-asker
 rules__a_send_of_a_collection_sends_each_member__01	+	error[names.no_row]	9	new-case
 rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[names.no_row]	9	new-case

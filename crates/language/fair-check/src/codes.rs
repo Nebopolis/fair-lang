@@ -200,11 +200,11 @@ pub(crate) enum StepsCode {
     /// A step that breaks a rule.
     #[codes(code = "breaks", graded)]
     Breaks,
-    /// A rule the checker cannot decide after a step.
+    /// A rule the checker cannot decide after a step, or one of what steps
+    /// leave where the design states no step it is of.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
-    /// A rule nothing is asked of: no step takes what its `when` names, or
-    /// no check reads it.
+    /// A rule nothing is asked of: no step takes what its `when` names.
     #[codes(code = "unasked", severity = Warning)]
     Unasked,
     /// A fact, part of what a function or an op with no body is or so outside

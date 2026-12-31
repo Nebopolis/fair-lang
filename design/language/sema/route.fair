@@ -132,7 +132,10 @@ pub record Route { rule: KeptRule }
   op in_any_state(self, held: bool) → bool = (
     match self.asked_by()
     | AskingCheck.op { @depth, etc } → depth = ReadDepth.run
-    | AskingCheck.steps { @depth, @`machine` } → depth = ReadDepth.run ∨ (¬ held ∧ `machine` = none)
+    | AskingCheck.steps { @depth, @`machine` } → (
+      depth = ReadDepth.run
+      ∨ (¬ held ∧ `machine` = none ∧ depth = ReadDepth.state ∧ self.rule.on = [])
+    )
     | _ → false
   )
   op promises(self, bodied: set[Callable]) → set[Promise] = (
