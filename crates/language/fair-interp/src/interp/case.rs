@@ -128,7 +128,7 @@ impl Case<'_> {
     ) -> Option<EvalValue> {
         let mut values = self.values.as_ref()?.borrow_mut();
         let call = Input::Call(of, args.into());
-        if values.now.closed && !values.now.inputs.iter().any(|(input, _)| *input == call) {
+        if values.now.closed && !values.now.inputs.iter().any(|read| read.input == call) {
             return None;
         }
         values.now.given += 1;
@@ -153,7 +153,7 @@ impl Case<'_> {
             .now
             .inputs
             .iter()
-            .filter_map(|(input, _)| match input {
+            .filter_map(|read| match &read.input {
                 Input::Call(of, args) => Some((*of, args.clone())),
                 Input::Atom(_) | Input::At(..) => None,
             });
@@ -174,7 +174,7 @@ impl Case<'_> {
         let call = Input::Call(of, args.into());
         self.values.as_ref().is_some_and(|values| {
             let inputs = &values.borrow().now.inputs;
-            inputs.iter().any(|(input, _)| *input == call)
+            inputs.iter().any(|read| read.input == call)
         })
     }
 
@@ -183,8 +183,8 @@ impl Case<'_> {
     fn leaves_calls_open(&self) -> bool {
         self.values.as_ref().is_some_and(|values| {
             let now = &values.borrow().now;
-            (now.inputs.iter())
-                .any(|(input, _)| matches!(input, Input::Call(..)) && !now.stated.contains(input))
+            (now.inputs.iter().map(|read| &read.input))
+                .any(|input| matches!(input, Input::Call(..)) && !now.stated.contains(input))
         })
     }
 
@@ -1262,10 +1262,13 @@ impl<'q, 'm> Cases<'q, 'm> {
     fn named_where(&self, which: fn(&Input) -> bool) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
         let model = self.within.model();
         (self.values.borrow().now.inputs.iter())
-            .filter(|(input, _)| which(input))
-            .filter_map(|(input, value)| {
-                let value = ModelValue::new(model, value.clone()?);
-                Some((input.shown(model.signed()), value))
+            .filter(|read| which(&read.input))
+            .filter_map(|read| {
+                let mut value = ModelValue::new(model, read.value.clone()?);
+                if let Some(ty) = read.ty {
+                    value = value.of_type(ty);
+                }
+                Some((read.input.shown(model.signed()), value))
             })
             .collect()
     }
@@ -1287,15 +1290,15 @@ impl<'q, 'm> Cases<'q, 'm> {
         let result = Session::whole_of(result).ok()?;
         let symbols = model.signed().names().symbols();
         let values = self.values.borrow();
-        let given = trial.params().filter_map(|(param, _)| {
-            let read = Input::Atom(input_atom(param));
-            let (_, value) = values.now.inputs.iter().find(|(input, _)| *input == read)?;
-            let value = ModelPartial::new(model, Partial::Whole(value.clone()?));
-            Some((Cited::from(symbols.path(param)), value))
+        let given = trial.params().filter_map(|(param, ty)| {
+            let input = Input::Atom(input_atom(param));
+            let read = values.now.inputs.iter().find(|read| read.input == input)?;
+            let value = ModelPartial::new(model, Partial::Whole(read.value.clone()?));
+            Some((Cited::from(symbols.path(param)), value.of_type(ty)))
         });
         Some(BreakingInputs {
             given: given.collect(),
-            result: ModelValue::new(model, result),
+            result: ModelValue::new(model, result).of_type(trial.gives_ty()),
         })
     }
 }

@@ -1,7 +1,7 @@
 //! Machine state ordering and component placement.
 
 use crate::common::design as read;
-use fair_names::symbols::ComponentId;
+use fair_names::symbols::{ComponentId, Sym};
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::State;
 use fair_sema::model::machine::Event;
@@ -449,6 +449,59 @@ flow server → disk { Disk.Fetch }
     // One crossing, made twice, and not two crossings.
     assert_eq!(crossings.len(), 1);
     assert_eq!(crossings[0].1.get(), 2);
+}
+
+#[test]
+fn a_rule_over_what_nothing_changes_is_given_to_a_machine_that_says_something_of_it() {
+    // What the step does, a rule of the design, and the rules of a state given before the step.
+    let cases: [(&str, &str, &[&str]); 7] = [
+        ("set_to(0)", "true", &[]),
+        ("set_to(capped(0))", "true", &["r_spare"]),
+        ("set_to(0)", "¬ note(0)", &[]),
+        ("set_to(liked(0))", "level_of(0) = liked(0)", &[]),
+        ("note(0)", "¬ note(draft)", &["r_draft"]),
+        ("pass_on", "¬ note(0)", &["r_draft"]),
+        ("set_to(least(0))", "true", &["r_spare"]),
+    ];
+    for (does, then, given) in cases {
+        let text = format!(
+            "\
+# fair
+enum phase = off | lit
+enum event = start
+record lamp {{ phase: phase, level: int }}
+var l: lamp
+var draft: int
+var spare: int
+rule r_draft must then draft ≥ 1
+rule r_spare must then spare ≥ 1
+fn liked(n: int) → int
+fn level_of(n: int) → int
+fn capped(n: int) → (int where self ≤ spare)
+fn least(n: int) → int
+  rule r_least must then result ≥ spare
+effect note(n: int)
+effect set_to(n: int) writes l.level
+  rule r_set must then l.level' = n
+effect pass_on writes l.level do set_to(draft)
+rule r_said must then {then}
+machine m over l.phase on event initial off otherwise stay
+  off on start → lit do {does}
+"
+        );
+        let design = read(&[("a/x.fair", &text)]);
+        let diags: Vec<_> = design.diags().into_iter().collect();
+        assert!(diags.is_empty(), "the design is clean: {diags:?}");
+        let (model, symbols) = (design.modelled(), design.signed().names().symbols());
+        let machine = (model.declared_by_design::<kind::Machine>())
+            .find_map(|machine| machine.model()?.ok())
+            .expect("machine has a model");
+        let rests: Vec<_> = (machine.state_rules())
+            .map(|rule| symbols.get(Sym::from(rule)).name().to_string())
+            .filter(|name| name != "r_said")
+            .collect();
+        assert_eq!(rests, given, "{does}, {then}");
+    }
 }
 
 #[test]
