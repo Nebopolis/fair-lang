@@ -23,6 +23,7 @@ use fair_terms::{
     Arm, Binder, Binding, Callee, Domain, FieldSource, Form, HoleLimit, LocalRef, Logic, MemberIn,
     Operation, Ordered, PlaceRoot, TermRef, Undecided, Viewed, Written,
 };
+use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
 use fair_value::{EvalValue, Interim, Value};
@@ -809,7 +810,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     fn resolve_post_var(&self, t: TermRef<'m>, post: &Post<'m>) -> Option<(PostVar, TyId)> {
         match t.form() {
-            Form::Narrowed(inner) => self.resolve_post_var(inner, post),
+            // One read as it is at a type that asks less is the same place.
+            Form::Narrowed(inner) | Form::Op(Operation::Coerce(Coercion::Same(_), inner)) => {
+                self.resolve_post_var(inner, post)
+            }
             Form::Primed(place) if post.is_left(&place) => {
                 let (_, to) = self.moments();
                 let to = to?;

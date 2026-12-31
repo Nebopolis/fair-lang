@@ -3808,8 +3808,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         value: Meant<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
+        if let Some(are_apart) = self.are_apart(refine, &value) {
+            return Ok(w.truth_of(are_apart));
+        }
         let meant = self.in_refinement(refine, value, |s, says| s.meant(says, w))?;
         meant?.into_truth(w)
+    }
+
+    /// Whether no two members of `value`, a collection a case holds, share the value of a field
+    /// by which `refine` tells them apart, reading that field alone: none where `refine` says
+    /// something else, or where a member is not known.
+    fn are_apart(&self, refine: RefineId, value: &Meant<'m, W>) -> Option<bool> {
+        let fields = self.model.signed().shapes().apart_by(refine);
+        let case = self.case.as_ref().filter(|_| !fields.is_empty())?;
+        let members = value.known_members()?;
+        Some(fields.iter().all(|field| {
+            case.read_field(*field);
+            let values: BTreeSet<_> = members.iter().map(|one| one.field(*field)).collect();
+            values.len() == members.len()
+        }))
     }
 
     /// What the refinement `refine` says of `value`, which is asked whether it is of the

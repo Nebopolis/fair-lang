@@ -1638,12 +1638,49 @@ impl<'m> Values<'m> {
         (all <= FEW).then_some(all)
     }
 
+    /// Each field whose value no two members of a collection of the type `ty` share.
+    fn unique_in(&self, ty: TyId) -> Vec<FieldId> {
+        let signed = self.model.signed();
+        let mut unique = Vec::new();
+        let mut under = ty;
+        while let TyForm::Refined(kinds::Refined { of, by }) = signed.types().kind(under) {
+            unique.extend(signed.shapes().apart_by(*by));
+            under = *of;
+        }
+        unique
+    }
+
+    /// The members, of the type `ty`, of a collection in which no two share the value of a
+    /// field of `unique`: at most `all`, and at most as many as such a field has values.
+    fn many_unique(
+        &mut self,
+        (ty, unique): (TyId, &[FieldId]),
+        depth: usize,
+        all: Option<usize>,
+    ) -> Option<Vec<EvalValue>> {
+        let mut most = all;
+        for field in unique {
+            let ty = self.model.signed().field_ty(self.bare(ty), *field)?;
+            most = most.into_iter().chain(self.count_of(ty, 0)).min();
+        }
+        let each = self.many(ty, depth, most)?;
+        let is_shared = |field: &FieldId| {
+            let values: BTreeSet<_> = each.iter().map(|one| one.field(*field)).collect();
+            values.len() < each.len()
+        };
+        (!unique.iter().any(is_shared)).then_some(each)
+    }
+
     /// The members of a set, each once. Where none holds what is new, any
     /// other order of them is another case, and one of them does.
-    fn many_apart(&mut self, ty: TyId, depth: usize) -> Option<Vec<EvalValue>> {
+    fn many_apart(
+        &mut self,
+        (ty, unique): (TyId, &[FieldId]),
+        depth: usize,
+    ) -> Option<Vec<EvalValue>> {
         let new = self.now.new;
         let all = self.count_of(ty, 0);
-        let each = self.many(ty, depth, all)?;
+        let each = self.many_unique((ty, unique), depth, all)?;
         let apart = if self.now.new == new {
             each.is_sorted_by(|a, b| a < b)
         } else {
@@ -1707,13 +1744,17 @@ impl<'m> Values<'m> {
                 ValueOf::variant(*of, layouts, fields).ok()?
             }
             TyForm::Listed(form) => match form.kind {
-                CollectionKind::List => EvalValue::List(self.many(form.of, depth, None)?.into()),
+                CollectionKind::List => {
+                    let of = (form.of, &*self.unique_in(ty));
+                    EvalValue::List(self.many_unique(of, depth, None)?.into())
+                }
                 CollectionKind::Set => {
-                    EvalValue::Set(self.many_apart(form.of, depth)?.into_iter().collect())
+                    let of = (form.of, &*self.unique_in(ty));
+                    EvalValue::Set(self.many_apart(of, depth)?.into_iter().collect())
                 }
             },
             TyForm::Map(form) => {
-                let keys = self.many_apart(form.key, depth)?;
+                let keys = self.many_apart((form.key, &[]), depth)?;
                 let mut pairs = BTreeMap::new();
                 for key in keys {
                     pairs.insert(key, self.value(form.value, depth + 1)?);
