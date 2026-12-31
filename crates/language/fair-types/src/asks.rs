@@ -577,12 +577,12 @@ impl Asking<'_> {
                 });
                 self.ty(*of, env);
             }
-            TyForm::Param(kinds::Param { param, is_own }) => {
-                let bound = env.filter(|_| !is_own).and_then(|frame| frame.bound(*param));
-                if let Some((bound, outer)) = bound {
+            TyForm::Param(kinds::Param::Given(param)) => {
+                if let Some((bound, outer)) = env.and_then(|frame| frame.bound(*param)) {
                     self.ty(bound, outer);
                 }
             }
+            TyForm::Param(kinds::Param::Own(_) | kinds::Param::Unshown) => {}
             TyForm::Optional(kinds::Optional(of)) => self.part(PartStep::Present, *of, env),
             TyForm::Listed(kinds::ListedOf { of, .. }) => self.part(PartStep::Element, *of, env),
             TyForm::Map(kinds::Map { key, value }) => {

@@ -24,7 +24,7 @@ use fair_sema::model::declared::kind;
 use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
 use fair_terms::{
-    Atom, CallRef, Callee, Domain, Form, LocalRef, Op, ReadBy, SetMade, TermRef, Undecided,
+    Atom, CallRef, Callee, Domain, Form, LocalRef, Op, ReadBy, SetMade, TermRef, Terms, Undecided,
 };
 use fair_types::asks::ParamsGiven;
 use fair_types::kind::{Base, TyForm, TyId, kinds};
@@ -2430,7 +2430,7 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     // The definitions by which a body reads a value of such a type as an interface's.
     let reads_by = |of: Callable| {
         let said = bodies.sound(of).map(|body| body.root().body());
-        let coerced = said.into_iter().flat_map(|said| said.coerced());
+        let coerced = said.into_iter().flat_map(Terms::coerced);
         (coerced.filter(|(ty, _)| types.ty(*ty).reads_param()))
             .flat_map(|(_, how)| how.provided())
             .flat_map(|by| by.answers(symbols))

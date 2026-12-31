@@ -140,7 +140,7 @@ impl<V: TyVar> Relation<'_, V> {
             | TyForm::Base(kinds::BaseOf(_))
             | TyForm::Quantity(kinds::QuantityOf(_))
             | TyForm::Opaque(kinds::OpaqueTy(_))
-            | TyForm::Param(kinds::Param { .. })
+            | TyForm::Param(_)
             | TyForm::Ref(_)
             | TyForm::Var(kinds::Var(_))
             | TyForm::Error(kinds::Error(_))
