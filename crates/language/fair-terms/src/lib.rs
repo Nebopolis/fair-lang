@@ -195,15 +195,15 @@ macro_rules! computed_call {
     };
 }
 
-/// Whether a computed operation reads the design's symbols, from its row.
-macro_rules! computed_reads_design {
-    (symbols) => {
+/// Whether the row of a computed operation says that it reads what the first word names.
+macro_rules! computed_reads {
+    (symbols symbols) => {
         true
     };
-    (typed) => {
-        false
+    (typed typed) => {
+        true
     };
-    () => {
+    ($of:ident $($reads:ident)?) => {
         false
     };
 }
@@ -229,7 +229,15 @@ impl Op {
     #[must_use]
     pub const fn reads_design(self) -> bool {
         match self {
-            $( Op::$variant => computed_reads_design!($($reads)?), )*
+            $( Op::$variant => computed_reads!(symbols $($reads)?), )*
+        }
+    }
+
+    /// Whether this operation reads the type of its value, decided per operation.
+    #[must_use]
+    pub const fn reads_type(self) -> bool {
+        match self {
+            $( Op::$variant => computed_reads!(typed $($reads)?), )*
         }
     }
 
