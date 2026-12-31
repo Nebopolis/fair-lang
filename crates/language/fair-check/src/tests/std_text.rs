@@ -35,7 +35,6 @@ const UNSETTLED: &[&str] = &[
     "std.strings.decimal",
     "std.strings.hex_of",
     "std.strings.split",
-    "std.tables.escaped",
 ];
 
 /// The rules of std that are not shown yet, here or in `lean/`. A design takes them as
@@ -58,13 +57,7 @@ const UNSHOWN: &[&str] = &[
     "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
     "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word steps.undecided",
     "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
-    "std.tables.cells.cut_back steps.undecided",
-    "std.tables.cells_in.joins_back steps.undecided",
-    "std.tables.is_whole.is_one_cell steps.undecided",
-    "std.tables.row.is_a_line_of_data steps.undecided",
-    "std.tables.table.is_its_lines steps.undecided",
-    "std.tables.table.opens_with_its_header steps.undecided",
-    "std.tables.table.reads_back steps.undecided",
+    "std.tables.line_over.adds_its_line steps.undecided",
 ];
 
 /// The path of what `node` of `model` declares, none where it declares nothing.
