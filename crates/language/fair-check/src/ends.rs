@@ -1,5 +1,6 @@
 //! Whether functions that call each other end. They do where an endless chain
 //! of their calls would make some value less without end, which none can be.
+//! The condition of a type is a function here, of the value it is asked of.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -126,6 +127,35 @@ pub(crate) fn endless<F: Copy + Ord>(calls: &[Call<F>]) -> BTreeSet<usize> {
     let left = chains.into_values().flatten().filter(Chain::is_endless);
     endless.extend(left.flat_map(|chain| chain.calls));
     endless
+}
+
+/// The shortest way that the call at `at` comes back by, through the calls of `among`: each
+/// function on it, from the one that makes the call.
+pub(crate) fn circle<F: Copy + Ord>(
+    calls: &[Call<F>],
+    among: &BTreeSet<usize>,
+    at: usize,
+) -> Vec<F> {
+    let Call {
+        from: start, to, ..
+    } = calls[at];
+    let mut before = BTreeMap::from([(to, start)]);
+    let mut open = VecDeque::from([to]);
+    while let Some(one) = open.pop_front().filter(|_| !before.contains_key(&start)) {
+        for next in among.iter().map(|&at| &calls[at]) {
+            if next.from == one && !before.contains_key(&next.to) {
+                before.insert(next.to, one);
+                open.push_back(next.to);
+            }
+        }
+    }
+    let mut circle = vec![start];
+    let mut one = before.get(&start).copied().filter(|one| *one != start);
+    while let Some(next) = one {
+        circle.insert(1, next);
+        one = before.get(&next).copied().filter(|one| *one != start);
+    }
+    circle
 }
 
 #[cfg(test)]
