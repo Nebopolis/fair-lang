@@ -22,6 +22,8 @@ use crate::store::sort::{BoolS, SortForm, Sx, TermId};
 use crate::store::term::Store;
 use crate::store::value::{DataValue, Value};
 
+mod calls;
+
 /// The most terms of one kind that are tried for one part.
 const TRIED: usize = 24;
 
@@ -39,25 +41,33 @@ pub type Termed<'s> = (Term<'s>, Vec<Sx<'s, BoolS>>);
 pub type Keys<'a, K> = (&'a dyn Fn(&K) -> bool, &'a mut dyn FnMut() -> K);
 
 impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
-    /// A term other than each of `had` that reads variables whose key `inputs` holds
-    /// of alone, and names of the keys `name` gives, with which `asked`, which reads
-    /// the variable `of`, holds in `model` as it does of the value `of` has there. None
-    /// where no term gives that. A text that nothing says anything of is that of the
-    /// least value, which is of its type whether or not `asked` reads its letters.
+    /// A term with which `asked`, which reads the variable `of`, holds in `model` as it
+    /// does of the value `of` has there: one that reads variables whose key `inputs`
+    /// holds of alone, and names of the keys `name` gives, but where `rest` keeps what
+    /// `of` has. None where no term gives that, or `rest` keeps all of it. What a call of
+    /// the variable gives is as `said` has it, which is so in `model` whatever `of` is.
     ///
     /// # Errors
     /// A number is out of range, or the solver's own fault.
     pub fn term_for(
         &mut self,
         model: &Model<'s>,
-        wanted: (Term<'s>, Sx<'s, BoolS>),
-        (had, least): (&[Term<'s>], Option<(Term<'s>, ReadsLetters)>),
+        (of, asked, said): (Term<'s>, Sx<'s, BoolS>, &[Sx<'s, BoolS>]),
+        rest: Rest<'_, 's>,
         (inputs, name): Keys<'_, K>,
     ) -> Result<Option<Termed<'s>>, Unanswered> {
-        let mut wanted = Wanted::of(self.store, wanted, inputs)?;
-        wanted.least = least.map(|(term, reads)| (term.id(), reads));
+        let said: Vec<TermId> = said.iter().map(|said| said.id()).collect();
+        let there = calls::put_as_said(self.store, model, (of.id(), asked.id()), &said)?;
+        let mut wanted = Wanted::of(self.store, (of.id(), asked.id(), there), inputs)?;
+        let (leans, had): (&[Lean], &[Term<'s>]) = match rest {
+            Rest::Kept => (&[Lean::Kept], &[]),
+            Rest::Written(had, least) => {
+                wanted.least = least.map(|(term, reads)| (term.id(), reads));
+                (&[Lean::Inputs, Lean::Members, Lean::Written], had)
+            }
+        };
         let had: Vec<TermId> = had.iter().map(|term| term.id()).collect();
-        for lean in [Lean::Inputs, Lean::Members, Lean::Written] {
+        for &lean in leans {
             let mut making = Making::new(self.store, (model, &wanted), &mut *name);
             making.lean = lean;
             if let Some(term) = making.whole()?.filter(|term| !had.contains(term)) {
@@ -90,6 +100,17 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     }
 }
 
+/// What a part of a value is that what is asked sets no term beside.
+#[derive(Clone, Copy)]
+pub enum Rest<'a, 's> {
+    /// What the variable has there.
+    Kept,
+    /// A term with the value it has in the model. A text that nothing says anything of is
+    /// that of the least value given, which is of its type whether or not what is asked
+    /// reads its letters. The whole is none of the terms given.
+    Written(&'a [Term<'s>], Option<(Term<'s>, ReadsLetters)>),
+}
+
 /// Whether what is asked reads the letters of the texts whose types ask something.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ReadsLetters(pub bool);
@@ -98,6 +119,9 @@ pub struct ReadsLetters(pub bool);
 struct Wanted {
     of: TermId,
     asked: TermId,
+    /// The same as far as the model says, with each call put as what it gives there. At
+    /// other inputs it may ask something else.
+    there: TermId,
     beside: Beside,
     /// The terms that what is asked reads of the inputs alone.
     free: Vec<TermId>,
@@ -106,12 +130,15 @@ struct Wanted {
 }
 
 impl Wanted {
-    fn of<'s, K: Clone + Eq + Hash>(
+    fn of<K: Clone + Eq + Hash>(
         store: &mut Store<K>,
-        (of, asked): (Term<'s>, Sx<'s, BoolS>),
+        (of, asked, there): (TermId, TermId, TermId),
         inputs: &dyn Fn(&K) -> bool,
     ) -> Result<Wanted, Unanswered> {
-        let (of, asked) = (of.id(), asked.id());
+        let mut beside = Beside::of(store, (of, asked), inputs)?;
+        if there != asked {
+            beside.0.extend(Beside::of(store, (of, there), inputs)?.0);
+        }
         let (reads, _) = store.of_inputs(&[asked], inputs);
         let mut free: Vec<TermId> = (reads.into_iter())
             .filter(|(t, reads)| *reads && !store.is_constant(*t))
@@ -121,7 +148,8 @@ impl Wanted {
         Ok(Wanted {
             of,
             asked,
-            beside: Beside::of(store, (of, asked), inputs)?,
+            there,
+            beside,
             free,
             least: None,
         })
@@ -137,6 +165,8 @@ enum Lean {
     Members,
     /// The value itself.
     Written,
+    /// What is asked to be beside it, and else what the variable has there.
+    Kept,
 }
 
 /// One kind of term that is tried for a part of the value.
@@ -172,6 +202,7 @@ impl Lean {
             ],
             Lean::Members => &[Kind::OfMember, Kind::InMember, Kind::Stated],
             Lean::Written => &[],
+            Lean::Kept => &[Kind::Stated, Kind::OfMember, Kind::Member],
         }
     }
 }
@@ -357,6 +388,12 @@ impl Part {
         self.made.as_mut()?.2.get_mut(*first)?.at(rest)
     }
 
+    /// Whether a term stands for it or for a part of it.
+    fn is_set(&self) -> bool {
+        let mut parts = self.made.iter().flat_map(|(.., parts)| parts);
+        self.term.is_some() || parts.any(Part::is_set)
+    }
+
     fn value(&self) -> Value {
         match &self.made {
             Some((_, variant, parts)) if self.term.is_none() => Value::Data(DataValue {
@@ -419,6 +456,9 @@ impl<K: Clone + Eq + Hash> Making<'_, '_, K> {
     fn whole(&mut self) -> Result<Option<TermId>, Unanswered> {
         let mut whole = self.part(self.wanted.of)?;
         self.settle(&mut whole, &mut Vec::new())?;
+        if self.lean == Lean::Kept && !whole.is_set() {
+            return Ok(None);
+        }
         match self.term(&whole)? {
             Some(term) if self.picks_hold(term)? => Ok(Some(term)),
             _ => Ok(None),
@@ -721,7 +761,7 @@ impl<K: Clone + Eq + Hash> Making<'_, '_, K> {
     fn holds_with(&self, value: Value) -> bool {
         let mut model = self.model.clone();
         model.put(self.wanted.of, value);
-        Eval::new(self.store, &model).of::<BoolS>(self.wanted.asked) == Ok(true)
+        Eval::new(self.store, &model).of::<BoolS>(self.wanted.there) == Ok(true)
     }
 
     /// The term of `part`.
@@ -730,6 +770,9 @@ impl<K: Clone + Eq + Hash> Making<'_, '_, K> {
             return Ok(part.term);
         }
         let Some((any, variant, parts)) = &part.made else {
+            if self.lean == Lean::Kept {
+                return Ok(Some(part.of));
+            }
             return self.written(&part.value, part.sort, Some(part.of));
         };
         let mut fields = Vec::with_capacity(parts.len());

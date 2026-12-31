@@ -16,9 +16,7 @@ use fair_sema::model::handles::{
 };
 use fair_sema::model::machine::Event;
 use fair_sema::term::Opened;
-use fair_terms::{
-    Constructed, Form, LocalRef, Operation, Pat, PatRef, TermRef, Test, Viewed as ViewedTerms,
-};
+use fair_terms::{Constructed, LocalRef, Pat, PatRef, TermRef, Test, Viewed as ViewedTerms};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim};
 
@@ -86,13 +84,53 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
         }
     }
 
-    /// That the step of `taker` is taken on its pair by an event that brings
-    /// what the guard compares its fields with: `| at = row.at` by one that
-    /// brings `row.at`, which is a value of the field. None where the guard
-    /// compares no field so.
-    pub fn taken_as_compared(&mut self, taker: Own<'b, Taker<'m>>, w: &mut W) -> Option<W::Truth> {
-        let holds = self.pair_compared(*taker, w).transpose()?;
-        Some(self.truth_or_failed(holds, w))
+    /// Each value the event of `taker` brings that the session read so far: what a
+    /// variant carries, or each input of an op.
+    pub fn brought(&self, taker: Own<'b, Taker<'m>>) -> Vec<W::Value> {
+        let atoms = self.innermost().atoms.iter();
+        atoms
+            .filter(|(atom, ..)| atom.is_brought_by(taker.pair().event().id()))
+            .map(|(_, value, _)| value.clone())
+            .collect()
+    }
+
+    /// That the event of `taker` may bring `values`, one for each of [`Self::brought`],
+    /// and that the step is taken on its pair where it does. What is stated of a call at
+    /// them is given only where they are of their types.
+    pub fn taken_by(
+        &mut self,
+        taker: Own<'b, Taker<'m>>,
+        values: &[W::Value],
+        w: &mut W,
+    ) -> (W::Truth, W::Truth) {
+        let (event, at) = (taker.pair().event().id(), taker.step().at());
+        let atoms = self.innermost().atoms.iter();
+        let own = atoms.filter(|(atom, ..)| atom.is_brought_by(event));
+        let types: Vec<TyId> = own.map(|(.., ty)| *ty).collect();
+        let read = self.where_stated((values, &types), &[], at, w, |s, w| {
+            let mut brought = values.to_vec();
+            s.swap_brought(event, &mut brought);
+            let held = s.pair_taken(*taker, w);
+            s.swap_brought(event, &mut brought);
+            Ok(held?.0)
+        });
+        let read = read.and_then(|(are_typed, is_taken)| {
+            let mut all = vec![are_typed];
+            for (value, ty) in values.iter().zip(types) {
+                let value = Meant::answer(value.clone(), ty, w)?;
+                if let Event::Variant(variant) = event {
+                    all.push(self.is_variant(value, variant, ty, w)?.into_truth(w)?);
+                }
+            }
+            Ok((truths::all(all, w), is_taken))
+        });
+        match read {
+            Ok(read) => read,
+            Err(why) => {
+                let failed = self.truth_or_failed(Err(why), w);
+                (failed.clone(), failed)
+            }
+        }
     }
 
     /// The truth of `term` before the step, with each local the guard of
@@ -140,27 +178,6 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
     }
 }
 
-/// The local that `condition` says is one value, which reads no local, and that
-/// value: none where it says no such thing.
-fn compared<'m>(condition: TermRef<'m>) -> Option<(LocalRef<'m>, TermRef<'m>)> {
-    let Form::Op(Operation::Equal(_, _, [left, right])) = condition.form() else {
-        return None;
-    };
-    let local = |term: TermRef<'m>| match term.same_value().form() {
-        Form::Local(local) => Some(local),
-        _ => None,
-    };
-    let reads_one = |term: TermRef<'m>| {
-        (term.descendants().into_iter()).any(|part| matches!(part.form(), Form::Local(_)))
-    };
-    let (field, with) = match (local(left), local(right)) {
-        (Some(field), None) => (field, right),
-        (None, Some(field)) => (field, left),
-        _ => return None,
-    };
-    (!reads_one(with)).then_some((field, with))
-}
-
 /// Turns a step guard error into the session's [`Why`].
 pub(super) fn guard_why(err: GuardError<'_>) -> Why {
     match err {
@@ -188,52 +205,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// What [`Interpreting::taken_as_compared`] says of `taker`.
-    fn pair_compared(&mut self, taker: Taker<'m>, w: &mut W) -> Result<Option<W::Truth>, Why> {
-        let (step, pair) = (taker.step(), taker.pair());
-        let StepGuard::Case(case) = step.step_guard().map_err(guard_why)? else {
-            return Ok(None);
-        };
-        let StepOn::Event(pat) = case.on() else {
-            return Ok(None);
-        };
-        let (carried, mut bound) = self.event_fields(step, (pat, pair.event().id()), w)?;
-        let mut all = vec![self.leaves(step, pair.state(), step.at(), w)?, carried];
-        let conditions = all.len();
-        for (field, with) in case
-            .holds()
-            .flat_map(TermRef::conjuncts)
-            .filter_map(compared)
-        {
-            let is_brought = bound.iter().any(|(local, _)| *local == field);
-            if !is_brought || !self.one_sort(with.ty(), field.ty())? {
-                continue;
-            }
-            let head = self.head().over(Opens::Goal, (Moment::Before, None));
-            let value = self.framed(head, Vec::new(), |s| s.meant(with, w))?;
-            let value = value.retyped(self.resolved(field.ty()));
-            all.push(
-                self.of_type(&value, field.ty(), with.at(), w)?
-                    .into_truth(w)?,
-            );
-            for (_, held) in bound.iter_mut().filter(|(local, _)| *local == field) {
-                *held = LocalBound::Value(value.clone());
-            }
+    /// Puts each of `values` in place of a value `event` brings, in the order they were
+    /// read in, and that value in place of it.
+    fn swap_brought(&mut self, event: Event, values: &mut [W::Value]) {
+        let atoms = self.innermost_mut().atoms.iter_mut();
+        let own = atoms.filter(|(atom, ..)| atom.is_brought_by(event));
+        for ((_, own, _), value) in own.zip(values) {
+            std::mem::swap(own, value);
         }
-        if all.len() == conditions {
-            return Ok(None);
-        }
-        let head = self.head().over(Opens::Goal, (Moment::Before, None));
-        self.framed(head, bound, |s| {
-            for term in case.holds() {
-                all.push(s.truth_term(term, w)?);
-            }
-            for term in case.fails() {
-                let fails = s.truth_term(term, w)?;
-                all.push(w.not(fails));
-            }
-            Ok(Some(truths::all(all, w)))
-        })
     }
 
     /// That the case `case` of `step` is taken on `event` where the step

@@ -20,6 +20,7 @@ use crate::store::sort::{BoolS, SortForm, Sx, TermId};
 use crate::store::term::Store;
 use crate::store::value::Value;
 
+pub(crate) use said::Reads;
 pub use said::ReadsOf;
 use said::Said;
 
