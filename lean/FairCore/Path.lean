@@ -277,4 +277,72 @@ theorem under_join {p q : List Char} (hp : p ≠ []) (h : Plain q) :
   · exact .inr (.inl ⟨hp, h', by simp [h']⟩)
   · exact .inr (.inr ⟨h', '/' :: q, dropSlashes_of hl, .inr rfl⟩)
 
+/-- What `plain` says of the characters of a path. -/
+theorem plain_iff {q : String} :
+    (∃ x, x ∈ splitC '/' q.toList ∧ (¬x = [] → x.head? = some '.')) ↔ ¬ Plain q.toList := by
+  unfold Plain; grind
+
+/-! ### Folders and names -/
+
+theorem parent_cut {x b : List Char} (hb : '/' ∉ b) (hn : b ≠ []) :
+    parentC (x ++ '/' :: b) = if x = [] then ['/'] else x := by
+  have h : dropSlashes (x ++ '/' :: b) = x ++ '/' :: b := by
+    apply dropSlashes_of
+    obtain ⟨c, r, rfl⟩ := List.exists_cons_of_ne_nil hn
+    rw [List.getLast?_append]
+    simp only [List.getLast?_cons_cons]
+    intro e
+    have := List.mem_of_getLast? (l := c :: r) (a := '/') (by
+      cases h : (c :: r).getLast? with
+      | none => simp at h
+      | some d => simpa [h] using e)
+    exact hb this
+  unfold parentC
+  rw [h, rcutC_some hb]
+  cases x <;> simp
+
+/-- A name made longer by what holds no step keeps the folder it lies in. -/
+theorem parent_longer {p e : List Char} (he : '/' ∉ e) (hb : lastStep p ≠ [])
+    (hj : joinPathC (parentC p) (lastStep p) = p) : parentC (p ++ e) = parentC p := by
+  have hs := slash_lastStep p
+  by_cases ha : parentC p = []
+  · rw [ha, joinPathC] at hj
+    simp only [or_true, ite_true] at hj
+    rw [ha, parent_of_one]
+    rw [← hj]; simp [hs, he]
+  · rw [joinPathC_of (fun h => hs (List.mem_of_head? h)) ha] at hj
+    generalize dropSlashes (parentC p) = x at hj
+    generalize lastStep p = b at *
+    subst hj
+    rw [List.append_assoc, List.cons_append, parent_cut hs hb,
+      parent_cut (by simp [hs, he]) (by simp [hb])]
+
+theorem parent_plain {p : List Char} (h : Plain p) (hn : parentC p ≠ []) : Plain (parentC p) := by
+  rcases cut_last '/' p with hs | ⟨a, b, rfl, hb⟩
+  · exact absurd (parent_of_one hs) hn
+  · have ⟨pa, pb⟩ := h.of_append
+    rw [parent_cut hb pb.ne, ite_eq_right pa.ne]; exact pa
+
+theorem one_step {n : List Char} (h : Plain n) (hp : parentC n = []) : '/' ∉ n := by
+  rcases cut_last '/' n with hs | ⟨a, b, rfl, hb⟩
+  · exact hs
+  · have ⟨pa, pb⟩ := h.of_append
+    rw [parent_cut hb pb.ne, ite_eq_right pa.ne] at hp
+    exact absurd hp pa.ne
+
+theorem lies_in {f n : List Char} (hf : Plain f) (hn : Plain n) (hp : parentC n = []) :
+    parentC (joinPathC f n) = f ∧ lastStep (joinPathC f n) = n := by
+  have hs := one_step hn hp
+  refine ⟨?_, ?_⟩
+  · rw [joinPathC_of hn.head hf.ne, hf.dropSlashes, parent_cut hs hn.ne, ite_eq_right hf.ne]
+  · rw [lastStep_join hn, lastStep_one hs]
+    simp [hn.not_up hs]
+
+theorem plain_one {t : List Char} (hn : t ≠ []) (hs : '/' ∉ t) (hd : t.head? ≠ some '.') :
+    Plain t := by
+  intro p hp
+  rw [splitC_one hs] at hp
+  obtain rfl := List.mem_singleton.1 hp
+  exact ⟨hn, hd⟩
+
 end FairCore

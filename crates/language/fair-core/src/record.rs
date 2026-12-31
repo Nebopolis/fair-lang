@@ -35,8 +35,17 @@ const SHOWN_IN_LEAN: &[&str] = &[
     "std.strings.chars",
     "std.strings.decimal",
     "std.strings.decimal.is_written_in_digits",
+    "std.strings.folder_of.is_plain_too",
+    "std.strings.hex_of",
+    "std.strings.in_folder.lies_right_in_it",
+    "std.strings.lengthened.lies_in_the_same_folder",
+    "std.strings.listing.reads_as_its_parts_line_by_line",
+    "std.strings.made_of.is_one_word_where_the_letters_are",
+    "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word",
     "std.strings.opens_with.is_so_where_it_starts_with_it",
+    "std.strings.path_of.is_plain_where_it_is_one_step",
     "std.strings.split",
+    "std.tables.line_over.adds_its_line",
 ];
 
 /// Where a goal stands in its design, in a reader's words.

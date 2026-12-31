@@ -12,8 +12,8 @@ publish.workspace = true
 fair-base = { path = "../fair-base" }
 # The forms it reads each input into, which it hands what it read.
 fair-form = { path = "../fair-form" }
-# The kill of a process group as one call, in place of running the `kill` binary, the wait for a program's exit that leaves it unreaped, so its group's id stays its own until the group is killed, and the user at the other end of a socket (SO_PEERCRED on Linux), which std reads only on nightly.
-rustix = { workspace = true, features = ["net", "process", "std"] }
+# The kill of a process group as one call, in place of running the `kill` binary, the wait for a program's exit that leaves it unreaped, so its group's id stays its own until the group is killed, the user at the other end of a socket (SO_PEERCRED on Linux), which std reads only on nightly, and the threads of the machine without the limit on CPU time that std's count takes in.
+rustix = { workspace = true, features = ["net", "process", "std", "thread"] }
 # Process ids and disk facts saved in a caller's records.
 serde = { workspace = true, features = ["std", "derive"] }
 # A part file beside the file with a name no other writer takes, removed when the write fails.

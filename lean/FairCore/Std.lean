@@ -1,9 +1,9 @@
 import FairCore.Path
-import FairCore.Promises
+import FairCore.Rules
 /-!
 The laws of std a question may be given, each shown once of what the operations mean,
-for every design, and rules under functions of std. `std.json` holds them, and what
-`Promises.lean` shows, as `fair questions --laws` writes them.
+for every design, and that all `std.json` holds is shown here, in `Promises.lean` or in
+`Rules.lean`, but for what `assumed` lists. `fair questions --laws` writes that file.
 -/
 
 namespace FairCore
@@ -255,11 +255,6 @@ theorem joined_starts_with : fact.«law(std.core.joined_starts_with)».Holds D F
   right
   fair [textOp2]
 
-/-- What `plain` says of the characters of a path. -/
-theorem plain_iff {q : String} :
-    (∃ x, x ∈ splitC '/' q.toList ∧ (¬x = [] → x.head? = some '.')) ↔ ¬ Plain q.toList := by
-  unfold Plain; grind
-
 theorem under_itself : fact.«law(std.core.under_itself)».Holds D F ρ := by
   intro tys _
   simp only [den_every_ty, Ty.subst, ofTy_text]
@@ -343,67 +338,6 @@ theorem join_lies_under : fact.«law(std.core.join_lies_under)».Holds D F ρ :=
   · right; exact under_join (by simpa using h.1) h.2
   · left; grind
 
-/-! ### Rules under functions -/
-
-/-- The two values of a question of two texts. -/
-theorem two_texts {args : List Value} (h : ofTyZ D [.text, .text] args = true) :
-    ∃ s t, args = [.text s, .text t] := by
-  obtain ⟨_, _, rfl, hs, hw⟩ := ofTyZ_cons.1 h
-  obtain ⟨_, _, rfl, ht, hw⟩ := ofTyZ_cons.1 hw
-  obtain rfl := ofTyZ_nil.1 hw
-  obtain ⟨s, rfl⟩ := ofTy_text.1 hs
-  obtain ⟨t, rfl⟩ := ofTy_text.1 ht
-  exact ⟨s, t, rfl⟩
-
-theorem opens_with_is_so_where_it_starts_with_it :
-    ask.«std.strings.opens_with.is_so_where_it_starts_with_it».Yes design := by
-  show Question.Always _ _
-  intro F _ args typed _
-  obtain ⟨t, s, rfl⟩ := two_texts typed
-  fair [textOp, textOp2, ofChars, ofList_eq]
-  by_cases h : s ≠ "" ∧ trimEndC (trimStartC s.toList) = s.toList ∧ s.toList <+: t.toList
-  · exact .inr (trim_keeps_start (by simpa using h.1) h.2.1 h.2.2)
-  · left
-    rw [← Bool.not_eq_true, List.isPrefixOf_iff_prefix]
-    grind
-
-theorem decimal_is_written_in_digits :
-    ask.«std.strings.decimal.is_written_in_digits».Yes design := by
-  show Question.Always _ _
-  intro F gives args typed given
-  obtain ⟨_, _, rfl, hs, hw⟩ := ofTyZ_cons.1 typed
-  obtain ⟨_, _, rfl, hn, hw⟩ := ofTyZ_cons.1 hw
-  obtain rfl := ofTyZ_nil.1 hw
-  obtain ⟨s, rfl⟩ := ofTy_text.1 hs
-  obtain ⟨n, rfl⟩ := ofTy_int.1 hn
-  have m (l : String) : F "std.strings.made_of" [] [.text s, .text l] =
-      .bool (decide (∀ c ∈ s.toList, c ∈ l.toList)) :=
-    (gives _ (List.mem_append_left _ fn_mem.«std.strings.made_of»)).eq rfl [] _ rfl
-      (ofTyZ_cons.2 ⟨_, _, rfl, hs, ofTyZ_cons.2 ⟨_, _, rfl, ofTy_text.2 ⟨_, rfl⟩, ofTyZ_nil.2 rfl⟩⟩)
-      (made_of_body rfl) (by simp)
-  have g := given _ (List.mem_cons_self ..) [] rfl
-  revert g
-  fair [textOp, textOp2, optV, m]
-  by_cases z : 0 ≤ n
-  · cases p : parseDecimalC s.toList with
-    | none => fair [z, noneV, andV]
-    | some q =>
-      fair [z, someV, andV]
-      intro _ h _
-      obtain ⟨dot, e, E, first⟩ := h (by exact_mod_cast z)
-      have no {c : Char} (h : cutC [c] s.toList = none) : c ∉ s.toList := fun m => by
-        simpa [h] using cutC_one.2 m
-      have first : ∃ c ∈ s.toList.head?, c.isDigit = true := by
-        cases l : s.toList with
-        | nil => simp [l] at first
-        | cons c cs =>
-          simp only [l, List.isPrefixOf, Bool.and_true, beq_eq_false_iff_ne, List.cons_prefix_cons,
-            List.nil_prefix, and_true] at first
-          exact ⟨c, rfl, digit_cases.2 (by grind)⟩
-      refine .inr ⟨?_, fun c m => digit_cases.1 (digits_of_read p ⟨no dot, no e, no E⟩ first c m)⟩
-      rintro rfl; simp at first
-  · intro _; left; exact_mod_cast z
-
 /-! ### Every law -/
 
 /-- What std says of functions no body gives, which nothing here shows. -/
@@ -436,6 +370,7 @@ theorem laws : ∀ f ∈ facts, (f.2.from_ ∈ assumed ∧ f.1 ∉ ask.«std.pro
     .inr fun _ _ _ _ => entries, .inr fun _ _ _ a => ordered_union (a (by decide)),
     .inr fun _ _ _ a => rank (a (by decide)), .inr fun _ _ _ _ => values,
     .inr fun _ _ _ a => chars (a (by decide)), .inr fun _ _ _ _ => decimal,
+    .inr fun _ _ _ a => hex_of (a (by decide)), .inr fun _ _ _ a => path_of (a (by decide)),
     .inr fun _ _ _ a => split (a (by decide)), by simp⟩
 
 /-- The answer to each question of `std.json` is yes, so each rule it holds is shown. -/
@@ -446,7 +381,15 @@ theorem yes : design.Yes := by
   simp only [design, List.forall_mem_cons]
   exact ⟨⟨by simp, given rfl rfl, by simp⟩, ⟨by simp, given rfl rfl, by simp⟩,
     ⟨by simp, opens_with_is_so_where_it_starts_with_it, by simp⟩,
-    ⟨by simp, decimal_is_written_in_digits, by simp⟩, by simp⟩
+    ⟨by simp, made_of_is_one_word_where_the_letters_are, by simp⟩,
+    ⟨by simp, made_of_needs_no_trimming_where_the_letters_are_one_word, by simp⟩,
+    ⟨by simp, path_of_is_plain_where_it_is_one_step, by simp⟩,
+    ⟨by simp, lengthened_lies_in_the_same_folder, by simp⟩,
+    ⟨by simp, folder_of_is_plain_too, by simp⟩,
+    ⟨by simp, in_folder_lies_right_in_it, by simp⟩,
+    ⟨by simp, listing_reads_as_its_parts_line_by_line, by simp⟩,
+    ⟨by simp, decimal_is_written_in_digits, by simp⟩,
+    ⟨by simp, line_over_adds_its_line, by simp⟩, by simp⟩
 
 end std
 end FairCore

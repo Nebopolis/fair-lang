@@ -983,9 +983,9 @@ impl Modelled {
             let Some(deps) = deps else {
                 return false;
             };
-            let fns = deps.fns.into_iter().map(|of| {
+            let calls = deps.calls.into_iter().map(|of| {
                 let body = bodies.sound(of).map(|opened| opened.root());
-                (Sym::from(of), body)
+                (of.symbol(), body)
             });
             let atoms = deps.atoms.into_iter().map(|atom| match atom {
                 Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
@@ -993,7 +993,7 @@ impl Modelled {
             });
             let defaults =
                 (deps.defaults.into_iter()).map(|of| (Sym::from(of), valued(Valued::Default(of))));
-            for (of, body) in fns.chain(atoms).chain(defaults) {
+            for (of, body) in calls.chain(atoms).chain(defaults) {
                 if seen.insert(of) {
                     open.push(deps_of(of, body));
                 }
