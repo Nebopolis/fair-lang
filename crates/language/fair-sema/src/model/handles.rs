@@ -21,7 +21,7 @@ use crate::model::declared::kind;
 use crate::term::Viewed;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    ConstId, FieldId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, Symbols, VariantId,
+    ConstId, FieldId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, VariantId,
 };
 use fair_terms::{CallRef, Callee, Passed, TermId, TermRef, Terms, Viewed as ViewedTerms};
 use fair_types::StateSet;
@@ -33,7 +33,8 @@ use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
-    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, clock, process_events, stood,
+    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Unrefined, clock, process_events,
+    stood,
 };
 use super::place::{Place, PlaceAt, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
@@ -1145,6 +1146,11 @@ impl<'m> MachineRef<'m> {
         Some(&held.over)
     }
 
+    /// Whether a step of it rests on an error.
+    pub(super) fn has_step_on_error(&self) -> bool {
+        self.steps().any(|step| step.rests_on_error())
+    }
+
     /// Whether the rule `rule`, which it is held to, reads the instance it runs
     /// over.
     #[must_use]
@@ -1166,16 +1172,55 @@ impl<'m> MachineRef<'m> {
         (self.of.rules.iter()).map(move |held| Declared::of(model, held.rule.symbol()))
     }
 
-    /// Each move of its cases that no move of `refined` matches by names.
+    /// Each move that keeps it from refining `refined`, the moves of both compared by names.
     #[must_use]
-    pub fn moves_unmatched(&self, refined: MachineRef<'_>) -> Vec<MachineMove<'m>> {
+    pub fn unrefined(&self, refined: MachineRef<'m>) -> Vec<(Unrefined, MachineMove<'m>)> {
+        let (own, theirs) = (self.moves(), refined.moves());
+        let by_key = |moves: &[MachineMove<'m>]| -> BTreeMap<MoveKey<'m>, MachineMove<'m>> {
+            moves.iter().map(|moved| (moved.key(), *moved)).collect()
+        };
+        let (kept, allowed) = (by_key(&own), by_key(&theirs));
+        let required = theirs.into_iter().filter(|moved| moved.is_must);
+        let unkept = required.filter_map(|moved| match kept.get(&moved.key()) {
+            None => Some((Unrefined::Dropped, moved)),
+            Some(mine) if !mine.is_must => Some((Unrefined::Weakened, *mine)),
+            Some(_) => None,
+        });
+        let added = (own.into_iter())
+            .filter(|moved| !allowed.contains_key(&moved.key()))
+            .map(|moved| (Unrefined::Added, moved));
+        unkept.chain(added).collect()
+    }
+
+    /// Each move of its cases, the first of those alike by names, and `must` where one of them
+    /// is.
+    fn moves(&self) -> Vec<MachineMove<'m>> {
         let symbols = self.model.signed().names().symbols();
-        let theirs: BTreeSet<MoveKey<'_>> = (moves(refined.of, symbols).iter())
-            .map(MachineMove::key)
-            .collect();
-        (moves(self.of, symbols).into_iter())
-            .filter(|moved| !theirs.contains(&moved.key()))
-            .collect()
+        let mut each: Vec<MachineMove<'m>> = Vec::new();
+        let mut nth: BTreeMap<MoveKey<'m>, usize> = BTreeMap::new();
+        for step in self.steps().filter(StepRef::is_case) {
+            let Ok(to) = step.step.to.as_ref() else {
+                continue;
+            };
+            for state in step.step.leaves() {
+                for event in step.step.events() {
+                    let moved = MachineMove {
+                        state,
+                        event,
+                        to,
+                        at: step.step.at,
+                        is_must: step.is_must(),
+                        symbols,
+                    };
+                    let first = *nth.entry(moved.key()).or_insert(each.len());
+                    match each.get_mut(first) {
+                        Some(alike) => alike.is_must |= moved.is_must,
+                        None => each.push(moved),
+                    }
+                }
+            }
+        }
+        each
     }
 
     /// Each case step that owes a shadow check: shadowed by an earlier case or
@@ -2169,18 +2214,21 @@ impl<'m> StepRef<'m> {
         if self.refuses() && self.step.by == StepBy::Otherwise {
             return false;
         }
-        // The error of a step is told. A rule beside its machine that names no place does not
-        // rest on it.
+        // The error of a step is told. A rule beside its machine that names no place, or that
+        // is of each step whatever it writes, does not rest on it.
         let is_own = held.of == Some(self.machine.of.machine);
-        if self.rests_on_error() && !is_own && held.reads.places().is_none() {
+        let is_of_any = held.reads.places().is_none() || !held.over.is_state();
+        if self.rests_on_error() && !is_own && is_of_any {
             return false;
         }
+        let many = self.runs_many(held);
         let asked = match held.over.across() {
-            Some(across) if !(across.is_every() && self.exits()) => {
+            // One of many instances says nothing of the step it exits by.
+            Some(across) if !(self.exits() && many.is_some()) => {
                 across.takes(self.step.completes())
             }
             Some(_) | None => {
-                let changes = (self.runs_many(held)).is_some_and(|of| self.moves_any(held, of));
+                let changes = many.is_some_and(|of| self.moves_any(held, of));
                 let is_written = if self.exits() {
                     held.reads.meets(&self.step.writes)
                 } else {
@@ -2381,6 +2429,12 @@ impl<'m> StepRef<'m> {
     #[must_use]
     pub fn exits(&self) -> bool {
         self.step.to.as_ref().is_ok_and(Goes::exits)
+    }
+
+    /// Whether `rule`, which its machine is held to, is of what it leaves.
+    pub(super) fn is_across(&self, rule: RuleId) -> bool {
+        let across = self.machine.held_when(rule).and_then(HeldWhen::across);
+        across.is_some_and(|across| across.takes(self.step.completes()))
     }
 }
 
@@ -2630,31 +2684,6 @@ pub(super) fn asked(
         }
     }
     found
-}
-
-/// Each move of the cases of `of`, the first of those alike by names.
-fn moves<'a>(of: &'a MachineModel, symbols: &'a Symbols) -> Vec<MachineMove<'a>> {
-    let mut each: Vec<MachineMove<'a>> = Vec::new();
-    let mut kept: BTreeSet<MoveKey<'a>> = BTreeSet::new();
-    let steps = of.steps.ids().map(|id| of.steps.get(id));
-    for step in steps.filter(|step| step.by.is_case()) {
-        let Ok(to) = step.to.as_ref() else { continue };
-        for state in step.leaves() {
-            for event in step.events() {
-                let moved = MachineMove {
-                    state,
-                    event,
-                    to,
-                    at: step.at,
-                    symbols,
-                };
-                if kept.insert(moved.key()) {
-                    each.push(moved);
-                }
-            }
-        }
-    }
-    each
 }
 
 /// `record` and each record a field of it holds, at any depth.

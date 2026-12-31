@@ -18,9 +18,14 @@ pub(crate) enum Skipped {
     /// A rule that says what a call of an effect or an op does: each goal over
     /// the call takes it as given, and the code alone can show it.
     OfCall,
-    /// A rule nothing is asked of, with the events and ops its `when` names,
-    /// which no step takes.
-    Nothing(Vec<NodePath>),
+    /// A rule nothing is asked of, with the machine or the component whose steps
+    /// it is of, where it is of one's, and the events and ops its `when` names,
+    /// which none of those takes.
+    Untaken(Option<NodePath>, Vec<NodePath>),
+    /// A rule of what steps leave that no machine is held to.
+    NoStep,
+    /// A rule of what steps leave of an instance, each of which exits.
+    OfExits,
     /// A rule the checker does not ask, for this reason.
     Unasked(NotAsked),
 }
@@ -36,10 +41,21 @@ fair_base::words!(Skip(Skipped): fair_base::Cited {
     Skipped::NoModel(_) => ["no model"],
     Skipped::Contract => ["contract"],
     Skipped::OfCall => ["says what a call does"],
-    Skipped::Nothing(named) if named.is_empty() => ["nothing is asked of this rule: no check reads it"],
-    Skipped::Nothing(named) => [
+    Skipped::Untaken(None, named) => [
         "nothing is asked of this rule: no step takes ",
         each(named, " or ", |one| [cite(one)]),
+    ],
+    Skipped::Untaken(Some(of), named) => [
+        "nothing is asked of this rule: no step of ", cite(of), " takes ",
+        each(named, " or ", |one| [cite(one)]),
+    ],
+    Skipped::NoStep => [
+        "nothing is asked of this rule: the design states no step it is of. Write `for` and the \
+         machine whose steps it is of, or put it under the effect or the op whose call it is of",
+    ],
+    Skipped::OfExits => [
+        "nothing is asked of this rule: each step it is of exits, and leaves no instance to read \
+         primed. Read the instance unprimed",
     ],
     Skipped::Unasked(why) => [then(why)],
 });
@@ -51,9 +67,16 @@ impl Skip {
     /// A rule that says what a call of an effect or an op does.
     pub(crate) const OF_CALL: Skip = Skip(Skipped::OfCall);
 
-    /// A rule nothing is asked of, whose `when` names `named`.
-    pub(crate) const fn nothing(named: Vec<NodePath>) -> Skip {
-        Skip(Skipped::Nothing(named))
+    /// A rule of what steps leave that no machine is held to.
+    pub(crate) const NO_STEP: Skip = Skip(Skipped::NoStep);
+
+    /// A rule of what steps leave of an instance, each of which exits.
+    pub(crate) const OF_EXITS: Skip = Skip(Skipped::OfExits);
+
+    /// A rule nothing is asked of, of the steps of `of` where it is of one's,
+    /// whose `when` names `named`.
+    pub(crate) const fn untaken(of: Option<NodePath>, named: Vec<NodePath>) -> Skip {
+        Skip(Skipped::Untaken(of, named))
     }
 
     /// A goal that rests on a part that holds `why`.
@@ -81,7 +104,9 @@ impl Skip {
             Skipped::Failed(_)
             | Skipped::Contract
             | Skipped::OfCall
-            | Skipped::Nothing(_)
+            | Skipped::Untaken(..)
+            | Skipped::NoStep
+            | Skipped::OfExits
             | Skipped::Unasked(_) => false,
         }
     }

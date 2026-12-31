@@ -156,3 +156,24 @@ fn a_step_that_rests_on_an_error_joins_no_run_of_another_machine_and_asks_no_rul
     assert_eq!(count(&failed, "machines.end_undecided"), 1, "{failed:?}");
     assert_eq!(count(&failed, "steps.undecided"), 1, "{failed:?}");
 }
+
+#[test]
+fn a_rule_across_steps_says_nothing_of_a_step_that_rests_on_an_error() {
+    for more in ["", "  busy on stop → idle\n"] {
+        for asked in ["must then", "must when ev.go then"] {
+            let found = found(&format!(
+                "use std.observed\nenum st = idle | busy\n\
+                 enum ev = go via observed.observed | stop via observed.observed\n\
+                 var s: st\nvar n: int\n\
+                 machine m over s on ev initial idle terminal busy otherwise stay\n  \
+                 idle on go → busy do up\n{more}\
+                 effect up writes nothing_here\n\
+                 rule r_kept {asked} n' = n\n"
+            ));
+            let told: Vec<&String> = (found.iter())
+                .filter(|code| code.starts_with("steps.") || code.starts_with("names."))
+                .collect();
+            assert_eq!(told, ["names.unresolved"], "{more}{asked}");
+        }
+    }
+}

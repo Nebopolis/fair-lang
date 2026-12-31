@@ -264,7 +264,7 @@
 0vjzxep3	rule	language/terms	sec2fx7p	a_part_of_it_is_smaller	c272a26a
 0vkv516w	case	language/terms	zfja7b27		11abdd53
 0vyww5wv	const	language/base		heads	9c8a0d5e
-0w49g6pq	rule	language/sema		r_a_rule_nothing_touches_is_not_held	5286fd4b
+0w49g6pq	rule	language/sema		r_a_state_rule_nothing_touches_is_not_held	57655dd0
 0w646kjk	section	language/terms		finishing_a_body	a2facb69
 0w6zh2g9	fn	language/base		no_verdict_is_lost	d259d537
 0w8vqtry	rule	language/sema	e9dk602b	a_step_that_makes_no_call_is_ruled_by_its_op_alone	20ab4a70
@@ -554,6 +554,7 @@
 1pszkp4g	case	language/terms	0j2gyxye		ce60cd57
 1pwd6ze3	record	language/sema		StatedRule	2c7a76b1
 1px5d797	case	language/terms	vwd97d10		4314f623
+1q8vbkq3	rule	language/sema		r_a_step_rule_is_asked_of_each_step_it_covers_whatever_that_writes	c233e425
 1qcsm2sd	op	language/interp	0b9gkbt7	owns	8f3cae80
 1qj04php	enum	language/compare		Said	287869ed
 1qrhqh61	rule	language/types	mfqdkfr4	a_type_holds_the_variables_of_its_parts	7325739a
@@ -3480,7 +3481,7 @@ c3x79bhs	enum	language/syntax		InterfaceChild	9ea36a6c
 c3xg7xm3	fn	language/sema		over_std	26d94c20
 c3ymypkt	const	language/base		open_mark	72138656
 c3zcrz35	rule	language		r_a_change_that_breaks_a_goal_is_told_first	3e122ec9
-c3zw4qvf	fn	language/check		code_of	57bef90c
+c3zw4qvf	fn	language/check		code_of	cf2089f9
 c4k2p9zk	case	docs	tynfxmhk		ec3c8c9a
 c4nk5zr5	case	language/terms	e6ms9h8h		1f0f7c53
 c4x8fdfw	rule	language/solve	ajg57tdx	a_step_reads_its_share_alone	fd121238
@@ -3511,7 +3512,7 @@ c795pm6n	op	foundation/os	6pye26dh	bind	2f4eabdf
 c79b04az	section	language/base		versions	a2facb69
 c7ehfbxh	record	language/edits		IdsRead	694f05e0
 c7rakdd4	fn	language/types		built	66c9d1d8
-c7s54xmr	rule	language/sema		r_a_step_that_rests_on_an_error_asks_no_rule_beside_that_names_no_place	edf5ecf8
+c7s54xmr	rule	language/sema		r_a_step_that_rests_on_an_error_asks_no_rule_beside_across_steps_or_of_no_place	e7b5476d
 c7tzp8k1	rule	language/derive		a_tagged_value_reads_back_across_one_character	b6e91cd3
 c8defh7c	fn	language/check		has_regime	f6eee3c1
 c8gt9egn	section	language/lang_base		arena_steps	a2facb69
@@ -3649,7 +3650,7 @@ cqnsmbgy	record	language/edits		RowMeta	1cc40e57
 cqxtgdw0	fn	model		fields_before	800f0a0a
 cr66kcr1	rule	language/sema		r_a_rule_that_reads_the_clock_is_held_near_it	cf00462f
 crdgd5e7	op	language/base	ct40shr1	words	b0bf9969
-cremjftf	fn	language/check		why_unasked	6f70f912
+cremjftf	fn	language/check		why_unasked	62a2da1a
 crf77vhy	fn	language/check		lies_in	64b2c9b1
 crhef1yf	case	language/lang_derive	p06w7wqe		af67bdb6
 crhghzq0	fn	model		is_of_no_step	73ae6bdc
@@ -3832,6 +3833,7 @@ dd6yh63h	section	language/interp		kept_for_every_goal	a2facb69
 ddbcpgv8	fn	language/base		marked_pieces	14cb0d91
 ddbqehgc	fn	foundation/os		children	799dec9d
 ddenme8x	section	language/std_lib		the_designs_own_folders	a2facb69
+ddgjdh05	op	language/sema	vqr9evmb	happens_to_a_process	80024f28
 ddjgp53e	rule	language/interp/stepping	4ta4ddqn	a_member_read_is_replaced	c0c0a929
 ddnehcpe	op	foundation/os	d3kyfqss	read_lines	26426561
 ddqagar6	op	language/base	7qe1v01q	dir	a91fd0f1
@@ -4183,6 +4185,7 @@ ejqr7dx2	record	language		Walk	81cf8b5f
 ek0hsj9m	record	language/lang_base		Rational	a9dae5aa
 ek2zt0qb	record	language/base		DeclaredCode	b003a2c7
 ek8mgsdj	rule	language/core		r_a_shared_fact_reads_nothing_of_one_question	54889852
+ekbm1nd2	op	language/sema	vqr9evmb	is_of_its_steps	2078baac
 ekfr7jmj	op	language/core	epmg6qa1	inside	3127adb9
 ekmdzc2x	rule	language/derive	m7pgks43	what_a_variant_reads_as_is_known	a649e996
 ekqa59cx	rule	language/prove	jfa6yhdm	a_rule_is_never_kept_by_its_type	383c45b5
@@ -5545,7 +5548,7 @@ k6npse5y	enum	language/sema		AtCalls	37a251f0
 k6qpyk55	const	language/base		split_text	18e55c84
 k7629cn3	record	language/edits		DesignFiles	95b71073
 k7aa5pcs	case	language/types	y1s3jgc1		2b9ce0f4
-k7bpt9y2	rule	language/sema		r_a_rule_on_an_event_no_step_shows_goes_unasked	8c0a9cc3
+k7bpt9y2	rule	language/sema		r_a_rule_on_an_event_no_step_shows_goes_unasked	cb412d1a
 k7fewmmv	case	language/solve	cxzqt5cx		7e6784a2
 k7mhtx5j	fn	language/base		failure_of_the_files	3b96a675
 k7q8bmb6	rule	language/core_ids	5mvcyrst	holding_finds_the_layer_that_owns_the_id	a7edfc5f
@@ -5722,7 +5725,7 @@ kx39fzfg	rule	language/syntax	ha44bh1t	each_line_is_kept_once	75fca39f
 kx3f3c4n	section	language/elab		a_call_solved_by_its_arguments	a2facb69
 kxhpak9f	fn	language/edits		why_not_split	98636221
 kxj30eqv	rule	language/syntax		a_choice_or_a_binder_stands_alone_or_in_parentheses	9892990a
-kxppy8mg	enum	language/check		Skip	d4b2e49c
+kxppy8mg	enum	language/check		Skip	3a8c0800
 kxw9jb85	transition	foundation/os	55acap03		9c5a488f
 ky48ver0	fn	language/syntax		marking	5b9cc63f
 ky5n9qa2	rule	language/types		r_lists_of_types_apart_are_apart	ad951c5c
@@ -5733,6 +5736,7 @@ kyn8zs3r	op	language/derive	8tkhb36e	word	195bd46a
 kyv82pfj	op	language/sema	967cacag	leaves_unasked	11a059c6
 kywtq2pj	fn	language/lang_base		decimal_value	75528c17
 kz1ffmxs	op	language/sema	vqr9evmb	is_own	c6108cea
+kz5etw5p	enum	language/check		Steps	963fafef
 kz5r783s	fn	language		record_of_step	4e8d5b28
 kz8ktvjq	op	language/sema	5gjq6t7y	takes	818d25b0
 kz9cdkvy	rule	language/check	rs4m4wxn	hold_what_each_row_gives	b1404a07
@@ -5937,7 +5941,7 @@ mn8a3xgf	case	language/derive	6jvawvcm		e8aa54b4
 mnmhhv4e	type	language/interp		Local	d3e07f56
 mnmvffya	case	language/types	bnwnregb		94f4dbfc
 mnvbz29f	case	language/interp/stepping	t50rd8w2		c06eafdd
-mp1enp2t	rule	language/sema		r_a_rule_over_a_run_is_the_progress_checks	bc7fd654
+mp1enp2t	rule	language/sema		r_a_rule_over_a_run_is_the_progress_checks	4fdad01a
 mp6w3jwe	fn	language/base		after_batch	32a10435
 mpaa8qk4	rule	language/base	6r6wmfk1	a_dot_stays_there	ed65ffc4
 mpbb5kwh	case	language/base	t1e6je8x		53405d49
@@ -6614,14 +6618,14 @@ q02d2tr7	rule	language/elab	f1rkeayt	r_a_call_whose_result_has_a_type_nothing_sa
 q0491vv6	record	language/syntax		ValueHole	fd5a0b27
 q0jhb7tz	type	language/value		Interim	31a431ac
 q0sja6vv	fn	language/base		from_outside	3bfd2479
-q0tycxqz	rule	language/sema		r_a_step_that_rests_on_an_error_brings_in_no_rule	9fcec8c6
+q0tycxqz	rule	language/sema		r_a_step_that_rests_on_an_error_brings_in_no_state_rule	6a607a61
 q17kk2dv	transition	foundation/os	55acap03		838b4a5e
 q17vxpn1	fn	language/deliverables		takes_from	1f8052bd
 q19nh04z	op	language/check	e2945ys3	placed	09d02d6e
 q1bxr424	rule	language/derive		names_that_differ_read_back	fb3b1aa4
 q1c25hm7	fn	language/deliverables		deliverable_path	ec3a367e
 q1eyn3jf	fn	language/solve		law_term	20dc1d04
-q1k8gevc	op	language/sema	3ywty75v	in_any_state	ccf4c8ab
+q1k8gevc	op	language/sema	3ywty75v	in_any_state	c5c642da
 q1sb967y	case	language/types	t9adp9s3		81779ed0
 q1wnz431	rule	language/value	359qg4wt	is_there_where_one_is_left	d0c741bb
 q252mtbz	type	language/interp		Arm	911eeed2
@@ -6834,7 +6838,7 @@ qqmtkyb8	rule	language/sema		r_a_step_that_moves_writes_the_state	7eea25f8
 qr1cpgp8	rule	language/core	7xryhehk	keeps_what_it_held	5bbfff7d
 qr2ew0xs	rule	language/edits	efvejtjq	is_a_cell	299a7434
 qr70vs0y	case	language/check	32axxhkq		c0c9febc
-qra17srj	op	language/sema	vqr9evmb	is_beside_an_error	6a796ef1
+qra17srj	op	language/sema	vqr9evmb	is_beside_an_error	55f5d056
 qra54hn6	case	language/terms	zfja7b27		2bd554c4
 qreg1h56	fn	language/lang_base		with_item	1e772881
 qrehhskq	fn	language/value		first_unequal	4858364c
@@ -7121,6 +7125,7 @@ rn7t1g3m	op	language/sema	q552cqss	field_lines	02f859ef
 rn87cgwe	provision	language/core_ids	apw0bzs1		6eabaefb
 rnhbw1pd	type	language/names		SubsetId	43d644c9
 rnhx8h02	case	language/base	290rhmps		d326088e
+rnpp79ty	op	language/sema	vqr9evmb	covers	632af887
 rnsmgzjn	fn	language/terms		undecided_at	609d6e4a
 rnt7fg63	fn	language/syntax		imported	d9e7c860
 rp0a2ntw	const	language/syntax		no_start	f9d34394
@@ -7687,7 +7692,7 @@ tk1vmk53	op	language	x4t569z6	taken	b8566876
 tk7jjgxy	fn	language/edits		last_asked	5e29ae5d
 tkcjmj60	record	language/syntax		Signed	81f95123
 tkdrbgnz	fn	foundation/os		bytes_asked	6d9918b8
-tkh15kzh	op	language/sema	vqr9evmb	asks	6eeab6ad
+tkh15kzh	op	language/sema	vqr9evmb	asks	76f65d97
 tky96x7r	record	language/syntax		Path	ff262eb6
 tm1gdb5b	rule	foundation/os	khgm434q	r_a_short_folder_others_may_open_is_never_swept	19dfb3eb
 tmdeba7r	case	language/value	80p8bf7f		dc86f1d6
@@ -8122,7 +8127,7 @@ w52zrk3d	case	foundation/os	drd1b4nr		6426cefb
 w5emtn3s	op	language/lang_base	bbs6n5rv	truncate	214db1c5
 w5esb7xk	case	language/types	tde8jnvn		d8bc70cf
 w5p02pn2	case	language/elab	ezbq4w15		2bb302a0
-w5pm23av	rule	language/check	cremjftf	r_a_sound_rule_nothing_asks_always_says_why	4711089f
+w5pm23av	rule	language/check	cremjftf	r_a_sound_rule_nothing_asks_always_says_why	e9e8593a
 w5q0mdtt	op	language/prove	cskr8jdx	claimed	ce190c22
 w5wgva0h	rule	language/prove	8jysdag5	the_order_of_waits_says_nothing	86683834
 w61btr4f	fn	language/base		is_name_word	5b4a6a61
@@ -8367,7 +8372,7 @@ x2qk4ef3	rule	language/edits		r_fmt_leaves_a_design_that_is_written_so	182227a1
 x2vqccc5	op	language/sema	djktq511	component_reaching	5cecde5f
 x37m17eq	op	language/syntax	my5r0d7y	brings	44c3c623
 x3cb3tqf	section	foundation/form		the_forms	a2facb69
-x3dcz95y	op	language/sema	vqr9evmb	holds	adf089a6
+x3dcz95y	op	language/sema	vqr9evmb	holds	caac4eaf
 x3k0htdg	fn	language/types		read_as_interface	598fd2a4
 x3ka55c7	rule	language/edits	2p89gqv6	by_last_takes_the_one_at_the_top	864cdcd6
 x3mxmy2w	fn	language/deliverables		holds_each_field	bc854b0d
@@ -8679,7 +8684,7 @@ y6dvf446	record	language/deliverables		DeclaredCheck	12272835
 y6g1pna2	case	language/value	kwth0291		f574cceb
 y6nem35z	rule	language/edits		r_a_move_is_followed	cd7354c1
 y6pe1xjs	rule	language/sema		r_an_op_rules_serve_is_taken_in_every_state	99626826
-y6wmczcr	rule	language/sema		r_a_rule_no_machine_holds_is_asked_in_any_state	2d026fb5
+y6wmczcr	rule	language/sema		r_a_state_rule_no_machine_holds_is_asked_in_any_state	3fe29f04
 y6x6j0z4	op	language/base	3xjzgn9v	parse	cf99da23
 y70fkrpg	fn	language/solve		check_in_turn	598ac53a
 y72rp53y	case	language/terms	vcr97qz2		c09c97fa

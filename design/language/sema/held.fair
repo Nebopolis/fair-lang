@@ -161,6 +161,28 @@ record Holding {
     ∃ step ∈ self.model.steps
     · ∃ one ∈ step.takes() · one.guard is `op` ∧ one.guard ∈ stated.named_events({})
   )
+  op happens_to_a_process(self, event: Event) → bool = (
+    event = Event.variant { id = self.process.restarted }
+    ∨ event = Event.variant { id = self.process.crashed }
+  )
+  op is_of_its_steps(self, stated: StatedRule) → bool = (
+    self.near(stated)
+    ∨ (
+      stated.place is in_module
+      ∧ (stated.route.rule.on ≠ [] ∨ ¬ stated.reads.meets_place(self.clock))
+    )
+  )
+  op covers(self, step: Step, stated: StatedRule) → bool = (
+    ¬ stated.is_over_one_state()
+    ∧ self.is_of_its_steps(stated)
+    ∧ (
+      stated.route.rule.on = []
+      ∨ (
+        ∃ one ∈ step.completes()
+        · one ∈ stated.named_events(self.held) ∧ ¬ self.happens_to_a_process(one)
+      )
+    )
+  )
   op holds(self, stated: StatedRule) → bool = (
     match (stated.route.held_depth(), stated.route.rule.stands)
     | (none, _) → false
@@ -168,6 +190,7 @@ record Holding {
     | (_, RuleStands.machine { @`of` }) → `of` = self.model.id ∨ self.is_shared(stated)
     | (_, RuleStands.design) → (
       self.serves(stated)
+      ∨ (∃ step ∈ self.model.steps · self.covers(step, stated))
       ∨ (self.near(stated) ∧ stated.reads.meets_place(self.clock))
       ∨ self.reads_of_a_start(stated)
       ∨ self.is_written(stated.reads)
@@ -218,7 +241,9 @@ record Holding {
     ∨ (self.changes_many(step, stated) ∧ ¬ self.asks_of_two(step, stated))
   )
   op is_beside_an_error(self, step: Step, stated: StatedRule) → bool = (
-    step.rests_on_an_error() ∧ ¬ self.is_own(stated) ∧ stated.reads is everything
+    step.rests_on_an_error()
+    ∧ ¬ self.is_own(stated)
+    ∧ (stated.reads is everything ∨ ¬ stated.is_over_one_state())
   )
   op asks(self, step: Step, stated: StatedRule) → bool = (
     match stated.route.held_depth()
@@ -231,7 +256,9 @@ record Holding {
     ) → (
       match held_when(depth, stated.route.rule.on ≠ [], stated.named_events(self.held))
       | HeldWhen.state → self.leaves_changed(step, stated)
-      | HeldWhen.across { events = none } → ¬ step.exits() ∨ self.leaves_changed(step, stated)
+      | HeldWhen.across { events = none } → (
+        ¬ step.exits() ∨ self.one_of_many(stated) = none ∨ self.leaves_changed(step, stated)
+      )
       | HeldWhen.across { events = @events } when events ≠ none → (
         ∃ one ∈ step.completes() · one ∈ events
       )
@@ -325,14 +352,16 @@ rule r_a_state_rule_is_asked_after_each_step_that_may_break_it must then (
     )
   )
 )
-rule r_a_step_that_rests_on_an_error_asks_no_rule_beside_that_names_no_place must then (
+rule r_a_step_that_rests_on_an_error_asks_no_rule_beside_across_steps_or_of_no_place must then (
   ∀ holding ∈ Holding
   · (
     ∀ stated ∈ StatedRule
     · (
       ∀ step ∈ holding.model.steps
       · (
-        step.rests_on_an_error() ∧ ¬ holding.is_own(stated) ∧ stated.reads is everything
+        step.rests_on_an_error()
+        ∧ ¬ holding.is_own(stated)
+        ∧ (stated.reads is everything ∨ ¬ stated.is_over_one_state())
         ⇒ ¬ holding.asks(step, stated)
       )
     )
@@ -565,13 +594,34 @@ rule r_what_some_step_may_write_is_never_taken_to_rest must then (
     )
   )
 )
-rule r_a_rule_no_machine_holds_is_asked_in_any_state must then (
+rule r_a_state_rule_no_machine_holds_is_asked_in_any_state must then (
   ∀ design ∈ EveryStep
   · (
     ∀ stated ∈ StatedRule
     · (
-      stated.route.rule.stands = RuleStands.design ∧ (∀ one ∈ design.machines · ¬ one.holds(stated))
+      stated.route.rule.stands = RuleStands.design
+      ∧ stated.is_over_one_state()
+      ∧ (∀ one ∈ design.machines · ¬ one.holds(stated))
       ⇒ ¬ design.leaves_unasked(stated)
+    )
+  )
+)
+rule r_a_step_rule_is_asked_of_each_step_it_covers_whatever_that_writes must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · (
+        stated.route.rule.stands = RuleStands.design
+        ∧ stated.route.asked_by() is steps
+        ∧ ¬ stated.route.over_run()
+        ∧ holding.covers(step, stated)
+        ∧ ¬ step.is_no_step()
+        ∧ ¬ holding.is_gone(step, stated)
+        ∧ ¬ holding.is_beside_an_error(step, stated)
+        ⇒ holding.asks(step, stated)
+      )
     )
   )
 )
@@ -583,8 +633,7 @@ rule r_a_rule_on_an_event_no_step_shows_goes_unasked must then (
   · (
     ∀ stated ∈ StatedRule
     · (
-      one.holds(stated)
-      ∧ stated.route.asked_by() is steps
+      stated.route.asked_by() is steps
       ∧ stated.route.rule.stands = RuleStands.design
       ∧ ¬ stated.route.over_run()
       ∧ stated.route.rule.on ≠ []

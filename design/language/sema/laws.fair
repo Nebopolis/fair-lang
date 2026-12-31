@@ -126,8 +126,9 @@ rule r_a_rule_over_a_run_is_the_progress_checks must then (
       (route.over_run() ⇒ route.in_any_state(held))
       ∧ (route.in_any_state(true) ⇒ route.over_run())
       ∧ (
-        route.asked_by() is steps ∧ route.rule.stands = RuleStands.design
+        route.asked_by() is steps ∧ route.rule.stands = RuleStands.design ∧ ¬ route.over_run()
         ⇒ route.in_any_state(false)
+        ⇔ route.held_depth() = ReadDepth.state ∧ route.rule.on = []
       )
     )
   )
@@ -175,12 +176,13 @@ rule r_a_machine_that_writes_anothers_instances_holds_its_rules_over_them must t
     )
   )
 )
-rule r_a_rule_nothing_touches_is_not_held must then (
+rule r_a_state_rule_nothing_touches_is_not_held must then (
   ∀ holding ∈ Holding
   · (
     ∀ stated ∈ StatedRule
     · (
       stated.route.rule.stands = RuleStands.design
+      ∧ stated.is_over_one_state()
       ∧ ¬ holding.serves(stated)
       ∧ ¬ holding.near(stated)
       ∧ ¬ holding.reads_of_a_start(stated)
@@ -189,12 +191,13 @@ rule r_a_rule_nothing_touches_is_not_held must then (
     )
   )
 )
-rule r_a_step_that_rests_on_an_error_brings_in_no_rule must then (
+rule r_a_step_that_rests_on_an_error_brings_in_no_state_rule must then (
   ∀ holding ∈ Holding
   · (
     ∀ stated ∈ StatedRule
     · (
       stated.route.rule.stands = RuleStands.design
+      ∧ stated.is_over_one_state()
       ∧ ¬ holding.serves(stated)
       ∧ ¬ holding.near(stated)
       ∧ ¬ holding.reads_of_a_start(stated)
