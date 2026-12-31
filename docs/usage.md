@@ -307,7 +307,7 @@ The `standing` of a rule is one of these words. `unshown` lists each goal of a n
 | `--judged` | Adds what the check decides of each goal |
 | `--known CALLS` | Prints questions whose answer is known to be yes, from up to that many calls of each function. Use them to test a prover |
 | `--std` | With `--known`, also calls the functions of the standard library |
-| `--laws` | Prints the laws of the standard library that a question may use |
+| `--laws` | Prints the laws of the standard library that a question may use, and the library's other statements that `lean/` proves |
 
 Use only one of `--judged`, `--known` and `--laws`.
 
