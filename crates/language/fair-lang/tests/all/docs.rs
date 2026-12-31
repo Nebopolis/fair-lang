@@ -26,10 +26,25 @@ static INDEXES: KindField = KindField {
     about: "sibling doc deliverables indexed here",
 };
 
+const GENRES: &[Name] = &[
+    fair_base::fixed!(Name, "guide"),
+    fair_base::fixed!(Name, "summary"),
+];
+
+static GENRE: KindField = KindField {
+    name: fair_base::fixed!(Name, "kind"),
+    ty: FieldType::choice(
+        fair_base::fixed!(Name, "doc_kind"),
+        GENRES,
+        fair_base::fixed!(Name, "guide"),
+    ),
+    about: "what sort of page it is",
+};
+
 static DOC_TARGET: KindDecl<HeadedTarget, Covering> = KindDecl {
     name: fair_base::fixed!(KindName, "page"),
     about: "a Markdown file or folder of Markdown files",
-    fields: &[&EXCLUDE, &INDEXES],
+    fields: &[&EXCLUDE, &INDEXES, &GENRE],
     scope: Covering,
     form: HeadedTarget {
         extensions: &[fair_base::fixed!(Extension, "md")],
@@ -100,6 +115,31 @@ fn headed_target_accepts_markdown_files_and_folders_and_rejects_wrong_extensions
         ]
     );
     assert_eq!(design.deliverables().unplaced().len(), 1);
+}
+
+#[test]
+fn a_deliverable_tells_the_words_that_the_design_chose_for_it() {
+    let design = load_minted(
+        &doc_std(),
+        &[(
+            "project.fair",
+            "# fair 1.0\n\
+             deliver.page about { path = \"../about.md\", kind = summary, covers = { item } }\n\
+             deliver.page readme { path = \"../README.md\", covers = { item } }\n\
+             pub record item { id: int }\n",
+        )],
+    );
+    let chosen: Vec<Vec<(String, String)>> = (design.deliverables().iter())
+        .map(|one| {
+            let words = one.choices().into_iter();
+            words
+                .map(|(field, word)| (field.to_string(), word.to_string()))
+                .collect()
+        })
+        .collect();
+    let kind = |word: &str| vec![("kind".to_owned(), word.to_owned())];
+    // The one that says nothing has the word that its kind sets.
+    assert_eq!(chosen, [kind("summary"), kind("guide")]);
 }
 
 #[test]

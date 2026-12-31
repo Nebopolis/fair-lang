@@ -28,7 +28,7 @@ use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
-use fair_types::kind::{TyForm, TyId, kinds};
+use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
 use fair_types::taken::Headed as _;
 use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
@@ -36,7 +36,7 @@ use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 use super::atom::{Atom, Run, Site};
 use super::courses::Course;
 pub use super::forms::SkolemPlan;
-use super::handles::{ArmOf, Entity, Given, HeldRule, Unmeant, Why};
+use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
 use super::picks::Picks;
@@ -200,6 +200,17 @@ pub(super) enum TypeIs<'m, W: Theory<'m>> {
 
 /// Type parameters, each with what it stands for.
 pub(super) type TypesAre<'m, W> = Vec<(TypeParamId, TypeIs<'m, W>)>;
+
+/// The type that `each` gives for `param`.
+fn given<'m, W: Theory<'m>>(
+    each: &[(TypeParamId, TypeIs<'m, W>)],
+    param: TypeParamId,
+) -> Option<TyId> {
+    each.iter().find_map(|(one, is)| match is {
+        TypeIs::Ty(ty) if *one == param => Some(*ty),
+        TypeIs::Ty(_) | TypeIs::Sort(_) => None,
+    })
+}
 
 /// The type parameters of the interface that the provision of the definition
 /// `answer` states, and the type it states for each.
@@ -775,7 +786,7 @@ pub(super) type Frames<'m, W> = Env<LocalRef<'m>, LocalBound<'m, W>, Opening<'m,
 /// A call of a function read by its body: the function, each argument,
 /// and the moments the frame reads, with what it gives.
 pub(super) struct Inlined<'m, W: Theory<'m>> {
-    pub(super) of: Callable,
+    pub(super) of: AtTypes<Callable>,
     pub(super) args: Vec<ReadAt<'m, W>>,
     pub(super) moments: (Moment, Option<Moment>),
     pub(super) gives: Meant<'m, W>,
@@ -1845,7 +1856,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// That what is stated of `of` is so of the call `t`, as [`Self::is_stated_at`] says of
     /// the types it gives.
     pub(super) fn is_stated_of(&self, of: Generic, t: TermRef<'_>) -> Result<(), Why> {
-        self.is_stated_at(of, &self.type_args(of, t))
+        self.is_stated_at(of, &self.types_of_call(of, t))
     }
 
     /// That what is stated of `of` is so where its type parameters are `types`.
@@ -1897,12 +1908,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let head = self.env.head().under(Opens::Callee);
         let mut head = head.of_call(site).resting(rests);
         head.gives = gives;
-        head.types = if let Form::Call(callee, ..) = t.form() {
-            self.call_types(callee, t)
-        } else {
-            self.type_args(of, t)
-        };
+        head.types = self.types_of_call(of, t);
         head
+    }
+
+    /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
+    /// that it answers.
+    fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
+        match t.form() {
+            Form::Call(callee, ..) => self.call_types(callee, t),
+            _ => self.type_args(of, t),
+        }
     }
 
     /// Whether the goal may rest here on what `of` promises of the value it gives.
@@ -2072,16 +2088,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// What the type parameter `param` stands for in the innermost frame
-    /// that binds it to more than itself, as a call a generic body makes of
-    /// its own function does.
-    pub(super) fn type_is(&self, param: TypeParamId) -> Option<TypeIs<'m, W>> {
-        let types = self.model.signed().types();
-        self.env.heads().find_map(|head| {
-            let (_, is) = head.types.iter().find(|(one, _)| *one == param)?;
-            let is_itself = matches!(is, TypeIs::Ty(ty)
-                if matches!(types.kind(*ty), TyForm::Param(kinds::Param(one)) if *one == param));
-            (!is_itself).then(|| is.clone())
+    /// The type that the innermost frame which binds the type parameter `param` binds it to,
+    /// or the type of its own that it is there.
+    fn type_is(&self, param: TypeParamId) -> TyId {
+        let is = self.env.heads().find_map(|head| {
+            let is = head.types.iter().find(|(one, _)| *one == param);
+            is.map(|(_, is)| match is {
+                TypeIs::Ty(ty) => Some(*ty),
+                TypeIs::Sort(_) => None,
+            })
+        });
+        let own = || self.model.signed().types().own_param(param);
+        is.flatten().unwrap_or_else(own)
+    }
+
+    /// The sort that the innermost frame which binds the type parameter `param` to one, as a
+    /// law does, binds it to: what the type of its own that it is there has.
+    pub(super) fn sort_is(&self, param: TypeParamId) -> Option<W::Sort> {
+        let mut bound = self.env.heads().flat_map(|head| &head.types);
+        bound.find_map(|(one, is)| match is {
+            TypeIs::Sort(sort) if *one == param => Some(sort.clone()),
+            TypeIs::Sort(_) | TypeIs::Ty(_) => None,
         })
     }
 
@@ -2091,22 +2118,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.model.signed().types().ty(ty).reads_param()
     }
 
-    /// `ty` with each type parameter a frame binds to a type replaced by it.
+    /// `ty` with each type parameter that its line reads replaced by what it stands for in the
+    /// frames on top. One that is left is a type of its own, so reading the result again gives
+    /// the same type in every frame.
     pub(super) fn resolved(&self, ty: TyId) -> TyId {
-        if !self.generic(ty) {
+        self.read_with(ty, |param| self.type_is(param))
+    }
+
+    /// `ty` with each type parameter that its line reads replaced by what `is` says of it.
+    fn read_with(&self, ty: TyId, is: impl Fn(TypeParamId) -> TyId) -> TyId {
+        let types = self.model.signed().types();
+        let params = types.ty(ty).params();
+        if params.is_empty() {
             return ty;
         }
-        let mut params = Vec::new();
-        let mut args = Vec::new();
-        for head in self.env.heads() {
-            for (param, is) in &head.types {
-                if let (TypeIs::Ty(arg), false) = (is, params.contains(param)) {
-                    params.push(*param);
-                    args.push(*arg);
-                }
-            }
-        }
-        self.model.signed().types().filled(ty, &params, &args)
+        let args: Vec<TyId> = params.iter().map(|param| is(*param)).collect();
+        types.filled(ty, &params, &args)
     }
 
     /// What each type parameter that the body and the rules of `callee` read
@@ -2137,6 +2164,68 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .collect()
     }
 
+    /// `of` at the types its type parameters stand for at the call `t` of it, or else in the
+    /// frame, where the value of a call rests on them. One that a law holds at every sort of
+    /// is no type, so a law reads no function at one.
+    pub(super) fn at_types(&self, of: Callable, t: Option<TermRef<'_>>) -> AtTypes<Callable> {
+        let (types, any) = (self.model.signed().types(), AtTypes::any(of));
+        if !self.within.laws().reads_its_types(of) {
+            return any;
+        }
+        let args = t.map(|t| self.types_of_call(Generic::from(of), t));
+        let is_sort = |param: &TypeParamId| self.sort_is(*param).is_some();
+        let mut each = Vec::new();
+        for param in self
+            .model
+            .signed()
+            .names()
+            .symbols()
+            .type_params_of(Generic::from(of))
+        {
+            let ty = match &args {
+                Some(args) => given(args, param).unwrap_or_else(|| types.own_param(param)),
+                None => self.type_is(param),
+            };
+            if types.ty(ty).own_params().iter().any(is_sort) {
+                return any;
+            }
+            each.push(ty);
+        }
+        AtTypes {
+            of,
+            types: Some(types.as_one(each)),
+        }
+    }
+
+    /// What each type parameter of `of` stands for at the types it is called at: nothing said
+    /// where it is of none.
+    pub(super) fn types_at(&self, of: AtTypes<Callable>) -> TypesAre<'m, W> {
+        let signed = self.model.signed();
+        let Some(each) = of.types.and_then(|at| signed.types().ty(at).as_tuple()) else {
+            return Vec::new();
+        };
+        let params = signed.names().symbols().type_params_of(of.of.into());
+        let mut types: TypesAre<'m, W> = (params.into_iter())
+            .zip(each)
+            .map(|(param, ty)| (param, TypeIs::Ty(*ty)))
+            .collect();
+        if let Callable::Answer(answer) = of.of {
+            types.extend(self.interface_types(answer, &types));
+        }
+        types
+    }
+
+    /// `ty`, which the line of `of` states, at the types it is called at where it is of some.
+    pub(super) fn filled_at(&self, ty: TyId, of: AtTypes<Callable>) -> TyId {
+        let (symbols, types) = (
+            self.model.signed().names().symbols(),
+            self.model.signed().types(),
+        );
+        let args = of.types.and_then(|at| types.ty(at).as_tuple());
+        let params = symbols.type_params_of(Generic::from(of.of));
+        self.resolved(args.map_or(ty, |args| types.filled(ty, &params, args)))
+    }
+
     /// What each type parameter of the interface that the provision of the
     /// definition `answer` states stands for, where those of its provider
     /// stand for `provider`.
@@ -2147,16 +2236,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> TypesAre<'m, W> {
         let types = self.model.signed().types();
         let (each, stated) = interface_at(self.model, answer);
-        let mut params = Vec::new();
-        let mut args = Vec::new();
-        for (param, is) in provider {
-            if let TypeIs::Ty(ty) = is {
-                params.push(*param);
-                args.push(*ty);
-            }
-        }
+        let is = |param| given(provider, param).unwrap_or_else(|| types.own_param(param));
         (each.into_iter().zip(stated))
-            .map(|(param, ty)| (param, TypeIs::Ty(types.filled(ty, &params, &args))))
+            .map(|(param, ty)| (param, TypeIs::Ty(self.read_with(ty, is))))
             .collect()
     }
 

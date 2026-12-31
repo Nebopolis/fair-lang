@@ -282,6 +282,7 @@ fn answer(
         Command::Audit { dir } => run_audit(designs, &dir, out),
         Command::Same { dir, base } => run_same(designs, &dir, &base, out),
         Command::Walk { dir, scope } => run_walk(designs, &dir, scope.as_deref(), out),
+        Command::Map { dir, unproved } => run_map(designs, &dir, unproved, out, err),
         Command::Blind { dir, out: to } => run_blind(designs, &dir, &to, out),
         Command::Poke { dir, scope } => run_poke(designs, &dir, scope.as_deref(), out),
         Command::View { view, output, dir } => run_view(designs, &dir, &view, &output, out),
@@ -405,6 +406,7 @@ fn run_inspect(
         | Command::Same { .. }
         | Command::Poke { .. }
         | Command::Blind { .. }
+        | Command::Map { .. }
         | Command::Walk { .. }
         | Command::View { .. }
         | Command::Reference { .. }
@@ -839,6 +841,30 @@ fn run_walk(
     let design = design.keyed_whole(None)?.unwrap_or(design);
     let region = scope.map(|words| design.region(words)).transpose()?;
     writeln!(out, "{}", design.walk_from(region.as_ref()))?;
+    Ok(Outcome::Pass)
+}
+
+fn run_map(
+    designs: &Designs,
+    dir: &Path,
+    unproved: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
+    // A map names each node by its key, so new nodes get one here where every file reads.
+    let design = design.keyed_whole(None).ok().flatten().unwrap_or(design);
+    let checked = if unproved {
+        None
+    } else {
+        if let Some(kept) = &designs.kept {
+            check_from(kept, &design, err)?;
+        }
+        Some(design.check(Vec::new()))
+    };
+    let map = design.map(checked.as_ref());
+    fair_form::Printout::of(&fair_form::Json(&map))?.write_to(out)?;
+    writeln!(out)?;
     Ok(Outcome::Pass)
 }
 

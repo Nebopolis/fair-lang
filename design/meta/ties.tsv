@@ -38,9 +38,7 @@
 02c9qy3a	har4b06b:src/goal.rs	ForInputs::trusted	carries	worker	a597fa39.a80c2ad1
 02daz1tg	46e774mr:src/design.rs	<NodePath as FromStr>::Err	carries	worker	2e757079.7ff05abc
 02daz1tg	46e774mr:src/design.rs	<NodePath as FromStr>::from_str	carries	worker	2e757079.274c61a9
-02rdh96g	n7ntmxj9:src/growth.rs	Growth::expanded	carries	worker	1aa8daff.c8a13cb3	a union is its fields' product
 02rdh96g	n7ntmxj9:src/growth.rs	Growth::factors_of	carries	worker	1aa8daff.197efcc3	a union is its fields' product
-02rdh96g	n7ntmxj9:src/growth.rs	Growth::field	carries	worker	1aa8daff.068fc1f1	a union is its fields' product
 02rdh96g	n7ntmxj9:src/growth.rs	Growth::read_fields	carries	worker	1aa8daff.86620d3b	a union is its fields' product
 02rdh96g	n7ntmxj9:src/growth.rs	Growth::size	carries	worker	1aa8daff.60a3f1ab	a union is its fields' product
 02zqad1d	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	carries	worker	12f045b4.90c25c45
@@ -80,6 +78,7 @@
 06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::node	carries	worker	50635d45.efb1d0a6
 06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::outcome	carries	worker	50635d45.cb75f15a
 06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::reason	carries	worker	50635d45.6f58dccd
+06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::said	carries	worker
 06t5xsbw	tg5w6s9t:src/checked.rs	LedgerRow::step	carries	worker	50635d45.09ea4596
 06t5xsbw	tg5w6s9t:src/design.rs	Design::ledger	carries	worker	50635d45.715a2315
 06t5xsbw	tg5w6s9t:src/found.rs	Placer::row	carries	worker	50635d45.6ef96eb4
@@ -2950,6 +2949,7 @@
 56513rb1	46e774mr:src/repo.rs	RepoDir::holds_any	carries	worker	686c3d16.95d82880
 56513rb1	46e774mr:src/repo.rs	RepoDir::strip_from	carries	worker	686c3d16.80e25015
 5657rvyg	har4b06b:src/lower/steps.rs	Level::admits	carries	worker	ec62f70a.eca6cdbc
+565f1yd7	n7ntmxj9:src/growth.rs	Growth::expanded	carries	worker
 5676rrfa	z0ys07xq:src/beside.rs	cores	carries	worker
 56awycvz	qg8jwzjv:src/changes.rs	Change	carries	worker	0c2586ce.1ec1eac9
 56eby69z	qg8jwzjv:src/token.rs	<TokClass as fmt::Display>::fmt	carries	worker	5b8aa39f.17f8af05
@@ -3187,6 +3187,17 @@
 5td94gq7	46e774mr:src/repo.rs	<PathRefused as crate::Word>::word	carries	worker	26aa0972.61bf7fb8
 5td94gq7	46e774mr:src/repo.rs	AboveTop::written	carries	worker	26aa0972.dc29f505
 5td94gq7	46e774mr:src/repo.rs	PathRefused	carries	worker	26aa0972.3ad630b6
+5th0gz62	tg5w6s9t:src/map.rs	Design::goals_by_node	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	Design::map_fact	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	Design::map_files	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	Design::map_node	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	Design::standings	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	Goals	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	ObligationStatus::in_map	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	is_owed	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	map_finding	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	map_machine	carries	worker
+5th0gz62	tg5w6s9t:src/map.rs	map_open	carries	worker
 5tmmreqp	46e774mr:src/near.rs	distance	carries	worker	18b12bcf.80dea0a8
 5tmmreqp	46e774mr:tests/base_invariants.rs	identifiers_enums_edit_distance_and_oid	tests	worker	18b12bcf.730cb8a3	relied_on: near names are found within a third, and each id reads back
 5vg46tyx	s8an18b8:src/model/start.rs	Start::is_alone	carries	worker	92893342.830197af
@@ -3334,6 +3345,7 @@
 65q0vh4m	har4b06b:src/timeline.rs	Walk::after	carries	worker	bc5f328f.4bddd83e
 65rpgjw2	s8an18b8:src/form/reads.rs	RuleReads	carries	worker	97b029a9.9cb74d73
 65rpgjw2	s8an18b8:src/form/reads.rs	RuleReads::asked	carries	worker	97b029a9.612c5dcb
+66k1hb0q	tg5w6s9t:src/obligations.rs	Design::keyed_obligations	carries	worker
 66vmzazm	tg5w6s9t:src/obligations.rs	<ObligationDischarge as fmt::Display>::fmt	carries	worker	26cc14f5.e4349c29
 66vmzazm	tg5w6s9t:src/obligations.rs	ObligationDischarge	carries	worker	26cc14f5.9935d660
 67de9w56	z01p8b9c:src/app/tests.rs	a_row_of_the_ids_table_that_does_not_read_is_neither_lost_nor_passed_over	tests	worker	d30675a2.5064a8b4
@@ -4852,6 +4864,7 @@
 898aew8v	6x2qb4ms:src/layout.rs	Layouts::lay_slots	carries	worker	7a819872.08805ce0
 899zv7aa	m18fgyva:src/probes/runner.rs	sanitize_cell	carries	worker	369c04de.31fa35bc
 89bjr74c	fpyqczw9:src/record.rs	Recorder::machine	carries	worker	fd6ba87a.2a0e521f
+89bxa7m9	n7ntmxj9:src/growth.rs	Growth::field	carries	worker
 89sc6rsy	brwbsx4t:src/run.rs	Drafted::of	carries	worker	fc8a7c96.9899399e
 89sc6rsy	brwbsx4t:src/run.rs	Proving	carries	worker	fc8a7c96.0df901c5
 89sc6rsy	brwbsx4t:src/run.rs	Proving::within	carries	worker	fc8a7c96.008731ae
@@ -4883,6 +4896,18 @@
 8cswrcaq	fyszkwej:src/walk.rs	runs::diags	carries	worker	8667195b.8013ecfd
 8cswrcaq	fyszkwej:src/walk.rs	tuples::diags	carries	worker	8667195b.b0fe506a
 8cswrcaq	fyszkwej:src/base_tests.rs	a_derived_fold_shows_the_diagnostic_in_every_field_of_every_shape	tests	worker	8667195b.d2af39fe	relied_on: every field of a struct and of each variant gives its diagnostics
+8d6b81jc	tg5w6s9t:src/map.rs	DesignMap	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	FORMAT	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapDeliverable	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapFact	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapFile	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapFinding	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapMachine	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapName	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapNode	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapOpen	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	MapStep	carries	worker
+8d6b81jc	tg5w6s9t:src/map.rs	VERSION	carries	worker
 8dn5y58r	qg8jwzjv:src/draft.rs	Draft::own	carries	worker	ba771b0f.e11a3d7f
 8dn5y58r	qg8jwzjv:src/refusal.rs	Refusal	carries	worker	ba771b0f.850d9c02
 8e62hjfz	pp3wztrb:src/settled.rs	Settles::twice	carries	worker	4494488d.6f71f2a0
@@ -8134,6 +8159,7 @@ fgp3hwxg	4wycjk5d:src/node.rs	ExportMark	carries	worker	6254db54.0a90fd56
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart	carries	worker	6254db54.9146c2cd
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart::in_group	carries	worker	6254db54.e6ef6339
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart::in_prose	carries	worker	6254db54.cc31d571
+fgp3hwxg	4wycjk5d:src/node.rs	NodePart::leaves_hole	carries	worker
 fgp3hwxg	4wycjk5d:src/node.rs	NodePart::name	carries	worker	6254db54.fe4759cd
 fgp3hwxg	4wycjk5d:src/node.rs	Part	carries	worker	6254db54.5628fba0
 fgp3hwxg	4wycjk5d:src/node.rs	Part::as_folder	carries	worker	6254db54.1f3b9afa
@@ -11735,6 +11761,7 @@ mxn2s0qt	k9fnwmfc:src/bind.rs	QuantBody	carries	worker	2630255b.cc466796
 mxn2s0qt	k9fnwmfc:src/bind.rs	QuantBody::truth	carries	worker	2630255b.143b4152
 mxn2s0qt	k9fnwmfc:src/bind.rs	QuantBody::value	carries	worker	2630255b.713e423f
 mxn5rq1a	fpyqczw9:src/write.rs	Writer::lifted	carries	worker	5efbebf2.d4f76697
+mxv4p3sd	tg5w6s9t:src/map.rs	Design::map	carries	worker
 mxv55bra	tyxavpnq:src/codes.rs	CodesVariant	carries	worker	68b914f4.8d4b07de
 mxxq8fq6	qg8jwzjv:src/fold.rs	InStore<Target>::to	carries	worker	36d342ed.df154781
 mxxq8fq6	qg8jwzjv:src/forms.rs	Target	carries	worker	36d342ed.d3f86f72
@@ -13831,6 +13858,7 @@ s9j031d3	tg5w6s9t:src/edit.rs	DesignChange::between	carries	worker	28ed2910.831a
 s9k5ytbg	z01p8b9c:src/app.rs	run_blind	carries	worker	84629fcf.3b313544
 s9k5ytbg	z01p8b9c:src/app.rs	run_costs	carries	worker	84629fcf.b5e80a57
 s9k5ytbg	z01p8b9c:src/app.rs	run_inspect	carries	worker	84629fcf.4f6ef834
+s9k5ytbg	z01p8b9c:src/app.rs	run_map	carries	worker
 s9k5ytbg	z01p8b9c:src/app.rs	run_obligations	carries	worker	84629fcf.39c685d9
 s9k5ytbg	z01p8b9c:src/app.rs	run_poke	carries	worker	84629fcf.6eca354c
 s9k5ytbg	z01p8b9c:src/app.rs	run_questions	carries	worker	84629fcf.bc024504
@@ -16147,6 +16175,7 @@ y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::followed_at	carries	worker	e2dd7962.496f03
 y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::located	carries	worker	e2dd7962.2250c020
 y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::via_located	carries	worker	e2dd7962.27f99029
 y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::whole	carries	worker	e2dd7962.a99c3c01
+y0wkygh7	4wycjk5d:src/keyed.rs	Keyed::whole_span	carries	worker
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet	carries	worker	e2dd7962.5e4b012a
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::bare	carries	worker	e2dd7962.9b683446
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::changes	carries	worker	e2dd7962.1f50991f
@@ -16165,6 +16194,7 @@ y0wkygh7	4wycjk5d:src/keys.rs	Sheet::located	carries	worker	e2dd7962.ecb5a4d3
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::names_spelled	carries	worker	e2dd7962.f003afe9
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::new	carries	worker	e2dd7962.bc62df39
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::start	carries	worker	e2dd7962.b09610b8
+y0wkygh7	4wycjk5d:src/keys.rs	Sheet::text	carries	worker
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::text_of	carries	worker	e2dd7962.739d55c7
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::text_over	carries	worker	e2dd7962.195fe88c
 y0wkygh7	4wycjk5d:src/keys.rs	Sheet::tops	carries	worker	e2dd7962.b4cc91e5
