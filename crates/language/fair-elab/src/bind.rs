@@ -1,18 +1,24 @@
 //! Binders, and what a declaration is defined by when it is no plain
 //! expression: a hole, a free choice, and the condition of a refinement.
 
-use fair_base::Name;
+use fair_base::{Decimal, Name};
 use fair_lang_base::error_code;
+use fair_names::codes::NamesCode;
 use fair_names::scope::Named;
+use fair_names::symbols::FieldId;
 use fair_names::symbols::forms::FormLocal;
 use fair_syntax::{
     Expr, ExtremeBy, Extremum, HoleBoundFold, InStore, InlineParts, Key, Needs, Node, NodeRef,
     Quant, QuantFold, Ranged, TheOne, ValueHole,
 };
-use fair_terms::{AskHow, Binding, Building, BuiltLocal, Cond, Domain, Fact, HoleLimit, Keyed};
+use fair_terms::{
+    Arith, AskHow, Binding, Building, BuiltLocal, Cond, Domain, Fact, HoleLimit, Keyed, Logic, Op,
+    TypeArg,
+};
+use fair_types::asks::RefineId;
 use fair_types::codes::TypesCode;
 use fair_types::fit::Fit;
-use fair_types::kind::{Base, OpenTy, TyId};
+use fair_types::kind::{Base, OpenTy, TyForm, TyId};
 use fair_types::num::NumBase;
 use fair_types::read::LocalKind;
 
@@ -591,19 +597,148 @@ impl<'a> Elab<'_, 'a> {
         term
     }
 
+    /// The condition of the refinement `id` of `of`: the one `pred` writes, or where no
+    /// expression does, that no two members share the value of a field it names.
     pub(super) fn refinement(
         &mut self,
-        pred: Node<'a, Expr>,
-        of: TyId,
+        id: RefineId,
+        pred: Option<Node<'a, Expr>>,
+        (of, at): (TyId, NodeRef),
     ) -> (FormBound<Building>, DraftTerm) {
         let ty = self.types.lift(of);
         let truth = self.types.open_mut().base(Base::Bool);
-        let bound = self.form_local(FormLocal::SelfValue, ty, pred.at());
+        let bound = self.form_local(FormLocal::SelfValue, ty, at);
         self.draft.itself = bound.as_ref().map(|(_, local)| *local);
         let itself = FormBound::of(bound.as_ref());
+        let held = bound.as_ref().map(|(_, local)| *local);
         let names: Vec<_> = bound.into_iter().collect();
-        let root = self.scoped(names, Vec::new(), |elab| elab.check(pred, truth));
+        let root = self.scoped(names, Vec::new(), |elab| match (pred, held) {
+            (Some(pred), _) => elab.check(pred, truth),
+            (None, Some(held)) => elab.apart(id, (held, ty), at),
+            (None, None) => elab.unread_mark(at),
+        });
         (itself, root)
+    }
+
+    /// That two of the collection `held`, of type `ty`, which share the value of a field that
+    /// the refinement `id` names are one: two members of a set, and two places of a list, which
+    /// may hold one value at both.
+    fn apart(
+        &mut self,
+        id: RefineId,
+        (held, ty): (BuiltLocal, OpenTy),
+        at: NodeRef,
+    ) -> DraftTerm {
+        let truth = self.types.open_mut().base(Base::Bool);
+        let whole = self.lower_local(held, ty, at);
+        let (members, member, parts) = match self.held(at, None, whole) {
+            Ok(read) => read,
+            Err(failed) => return failed,
+        };
+        let by_place = self.is_over_list(&members);
+        let among = if by_place {
+            self.places_of(whole, member, at)
+        } else {
+            Ok((members, member, parts))
+        };
+        let (among, one_ty, mut parts) = match among {
+            Ok(among) => among,
+            Err(failed) => return failed,
+        };
+        let names = ["one", "other"].into_iter();
+        let two: Vec<(Name, BuiltLocal)> = names
+            .filter_map(|name| {
+                let name: Name = name.parse().ok()?;
+                let (local, _) = self.local(&name, one_ty, LocalKind::Binder, at);
+                Some((name, local))
+            })
+            .collect();
+        let vars: Box<[BuiltLocal]> = two.iter().map(|(_, local)| *local).collect();
+        let &[one, other] = &*vars else {
+            return self.unread_mark(at);
+        };
+        let facts = vec![Fact::Member(one, among), Fact::Member(other, among)];
+        let body = self.scoped(two, facts, |elab| {
+            let read = |elab: &mut Self, of: BuiltLocal| {
+                let of = elab.lower_local(of, one_ty, at);
+                if by_place {
+                    let list = elab.lower_local(held, ty, at);
+                    elab.at_place(list, of, member, at)
+                } else {
+                    of
+                }
+            };
+            let mut shared: Option<DraftTerm> = None;
+            for (field, field_ty) in elab.fields_apart(id, member) {
+                let (of_one, of_other) = (read(elab, one), read(elab, other));
+                let of_one = elab.lower_field(of_one, field, field_ty, at);
+                let of_other = elab.lower_field(of_other, field, field_ty, at);
+                let same = elab.compared(at, false, (of_one, of_other));
+                shared = Some(match shared {
+                    Some(before) => elab.lower_logic(Logic::Or, before, same, truth, at),
+                    None => same,
+                });
+            }
+            let is_one = (
+                elab.lower_local(one, one_ty, at),
+                elab.lower_local(other, one_ty, at),
+            );
+            let is_one = elab.compared(at, false, is_one);
+            Some(elab.lower_logic(Logic::Implies, shared?, is_one, truth, at))
+        });
+        let Some(body) = body else {
+            return self.unread_mark(at);
+        };
+        parts.push(body);
+        let ranges = (among, None, body);
+        self.lower_binder_value(&parts, Binding::Every, vars, ranges, (truth, at))
+    }
+
+    /// The places of `list`, whose elements are of `member`.
+    fn places_of(&mut self, list: DraftTerm, member: OpenTy, at: NodeRef) -> DomainRead {
+        let int = self.types.open_mut().base(Base::Num(NumBase::Int));
+        let types = Box::new([TypeArg::Is(member)]);
+        let length = self.lower_computed(Op::Length, types, &[list], int, at);
+        let [first, step] =
+            [0, 1].map(|number| self.lower_number(Decimal::whole(number), None, int, at));
+        let last = self.reckoned(at, Arith::Sub, (length, step));
+        let (first, last, kind) = self.ends(at, first, last)?;
+        Ok((Domain::range(first, last, kind), int, vec![first, last]))
+    }
+
+    /// The element of `list` at `place`, one of its places.
+    fn at_place(
+        &mut self,
+        list: DraftTerm,
+        place: DraftTerm,
+        member: OpenTy,
+        at: NodeRef,
+    ) -> DraftTerm {
+        let found = self.types.open_mut().optional(member);
+        let types = Box::new([TypeArg::Is(member)]);
+        let found = self.lower_computed(Op::Nth, types, &[list, place], found, at);
+        self.lower_narrowed(found, member, at)
+    }
+
+    /// Each field that the refinement `id` names, with its type in a value of `member`.
+    fn fields_apart(&mut self, id: RefineId, member: OpenTy) -> Vec<(FieldId, OpenTy)> {
+        let peeled = self.peel(member);
+        let (signed, open) = self.types.tables();
+        let TyForm::Record(record) = open.kind(peeled) else {
+            return Vec::new();
+        };
+        let named = signed.shapes().apart_by(id).to_vec();
+        let (of, args) = (record.of, record.args.to_vec());
+        let slots = self.slots(of, &args).into_iter().flatten();
+        (slots.filter(|slot| named.contains(&slot.field)))
+            .map(|slot| (slot.field, slot.ty))
+            .collect()
+    }
+
+    /// The error of a field's attribute that says nothing of a collection.
+    fn unread_mark(&mut self, at: NodeRef) -> DraftTerm {
+        let what = "a field `via unique` tells the members of a collection of its record apart";
+        self.fail(error_code!(NamesCode::Internal), at, what, Vec::new())
     }
 }
 

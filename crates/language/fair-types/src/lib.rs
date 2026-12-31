@@ -761,6 +761,7 @@ impl SignedFiles {
     ) -> SignedFiles {
         let ToSign {
             answers,
+            on_fields,
             paths,
             states,
             machines,
@@ -774,7 +775,7 @@ impl SignedFiles {
                 base: base.clone(),
                 lifted: Lifted::default(),
             };
-            signed.reading::<Signing>(files).sign_all(&answers);
+            (signed.reading::<Signing>(files)).sign_all(&answers, &on_fields);
             signed
         };
         let mut names = declared.on();

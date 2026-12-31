@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_base::Parts as _;
 use fair_lang_base::{Arena, Diagnosed, Fixed, Id, Rational, Reported, Table};
 use fair_lang_derive::Layers;
-use fair_syntax::NodeRef;
+use fair_syntax::{CollectionKind, NodeRef};
 
 use crate::Signatures;
 use crate::kind::{
@@ -35,12 +35,16 @@ pub struct Refine {
     /// The type the `where` follows, or the record whose invariant it is over
     /// its own type parameters.
     pub(crate) of: TyId,
-    /// The condition, an expression the stage that types expressions reads.
+    /// The condition, an expression the stage that types expressions reads, or the first
+    /// attribute that states it.
     pub(crate) pred: NodeRef,
     /// The scope its names read in.
     pub(crate) scope: ScopeId,
     /// The declaration whose line writes it.
     pub(crate) stated_by: Sym,
+    /// Each field that no two members of the collection share the value of, where attributes
+    /// of those fields state the condition and no expression does.
+    pub(crate) apart_by: Box<[FieldId]>,
 }
 
 impl Table for Refine {
@@ -67,6 +71,11 @@ pub struct Shapes(pub(crate) Layered<ShapeTable>);
 pub(crate) struct ShapeTable {
     /// What holds of every value of each record that states it.
     pub(crate) invariants: BTreeMap<RecordId, RefineId>,
+    /// Each field `via unique`, with that attribute.
+    pub(crate) unique: BTreeMap<FieldId, NodeRef>,
+    /// What holds of every list and of every set of each record with such a field that a
+    /// line names.
+    pub(crate) apart: BTreeMap<(RecordId, CollectionKind), RefineId>,
     pub(crate) units: BTreeMap<UnitId, Result<Scaled, Reported>>,
     pub(crate) refines: Arena<Refine>,
     /// The provisions each type constructor states.
@@ -277,6 +286,32 @@ impl Shapes {
     pub fn refine_site(&self, id: RefineId) -> (NodeRef, ScopeId, Sym) {
         let refine = self.0.holding(id).refines.get(id);
         (refine.pred, refine.scope, refine.stated_by)
+    }
+
+    /// Each field that the refinement `id` says no two members of a collection share the
+    /// value of, where that is all it says: none where an expression states it.
+    ///
+    /// # Panics
+    /// `id` came from the shapes of another design that held more.
+    #[must_use]
+    pub fn apart_by(&self, id: RefineId) -> &[FieldId] {
+        &self.0.holding(id).refines.get(id).apart_by
+    }
+
+    /// The attribute by which `field` is `via unique`, where it is.
+    pub(crate) fn unique_at(&self, field: FieldId) -> Option<NodeRef> {
+        self.0
+            .layers()
+            .find_map(|layer| layer.unique.get(&field))
+            .copied()
+    }
+
+    /// What holds of every collection of `kind` of the record `of`, where a line named one.
+    pub(crate) fn apart(&self, of: RecordId, kind: CollectionKind) -> Option<RefineId> {
+        self.0
+            .layers()
+            .find_map(|layer| layer.apart.get(&(of, kind)))
+            .copied()
     }
 }
 

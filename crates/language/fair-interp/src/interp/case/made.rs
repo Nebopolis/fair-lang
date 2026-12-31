@@ -1448,10 +1448,9 @@ impl<'m> Values<'m> {
         }
     }
 
-    /// Whether the question or a type reads `field` on its own, or no two
-    /// members of a collection share its value.
+    /// Whether the question or a type reads `field` on its own.
     fn is_read(&self, field: FieldId) -> bool {
-        self.learned.fields.contains(&field) || self.typed.is_unique(field)
+        self.learned.fields.contains(&field)
     }
 
     /// The fields the values `all` hold that nothing reads, where each holds
@@ -1471,8 +1470,7 @@ impl<'m> Values<'m> {
     }
 
     /// The parts `fields` of a value of `holder`: each one the question or a
-    /// type reads on its own, one no two members of a collection share the
-    /// value of too, and the others together, as filled before or in a new way.
+    /// type reads on its own, and the others together, as filled before or in a new way.
     fn fields(
         &mut self,
         holder: Holder,
@@ -1640,40 +1638,12 @@ impl<'m> Values<'m> {
         (all <= FEW).then_some(all)
     }
 
-    /// The fields of `ty`, a record, no two members of a collection a step
-    /// starts from share the value of.
-    fn unique_of(&self, ty: TyId) -> Vec<FieldId> {
-        let mut fields = self.fields_of(ty).unwrap_or_default();
-        fields.retain(|field| self.typed.is_unique(*field));
-        fields
-    }
-
     /// The members of a set, each once. Where none holds what is new, any
     /// other order of them is another case, and one of them does.
     fn many_apart(&mut self, ty: TyId, depth: usize) -> Option<Vec<EvalValue>> {
         let new = self.now.new;
-        let starts = depth == 0 && self.now.makes == Makes::Before;
-        let unique = if starts {
-            self.unique_of(ty)
-        } else {
-            Vec::new()
-        };
-        let mut all = self.count_of(ty, 0);
-        for field in &unique {
-            let ty = self.model.signed().field_ty(self.bare(ty), *field)?;
-            let of_field = self.count_of(ty, 0);
-            all = all.map_or(of_field, |all| {
-                Some(of_field.map_or(all, |one| all.min(one)))
-            });
-        }
+        let all = self.count_of(ty, 0);
         let each = self.many(ty, depth, all)?;
-        let is_shared = |field: &FieldId| {
-            let values: BTreeSet<_> = each.iter().map(|one| one.field(*field)).collect();
-            values.len() < each.len()
-        };
-        if unique.iter().any(is_shared) {
-            return None;
-        }
         let apart = if self.now.new == new {
             each.is_sorted_by(|a, b| a < b)
         } else {

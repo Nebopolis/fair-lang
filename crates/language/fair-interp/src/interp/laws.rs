@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{
-    AnswerId, Callable, FieldId, FnId, Generic, Group as _, OpId, RuleId, Sym, TypeParamId,
+    AnswerId, Callable, FnId, Generic, Group as _, OpId, RuleId, Sym, TypeParamId,
 };
 use fair_sema::elaborated::Bodies;
 use fair_sema::form::Valued;
@@ -802,16 +802,12 @@ pub(crate) struct LawTable {
     provided: BTreeSet<OpId>,
     /// Each function and op a rule outside it states something of.
     stated_outside: BTreeSet<Sym>,
-    /// Each field no two elements of a collection of its record share:
-    /// `via unique`.
-    unique: Vec<FieldId>,
 }
 
 impl LawTable {
     /// The laws of `layer` and of std under it.
     pub(super) fn of(layer: &Modelled) -> LawTable {
         let observed: Vec<Callable> = layer.observed_callables().collect();
-        let unique = layer.unique_fields().collect();
         let bodies = layer.bodies();
         let mut laws = Vec::new();
         let mut steps = Vec::new();
@@ -879,7 +875,6 @@ impl LawTable {
             observed,
             provided: provided(layer),
             stated_outside: layer.stated_outside(),
-            unique,
         }
     }
 
@@ -940,17 +935,6 @@ impl LawTable {
     /// or an op with a body, whose value turns on nothing but what it takes.
     pub(super) fn typed_by_body(&self, of: Callable) -> bool {
         !matches!(of, Callable::Answer(_)) && !self.reads_state(of) && !self.observed(of)
-    }
-
-    /// Whether some field is `via unique`.
-    pub(super) fn asks_unique(&self) -> bool {
-        !self.unique.is_empty()
-    }
-
-    /// Whether no two elements of a collection of `field`'s record share
-    /// its value: it is `via unique`.
-    pub(super) fn unique(&self, field: FieldId) -> bool {
-        self.unique.contains(&field)
     }
 
     /// Whether `of` reaches itself through calls, so its calls are read by

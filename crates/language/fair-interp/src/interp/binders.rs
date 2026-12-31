@@ -3628,7 +3628,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The element of the list `list` at `place`, where the list has one.
-    fn list_element(
+    pub(super) fn list_element(
         &mut self,
         list: W::Value,
         place: W::Value,
@@ -3887,98 +3887,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             any.push(is.into_truth(w)?);
         }
         Ok(truths::any(any, w))
-    }
-
-    /// That no two members of the collection `value`, of `ty`, share the
-    /// value of a field their record marks `via unique`: none where its
-    /// members are of no such record.
-    pub(super) fn unique_in(
-        &mut self,
-        value: Meant<'m, W>,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Option<Truthful<'m, W>> {
-        let element = self.shape(ty).ok()?.element()?;
-        let fields = self.unique_fields(element)?;
-        // A case holds the members, and has none that a value picks beside them.
-        if self.case.is_some()
-            && let Some(members) = value.known_members()
-        {
-            let is_unique = (members.iter().enumerate()).all(|(nth, one)| {
-                (members[..nth].iter()).all(|other| {
-                    let shares = |field: &FieldId| one.field(*field) == other.field(*field);
-                    one == other || !fields.iter().any(shares)
-                })
-            });
-            return Some(Ok(w.truth_of(is_unique)));
-        }
-        Some(self.each_unique(value, (ty, element), &fields, at, w))
-    }
-
-    /// That each member of the collection `value` is the one member with
-    /// its value of each of `fields`.
-    fn each_unique(
-        &mut self,
-        value: Meant<'m, W>,
-        (ty, element): (TyId, TyId),
-        fields: &[FieldId],
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let over = self.over_whole(&value.retyped(self.resolved(ty)), w)?;
-        let scope = self.plain_scope(at);
-        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
-            self.in_member_truth(&scope, &[], w, |s, w| {
-                s.unique_member(members, element, fields, at, w)
-            })
-        };
-        Ok(w.every(over, 1, &mut each))
-    }
-
-    /// That the member `members` of a set is the member its value of each
-    /// of `fields` picks.
-    fn unique_member(
-        &mut self,
-        members: &[W::Value],
-        element: TyId,
-        fields: &[FieldId],
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let member = members
-            .first()
-            .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
-        let member = Meant::answer(member.clone(), self.resolved(element), w)?;
-        let mut all = Vec::with_capacity(fields.len());
-        for field in fields {
-            let read = self.read_field(member.clone(), *field, element, w)?;
-            let field_ty = self.field_ty(*field, element)?;
-            let picks = self.func(CallingOf::Picked(*field), &[field_ty], element, w)?;
-            let read = self.value(read, w)?;
-            let call = CallAt::new(Calling::new(CallingOf::Picked(*field), self.model), at);
-            let picked = w.apply(&picks, call, &[read]);
-            let picked = Meant::answer(picked, self.resolved(element), w)?;
-            all.push(self.equal(picked, member.clone(), at, w)?);
-        }
-        Ok(truths::all(all, w))
-    }
-
-    /// Whether no two members of a collection share the value of `field`.
-    pub(crate) fn is_unique(&self, field: FieldId) -> bool {
-        self.within.laws().unique(field)
-    }
-
-    /// The fields of the record `element` marks `via unique`, where it is
-    /// a record with some.
-    pub(super) fn unique_fields(&mut self, element: TyId) -> Option<Vec<FieldId>> {
-        let fields = self.fields_of(element).ok()?;
-        let laws = self.within.laws();
-        let fields: Vec<FieldId> = fields
-            .into_iter()
-            .filter(|field| laws.unique(*field))
-            .collect();
-        (!fields.is_empty()).then_some(fields)
     }
 
     /// That two values are one: of one type, an int and a ratio as one
