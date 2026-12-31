@@ -177,7 +177,8 @@ pub struct Needs {
     of_type: bool,
     /// Whether a name in it is the value it declares or the name itself.
     of_name: bool,
-    /// Nothing for being written out, yet it is read by a type that is known.
+    /// Nothing, though a type that is known beside it is the one it is read as: it is
+    /// a list, a set or a map written out.
     is_written: bool,
 }
 

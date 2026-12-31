@@ -701,7 +701,10 @@ impl<'a> Elab<'_, 'a> {
         ordered.sort_by_cached_key(|item| {
             let ty = item.given().and_then(|name| slot(name).map(|slot| slot.ty));
             let of_member = ty.is_some_and(|ty| with.elab.asks_member(ty).is_some());
-            (of_member, item.needs(&mut |path| with.elab.path_needs(path)))
+            (
+                of_member,
+                item.needs(&mut |path| with.elab.path_needs(path)),
+            )
         });
         let outer = std::mem::take(&mut with.elab.draft.members);
         for item in ordered {

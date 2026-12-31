@@ -2266,6 +2266,74 @@ fn a_name_written_beside_a_name_is_the_name_and_not_its_value() {
     assert_eq!(found, super::binders::breaking(&breaks));
 }
 
+/// What stands beside a written name may be written before it or after it, inside a list as
+/// inside a call. Two names of equal values are told apart in each place.
+#[test]
+fn a_written_name_is_the_name_wherever_a_name_stands_beside_it() {
+    let places = [
+        "one = x",
+        "[one] = [x]",
+        "[x] = [one]",
+        "{ one: 1 } = { x: 1 }",
+        "one ∈ { x }",
+        "x ∈ { one }",
+        "length({ one, x }) = 1",
+        "length({ x, one }) = 1",
+        "(one, 1) = (x, 1)",
+        "[one] ++ xs = [x] ++ xs",
+        "({ one } ∪ { x }) = { x }",
+        "(match n | 0 → one | _ → x) = x",
+        "same(one, x)",
+        "same(x, one)",
+        "holds(x, [(one, 1)])",
+        "alike(pair { a = one, b = x })",
+        "alike(pair { a = x, b = one })",
+        "lookup({ one: 1, two: 2 }, x) = 1",
+    ];
+    let mut text = "record row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         record pair[T] { a: T, b: T }\n\
+         fn same[T](a: T, b: T) → bool = a = b\n\
+         fn alike[T](both: pair[T]) → bool = both.a = both.b\n\
+         fn holds[K, V](key: K, all: list[(K, V)]) → bool = ∃ one_of ∈ all · one_of.0 = key\n"
+        .to_owned();
+    let mut wrong = Vec::new();
+    for (at, place) in places.iter().enumerate() {
+        text += &format!(
+            "fn at_{at}(x: NAME[row], xs: list[NAME[row]], n: int) → bool = {place}\n  \
+             rule r_same_{at} must when n = 0 ∧ x = one then result\n  \
+             rule r_other_{at} must when n = 0 ∧ x = two then ¬ result\n  \
+             rule r_wrong_{at} must when n = 0 ∧ x = two then result\n"
+        );
+        wrong.push(format!("r_wrong_{at}"));
+    }
+    let wrong: Vec<&str> = wrong.iter().map(String::as_str).collect();
+    assert_eq!(
+        super::binders::found(&text),
+        super::binders::breaking(&wrong)
+    );
+}
+
+/// Where a sum is asked of which an arm is a name, a written name is the name if no arm takes
+/// its value, and the value if one does.
+#[test]
+fn a_written_name_is_the_arm_of_a_sum_that_takes_it() {
+    let found = super::binders::found(
+        "enum tone = low | high\nrecord row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         const beside_a_number: NAME[row] ∪ int = one\n\
+         const beside_a_text: NAME[row] ∪ text = one\n\
+         const beside_a_tone: NAME[row] ∪ tone = one\n\
+         const of_any: NAME ∪ int = one\n\
+         const maybe: NAME[row]? = one\n\
+         const listed: list[NAME[row] ∪ int] = [one, 3]\n\
+         const taken: row ∪ NAME[row] = one\n\
+         fn known(n: int) → int = 0\n  \
+         rule r_name must then (match beside_a_number | ∈ int → false | @x → x = one)\n  \
+         rule r_not_two must then (match beside_a_number | ∈ int → false | @x → x = two)\n  \
+         rule r_value must then taken ∈ row\n",
+    );
+    assert_eq!(found, super::binders::breaking(&["r_not_two"]));
+}
+
 /// Two keys that are read as one value and hold different things make no map that says what is
 /// held there.
 #[test]

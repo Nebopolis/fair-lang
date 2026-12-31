@@ -9,9 +9,7 @@ use fair_names::layout::LaidOut;
 use fair_names::scope::{Resolution, Wants};
 use fair_names::symbols::Group as _;
 use fair_names::symbols::forms::{StatedId, ValueForm};
-use fair_syntax::{
-    Expr, InfixFold, InfixOp, Needs, Node, NodeRef, PrefixFold, PrefixOp, Steps,
-};
+use fair_syntax::{Expr, InfixFold, InfixOp, Needs, Node, NodeRef, PrefixFold, PrefixOp, Steps};
 use fair_terms::{Arith, Arose, AskHow, Domain, Logic, MemberIn, Modal, Ordered, SetMade, Timed};
 use fair_types::codes::TypesCode;
 use fair_types::fit::compare::{Comparable, Compared};
