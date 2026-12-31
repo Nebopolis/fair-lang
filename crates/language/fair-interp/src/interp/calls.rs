@@ -1611,9 +1611,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             _ => Meant::answer(value, ty, w)?,
         };
         // The body of an op, and one read inside a "for every", says of what type its value
-        // is, but where rules stand in for what it calls or reading that does not end.
+        // is, but where rules stand in for what it calls, where it takes named rules to show
+        // it, or where reading that does not end.
         let is_apart = matches!(of, Callable::Fn(_)) && !self.inside();
-        if is_apart || self.is_by_named() || self.within.laws().is_unending(of) {
+        let is_shown_by_rules = || !self.model.declaration(of.symbol()).holds_by().is_empty();
+        if is_apart
+            || self.is_by_named()
+            || self.within.laws().is_unending(of)
+            || is_shown_by_rules()
+        {
             self.give_type_beside((of, t), args, &value, w);
         }
         Ok(value)

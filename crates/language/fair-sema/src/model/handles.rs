@@ -2230,43 +2230,26 @@ impl<'m> StepRef<'m> {
     /// collection is asked as a whole too.
     #[must_use]
     pub fn refinements(&self) -> Vec<Refinement<'m>> {
-        let mut found = Vec::new();
         let Some(places) = self.step.writes.places() else {
-            return found;
+            return Vec::new();
         };
         let moved = self.moves().then_some(&self.machine.of.state);
-        let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
         let instance = self.machine.doer();
         let exits = self.exits();
+        // An instance that exits holds nothing after.
+        let is_left = |written: &&Place| !(exits && instance.holds(written));
+        let written: Vec<&Place> = places.iter().chain(moved).filter(is_left).collect();
         let of_one = self.writes_member() || exits;
         let among = self.machine.collection().filter(|_| of_one);
-        let own = (among.and(self.machine.instance_ty()))
-            .map_or_else(Vec::new, |ty| self.machine.model.signed().asks(ty));
-        for written in places.iter().chain(moved).chain(among) {
-            // An instance that exits holds nothing after.
-            if exits && instance.holds(written) {
-                continue;
-            }
-            let ty = |place: &Place| self.machine.place_ty(place);
-            for (place, _, ask) in asked(self.machine.model, written, ty) {
-                // The member is asked what its own type says at its own place.
-                if let [PartStep::Element, of_one @ ..] = &*ask.path
-                    && among == Some(&place)
-                    && !places.contains(&place)
-                    && (own.iter()).any(|own| own.refine == ask.refine && *own.path == *of_one)
-                {
-                    continue;
-                }
-                if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
-                    found.push(Refinement {
-                        step: *self,
-                        place,
-                        ask,
-                    });
-                }
-            }
-        }
-        found
+        let among = among.map(|each| (each, self.machine.instance_ty()));
+        let ty = |place: &Place| self.machine.place_ty(place);
+        let asked = asked_of_each(self.machine.model, &written, among, ty);
+        let of_step = |(place, _, ask)| Refinement {
+            step: *self,
+            place,
+            ask,
+        };
+        asked.into_iter().map(of_step).collect()
     }
 
     /// Whether its target exits, so the instance holds nothing after.
@@ -2444,6 +2427,39 @@ pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Opti
         ty = *layer.signed().sigs().of(laid.member(*field)?.member).ok()?;
     }
     Some(ty)
+}
+
+/// Each refinement that the writes `written` of a step may break, once each,
+/// as [`asked`] gives it of each. Where the step changes one member of the
+/// collection `among`, beside whose place stands the type of a member, the
+/// collection is asked as a whole too.
+pub(super) fn asked_of_each(
+    layer: &Modelled,
+    written: &[&Place],
+    among: Option<(&Place, Option<TyId>)>,
+    place_ty: impl Fn(&Place) -> Option<TyId>,
+) -> Vec<(Place, TyId, Ask)> {
+    let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
+    let mut found = Vec::new();
+    let of_member = among.and_then(|(_, of_member)| of_member);
+    let own = of_member.map_or_else(Vec::new, |ty| layer.signed().asks(ty));
+    let among = among.map(|(each, _)| each);
+    for one in written.iter().copied().chain(among) {
+        for (place, ty, ask) in asked(layer, one, &place_ty) {
+            // The member is asked what its own type says at its own place.
+            if let [PartStep::Element, of_one @ ..] = &*ask.path
+                && among == Some(&place)
+                && !written.contains(&&place)
+                && (own.iter()).any(|own| own.refine == ask.refine && *own.path == *of_one)
+            {
+                continue;
+            }
+            if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
+                found.push((place, ty, ask));
+            }
+        }
+    }
+    found
 }
 
 /// Each refinement a write of `written` may break, with the place whose

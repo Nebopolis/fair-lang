@@ -20,7 +20,7 @@ use super::Modelled;
 use super::declared::{Any, Declared, kind};
 use super::effects::Site;
 use super::flow::{Served, served_by};
-use super::handles::{MachineRef, WrittenRefinement, asked, field_ty};
+use super::handles::{MachineRef, WrittenRefinement, asked_of_each, field_ty};
 use super::machine::{Event, HeldWhen, Home, Within, is_near, kept_reads, primed, said_by, stood};
 use super::place::{Place, PlaceAt, Reach, Root};
 use crate::form::BodyKey;
@@ -384,6 +384,10 @@ fn call_given(doer: Doer, at: NodeRef, given: &[(Passed, Place)]) -> Site {
     Site::given((Callee::from(doer), at), Place::doer(), args.collect())
 }
 
+/// What one call is given, each with the place it stands for, and the machine
+/// of whose many instances one of the places is.
+type Way = (Vec<(Passed, Place)>, Option<MachineId>);
+
 /// What the steps no machine takes are built from.
 struct Building<'m> {
     model: &'m Modelled,
@@ -510,8 +514,8 @@ impl<'m> Building<'m> {
 
     /// The type of what a call of `doer` gives as `passed`.
     fn ty_given(&self, doer: Doer, passed: Passed) -> Option<TyId> {
-        let passes = Callee::from(doer).passes(self.model.signed().sigs()).ok()?;
-        let nth = passes.iter().position(|one| *one == passed)?;
+        let each = Callee::from(doer).passes(self.model.signed().sigs()).ok()?;
+        let nth = each.iter().position(|one| *one == passed)?;
         let body = self.model.bodies().sound(doer)?;
         Some(body.params().get(nth)?.ty())
     }
@@ -540,7 +544,7 @@ impl<'m> Building<'m> {
         let written = |passed: &Passed| {
             (footprint.writes()).touches(|place| place.root() == Place::passed(*passed).root())
         };
-        let mut ways: Vec<(Vec<(Passed, Place)>, Option<MachineId>)> = vec![(Vec::new(), None)];
+        let mut ways: Vec<Way> = vec![(Vec::new(), None)];
         for passed in &passes {
             let ty = self.ty_given(doer, *passed);
             let ty = ty.map(|ty| model.signed().types().unrefined(ty));
@@ -625,18 +629,18 @@ impl<'m> Building<'m> {
         let footprint = model.model().effects.try_signature(Callee::from(doer))?;
         let at = Declared::<Any>::of(model, doer.symbol()).at()?;
         let writes = call_given(doer, at, &given).carry(footprint.writes(), true);
+        let of_one = member.and_then(|of| model.machine(of)?.ok());
+        let instance = of_one.and_then(|of| of.instance_ty());
         let ty_of = |place: &Place| {
             let root = place.root();
             let ty = match root.passed() {
                 Some(passed) => self.ty_given(doer, passed)?,
-                None => {
-                    let instance = member.and_then(|of| model.machine(of)?.ok()?.instance_ty());
-                    root.ty(model.signed().sigs(), instance)?
-                }
+                None => root.ty(model.signed().sigs(), instance)?,
             };
             field_ty(model, ty, place.path())
         };
-        let asks = self.asks(&writes, ty_of);
+        let among = of_one.and_then(|of| Some((of.collection()?, instance)));
+        let asks = self.asks(&writes, among, ty_of);
         Some(LoneStep {
             of: LoneOf::Call(doer),
             at,
@@ -652,22 +656,16 @@ impl<'m> Building<'m> {
         })
     }
 
-    /// Each refinement a write of `writes` may break.
+    /// Each refinement a write of `writes` may break, where that changes one
+    /// member of the collection `among`.
     fn asks(
         &self,
         writes: &Reach,
+        among: Option<(&Place, Option<TyId>)>,
         ty_of: impl Fn(&Place) -> Option<TyId>,
     ) -> Vec<(Place, TyId, Ask)> {
-        let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
-        let mut asks = Vec::new();
-        for written in writes.places().into_iter().flatten() {
-            for (place, ty, ask) in asked(self.model, written, &ty_of) {
-                if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
-                    asks.push((place, ty, ask));
-                }
-            }
-        }
-        asks
+        let written: Vec<&Place> = writes.places().into_iter().flatten().collect();
+        asked_of_each(self.model, &written, among, ty_of)
     }
 
     /// Gives `step`, which reads `reads` and stands at `near`, the rules it is
@@ -791,7 +789,7 @@ impl<'m> Building<'m> {
             let root = place.root().ty(model.signed().sigs(), None)?;
             field_ty(model, root, place.path())
         };
-        let asks = self.asks(&writes, ty_of);
+        let asks = self.asks(&writes, None, ty_of);
         let mut step = LoneStep {
             of: LoneOf::Served(op),
             at,

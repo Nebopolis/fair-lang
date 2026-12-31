@@ -27,7 +27,7 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
     const SERVED: &str = "interface Srv\n  op Put(int) → int\ncomponent shop\n  var top: int\n  ";
     let up_or_down = ["top' = top + 1", "top' = top - 1"];
     let field_up_or_down = ["r.n' = r.n + 1", "r.n' = r.n - 1"];
-    let rows: [(String, [&str; 2]); 12] = [
+    let rows: [(String, [&str; 2]); 14] = [
         // A rule of a state, one of every step, and one that names the call.
         (
             "var top: int\neffect one writes top\n  rule a must then SAYS\nrule b must then top > 5"
@@ -73,6 +73,26 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
                 "{RUN}  rule b must then n > 5\neffect one(r: task) writes r.n\n  rule a must then SAYS"
             ),
             field_up_or_down,
+        ),
+        // What the type of a collection asks, of a step that changes one member.
+        (
+            "enum phase = idle | busy\nenum tick = go\nrecord task { phase: phase, n: int, k: int }\n\
+             var tasks: (set[task] where ∀ a, b ∈ self · a.n = b.n ⇒ a = b)\n\
+             machine m over task.phase on tick initial idle terminal busy for t ∈ tasks\n  \
+             idle on go → busy\neffect one(r: task) writes r.n, r.k\n  rule a must then SAYS"
+                .into(),
+            ["r.n' = r.n ∧ r.k' = r.k + 1", "r.n' = r.n + 1 ∧ r.k' = r.k"],
+        ),
+        // What the type of an op's result says, which its named rules show.
+        (
+            "use std.sets\nrecord row { each: list[int] } where sets.distinct(each)\n  \
+             op without(self, x: int) → row = row { each = (each y ∈ self.each where y ≠ x · y) }\n    \
+             via holds_by {\n      rules = {\n        \
+             sets.distinct.is_so_where_no_two_places_are_alike,\n        \
+             sets.distinct.holds_unlike_values_at_two_places\n      }\n    }\n\
+             effect one(r: row, x: int) writes r.each\n  rule a must then SAYS"
+                .into(),
+            ["r.each' = r.without(x).each", "r.each' = r.without(x).each ++ [x + 1]"],
         ),
         // An op of a type, a provider's definition, and an op that rules serve.
         (

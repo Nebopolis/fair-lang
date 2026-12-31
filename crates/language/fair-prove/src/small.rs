@@ -300,6 +300,7 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
         GoalForms::Holds(goal) => Some(goal.rule.any()),
         GoalForms::Step(StepGoal::Keeps(goal)) => Some(goal.held.rule().any()),
         GoalForms::Step(StepGoal::Instances(goal)) => Some(goal.member.rule().any()),
+        GoalForms::KeepsAlone(goal) => Some(goal.rule.rule().any()),
         _ => None,
     }
 }

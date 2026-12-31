@@ -14,7 +14,7 @@ use fair_interp::eval::Met;
 use fair_interp::interp::case::{Ran, Stuck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
-use crate::goal::{Goal, GoalForms, Meets, ReachGoal};
+use crate::goal::{Goal, GoalForms, Meets, ReachGoal, StepGoal};
 use crate::lower::{Concluding, Fault, NoTerm, Source};
 use crate::profile::GoalProfile;
 
@@ -162,31 +162,11 @@ impl<'m> Decided<'m> {
                     .then(&asked.obligation.asked_by())
                     .text(" asks: ")
                     .then(&why.reason()),
-                GoalForms::Step(step) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&step.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::KeepsAlone(asked) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&asked.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::LeftWithin(left) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&left.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::CanTake(calls) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&calls.asked())
-                    .text(": ")
-                    .then(&why.reason()),
-                GoalForms::Ends(ends) => CitedText::new()
-                    .text("not decided whether ")
-                    .then(&ends.asked())
-                    .text(": ")
-                    .then(&why.reason()),
+                GoalForms::Step(step) => not_decided(&step.asked(), why),
+                GoalForms::KeepsAlone(asked) => not_decided(&asked.asked(), why),
+                GoalForms::LeftWithin(left) => not_decided(&left.asked(), why),
+                GoalForms::CanTake(calls) => not_decided(&calls.asked(), why),
+                GoalForms::Ends(ends) => not_decided(&ends.asked(), why),
                 GoalForms::ForInputs(_)
                 | GoalForms::Narrows(_)
                 | GoalForms::Describes(_)
@@ -203,6 +183,9 @@ impl<'m> Decided<'m> {
             }
             .text(match &self.goal.0 {
                 GoalForms::CanGive(asked) if !asked.states_an_answer() => why.hint_of_an_answer(),
+                GoalForms::LeftWithin(_) | GoalForms::Step(StepGoal::StillMeets(_)) => {
+                    why.hint_of_a_place()
+                }
                 _ => crate::small::named_on(&self.goal).map_or("", |of| why.hint(of)),
             }),
             Verdict::Faulted(fault) => CitedText::new()
@@ -450,6 +433,15 @@ impl<'m> Evidence<'m> {
             | Evidence::UpTo(_) => &[],
         }
     }
+}
+
+/// That whether `asked` is so is not decided, and why.
+fn not_decided(asked: &CitedText<Cited>, why: &Blocker<'_>) -> CitedText<Cited> {
+    CitedText::new()
+        .text("not decided whether ")
+        .then(asked)
+        .text(": ")
+        .then(&why.reason())
 }
 
 /// That `shown` breaks what a type asks of the value of `asked`, in one sentence.
