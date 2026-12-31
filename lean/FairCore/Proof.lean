@@ -291,6 +291,51 @@ theorem den_list_of {x : String} {t b : Term} {down : List Bool} {vs : List Valu
   rw [List.filter_eq_self.2 (by simp)] at r
   simp only [den, denL, denOver, h, Option.elim, List.headD_nil] at r ⊢
   simp [r, aggregate, Function.comp_def]
+
+/-- Whether every member has the body hold, where it is a truth of each. -/
+theorem den_every_is {x : String} {t b : Term} {vs : List Value}
+    {p : Value → Bool} (h : members? (den S θ t ρ) = some vs)
+    (hb : ∀ v ∈ vs, den S θ b ((x, v) :: ρ) = .bool (p v)) :
+    den S θ (.loop .every [x] (.members t) [] [b] []) ρ = .bool (vs.all p) := by
+  simp only [den, denL, denOver, allN, h, Range.all, Option.elim, List.headD]
+  clear h
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    have := ih fun v hv => hb v (by simp [hv])
+    simp only [allV, List.map_cons, List.foldr_cons] at this ⊢
+    rw [this, hb v (by simp)]
+    simp
+
+/-- Whether every two members have the body hold, where it is a truth of each two. -/
+theorem den_every_two_is {x y : String} {t b : Term} {vs : List Value}
+    {p : Value → Value → Bool} (h : members? (den S θ t ρ) = some vs)
+    (hb : ∀ v ∈ vs, ∀ w ∈ vs, den S θ b ((y, w) :: (x, v) :: ρ) = .bool (p v w)) :
+    den S θ (.loop .every [x, y] (.members t) [] [b] []) ρ = .bool (vs.all fun v => vs.all (p v)) := by
+  have two {f : Value → Value} {p : Value → Bool} : ∀ {vs : List Value}, (∀ v ∈ vs, f v = .bool (p v)) →
+      allV (vs.map f) = .bool (vs.all p) := by
+    intro vs h
+    induction vs with
+    | nil => rfl
+    | cons v vs ih =>
+      have := ih fun v hv => h v (by simp [hv])
+      simp only [allV, List.map_cons, List.foldr_cons] at this ⊢
+      rw [this, h v (by simp)]; simp
+  simp only [den, denL, denOver, allN, h, Range.all, Option.elim, List.headD]
+  refine two fun v hv => two fun w hw => ?_
+  rw [hb v hv w hw]; simp
+
+/-- The set a loop makes of what it reads of each member. -/
+theorem den_set_of {x : String} {t b : Term} {down : List Bool} {vs : List Value}
+    {g : Value → Value} (h : members? (den S θ t ρ) = some vs)
+    (hb : ∀ v ∈ vs, den S θ b ((x, v) :: ρ) = g v ∧ g v ≠ .bad) :
+    den S θ (.loop .set [x] (.members t) [] [b] down) ρ = .set (canon (vs.map g)) := by
+  have r := rows_of (ρ := ρ) (x := x) (c := fun _ => tt) (t := fun ρ => [den S θ b ρ])
+    (p := fun _ => true) (g := fun v => [g v]) (vs := vs) (fun _ _ => rfl)
+    (fun v hv _ => by simp [hb v hv, Ne.symm (hb v hv).2])
+  rw [List.filter_eq_self.2 (by simp)] at r
+  simp only [den, denL, denOver, h, Option.elim, List.headD_nil] at r ⊢
+  simp [r, aggregate, Function.comp_def]
 end
 
 /-! ### Collections -/
@@ -335,6 +380,23 @@ theorem lookupV_of {ks vs : List Value} (hs : Sorted ks) (hl : ks.length = vs.le
         refine ⟨k, by simp [hk], ?_⟩
         have : k ≠ x := fun e => Value.lt_irrefl x (by simpa [e] using hx.1 k hk)
         simp [lookupV, this, e]
+/-- A map pairs a key with the value it finds for it. -/
+theorem lookupV_zip {ks vs : List Value} (hs : Sorted ks) (hl : ks.length = vs.length) {k v : Value} :
+    (k, v) ∈ ks.zip vs ↔ lookupV k ks vs = some v := by
+  induction ks generalizing vs with
+  | nil => simp [lookupV]
+  | cons x ks ih =>
+    cases vs with
+    | nil => simp at hl
+    | cons w vs =>
+      have hx := List.pairwise_cons.1 hs
+      simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq, lookupV,
+        ih hx.2 (by simpa using hl)]
+      split
+      · rename_i e; subst e
+        have : k ∉ ks := fun m => Value.lt_irrefl k (hx.1 k m)
+        simp [(lookupV_none (by simpa using hl)).2 this, eq_comm]
+      · rename_i e; simp [e]
 
 theorem length_insertV {v : Value} {xs : List Value} : (insertV v xs).length ≤ xs.length + 1 := by
   induction xs with
@@ -369,6 +431,20 @@ theorem Gives.eq {f : Fn} (h : Gives D F f) {t : Term} (hb : f.body = some t) (t
 theorem Gives.ty {f : Fn} (h : Gives D F f) (tys : List Ty) (args : List Value)
     (ht : tys.length = f.sorts.length) (ha : Typed D (f.sorts.zip tys) f.takes args) :
     ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true := (h tys args ht ha).1
+
+/-- A function no body gives need only give a value of its sort. -/
+theorem Gives.of_open {f : Fn} (hb : f.body = none)
+    (ty : ∀ tys args, tys.length = f.sorts.length → Typed D (f.sorts.zip tys) f.takes args →
+      ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true) : Gives D F f :=
+  fun tys args ht ha => ⟨ty tys args ht ha, fun t e => by simp [hb] at e⟩
+
+/-- One with a body gives what that says. -/
+theorem Gives.of_body {f : Fn} {t : Term} (hb : f.body = some t)
+    (H : ∀ tys args, tys.length = f.sorts.length → Typed D (f.sorts.zip tys) f.takes args →
+      ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true ∧
+      den (semOf D F) (f.sorts.zip tys) t (envOf f.takes args) = F f.name tys args) : Gives D F f :=
+  fun tys args ht ha => ⟨(H tys args ht ha).1, fun u e _ => by
+    rw [hb] at e; cases e; exact (H tys args ht ha).2.symm⟩
 
 /-- That a fact holds at every sorts, which is more than that it does not
 fail. -/
