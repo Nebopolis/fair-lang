@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 
 use fair_names::symbols::{Callable, FieldId, Group as _, SymbolKind, VariantId};
 use fair_terms::{Logic, ReadBy};
-use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said, Tested};
+use fair_types::asks::{Again, Among, Ask, NoneOf, PartStep, RefineId, Said, Tested};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim, NoValue, Value};
 
@@ -32,6 +32,8 @@ enum AskedOf<'a> {
     Alone(RefineId, usize),
     /// That it is one of these variants.
     Among(&'a [VariantId]),
+    /// That it is of none of these arms, each before the one it is at.
+    NoneOf(&'a [TyId]),
     /// That it is of this type.
     Type(TyId),
     /// That it is one of a few values that meet its type.
@@ -49,6 +51,8 @@ type OnPath<'a> = (&'a [PartStep], AskedOf<'a>, NodeRef);
 pub(super) enum Says {
     /// Which variants a part of it is among.
     Among(Among),
+    /// Which arms before its own a part of it is of none of.
+    NoneOf(NoneOf),
     /// A refinement of a part of it.
     Asks(Ask),
     /// That a part of it is of a type it stands inside a value of.
@@ -60,6 +64,7 @@ impl Says {
     fn path(&self) -> &[PartStep] {
         match self {
             Says::Among(among) => &among.path,
+            Says::NoneOf(none_of) => &none_of.path,
             Says::Asks(ask) => &ask.path,
             Says::Again(again) => &again.path,
         }
@@ -73,6 +78,10 @@ impl Says {
         let rest = match self {
             Says::Among(among) => Says::Among(Among {
                 variants: among.variants.clone(),
+                path,
+            }),
+            Says::NoneOf(none_of) => Says::NoneOf(NoneOf {
+                before: none_of.before.clone(),
                 path,
             }),
             Says::Asks(ask) => Says::Asks(Ask {
@@ -90,10 +99,16 @@ impl Says {
         is_of_members(self.path())
     }
 
+    /// Whether it says what form the value has, which each value of its type has however it came
+    /// to be, and asks nothing of it.
+    pub(super) const fn is_of_form(&self) -> bool {
+        matches!(self, Says::Among(_) | Says::NoneOf(_))
+    }
+
     /// What it is given as, of a value of its type.
     pub(super) fn given(&self) -> GivenOf {
         match self {
-            Says::Among(_) | Says::Again(_) => GivenOf::Held(self.of_members()),
+            Says::Among(_) | Says::NoneOf(_) | Says::Again(_) => GivenOf::Held(self.of_members()),
             Says::Asks(ask) => GivenOf::Asks(ask.refine, self.of_members()),
         }
     }
@@ -342,16 +357,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             return Ok(read.meant.clone().retyped(part_ty));
         }
-        let shape = self.shape(ty)?;
-        let model = self.model;
+        let found = self.known_arm(&value, ty, w)?;
         let known = move |[whole]: [&Value; 1]| -> Result<Value, NoValue> {
             let whole = whole.clone().leave()?;
-            let found = match &*shape {
-                Shape::Data { arms, .. } => {
-                    Self::arm_of(&whole, arms, model)?.map(|(found, _)| found)
-                }
-                _ => None,
-            };
             match part.read(&whole) {
                 Some(read) if found == Some(arm) => Ok(Value::from(read.clone())),
                 _ => Err(NoValue::Unread(part_ty)),
@@ -366,6 +374,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.folded([value], part_ty, known, ask, w)
     }
 
+    /// The arm of the data type `ty` that `value`, where the interpreter knows it, is at.
+    fn known_arm(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        w: &mut W,
+    ) -> Result<Option<ArmOf>, Why> {
+        let shape = self.shape(ty)?;
+        let (Shape::Data { arms, .. }, Some(whole)) = (&*shape, value.whole()) else {
+            return Ok(None);
+        };
+        let whole = whole.clone().leave()?;
+        Ok(self.arm_of(&whole, arms, w)?.map(|(found, _)| found))
+    }
+
     /// That `value`, a value of `ty`, is of the arm `arm`: a truth the interpreter
     /// knows where it knows the value.
     pub(super) fn is_at_arm(
@@ -377,16 +400,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let ty = self.resolved(ty);
         let shape = self.shape(ty)?;
-        let model = self.model;
         let at = self.arm_at(ty, arm)?;
+        let found = self.known_arm(&value, ty, w)?;
         let known = move |[whole]: [&Value; 1]| -> Result<bool, NoValue> {
-            let whole = whole.clone().leave()?;
             match &*shape {
-                Shape::Data { arms, .. } => match Self::arm_of(&whole, arms, model)? {
-                    Some((found, _)) => Ok(found == arm),
+                Shape::Data { .. } => match found {
+                    Some(found) => Ok(found == arm),
                     None => Err(NoValue::Unread(ty)),
                 },
-                _ => at.holds(&whole),
+                _ => at.holds(&whole.clone().leave()?),
             }
         };
         let ask = move |s: &mut Self, [value]: [Meant<'m, W>; 1], w: &mut W| {
@@ -771,7 +793,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// rules it names, of each part of any type the design names.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
         let signed = self.model.signed();
-        let (Said { among, refines }, tested) = if self.tests_types(ty) {
+        let (said, tested) = if self.tests_types(ty) {
             let is_by_named = self.is_by_named();
             let tested = if is_by_named {
                 Tested::Named
@@ -782,8 +804,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         } else {
             (signed.said_of(ty), Vec::new())
         };
+        let Said {
+            among,
+            none_of,
+            refines,
+        } = said;
         let asks = (refines.into_iter()).filter(|ask| !self.refining.contains(&ask.refine));
         (among.into_iter().map(Says::Among))
+            .chain(none_of.into_iter().map(Says::NoneOf))
             .chain(asks.map(Says::Asks))
             .chain(tested.into_iter().map(Says::Again))
             .collect()
@@ -848,6 +876,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<AskedParts<'m, W>, Why> {
         let asked = match says {
             Says::Among(among) => AskedOf::Among(&among.variants),
+            Says::NoneOf(none_of) => AskedOf::NoneOf(&none_of.before),
             Says::Asks(ask) => AskedOf::Refinement(ask.refine),
             Says::Again(again) => AskedOf::Type(again.ty),
         };
@@ -869,7 +898,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let parts = self.each_asked(value, ty, says, (AskedOf::Sample, at), w)?;
                 Ok(Self::all_asked(parts, w))
             }
-            Says::Among(_) | Says::Asks(_) | Says::Again(_) => self.says_of(value, ty, says, at, w),
+            Says::Among(_) | Says::NoneOf(_) | Says::Asks(_) | Says::Again(_) => {
+                self.says_of(value, ty, says, at, w)
+            }
         }
     }
 
@@ -959,20 +990,51 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let holds = self.said_by_part(value, ty, &said, at, w)?;
             return Meant::answer_truth(holds, truth_ty, w);
         }
+        self.each_said(value, ty, |_| true, at, w)
+    }
+
+    /// That `value`, held as the values of `ty` are, is one: each thing the type says of them
+    /// but which arm of a sum a part is at. That is the first it is of, however it is held.
+    pub(super) fn meets_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        // A domain that reads by law holds all that a type says of its own values as one test.
+        if w.reads_by_law() {
+            return self.of_type(value, ty, at, w);
+        }
+        self.sort_of(ty, w)?;
+        let asks = |says: &Says| !matches!(says, Says::NoneOf(_));
+        self.each_said(value, ty, asks, at, w)
+    }
+
+    /// That each thing `ty` says of its values that `asks` takes holds of `value`.
+    fn each_said(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        asks: impl Fn(&Says) -> bool,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
         let mut said = self.says(ty);
+        said.retain(asks);
         if value.whole().is_some() && !self.tests_types(ty) {
             let again = self.model.signed().again_of(ty);
             said.extend(again.into_iter().map(Says::Again));
         }
-        let (among, asks): (Vec<Says>, Vec<Says>) =
-            (said.into_iter()).partition(|says| matches!(says, Says::Among(_)));
-        let among = (among.iter())
+        let (form, asks): (Vec<Says>, Vec<Says>) = (said.into_iter()).partition(Says::is_of_form);
+        let form = (form.iter())
             .map(|says| self.says_of(value, ty, says, at, w))
             .collect::<Result<Vec<_>, Why>>()
             .and_then(|each| Meant::answer_truth(truths::all(each, w), truth_ty, w));
         // A refinement is asked of a value of the variants the type holds.
         let asks = |s: &mut Self, w: &mut W| s.asked_in_turn(value, ty, &asks, at, w);
-        self.joined(Logic::And, among, asks, truth_ty, w)
+        self.joined(Logic::And, form, asks, truth_ty, w)
     }
 
     /// That each of `asks` that `ty` says holds of `value`, each asked of a value that
@@ -989,7 +1051,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let in_turn = self.model.signed().asks_in_turn(ty);
         let turn = |says: &Says| match says {
             Says::Asks(ask) => in_turn.iter().position(|one| one == ask),
-            Says::Among(_) | Says::Again(_) => None,
+            Says::Among(_) | Says::NoneOf(_) | Says::Again(_) => None,
         };
         let mut turns: Vec<(usize, &Says)> = asks.iter().enumerate().collect();
         turns.sort_by_key(|(_, says)| turn(says).unwrap_or(in_turn.len()));
@@ -1074,6 +1136,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 })?
             }
             AskedOf::Among(variants) => self.among(part, variants, ty, w),
+            // Which arm a known value is at is found so, and not held to it again.
+            AskedOf::NoneOf(_) if part.whole().is_some() => Ok(w.truth_of(true)),
+            AskedOf::NoneOf(before) => self.is_of_none(part, before, at, w)?.into_truth(w),
             AskedOf::Type(of) if part.is_opaque() && self.tests_types(of) => {
                 let value = self.value(part.clone(), w)?;
                 let test = self.type_test(value, self.resolved(of), at, w)?;

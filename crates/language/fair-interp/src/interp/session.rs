@@ -484,6 +484,9 @@ pub(super) enum Repr<'m, W: Theory<'m>> {
     /// know whole, with those elements, so length, indexing, tails, and
     /// iteration over finite lists see the elements statically.
     Listed(W::Value, Rc<[ReadAt<'m, W>]>),
+    /// A value of a sum of the domain that the interpreter placed at one of several arms,
+    /// with the value that it is, so a test or a case reads that, whichever arm it is at.
+    Placed(W::Value, Rc<Meant<'m, W>>),
     /// A truth of the domain.
     Truth(W::Truth),
 }
@@ -495,6 +498,7 @@ impl<'m, W: Theory<'m>> Clone for Repr<'m, W> {
             Repr::Value(value) => Repr::Value(value.clone()),
             Repr::Made(value, made) => Repr::Made(value.clone(), Rc::clone(made)),
             Repr::Listed(value, parts) => Repr::Listed(value.clone(), Rc::clone(parts)),
+            Repr::Placed(value, was) => Repr::Placed(value.clone(), Rc::clone(was)),
             Repr::Truth(truth) => Repr::Truth(truth.clone()),
         }
     }
@@ -601,7 +605,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Made(value, Rc::new(Made { arm, parts })),
                 ..self
             },
-            Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => self,
+            Repr::Known(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => self,
         }
     }
 
@@ -612,7 +620,26 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Listed(value, Rc::from(parts)),
                 ..self
             },
-            Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => self,
+            Repr::Known(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => self,
+        }
+    }
+
+    /// It, where it is the domain's own value, as the value `was` placed in a sum.
+    pub(super) fn placed_from(self, was: Self) -> Self {
+        match self.held {
+            Repr::Value(value) => Meant {
+                held: Repr::Placed(value, Rc::new(was)),
+                ..self
+            },
+            Repr::Known(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => self,
         }
     }
 
@@ -652,6 +679,10 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                     .collect();
                 Repr::Listed(w.bound_value(value), parts)
             }
+            Repr::Placed(value, was) => {
+                let was = Rc::new(was.as_ref().clone().bound_in(w));
+                Repr::Placed(w.bound_value(value), was)
+            }
             Repr::Truth(truth) => Repr::Truth(w.bound_truth(truth)),
         };
         Meant { held, ..self }
@@ -661,7 +692,23 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) fn made(&self) -> Option<&Made<'m, W>> {
         match &self.held {
             Repr::Made(_, made) => Some(made),
-            Repr::Known(_) | Repr::Value(_) | Repr::Listed(..) | Repr::Truth(_) => None,
+            Repr::Known(_)
+            | Repr::Value(_)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => None,
+        }
+    }
+
+    /// The value of no sum that it is, where the interpreter placed that in a sum.
+    pub(super) fn placed(&self) -> Option<&Self> {
+        match &self.held {
+            Repr::Placed(_, was) => Some(was),
+            Repr::Known(_)
+            | Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Truth(_) => None,
         }
     }
 
@@ -669,7 +716,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) fn listed(&self) -> Option<&[ReadAt<'m, W>]> {
         match &self.held {
             Repr::Listed(_, parts) => Some(parts),
-            Repr::Known(_) | Repr::Value(_) | Repr::Made(..) | Repr::Truth(_) => None,
+            Repr::Known(_)
+            | Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => None,
         }
     }
 
@@ -681,22 +732,16 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
             (Repr::Known(a), Repr::Known(b)) => a == b,
             (Repr::Made(_, a), Repr::Made(_, b)) => a == b,
             (Repr::Listed(_, a), Repr::Listed(_, b)) => a == b,
+            (Repr::Placed(_, a), Repr::Placed(_, b)) => a.ty == b.ty && a.knows_as(b),
             (Repr::Value(_) | Repr::Truth(_), Repr::Value(_) | Repr::Truth(_)) => true,
             (
-                Repr::Known(_),
-                Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_),
-            )
-            | (
-                Repr::Made(..),
-                Repr::Known(_) | Repr::Value(_) | Repr::Listed(..) | Repr::Truth(_),
-            )
-            | (
-                Repr::Listed(..),
-                Repr::Known(_) | Repr::Value(_) | Repr::Made(..) | Repr::Truth(_),
-            )
-            | (
-                Repr::Value(_) | Repr::Truth(_),
-                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..),
+                Repr::Known(_)
+                | Repr::Value(_)
+                | Repr::Made(..)
+                | Repr::Listed(..)
+                | Repr::Placed(..)
+                | Repr::Truth(_),
+                _,
             ) => false,
         }
     }
@@ -705,7 +750,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) fn whole(&self) -> Option<&Value> {
         match &self.held {
             Repr::Known(known) => known.whole(),
-            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => None,
+            Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => None,
         }
     }
 
@@ -723,7 +772,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
         match &self.held {
             Repr::Known(Interim::Whole(Value::Truth(holds))) => Ok(Some(*holds)),
             Repr::Known(_) => Err(Why::Fault(NO_TRUTH)),
-            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => Ok(None),
+            Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => Ok(None),
         }
     }
 
@@ -732,13 +785,17 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) const fn known_part(&self) -> Option<&Interim> {
         match &self.held {
             Repr::Known(value) => Some(value),
-            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => None,
+            Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => None,
         }
     }
 
     /// Whether it is a value of the domain, of which the interpreter knows no part.
     pub(super) const fn is_opaque(&self) -> bool {
-        matches!(self.held, Repr::Value(_))
+        matches!(self.held, Repr::Value(_) | Repr::Placed(..))
     }
 
     /// It read as a value of `ty`.
@@ -750,9 +807,10 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) fn into_truth(self, w: &mut W) -> Truthful<'m, W> {
         match self.held {
             Repr::Truth(truth) => Ok(truth),
-            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => {
-                Ok(w.as_truth(value))
-            }
+            Repr::Value(value)
+            | Repr::Made(value, _)
+            | Repr::Listed(value, _)
+            | Repr::Placed(value, _) => Ok(w.as_truth(value)),
             Repr::Known(Interim::Whole(ValueOf::Truth(holds))) => Ok(w.truth_of(holds)),
             Repr::Known(_) => Err(Why::Fault(NO_TRUTH)),
         }
@@ -1818,7 +1876,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// domain's leaf constructors, a truth read as a value.
     pub(super) fn value(&mut self, meant: Meant<'m, W>, w: &mut W) -> Result<W::Value, Why> {
         match meant.held {
-            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => Ok(value),
+            Repr::Value(value)
+            | Repr::Made(value, _)
+            | Repr::Listed(value, _)
+            | Repr::Placed(value, _) => Ok(value),
             Repr::Truth(truth) => Ok(w.as_value(truth)),
             Repr::Known(value) => {
                 // A template with a hole, or a part with no value, is no

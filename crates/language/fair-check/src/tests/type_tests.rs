@@ -215,6 +215,138 @@ fn a_known_value_is_tested_as_any_value_is() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Each rule `never_that` is false of a value that both arms of a sum hold. `length(ys) = 40`
+/// keeps the search of small values from finding it, so the solver has to.
+#[test]
+fn two_values_of_a_sum_are_one_where_both_arms_hold_the_value() {
+    let of_two = |one: &str, other: &str| {
+        format!(
+            "{TYPES}fn at_one(x: {one}) → {one} ∪ {other} = x\n\
+            fn at_other(x: {other}) → {one} ∪ {other} = x\n\
+            fn tells(x: {one}, y: {other}, ys: list[int]) → int = \
+            (match at_one(x) = at_other(y) | true → 0 | false → 1)\n\
+            \x20 rule never_that must when length(ys) = 40 then result = 1\n"
+        )
+    };
+    let beside_a_parameter = "fn listed[S](x: list[S]) → list[S] ∪ list[int] = x\n\
+        \x20 rule never_that must then result ≠ []\n";
+    // 15 is no `low`, so it is at the arm of `high` until it is read at `wide`. The order of the
+    // arms is that in which the design first names them.
+    let widened = |low: &str, wide: &str, value: &str| {
+        format!(
+            "type low = int where self ≤ 10\ntype wide = int where self ≤ 20\n\
+            type high = int where self ≥ 5\n\
+            fn named(x: list[wide], y: list[low]) → int = length(x) + length(y)\n\
+            record kept[T] {{ v: (list[T] ∪ list[high]) }}\n\
+            fn at_high(x: list[high]) → {low} = {value}\n\
+            fn widened(x: {low}) → {wide} = x\n\
+            fn at_wide(x: list[wide]) → {wide} = {value}\n\
+            fn tells(x: list[high], y: list[wide], ys: list[int]) → bool = \
+            widened(at_high(x)) = at_wide(y)\n\
+            \x20 rule is_same must when x = y then result\n\
+            \x20 rule never_that must when length(ys) = 40 ∧ x = y ∧ 15 ∈ x then ¬ result\n"
+        )
+    };
+    let mut wrong = Vec::new();
+    for text in [
+        of_two("list[text]", "list[int]"),
+        of_two("set[text]", "set[int]"),
+        of_two("pair[int?]", "pair[int]"),
+        of_two("small", "int"),
+        beside_a_parameter.to_owned(),
+        widened("list[low] ∪ list[high]", "list[wide] ∪ list[high]", "x"),
+        widened("kept[low]", "kept[wide]", "kept { v = x }"),
+    ] {
+        let found = found(&text);
+        if found != breaking(&["never_that"]) {
+            wrong.push(format!("{text}{found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `low` is the first arm that fits but for its refinement, and the value given is none.
+#[test]
+fn a_value_is_not_held_at_an_arm_whose_refinement_it_breaks() {
+    let placed = |of: &str, sum: &str, other: &str, value: &str| {
+        format!(
+            "type low = int where self ≤ 10\ntype high = int where self ≥ 5\n\
+            type wide = int where self ≤ 20\nfn placed(x: {of}) → {sum} = x\n\
+            fn tells(x: {of}) → bool = placed(x) = {other}\n\
+            \x20 rule never_that must when x = {value} then result\n"
+        )
+    };
+    for text in [
+        placed("wide", "low ∪ wide", "6", "15"),
+        placed("list[low]", "list[high] ∪ list[wide]", "[]", "[1]"),
+    ] {
+        assert_eq!(found(&text), breaking(&["never_that"]), "{text}");
+    }
+}
+
+/// Read as the first arm, each value is another one, which has less: `b` may differ where `a`
+/// does not.
+#[test]
+fn a_value_stays_at_its_own_arm_beside_one_that_reads_it_as_another_value() {
+    let types = "record base { a: int }\ninterface Sized\n  op Size() → int\n\
+        interface Wider\n  ...Sized\n  op More() → int\ninterface Named\n  op Tag() → int\n\
+        record ext { ...base, b: int }\n  provides Sized\n    op Size = a\n\
+        \x20 provides Wider\n    op Size = a\n    op More = a\n  provides Named\n    op Tag = a\n\
+        record held[T] { it: T }\n";
+    let mut wrong = Vec::new();
+    for (less, form, value) in [
+        ("base", "_", "x"),
+        ("base", "list[_]", "[x]"),
+        ("base", "held[_]", "held { it = x }"),
+        ("Sized", "list[_]", "[x]"),
+        ("Wider", "map[int, _]", "{1: x}"),
+        ("Sized ∩ Named", "held[_]", "held { it = x }"),
+    ] {
+        let (less, own) = (form.replace('_', less), form.replace('_', "ext"));
+        let text = format!(
+            "{types}fn placed(x: ext) → {less} ∪ {own} = {value}\n\
+            fn tells(x: ext, y: ext) → bool = placed(x) = placed(y)\n\
+            \x20 rule never_that must when x.a = y.a then result\n\
+            fn is_own(x: ext) → bool = placed(x) ∈ {own}\n  rule is_so must then result\n\
+            fn is_less(x: ext) → bool = placed(x) ∈ {less}\n  rule is_so must then result\n"
+        );
+        let found = found(&text);
+        if found != breaking(&["never_that"]) {
+            wrong.push(format!("{less}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What is so of the values of a sum that each arm alone holds stays so, and of what a type
+/// parameter beside another arm holds.
+#[test]
+fn values_that_one_arm_alone_holds_are_told_apart_by_it() {
+    let text = format!(
+        "{TYPES}fn at_one(x: list[text]) → list[text] ∪ list[int] = x\n\
+        fn at_other(x: list[int]) → list[text] ∪ list[int] = x\n\
+        fn tells(x: list[text], y: list[int]) → bool = at_one(x) = at_other(y)\n\
+        \x20 rule is_empty must then result ⇔ x = [] ∧ y = []\n\
+        fn at_small(x: small) → small ∪ int = x\n\
+        fn at_int(x: int) → small ∪ int = x\n\
+        fn is_same(x: small, y: int) → bool = at_small(x) = at_int(y)\n\
+        \x20 rule is_so must then result ⇔ x = y\n\
+        fn is_small(n: int) → bool = at_int(n) ∈ small\n\
+        \x20 rule is_told must then result ⇔ n < 3\n\
+        fn is_numbers(x: list[text] ∪ list[int]) → bool = x ∈ list[int]\n\
+        \x20 rule is_so must when x = [] then result\n\
+        \x20 rule is_no_text must when x = [\"a\"] then ¬ result\n\
+        fn tagged[T](x: T) → T ∪ text = x\nfn other[T](x: text) → T ∪ text = x\n\
+        fn is_text[T](x: T, y: text) → bool = tagged(x) = other[T](y)\n\
+        \x20 rule is_never must then ¬ result\n\
+        fn beside[T](x: T) → T ∪ list[int] = x\n  rule is_not_empty must then result ≠ []\n\
+        record tree {{ v: int, kids: list[good] ∪ list[tree] }}\n\
+        type good = tree where self.v < 3 ∧ self.kids ∈ list[good]\n\
+        fn is_good(x: tree) → bool = x ∈ good\n  rule is_low must when result then x.v < 3\n"
+    );
+    assert_eq!(found(&text), []);
+}
+
 #[test]
 fn a_case_that_names_the_narrowed_value_binds_it_as_the_type_it_is_of() {
     let rows = [
