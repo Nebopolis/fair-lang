@@ -1287,6 +1287,14 @@ impl<'t, V: TyVar> Ty<'t, V> {
         }
     }
 
+    /// It and each type that stands in it, in order, as often as it does.
+    #[must_use]
+    pub fn parts_within(self) -> Vec<TyId<V>> {
+        let parts = self.types.kind(self.id).all_parts().into_iter();
+        let within = parts.flat_map(|part| self.at(part).parts_within());
+        std::iter::once(self.id).chain(within).collect()
+    }
+
     /// Each refinement that stands in it, in order, as often as it does.
     #[must_use]
     pub fn refines(self) -> Vec<RefineId> {
@@ -2165,6 +2173,13 @@ impl Types {
     pub fn unshown_param(&self) -> TyId {
         let mut table = self;
         Makes::intern(&mut table, TyForm::Param(kinds::Param::Unshown))
+    }
+
+    /// The optional of [`Self::own_param`], for `param` to stand for.
+    #[must_use]
+    pub fn own_or_none(&self, param: TypeParamId) -> TyId {
+        let mut table = self;
+        Makes::optional(&mut table, self.own_param(param))
     }
 
     /// Whether no number of `had` is a value of the base type `asked`; none

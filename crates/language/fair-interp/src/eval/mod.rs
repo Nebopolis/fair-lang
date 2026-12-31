@@ -14,7 +14,7 @@ use fair_sema::model::lines::{Arrival, AttrRef, LineRef};
 use fair_sema::model::place::Place;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
-use fair_terms::{Domain, Form, HoleLimit, LocalRef, Owed, TermRef, Undecided, Viewed};
+use fair_terms::{Domain, Form, HoleLimit, LocalRef, TermRef, Undecided, Viewed};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
@@ -220,14 +220,7 @@ impl<'m> Eval<'m> {
     /// Whether the refinement `owed` asks holds of its value, with the
     /// obligation's facts given first.
     pub fn meets(&mut self, owed: ObligationRef<'m>) -> Met<'m> {
-        self.meets_with(owed.owed(), &())
-    }
-
-    /// Whether the refinement `owed` asks holds of its value, with the
-    /// obligation's facts given first. A local no fact fixes is as
-    /// `locals` binds it.
-    pub(crate) fn meets_with(&mut self, owed: Owed<'m>, locals: &dyn Locals<'m>) -> Met<'m> {
-        self.session.met_of(owed, locals, &mut self.domain)
+        self.session.met_of(owed, &(), &mut self.domain)
     }
 
     /// Whether the refinement `ask` holds of `value`.

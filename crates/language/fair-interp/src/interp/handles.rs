@@ -1276,12 +1276,29 @@ pub struct Calling<'m> {
 pub struct CallAt<'m> {
     calling: Calling<'m>,
     node: NodeRef,
+    /// Whether it is read where a goal may not take it as shown elsewhere that what is passed is
+    /// of its type.
+    is_unshown: bool,
 }
 
 impl<'m> CallAt<'m> {
     /// The call of `calling` at `node`.
     pub(super) const fn new(calling: Calling<'m>, node: NodeRef) -> CallAt<'m> {
-        CallAt { calling, node }
+        CallAt {
+            calling,
+            node,
+            is_unshown: false,
+        }
+    }
+
+    /// The call, read where a goal may take what is passed as shown elsewhere, or may not.
+    pub(super) const fn read_where(self, is_unshown: bool) -> CallAt<'m> {
+        CallAt { is_unshown, ..self }
+    }
+
+    /// Whether a goal may not take it as shown elsewhere that what is passed is of its type.
+    pub(super) const fn is_unshown(self) -> bool {
+        self.is_unshown
     }
 
     /// The node of the call.
