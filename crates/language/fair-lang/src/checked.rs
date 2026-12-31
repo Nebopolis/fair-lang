@@ -27,6 +27,7 @@ pub struct Checked {
     design: Design,
     findings: Vec<Finding>,
     open: Vec<OpenItem>,
+    unanswered: Option<usize>,
 }
 
 impl Checked {
@@ -46,6 +47,14 @@ impl Checked {
     #[must_use]
     pub fn open(&self) -> &[OpenItem] {
         &self.open
+    }
+
+    /// How many of the goals it asked [`Ledger::unanswered`] gives, so those
+    /// of the parts of a check add up to that of the whole. None of a check of
+    /// one place, or with limits of its own, which does not say it of the design.
+    #[must_use]
+    pub fn unanswered(&self) -> Option<usize> {
+        self.unanswered
     }
 
     /// Its findings on the folder `path` names, or else on the node it
@@ -75,6 +84,7 @@ impl Checked {
             design: self.design,
             findings,
             open: Vec::new(),
+            unanswered: None,
         }
     }
 }
@@ -141,11 +151,13 @@ impl Unjoined {
         &self.open
     }
 
-    /// The design's check, with the findings `stated` joined in.
+    /// The design's check, with the findings `stated` joined in, and `unanswered`
+    /// as [`Checked::unanswered`] gives it.
     pub(crate) fn joined(
         self,
         design: &Design,
         stated: impl IntoIterator<Item = Finding>,
+        unanswered: Option<usize>,
     ) -> Checked {
         let LanguageFindings(mut findings) = self.findings;
         findings.extend(stated);
@@ -153,6 +165,7 @@ impl Unjoined {
             design: design.clone(),
             findings,
             open: self.open,
+            unanswered,
         }
     }
 }

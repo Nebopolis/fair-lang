@@ -131,7 +131,7 @@ enum Seen =
   | not_compared { found: (list[Finding] where self ≠ []) }
   | left_out { files: (set[path] where self ≠ {}) }
   | unregistered { kinds: (list[text] where self ≠ []) }
-  | unanswered { functions: (int where self > 0) }
+  | unanswered { functions: (int where self ≥ 0) }
   | told
   | faulted { why: Fault }
 

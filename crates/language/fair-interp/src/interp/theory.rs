@@ -10,7 +10,7 @@ use fair_value::{EvalValue, NoValue};
 
 use super::handles::{
     ArmAt, AskedOfText, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given,
-    OpaqueSort, PartAt, ReadOpen, Token, Unmeant,
+    OpaqueSort, PartAt, ProvidedAt, ReadOpen, Token, Unmeant,
 };
 use super::interpreted::Told;
 
@@ -201,9 +201,16 @@ pub trait Theory<'m>: Sorts<'m> {
     ) -> Self::Value;
     /// Whether `v`, of the data or finite sort `sort`, is of `arm`.
     fn is_arm(&mut self, v: Self::Value, arm: ArmAt<'m>, sort: &Self::Sort) -> Self::Truth;
-    /// `v`, of `from`, read as a value of `to`: an int as a ratio, or a
-    /// provider's value as its interface's.
+    /// `v`, an int of `from`, read as the ratio it is, of `to`.
     fn inject(&mut self, v: Self::Value, from: &Self::Sort, to: &Self::Sort) -> Self::Value;
+    /// `v`, a provider's value of `from`, read at `at` as its interface's, of `to`.
+    fn provide(
+        &mut self,
+        v: Self::Value,
+        from: &Self::Sort,
+        to: &Self::Sort,
+        at: ProvidedAt,
+    ) -> Self::Value;
     /// The greatest int, of `int`, that is not above `v`, of `ratio`.
     fn whole_part(&mut self, v: Self::Value, ratio: &Self::Sort, int: &Self::Sort) -> Self::Value;
     /// The value of the first case whose truth holds, of `sort`. Where

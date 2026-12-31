@@ -1025,14 +1025,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             places.push(arg.place().and_then(|path| self.place_at(&path, now)));
             values.push(self.meant(*arg, w));
         }
+        let types = self.call_types(callee, t);
         let made = MadeAt {
             callee,
             taken: None,
             args: values,
             types: args.iter().map(|arg| arg.ty()).collect(),
+            gives_at: self.gives_at(callee, &types).types,
             site: self.head().site(t.at()),
         };
-        let types = self.call_types(callee, t);
         let always = w.truth_of(true);
         let one = self.named_call(made, (always, types), places, (now, next));
         self.collect_call(scope, guard, &one, (now, next), depth, w)
@@ -1774,6 +1775,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     taken: guard,
                     args: vals,
                     types,
+                    gives_at: self.gives_at(callee, &self.call_types(callee, t)).types,
                     site: self.head().site(t.at()),
                 };
                 self.innermost_mut().made.push(made);

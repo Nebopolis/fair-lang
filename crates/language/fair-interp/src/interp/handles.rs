@@ -1230,10 +1230,10 @@ pub(super) enum CallingOf {
     /// A function whose value rests on a place it or a function it calls
     /// reads, called at these moments.
     ReadsAt(AtTypes<ReadBy>, Moment, Option<Moment>),
-    /// A function the checker computes.
-    Computed(AtTypes<FnId>),
-    /// A call a step makes of an effect.
-    Step(Callee),
+    /// A function the checker computes, or a callable whose body it evaluates.
+    Computed(AtTypes<Callable>),
+    /// A call a step makes of an effect, at its types where what it gave is read.
+    Step(AtTypes<Callee>),
     /// A node's or a type's name read as a value of its type.
     Reflect,
     /// The member of a collection whose field `via unique` is this value.
@@ -1261,12 +1261,35 @@ impl CallingOf {
         match self {
             CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => of.types,
             CallingOf::Computed(of) => of.types,
-            CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Picked(_)
-            | CallingOf::Typed(_) => None,
+            CallingOf::Step(of) => of.types,
+            CallingOf::Reflect | CallingOf::Picked(_) | CallingOf::Typed(_) => None,
         }
     }
+}
+
+/// The type a provider's value is read at as its interface's: the provider's where a
+/// definition that answers for it rests on what that type's parameters stand for. One value
+/// read at two is two values.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ProvidedAt(pub(super) Option<TyId>);
+
+impl ProvidedAt {
+    /// The type as text, none where the interface's value rests on none.
+    #[must_use]
+    pub fn written(self, model: &Modelled) -> Option<String> {
+        self.0.map(|ty| named_apart(ty, model))
+    }
+}
+
+/// `ty` as text that no other type has. A type in words leaves out what its refinements
+/// say, so each is named by its place.
+fn named_apart(ty: TyId, model: &Modelled) -> String {
+    let (types, symbols) = (model.signed().types(), model.signed().names().symbols());
+    let mut said = fair_base::Plainly(&types.said(ty, symbols)).to_string();
+    for by in types.ty(ty).refines() {
+        said = format!("{said} {}", by.index());
+    }
+    said
 }
 
 /// A callable as one call reads it: a function, an op on a value, a step's
@@ -1333,7 +1356,7 @@ impl<'m> CallAt<'m> {
     /// The effect or op a step's call calls, where it is one.
     pub(crate) const fn step_call(self) -> Option<Callee> {
         match self.calling.of {
-            CallingOf::Step(callee) => Some(callee),
+            CallingOf::Step(callee) => Some(callee.of),
             CallingOf::By(_)
             | CallingOf::ReadsAt(..)
             | CallingOf::Computed(_)
@@ -1391,9 +1414,9 @@ impl<'m> Calling<'m> {
             CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => {
                 of.map(Sym::from).cited(self.model.signed())
             }
-            CallingOf::Computed(of) => of.map(FnId::symbol).cited(self.model.signed()),
+            CallingOf::Computed(of) => of.map(Callable::symbol).cited(self.model.signed()),
             CallingOf::Picked(field) => CitedText::new().cite(symbols.path(field.symbol())),
-            CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.symbol())),
+            CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.of.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
             CallingOf::Typed(ty) => {
                 let ty = self.model.signed().types().said(ty, symbols);
@@ -1409,14 +1432,14 @@ impl<'m> Calling<'m> {
         let symbols = self.model.signed().names().symbols();
         let read_by = |of: ReadBy| match of {
             // The definitions of one op share its path, and are told apart by
-            // what provides them.
+            // what provides them, and as which interface.
             ReadBy::Answer(of) => {
-                let provider = symbols.owner(symbols.owner(of));
-                format!(
-                    "{} of {}",
-                    symbols.show(of),
-                    symbols.show(provider.symbol())
-                )
+                let provision = symbols.owner(of);
+                let provider = symbols.show(symbols.owner(provision).symbol());
+                let stated = self.model.signed().sigs().of(provision).ok();
+                let interface = stated.map(|sig| named_apart(sig.interface, self.model));
+                let interface = interface.unwrap_or_default();
+                format!("{} of {provider} as {interface}", symbols.show(of))
             }
             ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Op(_) => symbols.show(of.symbol()),
         };
@@ -1426,8 +1449,8 @@ impl<'m> Calling<'m> {
                 let next = next.map_or_else(String::new, |next| format!(" to{next}"));
                 format!("{} read at{now}{next}", read_by(of.of))
             }
-            CallingOf::Computed(of) => symbols.show(of.of),
-            CallingOf::Step(callee) => symbols.show(callee.symbol()),
+            CallingOf::Computed(of) => read_by(ReadBy::from(of.of)),
+            CallingOf::Step(callee) => symbols.show(callee.of.symbol()),
             CallingOf::Reflect => "reflected".to_owned(),
             CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
             CallingOf::Typed(_) => fair_base::Plainly(&self.cite()).to_string(),
@@ -1435,13 +1458,7 @@ impl<'m> Calling<'m> {
         let Some(types) = self.of.types() else {
             return name;
         };
-        // A type in words leaves out what its refinements say, so each is named by its place.
-        let signed = self.model.signed().types();
-        let refines = signed.ty(types).refines().into_iter();
-        let refines: Vec<String> = refines.map(|by| by.index().to_string()).collect();
-        let said = signed.said(types, symbols);
-        let said = fair_base::Plainly(&said);
-        format!("{name} for {said} {}", refines.join(" "))
+        format!("{name} for {}", named_apart(types, self.model))
     }
 
     /// Whether it is another function at each list of sorts, which its name does not say and
@@ -1489,7 +1506,7 @@ impl<'m> Calling<'m> {
             return None;
         }
         let of = match self.of {
-            CallingOf::Computed(of) => of.map(Callable::Fn),
+            CallingOf::Computed(of) => of,
             CallingOf::By(of) => match of.of {
                 ReadBy::Fn(function) => of.map(|_| Callable::Fn(function)),
                 ReadBy::Method(op) => of.map(|_| Callable::Method(op)),

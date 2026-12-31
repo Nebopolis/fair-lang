@@ -13,7 +13,7 @@ use fair_lang_base::Rational;
 
 use crate::interp::handles::{
     ArmAt, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given, OpaqueSort, PartAt,
-    ReadOpen, Token, Unmeant,
+    ProvidedAt, ReadOpen, Token, Unmeant,
 };
 use crate::interp::theory::{
     CallBody, CoreNatives, LawBody, MemberKeys, MemberValue, Readout, Sorts, Theory, TupleHolds,
@@ -365,6 +365,10 @@ impl<'m, V: Vocabulary<'m>> Theory<'m> for Evaluator<'m, V> {
     }
 
     fn inject(&mut self, v: Reckoned, (): &(), (): &()) -> Reckoned {
+        Err(first_reason([&v]))
+    }
+
+    fn provide(&mut self, v: Reckoned, (): &(), (): &(), _: ProvidedAt) -> Reckoned {
         Err(first_reason([&v]))
     }
 

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use super::Design;
 use super::binders::found;
+use crate::codes::{FlowsCode, StepsCode};
 use fair_types::codes::TypesCode;
 
 const WRAP: &str = "\
@@ -238,6 +239,38 @@ fn a_text_read_at_an_optional_is_given_no_contract_of_a_call_that_may_not_fit() 
         let found = found(&format!("{HALF}{text}"));
         let is_told = found.iter().any(|(_, node)| node.starts_with("never_none"));
         assert!(is_told, "{text}{found:?}");
+    }
+}
+
+/// The type of a part may fold at the arguments: `T?` where `T` is an optional is no optional
+/// of one, and `T ∪ int` where `T` is an int is no sum. A part taken through a spread is of the
+/// type that the spread's arguments give. A step writes and reads it all the same.
+#[test]
+fn a_part_is_written_and_read_at_the_type_the_arguments_give_it() {
+    let rows = [
+        ("v: T?", "int?", "int?"),
+        ("v: list[T?]", "int?", "list[int?]"),
+        ("v: inner[T]", "int?", "inner[int?]"),
+        ("v: T ∪ int", "int", "int"),
+        ("v: T ∪ int", "text ∪ bool", "int ∪ text ∪ bool"),
+        ("v: T ∪ int", "text?", "(int ∪ text)?"),
+        ("...lent[T]", "int", "int"),
+        ("...lent[T?]", "int?", "int?"),
+    ];
+    for (stated, given, is) in rows {
+        let text = format!(
+            "enum state = idle | busy\nenum event = go\nrecord inner[T] {{ of: T? }}\n\
+            record lent[U] {{ v: U }}\nrecord box[T] {{ {stated} }}\n\
+            record task {{ state: state, held: box[{given}], x: {is} }}\n\
+            machine m over task.state on event initial idle terminal busy otherwise stay\n\
+            \x20 idle on go → busy do put(held, x)\n\
+            effect put(b: box[{given}], x: {is}) writes b.v\n  rule r_is must then b.v' = x\n\
+            rule is_put for m must when state = idle then held'.v = x\n\
+            rule is_kept for m must when state = idle then held'.v = held.v\n"
+        );
+        let brings = (FlowsCode::Unbrought.declared(), "m".to_owned());
+        let breaks = (StepsCode::Breaks.declared(), "is_kept".to_owned());
+        assert_eq!(found(&text), [brings, breaks], "{text}");
     }
 }
 

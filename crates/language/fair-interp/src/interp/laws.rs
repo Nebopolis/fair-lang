@@ -24,7 +24,7 @@ use fair_sema::model::declared::kind;
 use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
 use fair_terms::{
-    Atom, CallRef, Callee, Domain, Form, LocalRef, Op, ReadBy, SetMade, TermRef, Undecided,
+    Atom, CallRef, Callee, Domain, Form, LocalRef, Op, ReadBy, SetMade, TermRef, Terms, Undecided,
 };
 use fair_types::asks::ParamsGiven;
 use fair_types::kind::{Base, TyForm, TyId, kinds};
@@ -36,7 +36,9 @@ use super::calls::{by_theory, called_bounds};
 use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
-use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
+use super::handles::{
+    AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, ProvidedAt, Why,
+};
 use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
@@ -682,12 +684,13 @@ impl Linked<'_> {
 }
 
 /// How a provider's values are put in the one sort of every interface
-/// value: of the provider's type `from`, read as the interface type `to`.
-/// One injection's values answer each op by one definition.
+/// value: of the provider's type `from`, read at `at` as the interface type
+/// `to`. One injection's values answer each op by one definition.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Injection {
     pub(super) from: TyId,
     pub(super) to: TyId,
+    pub(super) at: ProvidedAt,
 }
 
 /// The moment a frame's reads read, and the one its primed reads read.
@@ -855,9 +858,11 @@ impl LawTable {
         for law in &mut stated {
             law.reads.keep_fresh(layer, &free);
         }
-        let recursive = recursive(layer);
+        let through = read_through(layer);
+        let back = coming_back(layer, &through);
+        let recursive = recursive(layer, &back);
         let called_again = (recursive.iter().copied())
-            .filter(|of| !layer.comes_back(*of))
+            .filter(|of| !back.contains(of))
             .collect();
         let reading = reading(layer);
         let declarative = declarative(layer, &reading, &observed);
@@ -869,7 +874,7 @@ impl LawTable {
             steps,
             recursive,
             called_again,
-            unending: unending(layer),
+            unending: unending(layer, &through, &back),
             reading,
             growing: growing(layer, &typed),
             typed,
@@ -1655,9 +1660,18 @@ pub(super) struct PromisedCall {
     pub(super) of: Callable,
     pub(super) takes: Vec<TyId>,
     pub(super) gives: TyId,
+    /// Whether its value is the domain's own operation, where the language computes it.
+    computed: bool,
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
+    /// Gives the domain what `of`, which no body gives, promises of every call of it, of the
+    /// value the language computes where it computes `of`.
+    pub fn give_promise(&mut self, of: Callable, w: &mut W) {
+        self.promise_given(AtTypes::any(of), self.computed_call(of), w);
+        self.laws_defined(w);
+    }
+
     /// Gives the law of each recursive function a term read, and of each
     /// such function a law read asks for in turn.
     fn laws_defined(&mut self, w: &mut W) {
@@ -1675,7 +1689,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 // A call held to a value keeps its promise or not: it is asked, not given.
                 Defined::Promised(of) if w.reads_by_law() && !self.is_held(of.of.into()) => {
-                    self.promise_given(of, w);
+                    self.promise_given(of, self.promised_call(of.of), w);
                 }
                 Defined::Promised(of) => {
                     if !self.promise_given_at_calls(of, w) {
@@ -1824,11 +1838,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
         // The law of one injection is of the one type it injects.
         if let Defined::Through(answer, through) = defined {
-            let at = self.model.signed().answers_at(answer, through.from);
-            let provider = at.into_iter().flatten();
-            head.types = provider
-                .map(|(param, ty)| (param, TypeIs::Ty(ty)))
-                .collect();
+            head.types = self.types_provided(answer, through.from);
             return (head, params);
         }
         let symbols = self.model.signed().names().symbols();
@@ -1858,17 +1868,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// call of it, once, at every sort of its type parameters where it is of no
     /// types: where each argument is a value of its parameter's type, what the
     /// call gives is a value of its own, and keeps each rule a call of it is given.
-    fn promise_given(&mut self, at_types: AtTypes<Callable>, w: &mut W) {
+    fn promise_given(
+        &mut self,
+        at_types: AtTypes<Callable>,
+        call: Option<PromisedCall>,
+        w: &mut W,
+    ) {
         let (defined, of) = (Defined::Promised(at_types), at_types.of);
         if !self.memo.laws.insert(defined) {
             return;
         }
         let model = self.model;
         let given = Given::new(GivenOf::Law(defined), None, model);
-        let (Some(call), Some(at)) = (
-            self.promised_call(of),
-            model.signed().names().symbols().node(of.symbol()),
-        ) else {
+        let (Some(call), Some(at)) = (call, model.signed().names().symbols().node(of.symbol()))
+        else {
             // A line that did not read is an error of its own.
             return;
         };
@@ -1911,10 +1924,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // A function with no result says whether something holds.
         let gives = gives.or_else(|| signed.types().truth_ty())?;
-        Some(PromisedCall { of, takes, gives })
+        Some(PromisedCall {
+            of,
+            takes,
+            gives,
+            computed: false,
+        })
     }
 
-    /// What `call` gives at `values`, as the domain's application of it.
+    /// The same, with the value the language computes where it computes `of`.
+    fn computed_call(&self, of: Callable) -> Option<PromisedCall> {
+        let call = self.promised_call(of)?;
+        Some(PromisedCall {
+            computed: true,
+            ..call
+        })
+    }
+
+    /// What `call` gives at `values`, as the domain's application of it, or its operation.
     pub(super) fn applied_at(
         &mut self,
         call: &PromisedCall,
@@ -1922,6 +1949,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if call.computed
+            && let Some(of) = ReadBy::from(call.of).fn_id()
+            && let Some(op) = self.model.vocab().fn_op(of)
+        {
+            let sort = self.sort_of(call.gives, w)?;
+            if let Some(value) = by_theory(op, values, &sort, w) {
+                return Meant::answer(value, call.gives, w);
+            }
+        }
         let by = self.calling_of(ReadBy::from(call.of), None, call.gives);
         let func = self.func(by, &call.takes, call.gives, w)?;
         let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
@@ -1938,13 +1974,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         gives: &EvalValue,
         w: &mut W,
     ) -> W::Truth {
-        let int = w.int_sort();
         let mut head = self.head().under(Opens::Callee);
-        head.sorts_by = Some(SortsBy::Law(self.law_number()));
-        let symbols = self.model.signed().names().symbols();
-        head.types = (symbols.type_params_of(of.into()).into_iter())
-            .map(|param| (param, TypeIs::Sort(int.clone())))
-            .collect();
+        let signed = self.model.signed();
+        let params = signed.names().symbols().type_params_of(of.into());
+        if let Some(int) = signed.types().int_ty() {
+            let ints = params.into_iter().map(|param| (param, TypeIs::Ty(int)));
+            head.types = ints.collect();
+        }
         self.framed(head, Vec::new(), |s| {
             let holds = s.call_given(of, args, gives, w);
             s.truth_or_failed(holds, w)
@@ -1960,7 +1996,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Truthful<'m, W> {
         let model = self.model;
         let unread = || Why::Fault(fair_value::CheckerFault::MalformedTerm);
-        let call = self.promised_call(of).ok_or_else(unread)?;
+        let call = self.computed_call(of).ok_or_else(unread)?;
         let node = model.signed().names().symbols().node(of.symbol());
         let at = node.ok_or_else(unread)?;
         if model.bodies().sound(of).is_some() {
@@ -1970,14 +2006,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for (arg, ty) in args.iter().zip(&call.takes) {
             values.push(self.write(arg, *ty, w)?);
         }
-        let sort = self.sort_of(call.gives, w)?;
-        let computed = (ReadBy::from(of).fn_id())
-            .and_then(|of| model.vocab().fn_op(of))
-            .and_then(|op| by_theory(op, &values, &sort, w));
-        let applied = match computed {
-            Some(value) => Meant::answer(value, call.gives, w)?,
-            None => self.applied_at(&call, &values, at, w)?,
-        };
+        let applied = self.applied_at(&call, &values, at, w)?;
         let gives = self.write(gives, call.gives, w)?;
         let gives = Meant::answer(gives, call.gives, w)?;
         self.equal(applied, gives, at, w)
@@ -2356,7 +2385,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
         };
         let this_sort = self.sort_of(*this_ty, w)?;
-        let injected = w.inject(this.clone(), &this_sort, &interface);
+        let injected = w.provide(this.clone(), &this_sort, &interface, through.at);
         let mut takes = vec![through.to];
         takes.extend(rest_tys);
         let by = CallingOf::By(AtTypes::any(ReadBy::Op(op)));
@@ -2373,23 +2402,51 @@ impl<'m, W: World<'m>> Session<'m, W> {
 /// reading in place ends, and one with a rule about its other calls, which
 /// needs them to stay calls. One that a contract alone states is none,
 /// whatever the contract calls.
-fn recursive(layer: &Modelled) -> Vec<Callable> {
-    let bodies = layer.bodies();
-    let functions = (layer.every::<kind::Fn>())
-        .map(|of| of.id())
-        .filter(|of| bodies.defines(*of))
-        .map(Callable::Fn);
-    let methods = (layer.every::<kind::Method>())
-        .map(|of| of.id())
-        .map(Callable::Method)
-        .filter(|of| bodies.sound(*of).is_some());
-    let answers = (layer.signed().names().symbols().ids())
-        .filter_map(AnswerId::of)
-        .map(Callable::Answer)
-        .filter(|of| bodies.sound(*of).is_some());
-    (functions.chain(methods).chain(answers))
-        .filter(|of| gives_value(bodies, *of) && layer.calls_itself(*of))
+fn recursive(layer: &Modelled, back: &BTreeSet<Callable>) -> Vec<Callable> {
+    let again = |of: &Callable| back.contains(of) || layer.calls_itself(*of);
+    (bodied(layer).into_iter())
+        .filter(|of| gives_value(layer.bodies(), *of) && again(of))
         .collect()
+}
+
+/// Of each definition of `layer`, those by which its body, or one that reading it leads to,
+/// reads a value as an interface's.
+fn read_through(layer: &Modelled) -> BTreeMap<Callable, BTreeSet<Callable>> {
+    let through = |of: Callable| {
+        let (mut read, mut left, mut through) = (BTreeSet::new(), vec![of], BTreeSet::new());
+        while let Some(from) = left.pop() {
+            for one in layer.bodies_reached(from).filter(|one| read.insert(*one)) {
+                let by = provided_by(layer, one).map(|(_, by)| by);
+                left.extend(by.filter(|by| through.insert(*by)));
+            }
+        }
+        through
+    };
+    let answers = (bodied(layer).into_iter()).filter(|of| matches!(of, Callable::Answer(_)));
+    answers.map(|of| (of, through(of))).collect()
+}
+
+/// Each callable of `layer` whose body comes back to it through the bodies it calls, or
+/// `through` a definition of an op of an interface.
+fn coming_back(
+    layer: &Modelled,
+    through: &BTreeMap<Callable, BTreeSet<Callable>>,
+) -> BTreeSet<Callable> {
+    let is_through = |of: &Callable| through.get(of).is_some_and(|by| by.contains(of));
+    (bodied(layer).into_iter())
+        .filter(|of| layer.comes_back(*of) || is_through(of))
+        .collect()
+}
+
+/// The definitions by which the body of `of` reads a value as an interface's, each with the
+/// type of the value.
+fn provided_by(layer: &Modelled, of: Callable) -> impl Iterator<Item = (TyId, Callable)> + '_ {
+    let symbols = layer.signed().names().symbols();
+    let said = layer.bodies().sound(of).map(|body| body.root().body());
+    (said.into_iter().flat_map(Terms::coerced)).flat_map(move |(ty, how)| {
+        let answers = (how.provided().into_iter()).flat_map(|by| by.answers(symbols));
+        answers.map(move |answer| (ty, Callable::Answer(answer)))
+    })
 }
 
 /// Each op of an interface that a definition of `layer` gives.
@@ -2422,7 +2479,8 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 /// Each callable of `layer` with a type parameter whose value rests on what that stands for:
 /// what says what it gives, or what a callable it calls gives, tests a value for a type that
 /// reads one, ranges over every value of such a type or gives it to a call. One that no body
-/// gives is one of these too, since its contract promises no more than it says.
+/// gives is one of these too, since its contract promises no more than it says. So is one that
+/// reads a value of such a type as an interface's by a definition that is one of these.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
@@ -2441,6 +2499,25 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
         let mut asked = said.types_tested().chain(said.types_written());
         asked.any(|ty| types.ty(ty).reads_param())
     };
+    // The definitions by which a body reads a value of such a type as an interface's.
+    let reads_by = |of: Callable| {
+        let by = provided_by(layer, of).filter(|(ty, _)| types.ty(*ty).reads_param());
+        by.map(|(_, by)| by)
+    };
+    let rests = |of: &Callable| {
+        let (mut read, mut left) = (BTreeSet::new(), vec![*of]);
+        while let Some(of) = left.pop() {
+            for one in layer.callables_reached(of) {
+                if asks(one) {
+                    return true;
+                }
+                if read.insert(one) {
+                    left.extend(reads_by(one));
+                }
+            }
+        }
+        false
+    };
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));
     let methods = (layer.every::<kind::Method>()).map(|of| Callable::Method(of.id()));
     let answers = (symbols.ids())
@@ -2448,7 +2525,7 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
         .map(Callable::Answer);
     (functions.chain(methods).chain(answers))
         .filter(is_generic)
-        .filter(|of| layer.callables_reached(*of).any(asks))
+        .filter(rests)
         .collect()
 }
 
@@ -2514,14 +2591,20 @@ pub(super) fn said_at(ty: TyId, model: &Modelled) -> Option<NodeRef> {
     }
 }
 
-/// Each callable of `layer` with a body that leads to one that comes back to itself.
-fn unending(layer: &Modelled) -> BTreeSet<Callable> {
-    let bodied = bodied(layer);
-    let back: BTreeSet<Callable> = (bodied.iter().copied())
-        .filter(|of| layer.comes_back(*of))
-        .collect();
-    (bodied.into_iter())
-        .filter(|of| layer.bodies_reached(*of).any(|one| back.contains(&one)))
+/// Each callable of `layer` with a body that leads, itself or `through` a definition of an op
+/// of an interface, to one of `back`, which come back to themselves.
+fn unending(
+    layer: &Modelled,
+    through: &BTreeMap<Callable, BTreeSet<Callable>>,
+    back: &BTreeSet<Callable>,
+) -> BTreeSet<Callable> {
+    let leads = |of: Callable| layer.bodies_reached(of).any(|one| back.contains(&one));
+    let is_through = |of: &Callable| {
+        let mut by = through.get(of).into_iter().flatten();
+        by.any(|by| leads(*by))
+    };
+    (bodied(layer).into_iter())
+        .filter(|of| leads(*of) || is_through(of))
         .collect()
 }
 
