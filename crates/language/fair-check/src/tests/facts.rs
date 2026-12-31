@@ -104,7 +104,10 @@ fn facts_that_cannot_hold_together_break_and_their_twins_do_not() {
         ),
         // A rule and the contract of another function that reads this one.
         (
-            format!("{share}fn some(n: int) → int ∈ int where 0 ≤ self ∧ self ≤ share(n)\n"),
+            format!(
+                "{share}fn some(n: int) → int ∈ int where 0 ≤ self ∧ self ≤ share(n)\n\
+                 \x20 via met_by {{ answer = 0 }}\n"
+            ),
             "share(n) < 0",
             "share(n) ≥ 0",
             "",
@@ -125,14 +128,19 @@ fn facts_that_cannot_hold_together_break_and_their_twins_do_not() {
 #[test]
 fn a_fact_is_held_beside_a_contract_that_turns_on_its_own_calls() {
     let by_itself = "fn f(n: int) → bool ∈ bool where self ∨ f(n + 1)\n";
+    let answered = format!("{by_itself}  via met_by {{ answer = true }}\n");
     let by_another = "fn f(n: int) → bool ∈ bool where self ∨ g(n + 1)\n\
-        fn g(n: int) → bool ∈ bool where self ∨ f(n + 1)\n";
-    let by_a_rule = "fn f(n: int) → bool\n  rule kept must then result ∨ f(n + 1)\n";
+        \x20 via met_by { answer = true }\n\
+        fn g(n: int) → bool ∈ bool where self ∨ f(n + 1)\n\
+        \x20 via met_by { answer = true }\n";
+    let by_a_rule = "fn f(n: int) → bool\n  via met_by { answer = true }\n\
+        \x20 rule kept must then result ∨ f(n + 1)\n";
     let of_an_op = "record box { n: int }\n\
         \x20 op f(self) → bool\n\
+        \x20   via met_by { answer = true }\n\
         \x20   rule kept must then result ∨ (box { n = self.n + 1 }).f()\n";
     let each = [
-        (by_itself, "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
+        (answered.as_str(), "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
         (by_another, "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
         (by_a_rule, "∀ n ∈ int · f(n) ⇒ n ≠ 1"),
         (of_an_op, "∀ b ∈ box · b.f() ⇒ b.n ≠ 1"),

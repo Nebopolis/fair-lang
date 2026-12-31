@@ -1253,10 +1253,11 @@ impl Declared<'_, kind::CallableDecl> {
 
 impl<'m> Declared<'m, kind::CallableDecl> {
     /// Whether no body gives what a call of it gives, and a limit or a rule under it
-    /// says something of that.
+    /// says something of that. A rule that `may` hold says nothing a call can rest on.
     #[must_use]
     pub fn is_stated_alone(&self) -> bool {
-        let is_ruled = Declared::<kind::RoutineDecl>::from(*self).ruled();
+        let mut promised = self.model.promised(ReadBy::from(self.id()));
+        let is_ruled = promised.next().is_some();
         if self.view().is_none() {
             return is_ruled && self.model.is_open(self.id());
         }

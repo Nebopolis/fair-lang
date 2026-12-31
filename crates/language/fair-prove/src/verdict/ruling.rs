@@ -144,7 +144,7 @@ impl fmt::Display for EvidenceKind {
 }
 
 /// The kind of blocker that left a goal undecided.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::VariantArray)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum BlockerKind {
     /// The solver returned no answer within its limits.
     Solver,
@@ -188,15 +188,6 @@ pub enum BlockerKind {
     UpTo,
     /// The values it is stated to be checked at do not answer it.
     Unsized,
-}
-
-impl BlockerKind {
-    /// The kind that shows as `name`.
-    #[must_use]
-    pub fn named(name: &str) -> Option<BlockerKind> {
-        let kinds = <BlockerKind as strum::VariantArray>::VARIANTS.iter();
-        kinds.copied().find(|kind| kind.to_string() == name)
-    }
 }
 
 impl fmt::Display for BlockerKind {

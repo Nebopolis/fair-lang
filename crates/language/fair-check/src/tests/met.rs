@@ -2,20 +2,17 @@
 //! body. It is asked of every input, and nothing else rests on it.
 
 use super::Design;
-use crate::ledger::Row;
 use fair_base::Plainly;
 
-/// Each error and warning of `text`, its code and its words, and how many contracts the
-/// check leaves open.
-fn told(text: &str) -> (Vec<(String, String)>, usize) {
+/// Each finding of `text`, its code and its words.
+fn told(text: &str) -> Vec<(String, String)> {
     let design = Design::load(text);
     let checked = design.checked();
     let each = checked.findings().map(|shown| {
         let words = Plainly(&shown.message()).to_string();
         (shown.code().to_string(), words)
     });
-    let open = checked.ledger.rows().iter().filter_map(Row::left_open);
-    (each.collect(), open.count())
+    each.collect()
 }
 
 /// The spans that cover a place, and the one that starts last, then ends first.
@@ -28,11 +25,15 @@ const INNERMOST: &str = "record span { from: int, to: int }\n\
 
 #[test]
 fn an_answer_that_meets_the_contract_settles_it() {
-    let (_, open) = told(INNERMOST);
-    assert_eq!(open, 1, "the check finds no answer by itself");
+    let found = told(INNERMOST);
+    let [(code, words)] = found.as_slice() else {
+        panic!("the check finds no answer by itself, and says so: {found:?}");
+    };
+    assert_eq!(code, "steps.undecided");
+    assert!(words.contains("via met_by"), "{words}");
     let answer = "min one ∈ spans where covers(one, at) by one.from desc by one.to";
     let hinted = format!("{INNERMOST}  via met_by {{ answer = {answer} }}\n");
-    assert_eq!(told(&hinted), (Vec::new(), 0));
+    assert_eq!(told(&hinted), []);
 }
 
 #[test]
@@ -43,8 +44,8 @@ fn a_call_of_the_function_in_its_contract_reads_as_the_answer() {
             \x20 via met_by {{ answer = {answer} }}\n"
         )
     };
-    assert_eq!(told(&settled("abs(n)")), (Vec::new(), 0));
-    let (found, _) = told(&settled("abs(n) + 1"));
+    assert_eq!(told(&settled("abs(n)")), []);
+    let found = told(&settled("abs(n) + 1"));
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "steps.breaks");
 }
@@ -57,8 +58,8 @@ fn answers_of_contracts_that_turn_on_each_other_are_asked_together() {
             fn read(at: int) → int ∈ int where written(self) = at\n  via met_by {{ answer = {read} }}\n"
         )
     };
-    assert_eq!(told(&pair("at - 7")), (Vec::new(), 0));
-    let (found, _) = told(&pair("at - 6"));
+    assert_eq!(told(&pair("at - 7")), []);
+    let found = told(&pair("at - 6"));
     let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["steps.breaks", "steps.breaks"], "{found:?}");
 }
@@ -73,8 +74,8 @@ fn what_a_generic_call_is_held_to_is_said_of_its_calls_at_the_same_types() {
             rule r_met must then ∀ a ∈ held[text] · ∀ b ∈ held[int] · a.at(1) = \"a\" ∧ {is}\n"
         ))
     };
-    assert_eq!(held("b.at(1) = 1"), (Vec::new(), 0));
-    let (found, _) = held("b.at(1) = 1 ∧ b.at(1) = 2");
+    assert_eq!(held("b.at(1) = 1"), []);
+    let found = held("b.at(1) = 1 ∧ b.at(1) = 2");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "steps.breaks");
     // An answer is read at the types of a call of its function, here one at `list[int]`.
@@ -85,8 +86,8 @@ fn what_a_generic_call_is_held_to_is_said_of_its_calls_at_the_same_types() {
             \x20 rule r_is must then kept(result) = [{is}]\n"
         ))
     };
-    assert_eq!(kept("1"), (Vec::new(), 0));
-    let (found, _) = kept("2");
+    assert_eq!(kept("1"), []);
+    let found = kept("2");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "steps.breaks");
 }
@@ -104,19 +105,16 @@ fn an_answer_of_a_providers_definition_reads_the_provider_and_the_input() {
     let above = |input: &str| {
         format!("match this.base < {input} | true → {input} + 1 | false → this.base + 1")
     };
-    assert_eq!(
-        told(&stall("int", &above("input"), "input")),
-        (Vec::new(), 0)
-    );
-    assert_eq!(told(&stall("of_day: int", &above("of_day"), "of_day")).1, 0);
-    let (found, _) = told(&stall("int", "this.base + 1", "input"));
+    assert_eq!(told(&stall("int", &above("input"), "input")), []);
+    assert_eq!(told(&stall("of_day: int", &above("of_day"), "of_day")), []);
+    let found = told(&stall("int", "this.base + 1", "input"));
     let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["steps.breaks"], "{found:?}");
 }
 
 #[test]
 fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
-    let (found, _) = told(
+    let found = told(
         "fn above(n: int) → int\n  via met_by { answer = match n = 3 | true → 0 | false → n + 1 }\n\
         \x20 rule is_above must then result > n\n",
     );
@@ -151,7 +149,7 @@ fn ends(rest: &str) -> String {
 #[test]
 fn a_rule_of_a_contract_is_shown_by_the_rules_it_names_and_else_by_those_of_the_function() {
     let named = ends("    via holds_by { rules = { less.is_no_more } }\n");
-    assert_eq!(told(&named), (Vec::new(), 0));
+    assert_eq!(told(&named), []);
 }
 
 #[test]
@@ -171,7 +169,7 @@ fn an_answer_that_is_not_shown_names_the_rule_it_is_not_shown_to_meet() {
 
 #[test]
 fn an_answer_breaks_where_one_rule_does_though_another_is_not_shown() {
-    let (found, _) = told(&ends("  rule is_none must then result.low = 0\n"));
+    let found = told(&ends("  rule is_none must then result.low = 0\n"));
     let [(code, words)] = found.as_slice() else {
         panic!("one finding for the function, not {found:?}");
     };
@@ -181,7 +179,7 @@ fn an_answer_breaks_where_one_rule_does_though_another_is_not_shown() {
 
 #[test]
 fn an_answer_outside_the_type_is_told_once_where_it_is_written() {
-    let (found, _) = told(
+    let found = told(
         "type high = int where self > 3\n\
         fn above(n: int) → high ∈ high where self ≥ n\n  via met_by { answer = n }\n",
     );
@@ -203,7 +201,7 @@ fn an_undecided_goal_tells_what_the_solver_found_and_whether_it_was_evaluated() 
         (at_a_few, &["what is stated of every value of a type"]),
     ];
     for (text, parts) in told_of {
-        let (found, _) = told(text);
+        let found = told(text);
         let [(_, words)] = found.as_slice() else {
             panic!("one undecided goal, not {found:?}");
         };
@@ -213,7 +211,7 @@ fn an_undecided_goal_tells_what_the_solver_found_and_whether_it_was_evaluated() 
 
 #[test]
 fn what_reads_the_function_is_not_given_the_answer() {
-    let (found, _) = told(
+    let found = told(
         "fn above(n: int) → int ∈ int where self > n\n  via met_by { answer = n + 1 }\n\
         fn next(n: int) → int = above(n)\n  rule is_next must then result = n + 1\n",
     );
@@ -234,11 +232,11 @@ fn what_rests_on_the_contract_shows_no_wrong_answer_of_it() {
         rule is_low must when shop.g then answer ≤ f(this, n)\n\
         fn f(s: shop, n: int) → int ∈ int where self ≥ s.g(n)\n",
     ] {
-        let (found, _) = told(&format!("{bounded}  via met_by {{ answer = n }}\n"));
-        let [(code, words)] = found.as_slice() else {
-            panic!("one error of {bounded}, not {found:?}");
+        let found = told(&format!("{bounded}  via met_by {{ answer = n }}\n"));
+        let refused = |(code, words): &(String, String)| {
+            code.starts_with("steps.") && words.contains("the answer ")
         };
-        assert!(code.starts_with("steps."), "{code}: {words}");
+        assert!(found.iter().any(refused), "{bounded}: {found:?}");
     }
 }
 
@@ -259,8 +257,8 @@ fn an_answer_is_shown_by_a_rule_that_reads_an_interface_unless_a_definition_read
                 fn f(s: shop) → (int where self ≥ 1){contract}"
             )
         };
-        assert_eq!(told(&design("this.at")), (Vec::new(), 0));
-        let (found, _) = told(&design("f(this)"));
+        assert_eq!(told(&design("this.at")), []);
+        let found = told(&design("f(this)"));
         let said = found.iter().find(|(code, _)| code == "attrs.no_reason");
         let words = said.map(|(_, words)| words.as_str());
         let why = "a definition of that op reads this";
@@ -278,14 +276,14 @@ fn an_answer_takes_what_an_interface_promises_unless_a_definition_reads_the_func
             \x20 via met_by {{ answer = s.base() }}\n"
         )
     };
-    assert_eq!(told(&design("this.at")), (Vec::new(), 0));
+    assert_eq!(told(&design("this.at")), []);
     // Each function answers by the op whose definition reads the other.
     let in_turn = "interface shop\n  op base() → (int where self ≥ 1)\n  op other() → (int where self ≥ 1)\n\
         record stall { at: int }\n  provides shop\n    op base = g(this)\n    op other = f(this)\n\
         fn f(s: shop) → int ∈ int where self = s.base() ∧ self ≥ 1\n  via met_by { answer = s.base() }\n\
         fn g(s: shop) → int ∈ int where self = s.other() ∧ self ≥ 1\n  via met_by { answer = s.other() }\n";
     for (text, open) in [(design("f(this)"), 1), (in_turn.to_owned(), 2)] {
-        let (found, _) = told(&text);
+        let found = told(&text);
         let undecided = found.iter().filter(|(code, _)| code.starts_with("steps."));
         assert_eq!(undecided.count(), open, "{text}: {found:?}");
     }
@@ -328,7 +326,7 @@ fn an_answer_that_answers_nothing_is_an_error() {
             "each type that provides the interface gives its own value",
         ),
     ] {
-        let (found, _) = told(&text);
+        let found = told(&text);
         let mut said = found.iter().filter(|(code, _)| code == "attrs.no_answer");
         let Some((_, words)) = said.next() else {
             panic!("no `attrs.no_answer` of {text}, but {found:?}");
