@@ -111,6 +111,23 @@ fn a_guard_on_the_event_and_on_what_the_machine_holds_is_none() {
 }
 
 #[test]
+fn a_guard_that_asks_an_op_of_the_event_alone_is_a_way_on_as_a_function_is() {
+    let asks = |guard: &str| {
+        let steps =
+            format!("    a on asked {{ @yes }}\n      | {guard} → d\n      | else → stay\n");
+        let desk = desk(" terminal d", &steps)
+            .replace("asked { yes: bool }", "asked { yes: bool, by: known }");
+        ends(&format!(
+            "{desk}fn good(n: int) → bool\ntype known = int where good(self)\n\
+             fn is_so(said: bool) → bool = said\n\
+             record note {{ said: bool }}\n  op is_yes(self) → bool = self.said\n"
+        ))
+    };
+    assert_eq!(asks("is_so(yes)"), []);
+    assert_eq!(asks("note { said = yes }.is_yes()"), []);
+}
+
+#[test]
 fn guards_that_between_them_take_every_value_are_a_way_on() {
     all_end(
         "    a on go → b\n    b on go when own.n > 3 → d\n    b on shut when own.n ≤ 3 → c\n    \

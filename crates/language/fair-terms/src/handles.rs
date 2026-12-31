@@ -12,7 +12,7 @@ use fair_lang_base::{Arena, Diagnosed, Diags, Leaf, MapAll as _, MapVar, Rationa
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::forms::{FormLocal, StatePlace};
 use fair_names::symbols::{
-    Callable, ConstId, FieldId, FnId, Group as _, Holder, ParamId, RecordId, Sym, Symbols, ValueId,
+    Callable, ConstId, FieldId, Group as _, Holder, ParamId, RecordId, Sym, Symbols, ValueId,
     VariantId,
 };
 use fair_syntax::NodeRef;
@@ -147,8 +147,9 @@ impl MapVar<NoVar, NoVar> for ViewingTerms<'_> {
 /// Direct dependencies of a pure, total, single-state body.
 #[derive(Clone, Debug, Default)]
 pub struct PureBodyDeps {
-    /// Direct `fn` callees named in this body.
-    pub fns: Vec<FnId>,
+    /// Direct callees named in this body: each a function, an op of a type or a
+    /// provider's definition.
+    pub calls: Vec<Callable>,
     /// Direct `const` and declared `value` atoms named in this body.
     pub atoms: Vec<Atom>,
     /// Record or variant fields whose default body this body constructs.
@@ -244,7 +245,10 @@ impl PureBodyDeps {
         }
         for read in BodyRead::of(kind) {
             match read {
-                BodyRead::Call(callee) => self.fns.push(callee.fn_id()?),
+                BodyRead::Call(callee) if callee.depth().one_state() => {
+                    self.calls.push(callee.callable()?);
+                }
+                BodyRead::Call(_) => return None,
                 BodyRead::Named(atom) => self.atoms.push(atom),
                 BodyRead::Default(field) => self.defaults.push(field),
                 BodyRead::Each(_)
@@ -393,10 +397,11 @@ impl Terms {
         })
     }
 
-    /// Collects direct `fn`, `const`/`value`, and default-field dependencies of a
+    /// Collects direct call, `const`/`value`, and default-field dependencies of a
     /// sound, pure, single-state body. Returns `None` if the body holds an error
     /// or any term that reads state, primed places, step results, temporal runs,
-    /// non-`fn` calls (ops, methods, answers, effects), or undecided choices/holes.
+    /// calls that a step makes or that only a contract tells of, or undecided
+    /// choices/holes.
     #[must_use]
     pub fn pure_deps(&self) -> Option<PureBodyDeps> {
         if !matches!(self.state, BodyState::Sound) {
@@ -1465,7 +1470,7 @@ impl<'b> TermRef<'b> {
             .any(|t| matches!(t.raw_kind(), Form::Undecided(Undecided::Hole { .. })))
     }
 
-    /// What `self` names of functions, consts and defaults where it reads its locals and
+    /// What `self` names of callees, consts and defaults where it reads its locals and
     /// nothing else that may change or is left open, as [`Terms::pure_deps`] says of a body.
     #[must_use]
     pub fn pure_deps(self) -> Option<PureBodyDeps> {
