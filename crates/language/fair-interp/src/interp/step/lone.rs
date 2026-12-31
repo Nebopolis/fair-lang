@@ -197,7 +197,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         match self.lone_rules(lone, lone.says()) {
             Ok(rules) => {
                 let met = self.asked_before(&rules, w).into_iter();
-                parts.extend(met.map(|one| (GivenOf::Step, one.holds)));
+                parts.extend(met.map(|one| (one.of.given(), one.holds)));
             }
             Err(why) => parts.push((GivenOf::Step, Err(why))),
         }

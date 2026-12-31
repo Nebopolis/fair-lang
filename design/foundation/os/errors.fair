@@ -32,6 +32,13 @@ enum Failed =
   | busy { lock: path, path: path }
   | foreign_peer { path: path, peer: Uid, user: Uid }
 
+fn unwritten(p: path) → OsError = OsError {
+  failed = Failed.unwritten { path = p, kind = IoKind.other }
+}
+fn unlocked(p: path) → OsError = OsError {
+  failed = Failed.unlocked { path = p, kind = IoKind.other }
+}
+
 fn failure_of(f: Failed) → Failure
   | Failed.spawn { etc } → Failure.process
   | Failed.foreign_folder { etc } → Failure.refused

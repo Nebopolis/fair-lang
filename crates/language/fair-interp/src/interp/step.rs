@@ -42,7 +42,7 @@ use super::session::{
     Meant, Opening, Opens, Session, Standing, StepGiven, Truthful, TypesAre,
 };
 use super::theory::{Readout, Theory, World};
-use super::truths::{self, both, either, then};
+use super::truths::{self, both, either, is_known, then};
 
 mod lone;
 
@@ -1739,8 +1739,24 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Refinement<'m>>> {
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
-    /// That the part of `place`, of the type `ty`, that `ask` names meets
-    /// its refinement as the step leaves it.
+    /// Each rule of the calls the step makes, as one of its call.
+    fn called_rules(&self) -> Result<Vec<CallRule<'m, W>>, Why> {
+        let calls = (self.given.takings().iter()).flat_map(|taking| &taking.calls);
+        let each = calls.map(|called| {
+            let contract = opened_rule(self.model, called.rule)?;
+            let (now, next) = called.moments;
+            let head = Opening {
+                run: called.run.clone(),
+                types: called.types.clone(),
+                ..self.head().over(Opens::Callee, (now, Some(next)))
+            };
+            Ok(self.rule_of_call((called.rule, contract), head, called.bound.clone()))
+        });
+        each.collect()
+    }
+
+    /// That the part of `place`, of the type `ty`, that `ask` names meets its refinement as the
+    /// step leaves it, where some rule says what that is.
     fn left_meets(
         &mut self,
         (place, ty): (&Place, Option<TyId>),
@@ -1751,7 +1767,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let was_recording = self.recording;
         self.recording = false;
         self.ensure_taking(w);
+        let rules = self.called_rules();
+        let said = self.said_where(place, rules, w);
         self.recording = was_recording;
+        if is_known(&said, false, w) {
+            return w.truth_of(true);
+        }
         let asked = ty
             .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))
             .and_then(|ty| {
@@ -1761,7 +1782,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.recording = false;
         self.assume_replaced_if_read(w);
         self.recording = was_recording;
-        self.truth_or_failed(asked, w)
+        self.truth_or_failed(asked.map(|holds| then(said, &holds, w)), w)
     }
 }
 

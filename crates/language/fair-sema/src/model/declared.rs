@@ -22,7 +22,7 @@ use fair_names::symbols::{
     ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, TypeParamId, VariantId,
 };
 use fair_names::with_kinds;
-use fair_terms::{Arose, Atom, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
+use fair_terms::{Arose, Atom, CallRef, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId};
 use fair_types::kind::TyId;
@@ -1778,19 +1778,28 @@ impl<'m> Declared<'m, kind::Rule> {
     }
 
     /// Whether it is of the contract of `op`, which says the same of each call whoever serves
-    /// it. One that reads what a step holds or makes a call, or is a component's or a
-    /// machine's, is of what serves the op.
+    /// it. One that reads what a step holds, makes a call of anything but the value it is on,
+    /// or is a component's or a machine's, is of what serves the op.
     pub(super) fn is_of_contract(&self, op: OpId) -> bool {
         let signed = self.model.signed();
         self.view().is_some_and(|viewed| {
             let parts = &viewed.parts().parts;
             let mut terms = parts.when.into_iter().chain([parts.then]);
+            let this = parts.this.local().map(|id| viewed.built().local(id));
+            let is_on_this = |call: CallRef<'_>| {
+                let on = call.args().next();
+                on.is_some_and(|on| this.is_some_and(|this| on.is_read_of(this)))
+            };
             matches!(parts.stands(), RuleStands::Design)
                 && signed.names().symbols().component_of(self.id()).is_none()
                 && parts.ops().any(|one| one == op)
                 && !terms.any(|term| {
                     let term = viewed.built().term(term);
-                    term.reads_state() || term.calls_made(signed).iter().any(|(_, made, _)| *made)
+                    let calls = term.calls_made(signed).into_iter();
+                    term.reads_state()
+                        || calls
+                            .into_iter()
+                            .any(|(call, made, _)| made && !is_on_this(call))
                 })
         })
     }

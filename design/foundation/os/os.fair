@@ -79,6 +79,15 @@ pub record Disk {}
       ∧ kind_of(followed(disk, parent(p))) = NodeKind.folder
       ⇒ result is ok
     )
+    rule a_change_may_fail_and_leave_all_as_it_was may when (
+      how ∉ Change.removal ∨ lookup(disk, p) ≠ none
+    ) then result = Result.err { error = unwritten(p) } ∧ disk' = disk
+    rule a_removal_of_nothing_may_be_done may when (
+      how ∈ Change.removal ∧ lookup(disk, p) = none
+    ) then (
+      result = Result.ok { value = none }
+      ∧ disk' = (match how | Change.remove_dir → without_folder(disk, p) | _ → disk)
+    )
   pub op ensure_executable(p: path) → Result[bool, OsError] writes disk
     rule r_a_file_that_none_may_run_is_made_runnable must then mode_given(
       disk,
@@ -87,6 +96,7 @@ pub record Disk {}
       made_executable(lookup(disk, p)),
       result
     )
+    rule its_mode_may_stay may then result = Result.err { error = unwritten(p) } ∧ disk' = disk
   pub op mark_shebang_executable(p: path) → Result[bool, OsError] writes disk
     rule r_a_script_alone_is_made_runnable must then mode_given(
       disk,
@@ -95,6 +105,7 @@ pub record Disk {}
       script_made_executable(lookup(disk, p)),
       result
     )
+    rule its_mode_may_stay may then result = Result.err { error = unwritten(p) } ∧ disk' = disk
   pub op format_rust_file(source: Bytes, formatted: Bytes?) → Bytes? = (
     match formatted = none ∨ formatted = source | true → none | false → formatted
   )
@@ -113,6 +124,9 @@ pub opaque record WholeFile { at: path }
         written_file(lookup(disk, self.at), b, own_uid),
         error_of(result)
       )
+    )
+    rule the_old_file_may_stay may then (
+      result = Result.err { error = unwritten(self.at) } ∧ disk' = disk
     )
   pub op read_record(self) → Result[Bytes?, OsError] = record_in(self.at, file_at(disk, self.at))
 
@@ -145,6 +159,9 @@ pub opaque record LineLog { at: path }
         | _ → true
       )
     )
+    rule a_line_may_go_unwritten may then (
+      result = Result.err { error = unwritten(self.at) } ∧ disk' = disk
+    )
   pub op replace_lines(self, lines: list[LogRecord]) → Result[NonNeg, OsError] writes disk
     rule r_a_log_is_replaced_whole_or_not_at_all must then (
       whole_or_as_it_was(
@@ -159,6 +176,9 @@ pub opaque record LineLog { at: path }
         | Result.ok { @value } → value = length(log_bytes(LogText { lines }))
         | _ → true
       )
+    )
+    rule the_old_lines_may_stay may then (
+      result = Result.err { error = unwritten(self.at) } ∧ disk' = disk
     )
   pub op read_lines(self) → Result[list[Bytes], OsError] = records_in(
     self.at,
@@ -182,10 +202,13 @@ pub opaque record FileLock { at: path }
         ∧ taken(locks, locks', p, own_pid)
       )
     )
+    rule a_lock_may_not_be_taken may then (
+      result = Result.err { error = unlocked(p) } ∧ locks' = locks ∧ disk' = disk
+    )
     via clock.blocking
   op released(self) writes locks
     rule r_a_lock_let_go_is_free_and_no_other_is must then (
-      sets.keys(locks') = sets.keys(locks) ∖ { self.at }
+      locks' = sets.without_keys(locks, { self.at })
     )
   pub op is_held(p: path) → bool = p ∈ sets.keys(locks)
 
@@ -214,6 +237,9 @@ pub opaque record HeldPath { path: path, holds: Holds }
         )
       )
     )
+    rule a_claim_may_fail_and_leave_all_as_it_was may then (
+      result = Result.err { error = unlocked(p) } ∧ locks' = locks ∧ disk' = disk
+    )
     via clock.blocking
     via clock.limit { most = held_wait }
   pub op make_dir(folder: path, prefix: DirPrefix) → Result[HeldPath, OsError] writes locks, disk
@@ -233,6 +259,9 @@ pub opaque record HeldPath { path: path, holds: Holds }
         )
       )
     )
+    rule a_folder_may_not_be_made may then (
+      result = Result.err { error = unwritten(folder) } ∧ locks' = locks ∧ disk' = disk
+    )
     via clock.blocking
     via clock.limit { most = held_wait }
   pub op sweep(folder: path) writes disk
@@ -240,6 +269,7 @@ pub opaque record HeldPath { path: path, holds: Holds }
       ∀ q ∈ sets.keys(disk)
       · lookup(disk', q) = lookup(disk, q) ∨ left_behind(disk, locks, folder, q)
     )
+    rule a_sweep_may_take_nothing may then disk' = disk
   pub op lock_file(self) → path = with_suffix(self.path, holds_suffix(self.holds))
 
 pub opaque record UserSocket { at: SocketAt, user: Uid, held: HeldPath }
@@ -274,6 +304,9 @@ pub opaque record UserSocket { at: SocketAt, user: Uid, held: HeldPath }
         )
       )
     )
+    rule a_bind_may_fail_and_leave_all_as_it_was may then (
+      result = Result.err { error = unlocked(at.path) } ∧ locks' = locks ∧ disk' = disk
+    )
   pub op sweep(at: SocketAt) writes disk
     rule r_a_short_folder_others_may_open_is_never_swept must then (
       ∀ q ∈ sets.keys(disk)
@@ -285,6 +318,7 @@ pub opaque record UserSocket { at: SocketAt, user: Uid, held: HeldPath }
         )
       )
     )
+    rule a_sweep_may_take_nothing may then disk' = disk
   pub op accept(self, waiting: list[Uid]) → UserStream? = (
     match self.user ∈ waiting | true → UserStream { peer = self.user } | false → none
   )
@@ -356,6 +390,16 @@ pub record Processes {}
             | _ → true
           )
         )
+      )
+    )
+    rule a_streamed_run_may_not_start may then (
+      result
+      = (
+        match stopped_before(run)
+        | true → Result.ok { value = unstarted }
+        | false → Result.err {
+          error = OsError { failed = Failed.spawn { program = run.program, kind = IoKind.other } }
+        }
       )
     )
   pub op exec(program: path) → OsError ∈ OsError where (
@@ -463,6 +507,17 @@ pub opaque record WorkingTree {
         lookup(disk', q) = lookup(disk, q)
         ∨ (lookup(disk, q) = none ∧ kind_of(lookup(disk', q)) = NodeKind.folder)
         ∨ (∃ p ∈ sets.keys(files.writes) · match on_disk(self, p) | none → false | @r → r.at = q)
+      )
+    )
+    rule a_batch_may_stop_before_its_first_file may then (
+      disk' = disk
+      ∧ (
+        result
+        = (
+          match sets.one_of(sets.keys(files.writes))
+          | none → Result.ok { value = self.next(files) }
+          | @p → Result.err { error = stop_at(p) }
+        )
       )
     )
 

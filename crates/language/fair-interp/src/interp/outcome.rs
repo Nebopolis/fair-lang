@@ -47,6 +47,16 @@ pub enum AskedOf {
     Step,
 }
 
+impl AskedOf {
+    /// What says it, where it is taken as given: whoever makes the call meets it.
+    pub(super) const fn given(self) -> GivenOf {
+        match self {
+            Self::Before(rule) | Self::Rule(rule) => GivenOf::Rule(rule, None),
+            Self::Typed | Self::Step => GivenOf::Step,
+        }
+    }
+}
+
 /// One part of the question about a call.
 #[derive(Clone)]
 pub(super) struct Asks<T> {
@@ -95,6 +105,8 @@ pub(super) struct Telling<'m, W: World<'m>> {
     said: Vec<Atom>,
     /// Each atom that was read and that no rule says the value of in any state.
     unsaid: Vec<Atom>,
+    /// Each atom whose every stated value is of its type by the type of the term that says it.
+    typed: Vec<Atom>,
 }
 
 /// One condition a rule states, in the frame it is read in.
@@ -400,6 +412,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             turns_on: None,
             said: Vec::new(),
             unsaid: Vec::new(),
+            typed: Vec::new(),
         });
         let mut asks = self.rules_hold(&rules, w);
         let mut each = asks.iter().map(|one| one.holds.as_ref().err());
@@ -480,7 +493,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         each.find_map(|one| self.left_at(one).filter(|at| telling.unsaid.contains(at)))
     }
 
-    /// That what the call gives and leaves is of its types.
+    /// That what the call gives and leaves is of its types, where the terms that say it do not
+    /// show that by their own.
     fn typed_left(&mut self, typing: Typing, w: &mut W) -> Vec<Truthful<'m, W>> {
         let Some(telling) = &self.telling else {
             return Vec::new();
@@ -508,6 +522,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 typed.push((whole.clone(), *ty, *at));
             }
         }
+        typed.retain(|(atom, ..)| !telling.typed.contains(atom));
         let each = typed.into_iter().map(|(atom, ty, at)| {
             let value = self.atom(&atom, ty, at, w)?;
             self.of_type(&value, ty, at, w)?.into_truth(w)
@@ -1057,6 +1072,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // each with that.
         let mut reads: Vec<(Option<Callable>, W::Truth, W::Truth)> = Vec::new();
         let mut is_in_parts = false;
+        let mut is_typed = true;
         // What `atom` is a part of, where one of those is said to give something of it.
         let mut whole: Option<(Atom, TyId)> = None;
         for rule in rules.iter() {
@@ -1095,6 +1111,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             let path = &atom.fields[of.fields.len()..];
                             let value = s.stated_part(stated, path, (ty, at), w);
                             if let Some(value) = s.unless_circle(value)? {
+                                is_typed &= path.is_empty() && s.is_typed(stated, ty);
                                 cases.push((part.there.clone(), value));
                             }
                         }
@@ -1129,6 +1146,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.told_in_parts(atom, (ty, fields), at, w);
         }
         if (cases.last()).is_some_and(|(there, _)| is_known(there, true, w)) {
+            self.told_typed(atom, is_typed);
             return Ok((self.first_of(cases, ty, w)?, true));
         }
         if let Some((whole, whole_ty)) = whole {
@@ -1148,6 +1166,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             cases.push((there, self.fresh(atom, ty, at, w)?));
         }
         let other = outcome.otherwise.iter().find(|(one, _)| one == atom);
+        self.told_typed(atom, is_typed && other.is_none());
         let is_said = !cases.is_empty() || other.is_some();
         let before = atom.held_at().map(|(_, to)| self.moment_before(to));
         let other = match (other, before) {
@@ -1161,6 +1180,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         cases.extend(other.map(|value| (always, value)));
         Ok((self.first_of(cases, ty, w)?, is_said))
+    }
+
+    /// Keeps whether each value said of `atom` is of its type by the term that says it.
+    fn told_typed(&mut self, atom: &Atom, is_typed: bool) {
+        if let Some(telling) = self.telling.as_mut().filter(|_| is_typed) {
+            telling.typed.push(atom.clone());
+        }
+    }
+
+    /// Whether what `stated` says is a value of the type `ty` by the type of its own term,
+    /// which reads nothing that the call leaves or gives.
+    fn is_typed(&self, stated: Stated<'m>, ty: TyId) -> bool {
+        let Stated::Value(of) = stated else {
+            return false;
+        };
+        let is_left = |one: TermRef<'m>| self.left_at(as_written(one)).is_some();
+        of.reads_one_state()
+            && !of.descendants().into_iter().any(is_left)
+            && (self.model.signed()).fits(self.resolved(of.own_ty()), self.resolved(ty))
     }
 
     /// What was read, or none where it asked for a value that is being read from the rules: it
@@ -1363,6 +1401,64 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => None,
             Err(_) => self.held_atom(local, next),
         }
+    }
+
+    /// Where one of `rules`, those of the calls a step makes, says what `place` or a part of it
+    /// holds after the step. A rule that only limits it leaves it a value of its type, so where
+    /// each that reads it does that, it is nowhere, and everywhere where none reads it.
+    pub(super) fn said_where(
+        &mut self,
+        place: &Place,
+        rules: Result<Vec<CallRule<'m, W>>, Why>,
+        w: &mut W,
+    ) -> W::Truth {
+        let (mut said, mut is_limited) = (Vec::new(), false);
+        let mut each = |s: &mut Self, part: Part<'m, W::Truth>, _: &mut W| {
+            match s.is_said(part.term, place) {
+                Some(true) => said.push(part.there),
+                Some(false) => is_limited = true,
+                None => {}
+            }
+            Ok(None)
+        };
+        let read = rules.and_then(|rules| {
+            let mut rules = rules.iter();
+            rules.try_for_each(|rule| self.each_part(rule, Reads::Stated, &mut each, w))
+        });
+        if read.is_err() || (said.is_empty() && !is_limited) {
+            return w.truth_of(true);
+        }
+        truths::any(said, w)
+    }
+
+    /// Whether the condition `t` says what `place` or a part of it holds after the step, or
+    /// only limits that. None where it reads nothing of it that the step leaves.
+    fn is_said(&self, t: TermRef<'m>, place: &Place) -> Option<bool> {
+        let is_of_place = |left: Atom| {
+            let at = left.held_at().map(|(_, at)| at);
+            at.zip(left.place()).is_some_and(|(at, of)| {
+                Stands::of(&left, &Atom::held(place, at)) != Stands::Apart
+                    && self.kept_between(at, Moment::After, &of)
+            })
+        };
+        // What a `∀` says of each member that it does not list may be said of this one.
+        let is_of_member = |side: TermRef<'m>| {
+            let Form::Primed(place) = as_written(side).form() else {
+                return false;
+            };
+            matches!(place.root, PlaceRoot::Local(_)) && self.left_at(side).is_none()
+        };
+        let each = t.descendants();
+        if self
+            .stated_by(t)
+            .into_iter()
+            .any(|(left, _)| is_of_place(left))
+            || (each.iter().flat_map(|one| sides_of(*one))).any(|(side, _)| is_of_member(side))
+        {
+            return Some(true);
+        }
+        let mut read = each.into_iter().filter_map(|one| self.left_at(one));
+        read.any(is_of_place).then_some(false)
     }
 
     /// Each thing that `rule`, a rule of a call the step makes, says the value of where it
