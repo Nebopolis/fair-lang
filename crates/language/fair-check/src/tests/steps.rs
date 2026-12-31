@@ -1662,3 +1662,68 @@ machine m over task.state on tick initial idle otherwise stay
         "{broken:#?}"
     );
 }
+
+/// The code of each error the check finds in `text`.
+fn error_codes(text: &str) -> Vec<String> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    let found = (checked.findings()).filter(|shown| shown.severity() == Severity::Error);
+    found.map(|shown| shown.code().to_string()).collect()
+}
+
+/// Agents held as `held`, each of which adds `more` to its `field` in a step.
+fn agents(id: &str, held: &str, (field, more): (&str, &str)) -> String {
+    format!(
+        "enum phase = open | done\nrecord agent {{ id: int{id}, phase: phase, n: int }}\n\
+         enum tick = go | stop\nvar agents: {held}\n\
+         machine run over agent.phase on tick initial open terminal done for a ∈ agents\n  \
+           open on go → open do step\n  open on stop → done\n\
+         effect step writes agent.{field}\n  \
+           rule r_step must then agent.{field}' = agent.{field} + {more}\n"
+    )
+}
+
+#[test]
+fn a_step_of_one_member_is_asked_what_its_collection_says() {
+    let apart = "(set[agent] where ∀ a, b ∈ self · a.id = b.id ⇒ a = b)";
+    let low = "set[(agent where n ≤ 5)]";
+    for (id, held, breaking, keeping) in [
+        ("", apart, ("id", "1"), ("n", "1")),
+        ("", low, ("n", "1"), ("n", "0")),
+        (" via unique", "set[agent]", ("id", "1"), ("n", "1")),
+        (" via unique", "list[agent]", ("id", "1"), ("n", "1")),
+    ] {
+        let of = |step| error_codes(&agents(id, held, step));
+        assert_eq!(of(breaking), ["steps.breaks"], "{id} {held}");
+        assert_eq!(of(keeping), Vec::<String>::new(), "{id} {held}");
+    }
+}
+
+#[test]
+fn a_unique_field_is_a_condition_of_one_collection_that_each_value_is_asked() {
+    let row = "record row { key: int via unique, n: int }\n";
+    let of = |text: &str| error_codes(&format!("{row}{text}"));
+    let alike = "· x.key = y.key ⇒ x.n = y.n\n  rule r must then result\n";
+    for held in ["set[row]", "list[row]"] {
+        let within = format!("fn f(a: {held}) → bool = ∀ x ∈ a · ∀ y ∈ a {alike}");
+        assert_eq!(of(&within), Vec::<String>::new(), "{held}");
+        let across = format!("fn f(a: {held}, b: {held}) → bool = ∀ x ∈ a · ∀ y ∈ b {alike}");
+        assert_eq!(of(&across), ["steps.breaks"], "{held}");
+        let kept = format!("fn f(a: {held}) → {held} = (each x ∈ a where x.n > 0 · x)\n");
+        assert_eq!(of(&kept), Vec::<String>::new(), "{held}");
+        let join = if held == "set[row]" { "∪" } else { "++" };
+        let joined = format!("fn f(a: {held}, b: {held}) → {held} = a {join} b\n");
+        assert_eq!(of(&joined), ["types.refinement"], "{held}");
+    }
+    let twice = "fn f(a: row) → list[row] = [a, a]\n";
+    assert_eq!(of(twice), ["types.refinement"]);
+    let added = "enum state = idle | ended\nenum tick = add { r: row } | stop\n\
+        record task { state: state }\nvar rows: set[row]\n\
+        machine m over task.state on tick initial idle terminal ended otherwise stay\n  \
+          idle on add { @r } → idle do put(r)\n  idle on stop → ended\n\
+        effect put(r: row) writes rows\n  rule r_put must then rows' = ";
+    let any = of(&format!("{added}rows ∪ {{ r }}\n"));
+    assert!(any.contains(&"steps.breaks".to_owned()), "{any:?}");
+    let new = "(match (∃ x ∈ rows · x.key = r.key) | true → rows | false → rows ∪ { r })";
+    assert_eq!(of(&format!("{added}{new}\n")), Vec::<String>::new());
+}

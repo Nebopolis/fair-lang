@@ -623,12 +623,7 @@ impl<'a> Elab<'_, 'a> {
     /// That two of the collection `held`, of type `ty`, which share the value of a field that
     /// the refinement `id` names are one: two members of a set, and two places of a list, which
     /// may hold one value at both.
-    fn apart(
-        &mut self,
-        id: RefineId,
-        (held, ty): (BuiltLocal, OpenTy),
-        at: NodeRef,
-    ) -> DraftTerm {
+    fn apart(&mut self, id: RefineId, (held, ty): (BuiltLocal, OpenTy), at: NodeRef) -> DraftTerm {
         let truth = self.types.open_mut().base(Base::Bool);
         let whole = self.lower_local(held, ty, at);
         let (members, member, parts) = match self.held(at, None, whole) {

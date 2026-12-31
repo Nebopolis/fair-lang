@@ -558,10 +558,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallingOf::Computed(_) => true,
             // What it gives of a known value may lead through more tests than its law states.
             CallingOf::Typed(ty) => self.model.tests_itself(ty),
-            CallingOf::By(_)
-            | CallingOf::ReadsAt(..)
-            | CallingOf::Step(_)
-            | CallingOf::Reflect => false,
+            CallingOf::By(_) | CallingOf::ReadsAt(..) | CallingOf::Step(_) | CallingOf::Reflect => {
+                false
+            }
         };
         let callee = if is_computed {
             w.computed_callee(calling)
