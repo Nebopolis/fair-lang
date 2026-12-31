@@ -27,19 +27,25 @@ pub(super) struct Said {
 }
 
 /// What each term reads of a few variables.
-pub(super) struct Reads<'v> {
+pub(crate) struct Reads<'v> {
     pub(super) of: &'v [TermId],
     pub(super) known: HashMap<TermId, bool>,
 }
 
 impl<'v> Reads<'v> {
-    pub(super) fn of(of: &'v [TermId]) -> Reads<'v> {
+    pub(crate) fn of(of: &'v [TermId]) -> Reads<'v> {
         let known = HashMap::new();
         Reads { of, known }
     }
 
+    /// Each term looked at so far that reads one of them.
+    pub(crate) fn found(&self) -> impl Iterator<Item = TermId> + '_ {
+        let known = self.known.iter();
+        known.filter(|(_, reads)| **reads).map(|(t, _)| *t)
+    }
+
     /// Whether `root` reads one of them.
-    pub(super) fn is<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, root: TermId) -> bool {
+    pub(crate) fn is<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, root: TermId) -> bool {
         let mut todo = vec![(root, false)];
         while let Some((t, parts_known)) = todo.pop() {
             if self.known.contains_key(&t) {

@@ -217,7 +217,7 @@ fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
     all_end(&told("own.n = n"));
     all_end(&told("n = own.n + 1"));
     all_end(&told("n > own.n"));
-    all_end(&told("same(n) ≥ 1"));
+    all_end(&told("n ≥ 0 ∧ same(n) ≥ 0"));
     all_end(&told("same(n) > own.n"));
     // One event leads on from some states, and another from the rest.
     all_end(&told("n > 3 ∧ own.open → d\n      | n < 3 ∧ ¬ own.open"));

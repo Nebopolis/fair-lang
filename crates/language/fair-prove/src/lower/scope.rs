@@ -1347,7 +1347,8 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
             SolverKey::Own(*next - 1)
         };
         let inputs = |key: &SolverKey| is_input(entities, key, gives.term());
-        let wanted = (gives.term(), asked);
+        let said: Vec<_> = self.goal.givens.iter().map(|(_, holds)| *holds).collect();
+        let wanted = (gives.term(), asked, said.as_slice());
         let made = (self.engine).term_for(model, wanted, had, (&inputs, &mut name))?;
         Ok(made.map(|(term, facts)| {
             for fact in facts {

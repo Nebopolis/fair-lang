@@ -22,6 +22,8 @@ use crate::store::sort::{BoolS, SortForm, Sx, TermId};
 use crate::store::term::Store;
 use crate::store::value::{DataValue, Value};
 
+mod calls;
+
 /// The most terms of one kind that are tried for one part.
 const TRIED: usize = 24;
 
@@ -43,18 +45,21 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     /// of alone, and names of the keys `name` gives, with which `asked`, which reads
     /// the variable `of`, holds in `model` as it does of the value `of` has there. None
     /// where no term gives that. A text that nothing says anything of is that of the
-    /// least value, which is of its type whether or not `asked` reads its letters.
+    /// least value, which is of its type whether or not `asked` reads its letters. What
+    /// a call of the variable gives is as `said`, which holds in `model`, has it.
     ///
     /// # Errors
     /// A number is out of range, or the solver's own fault.
     pub fn term_for(
         &mut self,
         model: &Model<'s>,
-        wanted: (Term<'s>, Sx<'s, BoolS>),
+        (of, asked, said): (Term<'s>, Sx<'s, BoolS>, &[Sx<'s, BoolS>]),
         (had, least): (&[Term<'s>], Option<(Term<'s>, ReadsLetters)>),
         (inputs, name): Keys<'_, K>,
     ) -> Result<Option<Termed<'s>>, Unanswered> {
-        let mut wanted = Wanted::of(self.store, wanted, inputs)?;
+        let said: Vec<TermId> = said.iter().map(|said| said.id()).collect();
+        let asked = calls::put_as_said(self.store, model, (of.id(), asked.id()), &said)?;
+        let mut wanted = Wanted::of(self.store, (of.id(), asked), inputs)?;
         wanted.least = least.map(|(term, reads)| (term.id(), reads));
         let had: Vec<TermId> = had.iter().map(|term| term.id()).collect();
         for lean in [Lean::Inputs, Lean::Members, Lean::Written] {
@@ -106,12 +111,11 @@ struct Wanted {
 }
 
 impl Wanted {
-    fn of<'s, K: Clone + Eq + Hash>(
+    fn of<K: Clone + Eq + Hash>(
         store: &mut Store<K>,
-        (of, asked): (Term<'s>, Sx<'s, BoolS>),
+        (of, asked): (TermId, TermId),
         inputs: &dyn Fn(&K) -> bool,
     ) -> Result<Wanted, Unanswered> {
-        let (of, asked) = (of.id(), asked.id());
         let (reads, _) = store.of_inputs(&[asked], inputs);
         let mut free: Vec<TermId> = (reads.into_iter())
             .filter(|(t, reads)| *reads && !store.is_constant(*t))
