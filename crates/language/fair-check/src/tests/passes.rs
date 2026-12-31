@@ -80,6 +80,55 @@ fn a_step_that_refuses_keeps_its_instance_and_one_that_exits_leaves_none() {
     breaks(&dropping("exit do spoil", earlier), "→ exit", 1);
 }
 
+#[test]
+fn a_rule_across_steps_is_asked_of_each_step_it_is_of_whatever_that_writes() {
+    let of = |rule: &str| {
+        format!(
+            "use std.observed\nuse std.language\n\
+             enum phase = idle | busy\nenum till = go via observed.observed\n\
+             enum door = turn via observed.observed\nenum other = halt\n\
+             var paid: phase\nvar open: phase\nvar n: int\nvar k: int\n\
+             effect up writes n\n  rule raised must then n' = n + 1\n\
+             machine a over paid on till initial idle\n\
+             \x20 idle on go → busy do up\n  busy on go → exit\n\
+             machine b over open on door initial idle terminal busy\n  idle on turn → busy\n\
+             component shelf\n  var m: int\n{rule}"
+        )
+    };
+    for (rule, times) in [
+        ("must then n' ≥ n ∧ k' = k", 0),
+        ("must then n' > n", 2),
+        ("must then k' ≠ k", 3),
+        ("must when till.go then n' > n", 1),
+        ("must when till.go then open' ≠ open", 2),
+        ("must when door.turn then n' = n", 0),
+        ("must when door.turn then k' ≠ k", 1),
+    ] {
+        breaks(&of(&format!("rule asked {rule}\n")), "asked", times);
+    }
+    for (rule, code) in [
+        (
+            "rule asked must when other.halt then k' ≠ k",
+            "steps.unasked",
+        ),
+        (
+            "rule asked must when process_event.restarted then k' = k",
+            "steps.undecided",
+        ),
+        ("  rule asked must then m' ≠ m", "steps.undecided"),
+        (
+            "enum lone = there\nrecord box { at: lone, size: int }\nvar one: box\n\
+             machine c over one.at on other initial there\n  there on halt → exit\n\
+             rule asked must when other.halt then one.size' = one.size",
+            "steps.undecided",
+        ),
+    ] {
+        let found = found(&of(&format!("{rule}\n")));
+        let codes: Vec<&str> = found.iter().map(|(code, _)| &code[..]).collect();
+        assert_eq!(codes, [code], "{rule}: {found:?}");
+    }
+}
+
 /// A machine that saves and then sends, with `rules`.
 fn saving(rules: &str) -> String {
     format!(

@@ -92,7 +92,8 @@ fn answering<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
 
 /// Each rule of a machine or of the design that no machine is held to
 /// across its steps: one over a run, which the progress check asks, and
-/// one of the design no step writes what it reads of, asked in any state.
+/// one of a state of the design no step writes what it reads of, asked in
+/// any state.
 fn unheld<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
     for rule in cx.model().unheld_rules() {
         let about = About {

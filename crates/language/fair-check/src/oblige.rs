@@ -15,7 +15,7 @@ pub(crate) use fair_prove::{
     Instances, Keeps, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
     Reached, Starts, StillMeets, Taken,
 };
-use fair_sema::model::declared::kind;
+use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{Graded, StepRef};
 use fair_sema::route::{DeclaredRange, NotAsked};
 use fair_syntax::{GradeWeight, NodeRef};
@@ -277,9 +277,15 @@ impl<'m> Asked<'_, 'm> {
                 None | Some(Err(NotAsked::Failed(_))) => continue,
                 Some(Err(why)) => Skip::unasked(why),
                 Some(Ok(_)) if route.says_of_a_call() => Skip::OF_CALL,
+                Some(Ok(_)) if rule.has_step_on_error() => continue,
+                Some(Ok(_)) if rule.is_of_an_exit() => Skip::OF_EXITS,
                 Some(Ok(_)) => {
-                    let named = rule.on_events().into_iter();
-                    Skip::nothing(named.map(|one| one.path()).collect())
+                    let named: Vec<_> = rule.on_taken().iter().map(Declared::path).collect();
+                    if named.is_empty() {
+                        Skip::NO_STEP
+                    } else {
+                        Skip::untaken(rule.steps_of().map(|of| of.path()), named)
+                    }
                 }
             };
             let about = About {
