@@ -38,9 +38,7 @@
 02c9qy3a	har4b06b:src/goal.rs	ForInputs::trusted	carries	worker	a597fa39.a80c2ad1
 02daz1tg	46e774mr:src/design.rs	<NodePath as FromStr>::Err	carries	worker	2e757079.7ff05abc
 02daz1tg	46e774mr:src/design.rs	<NodePath as FromStr>::from_str	carries	worker	2e757079.274c61a9
-02rdh96g	n7ntmxj9:src/growth.rs	Growth::expanded	carries	worker	1aa8daff.c8a13cb3	a union is its fields' product
 02rdh96g	n7ntmxj9:src/growth.rs	Growth::factors_of	carries	worker	1aa8daff.197efcc3	a union is its fields' product
-02rdh96g	n7ntmxj9:src/growth.rs	Growth::field	carries	worker	1aa8daff.068fc1f1	a union is its fields' product
 02rdh96g	n7ntmxj9:src/growth.rs	Growth::read_fields	carries	worker	1aa8daff.86620d3b	a union is its fields' product
 02rdh96g	n7ntmxj9:src/growth.rs	Growth::size	carries	worker	1aa8daff.60a3f1ab	a union is its fields' product
 02zqad1d	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	carries	worker	12f045b4.90c25c45
@@ -2951,6 +2949,7 @@
 56513rb1	46e774mr:src/repo.rs	RepoDir::holds_any	carries	worker	686c3d16.95d82880
 56513rb1	46e774mr:src/repo.rs	RepoDir::strip_from	carries	worker	686c3d16.80e25015
 5657rvyg	har4b06b:src/lower/steps.rs	Level::admits	carries	worker	ec62f70a.eca6cdbc
+565f1yd7	n7ntmxj9:src/growth.rs	Growth::expanded	carries	worker
 5676rrfa	z0ys07xq:src/beside.rs	cores	carries	worker
 56awycvz	qg8jwzjv:src/changes.rs	Change	carries	worker	0c2586ce.1ec1eac9
 56eby69z	qg8jwzjv:src/token.rs	<TokClass as fmt::Display>::fmt	carries	worker	5b8aa39f.17f8af05
@@ -4865,6 +4864,7 @@
 898aew8v	6x2qb4ms:src/layout.rs	Layouts::lay_slots	carries	worker	7a819872.08805ce0
 899zv7aa	m18fgyva:src/probes/runner.rs	sanitize_cell	carries	worker	369c04de.31fa35bc
 89bjr74c	fpyqczw9:src/record.rs	Recorder::machine	carries	worker	fd6ba87a.2a0e521f
+89bxa7m9	n7ntmxj9:src/growth.rs	Growth::field	carries	worker
 89sc6rsy	brwbsx4t:src/run.rs	Drafted::of	carries	worker	fc8a7c96.9899399e
 89sc6rsy	brwbsx4t:src/run.rs	Proving	carries	worker	fc8a7c96.0df901c5
 89sc6rsy	brwbsx4t:src/run.rs	Proving::within	carries	worker	fc8a7c96.008731ae
