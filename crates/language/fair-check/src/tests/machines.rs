@@ -1,7 +1,7 @@
 //! The step model of a machine, and what the machines check finds in it.
 
 use super::{Decided, Decision, Design, Goal, ModelCheck, Outcome, Read as _, decided_of, find};
-use fair_base::DeclaredCode;
+use fair_base::{DeclaredCode, Plainly};
 use fair_deliver::DeliveredDesign;
 use fair_prove::{Disjoint, Holds, PairCovered, Reached};
 use fair_sema::codes::MachinesCode;
@@ -337,6 +337,54 @@ machine m of srv over task.state on event.picked initial idle terminal done
             .collect();
         assert_eq!(actual, expected);
     });
+}
+
+#[test]
+fn a_machine_that_refines_another_keeps_each_must_transition_as_one() {
+    let back = "busy on ev.halt → idle";
+    let dropped = "leaves out its transition `a.phase.busy` on `a.ev.halt` → `a.phase.idle`";
+    let weaker = "only allows `a.phase.busy` on `a.ev.halt` → `a.phase.idle`, which `a.whole` \
+                  requires. Write it with no grade";
+    let added = "adds `a.phase.busy` on `a.ev.halt` → `a.phase.idle`, which `a.whole` does not \
+                 allow";
+    let grades = [Some("must"), Some("should"), Some("may"), None];
+    for theirs in grades {
+        for own in grades {
+            let line = |grade: Option<&str>| match grade {
+                None => String::new(),
+                Some("must") => format!("  {back}\n"),
+                Some(grade) => format!("  {grade} {back}\n"),
+            };
+            let machine = |name: &str, over: &str, grade: Option<&str>| {
+                format!(
+                    "machine {name} over {over}.at on ev initial idle otherwise stay\n  \
+                     idle on ev.go → busy\n  busy on ev.go → idle\n{}",
+                    line(grade)
+                )
+            };
+            let text = format!(
+                "use std.observed\nenum phase = idle | busy\n\
+                 enum ev = go via observed.observed | halt via observed.observed\n\
+                 record one {{ at: phase }}\nrecord two {{ at: phase }}\n{}{}",
+                machine("whole", "one", theirs),
+                machine("part refines whole", "two", own)
+            );
+            let said: Vec<String> = design(&text, |_, checked| {
+                let found = checked.findings().filter(|found| found.severity().fails());
+                let words = found.map(|found| Plainly(&found.message()).to_string());
+                words.collect()
+            });
+            let wanted = match (theirs, own) {
+                (Some("must"), None) => Some(dropped),
+                (Some("must"), Some("should" | "may")) => Some(weaker),
+                (None, Some(_)) => Some(added),
+                _ => None,
+            };
+            assert_eq!(said.len(), usize::from(wanted.is_some()), "{text}{said:?}");
+            let told = wanted.is_none_or(|wanted| said.iter().all(|said| said.ends_with(wanted)));
+            assert!(told, "{text}{said:?}");
+        }
+    }
 }
 
 #[test]

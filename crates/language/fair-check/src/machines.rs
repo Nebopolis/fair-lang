@@ -7,6 +7,7 @@ use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
 use fair_sema::codes::MachinesCode;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{MachineRef, StepRef};
+use fair_sema::model::machine::Unrefined;
 use fair_syntax::NodeRef;
 use std::collections::BTreeMap;
 
@@ -32,6 +33,14 @@ pub(crate) enum MachineSaid {
         event: NodePath,
         to: Vec<CitedText<Cited>>,
     },
+    /// Transitions a refining machine only allows that the machine it
+    /// refines requires, of one pair.
+    Weakens {
+        of: NodePath,
+        state: NodePath,
+        event: NodePath,
+        to: Vec<CitedText<Cited>>,
+    },
     /// Transitions a refining machine adds that the machine it refines
     /// does not allow, of one pair.
     Adds {
@@ -47,7 +56,9 @@ impl Found for MachineSaid {
         match self {
             MachineSaid::Terminal { .. } => MachinesCode::Terminal,
             MachineSaid::Shape { .. } => MachinesCode::Shape,
-            MachineSaid::Drops { .. } | MachineSaid::Adds { .. } => MachinesCode::Refines,
+            MachineSaid::Drops { .. } | MachineSaid::Weakens { .. } | MachineSaid::Adds { .. } => {
+                MachinesCode::Refines
+            }
         }
         .declared()
     }
@@ -64,6 +75,11 @@ fair_base::words!(MachineSaid: fair_deliver::FindingCites {
         "this machine refines ", cite(of), " and leaves out its transitions ",
         each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
     ],
+    MachineSaid::Weakens { of, state, event, to } => [
+        "this machine refines ", cite(of), " and only allows ",
+        each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
+        ", which ", cite(of), " requires. Write it with no grade",
+    ],
     MachineSaid::Adds { of, state, event, to } => [
         "this machine refines ", cite(of), " and adds ",
         each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
@@ -74,9 +90,9 @@ fair_base::words!(MachineSaid: fair_deliver::FindingCites {
 /// The subject of one pair, with where each of its moves goes.
 type Targets = (Subject, Vec<CitedText<Cited>>);
 
-/// What each machine that refines another owes it: every transition of
-/// the other kept, and none added the other does not allow. The moves
-/// of one pair at one node are one finding about that pair.
+/// What each machine that refines another owes it: every must transition
+/// of the other kept as one, and none added the other does not allow. The
+/// moves of one pair at one node are one finding about that pair.
 fn refinements(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     for machine in cx.declared::<kind::Machine>() {
         let Some(Ok(model)) = machine.model() else {
@@ -89,12 +105,14 @@ fn refinements(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             continue;
         };
         let Some(line) = machine.at() else { continue };
-        let dropped = (refined.moves_unmatched(model).into_iter()).map(|moved| (line, moved, true));
-        let added =
-            (model.moves_unmatched(refined).into_iter()).map(|moved| (moved.at(), moved, false));
-        let mut found: BTreeMap<(NodeRef, NodePath, NodePath, bool), Targets> = BTreeMap::new();
-        for (at, moved, dropped) in dropped.chain(added) {
-            let pair = (at, moved.state_path(), moved.event_path(), dropped);
+        let mut found: BTreeMap<(NodeRef, NodePath, NodePath, Unrefined), Targets> =
+            BTreeMap::new();
+        for (how, moved) in model.unrefined(refined) {
+            let at = match how {
+                Unrefined::Dropped => line,
+                Unrefined::Weakened | Unrefined::Added => moved.at(),
+            };
+            let pair = (at, moved.state_path(), moved.event_path(), how);
             let subject = Subject::pair_named(moved.state_name(), moved.event_name());
             found
                 .entry(pair)
@@ -102,22 +120,27 @@ fn refinements(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
                 .1
                 .push(moved.to());
         }
-        for ((at, state, event, dropped), (subject, to)) in found {
+        for ((at, state, event, how), (subject, to)) in found {
             let of = of.path();
-            let said = if dropped {
-                MachineSaid::Drops {
+            let said = match how {
+                Unrefined::Dropped => MachineSaid::Drops {
                     of,
                     state,
                     event,
                     to,
-                }
-            } else {
-                MachineSaid::Adds {
+                },
+                Unrefined::Weakened => MachineSaid::Weakens {
                     of,
                     state,
                     event,
                     to,
-                }
+                },
+                Unrefined::Added => MachineSaid::Adds {
+                    of,
+                    state,
+                    event,
+                    to,
+                },
             };
             out.say((at, subject), &said);
         }
