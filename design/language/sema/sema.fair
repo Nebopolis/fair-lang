@@ -64,6 +64,14 @@ fn source_of(elaborated: Elaborated, prints: map[Callee, Footprint], id: Machine
     value.bare.model.id = id
     ∧ lookup(elaborated.transitions, id) = (each parts ∈ value.transitions · parts.at)
     ∧ (
+      ∀ key ∈ sets.keys(elaborated.bodies.own) ∪ sets.keys(elaborated.bodies.std)
+      · (
+        match key
+        | BodyKey.rule { @`of` } → (∃ stated ∈ value.rules · stated.route.rule.rule = `of`)
+        | _ → true
+      )
+    )
+    ∧ (
       ∀ parts ∈ value.transitions
       · ∀ part ∈ parts.cases · ∀ call ∈ part.calls · call.follows(prints)
     )
