@@ -170,6 +170,17 @@ fn entries[K, V](m: map[K, V]) → set[(K, V)] ∈ set[(K, V)] where (
   given entries
 fn same_entries[K, V](one: map[K, V], other: map[K, V]) → bool = entries(one) = entries(other)
   rule are_of_one_map must when result then one = other
+fn with_entry[K, V](m: map[K, V], key: K, value: V) → map[K, V] = (
+  each one ∈ keys(m) ∪ { key } · (one, (match one = key | true → value | false → lookup(m, one)))
+)
+  rule has_its_key_too must then keys(result) = keys(m) ∪ { key }
+  rule holds_the_value must then lookup(result, key) = value
+  rule keeps_the_rest must then ∀ one ∈ K · one ≠ key ⇒ lookup(result, one) = lookup(m, one)
+fn without_keys[K, V](m: map[K, V], gone: set[K]) → map[K, V] = (
+  each one ∈ keys(m) where one ∉ gone · (one, lookup(m, one))
+)
+  rule has_the_other_keys must then keys(result) = keys(m) ∖ gone
+  rule keeps_the_rest must then ∀ one ∈ K · one ∉ gone ⇒ lookup(result, one) = lookup(m, one)
 fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
   rule lists_each_of_them must then set_of(result) = held
   rule holds_each_of_them must then ∀ one ∈ held · one ∈ result
