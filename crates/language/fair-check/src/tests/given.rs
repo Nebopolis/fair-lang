@@ -48,6 +48,23 @@ fn between(calls: &str, rests: &str) -> String {
 }
 
 const LIT: &str = "  rule r_level must when phase = lit then level ≥ 1\n";
+/// A machine whose step answers with the level that the step leaves.
+const ANSWERS: &str = "\
+use std.observed
+interface Api
+  op take(key: text) → (int where self ≥ 1)
+component user
+  via observed.outside
+component srv
+enum phase = off | lit
+record lamp { phase: phase, level: int }
+effect set_to(n: int) writes level
+  rule r_set must then level' = n
+flow user → srv { Api.take }
+machine m of srv over lamp.phase initial off otherwise refuse
+  off on Api.take → lit do set_to(5) gives level
+  lit on Api.take → off
+";
 const EACH: &str = " for l ∈ lamps";
 const NONE_DARK: &str = "1 - (count l ∈ lamps · l.phase = lit ∧ l.level < 1)";
 
@@ -68,6 +85,8 @@ fn a_value_is_given_each_rule_that_holds_of_the_state_it_reads() {
         lamp(EACH, ("self ≥ 1", &lit_at_four(NONE_DARK)), LIT),
         // No call before it wrote what the rule reads.
         between("give(4), give(level)", ""),
+        // An answer is read before the calls of its step.
+        format!("{ANSWERS}  rule r_level must then level ≥ 1\n"),
     ];
     for text in known {
         assert_eq!(broken(&text), Vec::<String>::new(), "{text}");
@@ -85,6 +104,7 @@ fn a_value_is_given_no_rule_that_leaves_it_free_or_rests_on_it() {
         lamp("", ("self ≤ cap", start), "rule r_cap must then cap ≥ 2\n"),
         lamp("", ("self ≥ 1", &lit_at_four("level - 1")), LIT),
         lamp(EACH, ("self ≥ 1", &lit_at_four("level - 1")), LIT),
+        ANSWERS.to_owned(),
         // The rule is of a state that the step does not leave.
         lamp("", ("self ≥ 1", early), LIT),
         // What a call gives says that it was given what it takes, in the rule and in what that calls.

@@ -1082,6 +1082,8 @@
 
 0taqkq41	s8an18b8:src/model/lines.rs	AttrRef::misuse	87b2e87b
 
+0v01ywfn	n7ntmxj9:src/interp/step.rs	Session::hold_where_given	41029ddb
+
 0v5y4qbt	fpyqczw9:src/record.rs	hold	bfe47634
 
 0vaa21h3	har4b06b:src/prover.rs	ProverLimits::with_timeline_points	a689c0b9
@@ -7852,6 +7854,8 @@
 
 8e70rjnz	brwbsx4t:src/oblige.rs	GoalMeta	d4c64950
 
+8ea1v7f4	s8an18b8:src/model/start.rs	ObligationRef::written_since	adc40cb5
+
 8eg3ztqd	s8an18b8:src/model/machine.rs	CaseAsks	e5ec3204
 
 8ehj4q1d	46e774mr:src/repo/write.rs	Unwritten::file	c58232bb
@@ -10252,6 +10256,8 @@ bjzv7y5f	tg5w6s9t:src/sorted.rs	Class	6aaa0147
 
 bjzv7y5f	tg5w6s9t:src/sorted.rs	Class::sorted	d3ba60eb
 
+bk71p051	s8an18b8:src/model/start.rs	ObligationRef::written_since	adc40cb5
+
 bkdqes9g	ym64b9sr:src/scope.rs	Deliverable::rank	3cdccd4a
 
 bkgysb3q	brwbsx4t:src/asking.rs	Asking::decide	eeb63e61
@@ -11364,6 +11370,8 @@ csmd98wy	z0ys07xq:src/disk.rs	Disk::real	51856b02
 
 csmd98wy	z0ys07xq:src/disk.rs	Disk::resolved	e113572a
 
+csttfec7	s8an18b8:src/model/start.rs	ObligationRef::given_in	f06df1b1
+
 ct0htkpt	46e774mr:src/words.rs	Render::reference	84df0fb9
 
 ct358c3d	4wycjk5d:src/keyed.rs	Keyed::unminted	39afd8af
@@ -12337,6 +12345,8 @@ ds8ya1x5	brwbsx4t:src/layer.rs	Cx::within	82afbeb2
 dsm8sn20	nx80506c:src/called.rs	Callee::doer	e0632b14
 
 dsp8vw7w	46e774mr:src/digest.rs	Digest::of_saved	d5842e97
+
+dt8as1h4	s8an18b8:src/model/start.rs	ObligationRef::given_in	f06df1b1
 
 dtjqcs81	46e774mr:src/repo.rs	Steps::parent	4ab35531
 
@@ -13925,6 +13935,8 @@ fmysv8wj	nx80506c:src/handles.rs	TermRef::has_constant_output_match	6fd87dc7
 fmz2gz3x	szc3skfa:src/member.rs	Records::carried	e85bfce4
 
 fmz2gz3x	szc3skfa:src/member.rs	Records::fields_named	a5e972f8
+
+fnd879y6	s8an18b8:src/model/start.rs	GivenIn	d05a184d
 
 fnj7bak3	fyszkwej:src/base_tests.rs	what_is_shown_is_what_the_kept_value_holds_each_once_in_source_order	20438b8c
 
@@ -16122,6 +16134,8 @@ h7acktmf	s8an18b8:src/model/start.rs	Modelled::tied	e650fbf7
 
 h7e29va4	qg8jwzjv:src/lex.rs	OpenLine	61a8a30f
 
+h7f7e9g5	s8an18b8:src/model/start.rs	ObligationRef::written_since	adc40cb5
+
 h7gcnj0d	3w7e0emq:src/difference.rs	Gap::holds	01387080
 
 h7rv7839	m18fgyva:src/trace.rs	uncovered_reachable	b21aedd5
@@ -16563,6 +16577,8 @@ hmnxmjaf	qg8jwzjv:src/parsed.rs	<Parsed as std::ops::Index<FileId>>::Output	37b4
 hmnxmjaf	qg8jwzjv:src/parsed.rs	<Parsed as std::ops::Index<FileId>>::index	f3156e9e
 
 hmnxmjaf	qg8jwzjv:src/parsed.rs	Parsed::file	2877df8a
+
+hmr45v96	s8an18b8:src/model/start.rs	ObligationRef::machine	2d66a13e
 
 hms0kedx	har4b06b:src/small.rs	fits	5a5a23c5
 
@@ -28214,6 +28230,8 @@ ys3np95k	har4b06b:src/timeline.rs	Walk::run	97b016c2
 
 yv5ncqxr	vmsscg2n:src/lib.rs	Value::as_template	7d60bd4a
 
+yv9amz57	n7ntmxj9:src/interp/handles.rs	HeldRule::of_each	9d501880
+
 yvgkjfgd	k9fnwmfc:src/bind.rs	BinderGives::number	380393f3
 
 yvyvp2we	k9fnwmfc:src/bind.rs	Elab::binder	ed39b272
@@ -29173,6 +29191,8 @@ z6e60sy6	z0ys07xq:src/run.rs	Runner::detach	c48df63a
 z74yve8t	4wycjk5d:src/ids.rs	Fate	d8e80cab
 
 z74yve8t	4wycjk5d:src/ids.rs	Fate::id	46fd7826
+
+z7gq4k93	s8an18b8:src/model/start.rs	ObligationRef::given_in	f06df1b1
 
 z7m14pmk	fpyqczw9:src/question.rs	Machine	8b44a4d9
 

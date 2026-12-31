@@ -257,7 +257,7 @@ fn is_known(at: WhereAsked, one: AtStart) → bool = (
     result ∧ at.given is what_a_step_may_call ⇒ one.stays
   )
 
-pub fn known_where(all: list[AtStart], at: WhereAsked) → list[StartRule] = (
+fn known_where(all: list[AtStart], at: WhereAsked) → list[StartRule] = (
   match gathered(at.reads, each one ∈ sets.set_of(all) where is_known(at, one) · one)
   | @found → (each one ∈ all where one ∈ found · start_rule(one))
 )
