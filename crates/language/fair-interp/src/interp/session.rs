@@ -25,6 +25,7 @@ use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
+use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
@@ -1023,8 +1024,8 @@ pub(super) struct Memo<'m, W: World<'m>> {
     /// What each declared value the goal read means, by its line.
     pub(super) declared: HashMap<ValueId, Meant<'m, W>>,
     /// Each const and declared value the session was charged as its
-    /// interpretation computed it, with the bodies of binders that one's
-    /// own terms read.
+    /// interpretation computed it, with the bodies of binders and of calls
+    /// that one's own terms read.
     pub(super) charged: BTreeMap<Kept, usize>,
     /// The values declared of each record a goal ranged over or read the
     /// declared fields of, each with its value or why it has none.
@@ -1075,7 +1076,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
     }
 }
 
-/// The bodies of binders a goal may still read, which
+/// The bodies of binders and of calls a goal may still read, which
 /// [`fair_value::Bound::WORK`] bounds, and the picks it has read.
 pub(super) struct Work {
     left: usize,
@@ -1199,7 +1200,7 @@ pub struct Session<'m, W: World<'m>> {
     /// The scopes a binder or a law opened inside it, the outermost first.
     pub(super) inner: Vec<Layer<'m, W>>,
     pub(super) memo: Memo<'m, W>,
-    /// The bodies of binders the goal may still read.
+    /// The bodies of binders and of calls the goal may still read.
     pub(super) work: Work,
     /// The function, rule, and SCC whose rules hold at recursive calls within
     /// the SCC while a trial reads its body.
@@ -1423,9 +1424,25 @@ impl<'m, W: World<'m>> Interpreting<'m, W> {
         Self::open_checked(within, Place::doer(), Some(laws), OverDesign(()))
     }
 
+    /// The same, for what a type asks of a value given in `given`: the names
+    /// there read the instance of its machine.
+    #[must_use]
+    pub fn where_given(
+        within: &'m Interpreted,
+        given: &GivenIn<'m>,
+        laws: Trusted,
+    ) -> Interpreting<'m, W> {
+        Self::open_checked(within, given.instance(), Some(laws), OverDesign(()))
+    }
+
     /// A session over the design that gives no law: an evaluation's.
     pub(crate) fn evaluating(within: &'m Interpreted) -> Interpreting<'m, W> {
         Self::open_checked(within, Place::doer(), None, OverDesign(()))
+    }
+
+    /// The same, over the instance `instance`.
+    pub(crate) fn evaluating_over(within: &'m Interpreted, instance: Place) -> Self {
+        Self::open_checked(within, instance, None, OverDesign(()))
     }
 }
 
@@ -2155,12 +2172,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// arguments of the call `t`, each read in the frames around it.
     fn type_args(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
         let form = t.form();
-        let (Form::Call(_, types, _) | Form::Computed(_, types, _)) = &form else {
+        let (Form::Call(_, args, _) | Form::Computed(_, args, _)) = &form else {
             return Vec::new();
         };
-        let params = self.model.signed().names().symbols().type_params_of(of);
-        let each = params.into_iter().zip(types.iter());
-        each.filter_map(|(param, arg)| arg.ty().map(|ty| (param, TypeIs::Ty(self.resolved(ty)))))
+        let signed = self.model.signed();
+        let is = |arg: Option<TyId>| match arg {
+            Some(ty) => self.resolved(ty),
+            None => signed.types().unshown_param(),
+        };
+        let params = signed.names().symbols().type_params_of(of);
+        (params.into_iter().zip(args.iter()))
+            .map(|(param, arg)| (param, TypeIs::Ty(is(arg.ty()))))
             .collect()
     }
 
@@ -2397,10 +2419,16 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
 
     /// That the refinement `owed` asks holds of its value, with each of its
     /// facts given, a primed place read after a step: all it says, or the thing at `alone`
-    /// of those.
-    pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
+    /// of those. The rules that hold where it is given are held back.
+    pub fn meets(
+        &mut self,
+        owed: ObligationRef<'m>,
+        (given, alone): (&GivenIn<'m>, Option<usize>),
+        w: &mut W,
+    ) -> W::Truth {
         self.alone = alone;
         self.shows = Some(GoalOf::Types(owed.owner().sym()));
+        self.hold_where_given(given, w);
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }

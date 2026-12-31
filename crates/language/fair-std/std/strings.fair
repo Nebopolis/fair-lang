@@ -13,9 +13,22 @@ const carriage_return: text = ""
 fn is_cut(t: text, s: text, a: text, b: text) = t = a ++ s ++ b ∧ (s ≠ "" ⇒ ¬ contains(a, s))
   rule is_of_the_whole must when result then t = a ++ s ++ b
   rule holds_the_separator must when result then contains(t, s)
+  rule is_at_the_first_place must when length(s) = 1 ∧ result then (
+    ∀ x ∈ text · starts_with(t, x ++ s) ⇒ length(a) ≤ length(x)
+  )
+  rule is_passed_by_each_longer_start must when length(s) = 1 ∧ result then (
+    ∀ x ∈ text · starts_with(t, x ++ s) ∧ length(a) < length(x) ⇒ contains(x, s)
+  )
+  rule is_as_long_as_each_start_that_holds_no_mark must when length(s) = 1 ∧ result then (
+    ∀ x ∈ text · starts_with(t, x ++ s) ∧ ¬ contains(x, s) ⇒ length(x) = length(a)
+  )
+    via holds_by { rules = { is_cut.is_at_the_first_place, is_cut.is_passed_by_each_longer_start } }
   rule is_at_one_place must when length(s) = 1 ∧ result then (
     ∀ x ∈ text · starts_with(t, x ++ s) ∧ ¬ contains(x, s) ⇒ x = a
   )
+    via holds_by {
+      rules = { is_cut.is_of_the_whole, is_cut.is_as_long_as_each_start_that_holds_no_mark }
+    }
 fn ends_with(t: text, s: text)
   given ends_with
 fn lower(t: text) → text ∈ text where lower(self) = self
@@ -75,6 +88,19 @@ fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] whe
 fn cut_at(t: text, mark: (text where length(self) = 1)) → list[text] = split(t, mark)
   rule leaves_the_mark_in_no_part must then ∀ part ∈ result · ¬ contains(part, mark)
   rule is_all_of_it_where_there_is_no_mark must when ¬ contains(t, mark) then result = [t]
+  rule has_a_part must then result ≠ []
+  rule gives_the_text_back_when_strung must then strung(result, mark) = t
+    via holds_by { rules = { strung.is_its_parts_joined } }
+  rule reads_on_as_the_text_does must then (
+    ∀ after ∈ text · strung_before(result, mark, after) = joined(t, mark, after)
+  )
+    via holds_by {
+      rules = {
+        cut_at.has_a_part,
+        cut_at.gives_the_text_back_when_strung,
+        strung_before.is_the_parts_joined_to_it
+      }
+    }
   rule keeps_each_other_letter must then (
     ∀ sign ∈ text
     · (
@@ -82,6 +108,9 @@ fn cut_at(t: text, mark: (text where length(self) = 1)) → list[text] = split(t
       ⇒ ¬ contains(t, sign)
     )
   )
+    via holds_by {
+      rules = { cut_at.gives_the_text_back_when_strung, strung.holds_no_letter_its_parts_do_not }
+    }
 fn split_last(t: text, s: text) → (text, text)?
   rule parts_the_whole_text must then (
     match result | none → true | (@a, @b) → t = joined(a, s, b)
@@ -103,9 +132,21 @@ fn join(ts: list[text], sep: text) → text
   | [@t], _ → t
   | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
 fn followed(parts: list[text], last: text) → list[text] = parts ++ [last]
+  rule reads_as_the_parts_before_the_last must then (
+    ∀ between ∈ text · strung(result, between) = strung_before(parts, between, last)
+  )
+    via holds_by { rules = { strung_before.is_all_of_them_strung } }
   rule joins_to_one_part_more must when parts ≠ [] then (
     ∀ between ∈ text · join(result, between) = join(parts, between) ++ between ++ last
   )
+    via holds_by {
+      rules = {
+        followed.reads_as_the_parts_before_the_last,
+        strung_before.is_the_parts_joined_to_it,
+        strung.is_its_parts_joined,
+        joined.is_its_parts_in_a_row
+      }
+    }
 fn strung(parts: list[text], between: text) → text
   | [], _ → ""
   | [@t], _ → t
@@ -127,6 +168,21 @@ fn strung(parts: list[text], between: text) → text
     length(between) = 1 ∧ parts ≠ [] ∧ (∀ part ∈ parts · ¬ contains(part, between))
   ) then split(result, between) = parts
     via holds_by { rules = { joined.cuts_back } }
+fn strung_before(parts: list[text], between: text, last: text) → text
+  | [], _, @last → last
+  | [@t, ...@rest], @s, @last → joined(t, s, strung_before(rest, s, last))
+  rule is_all_of_them_strung must then result = strung(parts ++ [last], between)
+  rule is_the_one_part_joined_to_it must when length(parts) = 1 then (
+    result = joined(strung(parts, between), between, last)
+  )
+  rule is_the_parts_joined_to_it must when parts ≠ [] then (
+    result = joined(strung(parts, between), between, last)
+  )
+    via holds_by { rules = { strung_before.is_the_one_part_joined_to_it } }
+  rule cuts_into_the_parts_and_it must when (
+    length(between) = 1 ∧ (∀ part ∈ parts · ¬ contains(part, between))
+  ) then cut_at(result, between) = parts ++ cut_at(last, between)
+    via holds_by { rules = { joined.cuts_off_its_first_part, cut_at.has_a_part } }
 fn listing(parts: list[text], mark: (text where length(self) = 1)) → text = strung(parts, mark)
   rule cuts_back_into_its_parts must when (
     parts ≠ [] ∧ (∀ part ∈ parts · ¬ contains(part, mark))
@@ -143,21 +199,41 @@ fn replaced(t: text, sign: (text where self ≠ ""), into: text) → text = stru
     ¬ contains(result, sign)
   )
     via holds_by { rules = { strung.holds_no_letter_its_parts_do_not } }
+  rule keeps_each_part_of_the_text must then (
+    result = strung(split(t, sign), into)
+    ∧ t = strung(split(t, sign), sign)
+    ∧ (∀ part ∈ split(t, sign) · contains(t, part))
+  )
+    via holds_by { rules = { strung.is_its_parts_joined, strung.holds_each_part } }
   rule adds_only_what_it_puts_in must then (
     ∀ mark ∈ text
     · (
       length(mark) = 1 ∧ ¬ contains(t, mark) ∧ ¬ contains(into, mark) ⇒ ¬ contains(result, mark)
     )
   )
+    via holds_by {
+      rules = { replaced.keeps_each_part_of_the_text, strung.holds_no_letter_its_parts_do_not }
+    }
 fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
   rule cuts_back must when length(mark) = 1 ∧ ¬ contains(a, mark) then (
     split_once(result, mark) = (a, b)
   )
     via holds_by { rules = { is_cut.is_of_the_whole, is_cut.is_at_one_place } }
   rule is_its_parts_in_a_row must then result = a ++ mark ++ b
+  rule cuts_off_its_first_part must when length(mark) = 1 ∧ ¬ contains(a, mark) then (
+    cut_at(result, mark) = [a] ++ cut_at(b, mark)
+  )
+    via holds_by { rules = { joined.cuts_back } }
   rule cuts_as_its_parts_do must when length(mark) = 1 then (
     cut_at(result, mark) = cut_at(a, mark) ++ cut_at(b, mark)
   )
+    via holds_by {
+      rules = {
+        cut_at.leaves_the_mark_in_no_part,
+        cut_at.reads_on_as_the_text_does,
+        strung_before.cuts_into_the_parts_and_it
+      }
+    }
   rule holds_only_the_letters_of_its_parts must then (
     ∀ allowed ∈ text
     · (
@@ -172,6 +248,7 @@ fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
       ⇒ ¬ contains(result, sign)
     )
   )
+    via holds_by { rules = { joined.is_its_parts_in_a_row } }
   rule holds_its_first_part must then contains(result, a)
   rule holds_what_its_last_part_holds must then (
     ∀ part ∈ text · contains(b, part) ⇒ contains(result, part)
@@ -294,11 +371,27 @@ fn told_apart(base: text, mark: text, name: text) → text = joined(base, mark, 
 fn numbered(base: text, mark: text, n: int) → text = joined(base, mark, decimal(n))
   rule goes_on_from_its_base must then starts_with(result, base)
   rule each_number_gives_its_own must then ∀ m ∈ int · numbered(base, mark, m) = result ⇒ m = n
+  rule puts_no_such_mark_in_its_number must when (
+    length(mark) = 1 ∧ ¬ contains("-0123456789", mark)
+  ) then ¬ contains(decimal(n), mark)
+  rule cuts_into_its_base_and_number must when (
+    length(mark) = 1 ∧ ¬ contains("-0123456789", mark)
+  ) then cut_at(result, mark) = cut_at(base, mark) ++ [decimal(n)]
+    via holds_by {
+      rules = {
+        numbered.puts_no_such_mark_in_its_number,
+        joined.cuts_as_its_parts_do,
+        cut_at.is_all_of_it_where_there_is_no_mark
+      }
+    }
   rule each_base_and_number_gives_its_own must when (
     length(mark) = 1 ∧ ¬ contains("-0123456789", mark)
   ) then (
     ∀ other ∈ text · ∀ m ∈ int · numbered(other, mark, m) = result ⇒ other = base ∧ m = n
   )
+    via holds_by {
+      rules = { numbered.cuts_into_its_base_and_number, cut_at.gives_the_text_back_when_strung }
+    }
   rule holds_the_letters_of_its_parts must when n ≥ 0 then (
     ∀ allowed ∈ text
     · (

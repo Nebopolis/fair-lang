@@ -287,6 +287,15 @@ fn an_answer_that_answers_nothing_is_an_error() {
             "the answer rests on it",
         ),
         (
+            format!(
+                "fn f(n: int) → int\n  rule r_f must then result ≥ g(n){}\
+                fn g(n: int) → int\n  rule r_g must then result ≥ f(n){}",
+                hint("g(n)"),
+                hint("f(n)")
+            ),
+            "the answer rests on it",
+        ),
+        (
             "interface shop\n  op price(int) → int\n    via met_by { answer = 1 }\n".to_owned(),
             "each type that provides the interface gives its own value",
         ),

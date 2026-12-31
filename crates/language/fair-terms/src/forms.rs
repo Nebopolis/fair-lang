@@ -813,6 +813,16 @@ pub enum Pat<V: Version> {
     Test(Test<V>, Comparable),
 }
 
+impl<V: Version> Pat<V> {
+    /// The type it tests a value for itself, and not what its parts test for.
+    pub(crate) const fn tested(&self) -> Option<V::Ty> {
+        match self {
+            Pat::Test(Test::InType(_, ty), _) => Some(*ty),
+            Pat::Wild | Pat::Bind(_) | Pat::Any(_) | Pat::Error(_) | Pat::Test(..) => None,
+        }
+    }
+}
+
 /// Whether a place read is before or after a step.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
 pub enum Moment {

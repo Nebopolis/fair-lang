@@ -11,6 +11,7 @@ use crate::range::RangeTuple;
 use fair_lang_base::Rational;
 use fair_names::symbols::Group as _;
 use fair_sema::model::lines::{Arrival, AttrRef, LineRef};
+use fair_sema::model::place::Place;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_terms::{Domain, Form, HoleLimit, LocalRef, Owed, TermRef, Undecided, Viewed};
@@ -113,10 +114,11 @@ impl<'m> Eval<'m> {
         }
     }
 
-    /// The evaluator that notes for `case` what it reads.
-    pub(crate) fn at_case(within: &'m Interpreted, case: Case<'m>) -> Eval<'m> {
+    /// The evaluator over the instance `instance` that notes for `case` what it reads.
+    pub(crate) fn at_case(within: &'m Interpreted, instance: Place, case: Case<'m>) -> Eval<'m> {
+        let session = Interpreting::evaluating_over(within, instance).of_a_goal();
         Eval {
-            session: (Interpreting::evaluating(within).of_a_goal()).at_case(Some(case)),
+            session: session.at_case(Some(case)),
             domain: Evaluator::new(DesignStated),
         }
     }
@@ -259,13 +261,22 @@ impl<'m> Eval<'m> {
     ///
     /// # Errors
     /// Why it does not compute.
-    pub(crate) fn is_of(
+    pub fn is_of(&mut self, value: EvalValue, at: NodeRef, ty: TyId) -> Result<bool, NoValue> {
+        self.session.is_of((value, at), ty, &mut self.domain)
+    }
+
+    /// Whether `value`, read at `at`, is one of `ty`: each thing the type says of it and
+    /// of each part of it holds.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub(crate) fn tests(
         &mut self,
         value: EvalValue,
         at: NodeRef,
         ty: TyId,
     ) -> Result<bool, NoValue> {
-        self.session.is_of((value, at), ty, &mut self.domain)
+        self.session.tests((value, at), ty, &mut self.domain)
     }
 
     /// Each value declared of the record `of`, by a value line or a const,

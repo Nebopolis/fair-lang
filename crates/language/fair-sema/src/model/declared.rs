@@ -13,7 +13,7 @@ use fair_syntax::NodeRef;
 
 use crate::form::{BodyKey, EffectParts, FnParts, KeptRule, ValueParts, Valued};
 use crate::route::{DeclaredRange, Promise, Route};
-use crate::term::{Opened, RecursionCall, Viewed};
+use crate::term::{Opened, Viewed};
 use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
@@ -1289,9 +1289,24 @@ impl<'m> Declared<'m, kind::CallableDecl> {
         Some((mark, answer))
     }
 
-    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls.
+    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls,
+    /// the answers stated of those among it.
     fn is_read_by(&self, answer: fair_terms::TermRef<'m>) -> bool {
-        self.model.given_reads([answer], true).contains(&self.sym())
+        let mut next = vec![answer];
+        let mut seen = BTreeSet::new();
+        while let Some(answer) = next.pop() {
+            let reads = self.model.given_reads([answer], true);
+            if reads.contains(&self.sym()) {
+                return true;
+            }
+            let new = reads.into_iter().filter(|of| seen.insert(*of));
+            let new = new.filter_map(Callable::of);
+            next.extend(new.filter_map(|of| {
+                let of = self.model.handle::<kind::CallableDecl>(of);
+                of.stated_answer()?.1
+            }));
+        }
+        false
     }
 
     /// The `via met_by` on it that states no answer of it, and why.
@@ -1471,34 +1486,6 @@ impl Declared<'_, kind::RoutineDecl> {
             Some(of) => of.said(self.model.signed().names().symbols()),
             None => CitedText::new().cite(self.path()),
         }
-    }
-
-    /// Each call that its value and its `do` list make, with what of its
-    /// parameters each hands on.
-    #[must_use]
-    pub fn recursion_calls(&self) -> Vec<RecursionCall> {
-        let bodies = self.model.bodies();
-        let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
-        let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
-        let lists = |call| self.model.lists(call, &[]);
-        let mut calls = value.map_or_else(Vec::new, |opened| opened.recursion_calls(&lists));
-        calls.extend((does.into_iter()).flat_map(|opened| opened.recursion_calls(&lists)));
-        calls
-    }
-
-    /// Whether the type of its parameter at `at` keeps it at or above some
-    /// number.
-    #[must_use]
-    pub fn keeps_above(&self, at: usize) -> bool {
-        let bodies = self.model.bodies();
-        let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
-        let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
-        let params = (value.map(|opened| opened.params())).or(does.map(|opened| opened.params()));
-        let asks = (params.iter().filter_map(|params| params.get(at)))
-            .flat_map(|param| self.model.signed().asks(param.ty()));
-        asks.filter(|ask| ask.path.is_empty())
-            .filter_map(|ask| bodies.sound(ask.refine))
-            .any(|cond| (cond.itself()).is_some_and(|itself| cond.root().keeps_above(itself)))
     }
 
     /// Whether some rule of the design's own stands under it, as a
@@ -2132,7 +2119,9 @@ impl CallWait {
 /// of it. Equal by the obligation it is.
 #[derive(Clone, Copy)]
 pub struct ObligationRef<'m> {
-    model: &'m Modelled,
+    pub(super) model: &'m Modelled,
+    /// The body it stands in.
+    pub(super) of: BodyKey,
     pub(crate) owed: Owed<'m>,
 }
 
@@ -2157,21 +2146,22 @@ impl std::fmt::Debug for ObligationRef<'_> {
 }
 
 impl<'m> ObligationRef<'m> {
-    /// The obligation `owed` of a body of `model`, none where the check of the callee whose
-    /// call gives the value shows it.
-    fn asked(model: &'m Modelled, owed: Owed<'m>) -> Option<ObligationRef<'m>> {
+    /// The obligation `owed` of the body `of` of `model`, none where the check of the callee
+    /// whose call gives the value shows it.
+    fn asked(model: &'m Modelled, of: BodyKey, owed: Owed<'m>) -> Option<ObligationRef<'m>> {
         if let Arose::Again(callee) = owed.arose
             && let Form::Call(_, types, _) = owed.value.form()
         {
             let symbols = model.signed().names().symbols();
-            let of = callee.generic(symbols)?;
-            let given = symbols.type_params_of(of).into_iter().zip(types.iter());
+            let callee = callee.generic(symbols)?;
+            let params = symbols.type_params_of(callee).into_iter();
+            let given = params.zip(types.iter());
             model.unshown(
-                of,
+                callee,
                 given.filter_map(|(param, arg)| Some((param, arg.ty()?))),
             )?;
         }
-        Some(ObligationRef { model, owed })
+        Some(ObligationRef { model, of, owed })
     }
 
     /// The underlying elaborated obligation.
@@ -2249,10 +2239,10 @@ impl<'m> ObligationRef<'m> {
 impl Modelled {
     /// Each obligation of each body of the own layer.
     pub fn obligations(&self) -> impl Iterator<Item = ObligationRef<'_>> {
-        self.bodies().each::<BodyKey>().flat_map(move |(_, body)| {
+        self.bodies().each::<BodyKey>().flat_map(move |(of, body)| {
             body.built()
                 .owed()
-                .filter_map(move |owed| ObligationRef::asked(self, owed))
+                .filter_map(move |owed| ObligationRef::asked(self, of, owed))
         })
     }
 

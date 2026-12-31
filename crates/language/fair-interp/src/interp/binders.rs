@@ -3847,7 +3847,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// value is `value`.
     ///
     /// # Errors
-    /// The refinement has no condition, or holds an error.
+    /// The refinement has no condition, or holds an error, or is read within itself past the
+    /// bound.
     pub(super) fn in_refinement<T>(
         &mut self,
         refine: RefineId,
@@ -3861,6 +3862,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(None) => return Err(Why::NoBody(stated_by)),
             Err(why) => return Err(Why::Error(why.clone())),
         };
+        // A condition that comes back to itself nests as deep as the value does.
+        if model.is_circular(refine) {
+            self.past_frames(condition.root().at())?;
+        }
         let rests = (self.rests_here(false), self.reaches);
         let mut head = self.head().under(Opens::Callee).resting(rests);
         let itself = condition.itself();

@@ -5,9 +5,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::codes::OpenCode;
+use fair_names::cycle::said;
 use fair_names::symbols::{Group as _, OpId, Routine};
 use fair_sema::model::declared::{Declared, kind};
-use fair_sema::term::{ArgRelation, RecursionCall};
+use fair_sema::model::recursion::{Leads, LeadsTo, Recurring};
+use fair_sema::term::ArgRelation;
 use fair_types::codes::TypesCode;
 
 use crate::check::Report;
@@ -48,8 +50,12 @@ pub(crate) enum Owed {
     /// An effect that writes a var no step of its folder changes.
     Unwritable { var: NodePath },
     /// A call of a chain that comes back to its function with no parameter
-    /// less than it was.
-    Recursion { of: CitedText<Cited> },
+    /// less than it was, or a test or a binder that runs a condition so.
+    Recursion {
+        of: CitedText<Cited>,
+        /// The way it comes back by.
+        circle: CitedText<Cited>,
+    },
     /// A rule of an effect that states an after-value its `writes` omits.
     Writes { place: CitedText<Cited> },
     /// A rule that says a call happened which the `do` of its effect or
@@ -107,9 +113,10 @@ fair_base::words!(Owed: fair_deliver::FindingCites {
         "this effect writes ", cite(var),
         ", which no step changes: an effect writes a field of its machine's instance, a var of its own folder, or a path under a parameter",
     ],
-    Owed::Recursion { of } => [
+    Owed::Recursion { of, circle } => [
         then(of),
-        " comes back to itself through this call with no parameter less than it was, so the calls need not end: hand on a part of one, or a lesser number where its type has a least one",
+        " comes back to itself here with no parameter less than it was, so it need not end, ", then(circle),
+        ": hand on a part of one, or a lesser number where its type has a least one",
     ],
     Owed::Writes { place } => [
         "this rule states what ", then(place), " holds after the effect, which its `writes` omits",
@@ -435,28 +442,34 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     }
 }
 
-/// A call one routine makes of another.
-struct Leads {
-    from: Routine,
-    to: Routine,
-    call: RecursionCall,
+/// A way from one body to another that may come back to it.
+struct Way {
+    from: Recurring,
+    to: Recurring,
+    leads: Leads,
 }
 
-impl Leads {
+impl Way {
     /// Whether an effect or a framed inherent op calls another by its name.
     fn is_by_effects(&self) -> bool {
-        let steps = |of| matches!(of, Routine::Effect(_) | Routine::Method(_));
-        self.call.callee.makes_step() && steps(self.from) && steps(self.to)
+        let steps = |of| {
+            matches!(
+                of,
+                Recurring::Routine(Routine::Effect(_) | Routine::Method(_))
+            )
+        };
+        let is_a_step = matches!(self.leads.to, LeadsTo::Called(callee) if callee.makes_step());
+        is_a_step && steps(self.from) && steps(self.to)
     }
 }
 
-/// The routines that a cycle of `calls`, each from one to another, passes
+/// The bodies that a cycle of `calls`, each from one to another, passes
 /// through or that lie between two cycles.
-fn around_cycles(calls: impl Iterator<Item = (Routine, Routine)>) -> BTreeSet<Routine> {
-    let mut left: Vec<(Routine, Routine)> = calls.collect();
+fn around_cycles(calls: impl Iterator<Item = (Recurring, Recurring)>) -> BTreeSet<Recurring> {
+    let mut left: Vec<(Recurring, Recurring)> = calls.collect();
     loop {
-        let callers: BTreeSet<Routine> = left.iter().map(|(from, _)| *from).collect();
-        let called: BTreeSet<Routine> = left.iter().map(|(_, to)| *to).collect();
+        let callers: BTreeSet<Recurring> = left.iter().map(|(from, _)| *from).collect();
+        let called: BTreeSet<Recurring> = left.iter().map(|(_, to)| *to).collect();
         let before = left.len();
         left.retain(|(from, to)| called.contains(from) && callers.contains(to));
         if left.len() == before {
@@ -465,16 +478,16 @@ fn around_cycles(calls: impl Iterator<Item = (Routine, Routine)>) -> BTreeSet<Ro
     }
 }
 
-/// Checks that the calls between functions, effects and definitions end. A call
-/// of an op on a value of its interface leads to the definition of each provider.
+/// Checks that the calls between functions, effects and definitions end, and what the
+/// conditions of types run. A call of an op on a value of its interface leads to the
+/// definition of each provider.
 fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let functions = (cx.declared::<kind::Fn>()).map(Declared::<kind::RoutineDecl>::from);
     let effects = (cx.declared_by_design::<kind::Effect>()).map(Declared::from);
     let answers = (cx.declared_by_design::<kind::Answer>()).map(Declared::from);
     let methods = (cx.declared_by_design::<kind::Method>()).map(Declared::from);
     let routines = functions.chain(effects).chain(answers).chain(methods);
-    let decls: BTreeMap<Routine, Declared<'_, kind::RoutineDecl>> =
-        routines.map(|one| (one.id(), one)).collect();
+    let routines: BTreeSet<Routine> = routines.map(|one| one.id()).collect();
     let mut provided: BTreeMap<OpId, Vec<Routine>> = BTreeMap::new();
     for answer in cx.declared_by_design::<kind::Answer>() {
         if let Some(op) = answer.op() {
@@ -483,42 +496,57 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         }
     }
     let mut calls = Vec::new();
-    for (&from, decl) in &decls {
-        for call in decl.recursion_calls() {
-            let to = match call.callee.of_any_provider() {
-                Some(op) => provided.get(&op).cloned().unwrap_or_default(),
-                None => Routine::of(call.callee.symbol()).into_iter().collect(),
+    let routines = routines.into_iter().map(Recurring::Routine);
+    for from in routines.chain(cx.conditions().map(Recurring::Condition)) {
+        for leads in cx.leads(from) {
+            let to: Vec<Recurring> = match leads.to {
+                LeadsTo::Asked(condition) => vec![Recurring::Condition(condition)],
+                LeadsTo::Called(callee) => {
+                    let to = match callee.of_any_provider() {
+                        Some(op) => provided.get(&op).cloned().unwrap_or_default(),
+                        None => Routine::of(callee.symbol()).into_iter().collect(),
+                    };
+                    to.into_iter().map(Recurring::Routine).collect()
+                }
             };
             calls.extend(to.into_iter().map(|to| {
-                let call = call.clone();
-                Leads { from, to, call }
+                let leads = leads.clone();
+                Way { from, to, leads }
             }));
         }
     }
     // A cycle of effects alone is an error where the calls are read.
     let by_effects = calls.iter().filter(|one| one.is_by_effects());
-    let said = around_cycles(by_effects.map(|one| (one.from, one.to)));
-    calls
-        .retain(|one| !(one.is_by_effects() && said.contains(&one.from) && said.contains(&one.to)));
+    let by_effects = around_cycles(by_effects.map(|one| (one.from, one.to)));
+    calls.retain(|one| {
+        !(one.is_by_effects() && by_effects.contains(&one.from) && by_effects.contains(&one.to))
+    });
     let (ats, calls): (Vec<_>, Vec<_>) = (calls.into_iter())
         .map(|one| {
             let (from, to) = (one.from, one.to);
-            let keeps_above = |at| decls.get(&to).is_some_and(|to| to.keeps_above(at));
             let held = |((from, at), how)| {
                 let held = match how {
                     ArgRelation::Equal => Held::Same,
                     ArgRelation::Strict => Held::Less,
-                    ArgRelation::Below if keeps_above(at) => Held::Less,
+                    ArgRelation::Below if cx.keeps_above(to, at) => Held::Less,
                     ArgRelation::Below => return None,
                 };
                 Some(((from, at), held))
             };
-            let hands_on = one.call.hands_on.into_iter().filter_map(held).collect();
-            (one.call.at, ends::Call { from, to, hands_on })
+            let hands_on = one.leads.hands_on.into_iter().filter_map(held).collect();
+            (one.leads.at, ends::Call { from, to, hands_on })
         })
         .unzip();
-    for at in ends::endless(&calls) {
-        let of = decls[&calls[at].from].said();
-        out.say((ats[at], Subject::WHOLE), &Owed::Recursion { of });
+    let symbols = cx.signed().names().symbols();
+    let endless = ends::endless(&calls);
+    for &at in &endless {
+        let of = match calls[at].from {
+            Recurring::Routine(of) => cx.handle::<kind::RoutineDecl>(of).said(),
+            Recurring::Condition(of) => CitedText::new()
+                .text("the condition of ")
+                .cite(symbols.path(of)),
+        };
+        let circle = said(&ends::circle(&calls, &endless, at), symbols);
+        out.say((ats[at], Subject::WHOLE), &Owed::Recursion { of, circle });
     }
 }

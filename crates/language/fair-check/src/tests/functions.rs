@@ -534,6 +534,19 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
              cost.quota one { of = gateway, scope = \"a\", shared = \"b\", source = \"c\", most = k(1) }\n\
              fn uses(n: int) → int = (match one.most | none → n | _ → 2)\n",
         ),
+        (
+            "`a.one` → `a.one`",
+            "record row { at: int }\nrow one { at = at_of(one, some_int(1)) }\n\
+             fn at_of(name: NAME[row], n: int) → int = name.at + n × n + 1\n\
+             fn uses(n: int) → int = one.at\n",
+        ),
+        (
+            "`a.one` → `a.one`",
+            "record row { at: int, near: NAME[row]? }\nrow one { at = next(two), near = two }\n\
+             row two { at = 1, near = one }\n\
+             fn next(name: NAME[row]) → int = (match name.near | none → 0 | @near → near.at)\n\
+             fn uses(n: int) → int = one.at\n",
+        ),
     ];
     for (circle, text) in circles {
         let found = told(&format!(
@@ -625,6 +638,156 @@ fn a_type_whose_every_value_needs_another_first_is_an_error_that_names_the_field
     for text in ends {
         let found = told(&format!("{text}{first_of}"));
         assert!(found.is_empty(), "{text}{found:?}");
+    }
+}
+
+/// What a type asks of a value is run by each test for the type and each binder over it, so
+/// a circle through one with nothing less is an error.
+#[test]
+fn a_condition_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
+    let through_wrong = "`a.fits` → `a.wrong` → `a.fits`";
+    let circles = [
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\nfn wrong(n: int) → bool = n ∉ fits\n\
+             fn uses(n: int) → bool = wrong(n)\n  rule r_never must then n = n + 1\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\n\
+             fn wrong(n: int) → bool = (match n | ∈ fits → false | _ → true)\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\nfn wrong(n: int) → bool = [n] ∉ list[fits]\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\n\
+             fn wrong(n: int) → bool = ¬ (∃ m ∈ fits · m = n)\n",
+        ),
+        (
+            through_wrong,
+            "type fits = int where wrong(self)\n\
+             fn wrong(n: int) → bool = ¬ (∃ s ∈ Sized · s.size() = n)\n\
+             interface Sized\n  op size() → int\nrecord box { n: fits }\n  provides Sized\n    \
+             op size = n\n",
+        ),
+        (
+            "`a.fits` → `a.fits`",
+            "type fits = int where ¬ is_one(none_yet, self)\nconst none_yet: list[fits] = []\n\
+             fn is_one[T](xs: list[T], x: T ∪ int) → bool = x ∈ T\n",
+        ),
+        (
+            through_wrong,
+            "use std.world\nrecord row { n: int }\nrow one { n = 1 }\n\
+             type fits = row where wrong(self)\n\
+             fn wrong(r: row) → bool = ¬ (∃ s ∈ world.declared(fits) · s.n = r.n)\n",
+        ),
+    ];
+    for (circle, text) in circles {
+        let found = told(text);
+        let named = found.iter().any(|(code, words)| {
+            code == "types.recursion"
+                && words.starts_with("the condition of `a.fits`")
+                && words.contains(circle)
+        });
+        assert!(named, "{text}{found:?}");
+    }
+    let value = "type small = int where self < c\nconst c: int = k(some_int(1))\n\
+         fn some_int(n: int) → int\nfn k(n: int) → int = (match n ∈ small | true → n | false → 0)\n";
+    let found = told(value);
+    let ends =
+        (found.iter()).any(|(_, words)| words.ends_with("`a.c` → `a.k` → `a.small` → `a.c`"));
+    assert!(ends, "{found:?}");
+}
+
+/// A condition that tests a part of its value or a lesser number for its own type ends, and
+/// each test gives what the condition says.
+#[test]
+fn a_condition_tests_a_lesser_value_for_its_own_type() {
+    let text = "type nat = int where self ≥ 0\n\
+         type even = nat where self = 0 ∨ self - 2 ∈ even\n\
+         record tree { n: int, kids: list[tree] }\n\
+         type heap = tree where (∀ k ∈ self.kids · k.n ≤ self.n ∧ k ∈ heap)\n\
+         fn is_even(n: int) → bool = n ∈ even\n  \
+           rule r_four must when n = 4 then result\n  \
+           rule r_three must when n = 3 then ¬ result\n\
+         fn halved(n: even) → int = n\n  \
+           rule r_next must when n ≠ 0 then n - 2 ∈ even\n\
+         fn above(n: int) → tree = tree { n = 3, kids = [tree { n = 2, kids = [tree { n = n, kids = [] }] }] }\n\
+         fn is_heap(n: int) → bool = above(n) ∈ heap\n  \
+           rule r_as_its_kids_are must then result = (n ≤ 2)\n";
+    assert_eq!(told(text), []);
+}
+
+/// A value that goes deeper into the condition of its own type than evaluation does is not
+/// told to be of the type or not. Any other condition is read in the deepest call too.
+#[test]
+fn a_value_past_the_bound_of_its_own_condition_is_undecided() {
+    // Calls nest 48 deep.
+    let text = "type nat = int where self ≥ 0\n\
+         type even = nat where self = 0 ∨ self - 2 ∈ even\n\
+         fn far(n: int) → bool = 200 ∈ even\n  \
+           rule r_yes must then result\n  rule r_no must then ¬ result\n\
+         fn down(n: nat) → bool = (match n | 0 → n ∈ nat | _ → down(n - 1))\n\
+         fn uses(n: int) → bool = down(48)\n  rule r_no must then ¬ result\n";
+    assert_eq!(
+        codes(text),
+        ["steps.breaks", "steps.undecided", "steps.undecided"]
+    );
+}
+
+/// A walk from one declared value to the next by a name ends where the names in the fields
+/// that it reads do not come back, whatever the other fields name.
+#[test]
+fn a_walk_by_names_ends_only_where_the_names_it_reads_do() {
+    let folders = |under: &str, walk: &str| {
+        format!(
+            "record folder {{ size: int, under: NAME[folder]?, kids: list[NAME[folder]] }}\n\
+             folder top {{ size = 1, under = {under}, kids = [mid] }}\n\
+             folder mid {{ size = 2, under = top, kids = [] }}\n\
+             fn total(name: NAME[folder]) → int = name.size + ({walk})\n\
+             fn uses(n: int) → int = total(mid)\n  rule r_three must then result = 3\n"
+        )
+    };
+    let up = "match name.under | none → 0 | @up → total(up)";
+    assert_eq!(told(&folders("none", up)), []);
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    // The condition of a type may walk by names too.
+    let rooted = |under: &str| {
+        format!(
+            "record folder {{ under: NAME[folder]? }}\nfolder top {{ under = {under} }}\n\
+             folder mid {{ under = top }}\n\
+             type rooted = NAME[folder] where (match self.under | none → true | @up → up ∈ rooted)\n\
+             fn uses(n: int) → bool = mid ∈ rooted\n  rule r_yes must then result\n"
+        )
+    };
+    assert_eq!(told(&rooted("none")), []);
+    let endless = [
+        folders("mid", up),
+        folders("none", &format!("({up}) + (sum k ∈ name.kids · total(k))")),
+        rooted("mid"),
+    ];
+    for text in endless {
+        let found = codes(&text);
+        assert!(found.contains(&recursion), "{text}{found:?}");
+    }
+    let rows = "record row { at: int, near: NAME[row]? }\nrow one { at = 4, near = two }\n\
+         fn at_of(name: NAME[row]) → int = name.at + 1\n";
+    let end = [
+        // Each names the other, and no body reads the field.
+        "row two { at = at_of(one), near = one }\nfn uses(n: int) → int = two.at\n  \
+           rule r_five must then result = 5\n",
+        // One reads a number of the value whose name the other holds.
+        "row two { at = at_of(one), near = none }\n\
+         fn total(name: NAME[row]) → int = name.at + (match name.near | none → 0 | @near → total(near))\n\
+         fn uses(n: int) → int = total(one)\n  rule r_nine must then result = 9\n",
+    ];
+    for text in end {
+        assert_eq!(told(&format!("{rows}{text}")), [], "{text}");
     }
 }
 
@@ -850,6 +1013,21 @@ fn contracts_that_cannot_be_met_together_break_though_each_can_alone() {
                 .to_owned(),
             vec!["`a.g`", "`a.f`"],
         ),
+        // The type of what one gives reads the other, or other calls of it.
+        (
+            format!(
+                "type above = int where self > level(0)\nfn give(at: int) → above\n  \
+                rule r_give must then result > 0\n{}",
+                over("level", "give")
+            ),
+            vec!["`a.level`", "`a.give`"],
+        ),
+        (
+            "type above = int where self > give(0)\n\
+            fn give(at: int) → above ∈ int where self > at\n"
+                .to_owned(),
+            vec!["what it says of one call"],
+        ),
     ] {
         let found = told(&contracts);
         assert_eq!(found.len(), others.len(), "{contracts}: {found:?}");
@@ -909,6 +1087,10 @@ fn a_contract_is_answered_by_what_it_says_of_the_value() {
         "one_held(a: text, n: int) → map[text, int] ∈ map[text, int] where lookup(self, a) = n",
         "two_held(a: text, b: text) → map[text, int] ∈ map[text, int] where (\n  \
          a ≠ b ⇒ lookup(self, a) = 1 ∧ lookup(self, b) = 2\n)",
+        // What another function gives at the type it is itself called at.
+        "written[T](x: T) → text? ∈ text? where (\n  \
+         match self | none → true | @b → read_from(b, x) = x\n)\n\
+         fn read_from[T](b: text, x: T) → T ∈ T where b ≠ \"\" ⇒ self = x",
     ] {
         let found = told_and_open(&format!("{ROWS}fn {contract}\n"));
         assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");

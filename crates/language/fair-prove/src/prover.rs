@@ -1190,10 +1190,11 @@ impl<'a> BySolver<'_, 'a> {
 
     /// Whether a value meets all that its type asks, or the thing at `alone` of those.
     fn meets_said(&self, goal: &Meets<'a>, alone: Option<usize>) -> Concluding<'a> {
+        let given = goal.obligation.given_in();
         self.solve(|w| {
-            let mut s = Interpreting::over(self.within, self.trusted);
+            let mut s = Interpreting::where_given(self.within, &given, self.trusted);
             s.read_by(self.bodies);
-            let asked = s.meets(goal.obligation, alone, w.domain());
+            let asked = s.meets(goal.obligation, (&given, alone), w.domain());
             w.decide(&mut s, asked, |read, _| {
                 Witness::broken(read.meets(goal.obligation), || read.named())
             })

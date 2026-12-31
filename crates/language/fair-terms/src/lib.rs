@@ -9,7 +9,7 @@ use fair_lang_base::{Diagnosed, Leaf};
 use fair_lang_derive::Role;
 use fair_names::symbols::Symbols;
 use fair_syntax::NodeRef;
-use fair_types::kind::{TyId, Types};
+use fair_types::kind::{Base, TyForm, TyId, Types, kinds};
 use fair_value::{EvalValue, Evaluated, NoValue};
 
 mod anti_theatre;
@@ -34,7 +34,7 @@ pub use forms::{
 pub use handles::{
     ArgRelation, BodyRead, CallRef, ExpandDomain, HandsOn, KnownDomain, LawHead, Lists, LocalRef,
     LookupCall, LookupKey, Owed, PatRef, PlaceRef, PureBodyDeps, QuantifiedType, Reads, ReadsAll,
-    RecursionCall, Rooted, RunClaim, TermRef, Terms, Threshold, expand_domain,
+    RecursionCall, Rooted, RunClaim, TermRef, Terms, Threshold, Walks, expand_domain,
 };
 pub use ops::{Arith, Binding, Keyed, Logic, Modal, Ordered, SetMade, TemporalOp, Timed};
 
@@ -195,15 +195,15 @@ macro_rules! computed_call {
     };
 }
 
-/// Whether a computed operation reads the design's symbols, from its row.
-macro_rules! computed_reads_design {
-    (symbols) => {
+/// Whether the row of a computed operation says that it reads what the first word names.
+macro_rules! computed_reads {
+    (symbols symbols) => {
         true
     };
-    (typed) => {
-        false
+    (typed typed) => {
+        true
     };
-    () => {
+    ($of:ident $($reads:ident)?) => {
         false
     };
 }
@@ -229,8 +229,27 @@ impl Op {
     #[must_use]
     pub const fn reads_design(self) -> bool {
         match self {
-            $( Op::$variant => computed_reads_design!($($reads)?), )*
+            $( Op::$variant => computed_reads!(symbols $($reads)?), )*
         }
+    }
+
+    /// Whether this operation reads the type of its value, decided per operation.
+    #[must_use]
+    pub const fn reads_type(self) -> bool {
+        match self {
+            $( Op::$variant => computed_reads!(typed $($reads)?), )*
+        }
+    }
+
+    /// Whether it is computed where its value is of the type `of` of `types`. One that reads
+    /// that type is so at a base type of numbers or characters alone, which says no more.
+    #[must_use]
+    pub fn computes_at(self, types: &Types, of: TyId) -> bool {
+        let base = || match types.kind(of) {
+            TyForm::Base(kinds::BaseOf(base)) => Some(*base),
+            _ => None,
+        };
+        !self.reads_type() || matches!(base(), Some(Base::Num(_) | Base::Chars(_)))
     }
 
     /// The native's value at the known `args`, of the type `of` of `types`, called at `at`.

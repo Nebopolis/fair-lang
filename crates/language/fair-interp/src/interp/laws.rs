@@ -628,13 +628,13 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
         let (takes, gives) = stated_types(layer, by)?;
         let terms = || said.iter().map(|(_, term)| *term);
         let mut of = layer.given_reads(terms(), false);
-        let is_of_itself = of.remove(&by.symbol());
+        let mut is_of_itself = of.remove(&by.symbol());
         let mut beside = ReadBeside::default();
         if !is_given {
             // It promises nothing of a call that takes what is not of the type it asks.
             let but = takes.iter().copied().collect();
             beside = ReadBeside::of(layer, terms(), gives, but);
-            beside.of.remove(&by.symbol());
+            is_of_itself |= beside.of.remove(&by.symbol());
         }
         let binds = said.first().map_or(takes.len(), |(params, _)| params.len());
         let generic = symbols.under::<TypeParamId>(Generic::from(by));
@@ -1172,7 +1172,7 @@ impl LawTable {
             while let Some(one) = todo.pop() {
                 for promise in self.promises.iter().filter(|by| by.by.symbol() == one) {
                     let own = promise.is_of_itself.then_some(one);
-                    let next = promise.of.iter().copied().chain(own);
+                    let next = promise.reads.named().chain(own);
                     todo.extend(next.filter(|next| met.insert(*next)));
                 }
             }
@@ -1703,8 +1703,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         let given = Given::new(GivenOf::Law(defined), None, self.model);
-        let read = self.model.signed().types().ty(ty).holder();
-        let read = read.and_then(|of| self.model.signed().names().symbols().node(of));
+        let read = said_at(ty, self.model);
         let at = match read.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm)) {
             Ok(at) => at,
             Err(why) => return self.assume(Err(why), given, w),
@@ -1908,7 +1907,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let by = self.calling_of(ReadBy::from(call.of), None);
+        let by = self.calling_of(ReadBy::from(call.of), None, call.gives);
         let func = self.func(by, &call.takes, call.gives, w)?;
         let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
         Meant::answer(applied, call.gives, w)
@@ -2309,7 +2308,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Course(_)
             | Defined::Typed(_) => Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
             Defined::Call(of, _) => {
-                let by = self.calling_of(ReadBy::from(of.of), None);
+                let by = self.calling_of(ReadBy::from(of.of), None, root_ty);
                 let func = self.func(by, tys, root_ty, w)?;
                 let call = CallAt::new(Calling::new(by, self.model), at);
                 Ok(w.apply(&func, call, vars))
@@ -2407,36 +2406,33 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 
 /// Each callable of `layer` with a type parameter whose value rests on what that stands for:
 /// what says what it gives, or what a callable it calls gives, tests a value for a type that
-/// reads one, ranges over every value of such a type or gives it to a call.
+/// reads one, ranges over every value of such a type or gives it to a call. One that no body
+/// gives is one of these too, since its contract promises no more than it says.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
-    let asked = |of: Callable| -> Vec<TyId> {
-        let body = bodies.sound(of).map(|body| body.root());
-        // The rules of one that a body gives are shown of what the body gives.
-        let rules = layer.promised(ReadBy::from(of));
-        let rules = rules.filter(|_| !gives_value(bodies, of));
-        let rules = rules.filter_map(|(rule, _)| bodies.sound(rule));
-        let said = body.into_iter().chain(rules.map(|rule| rule.then()));
-        let said = said.map(TermRef::body);
-        let asked = said.flat_map(|said| said.types_tested().chain(said.types_written()));
-        // A limit to the type that the line gives says no more than the line.
-        let gives = stated_types(layer, of).and_then(|(_, gives)| gives);
-        let limit = match body.and_then(undecided_limits).and_then(|of| of.domain) {
-            Some(Domain::Type(ty)) if Some(ty) != gives => Some(ty),
-            _ => None,
+    let is_generic = |of: &Callable| !symbols.type_params_of(Generic::from(*of)).is_empty();
+    let asks = |of: Callable| {
+        if let Callable::Fn(of) = of
+            && layer.vocab().gives_at_any_type(of)
+        {
+            return false;
+        }
+        let Some(body) = bodies.sound(of).filter(|_| gives_value(bodies, of)) else {
+            return is_generic(&of);
         };
-        asked.chain(limit).collect()
+        let said = body.root().body();
+        let mut asked = said.types_tested().chain(said.types_written());
+        asked.any(|ty| types.ty(ty).reads_param())
     };
-    let asks = |of: Callable| asked(of).into_iter().any(|ty| types.ty(ty).reads_param());
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));
     let methods = (layer.every::<kind::Method>()).map(|of| Callable::Method(of.id()));
     let answers = (symbols.ids())
         .filter_map(AnswerId::of)
         .map(Callable::Answer);
     (functions.chain(methods).chain(answers))
-        .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
+        .filter(is_generic)
         .filter(|of| layer.callables_reached(*of).any(asks))
         .collect()
 }
@@ -2491,6 +2487,16 @@ fn bodied(layer: &Modelled) -> Vec<Callable> {
         .map(Callable::Answer)
         .filter(|of| bodies.sound(*of).is_some());
     functions.chain(methods).chain(answers).collect()
+}
+
+/// Where the declarations say what `ty` asks of a value: its condition, or the record or
+/// enum it is.
+pub(super) fn said_at(ty: TyId, model: &Modelled) -> Option<NodeRef> {
+    let signed = model.signed();
+    match signed.types().kind(ty) {
+        TyForm::Refined(kinds::Refined { by, .. }) => Some(signed.shapes().refine_site(*by).0),
+        _ => (signed.types().ty(ty).holder()).and_then(|of| signed.names().symbols().node(of)),
+    }
 }
 
 /// Each callable of `layer` with a body that leads to one that comes back to itself.

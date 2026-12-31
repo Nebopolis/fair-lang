@@ -18,7 +18,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::MachineRef;
 use fair_sema::model::place::ReachesAll;
-use fair_sema::model::start::Start;
+use fair_sema::model::start::{Start, StartRule};
 use fair_terms::{Callee, ReadBy};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
@@ -27,7 +27,7 @@ use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Opa
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
-use super::laws::Defined;
+use super::laws::{Defined, said_at};
 pub use super::precondition::CallCheck;
 
 /// What an arm of a data or finite sort is of the design.
@@ -412,7 +412,7 @@ impl<'m, S> DataShape<'m, S> {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum OpaqueOf {
     /// A type parameter no frame binds: every one is of the one sort.
-    Param(TypeParamId),
+    Param(fair_types::kind::kinds::Param),
     /// The design's own nodes, types, conditions and check codes as values.
     Ref,
     /// The values of every interface, whatever provides them.
@@ -1064,10 +1064,19 @@ impl<'m> HeldRule<'m> {
     /// The rules of `start`, each of every instance of the machine it is of,
     /// then of the one that `start` has there. So the rule asked comes last.
     pub(super) fn at_start(start: &Start<'m>) -> Vec<Self> {
-        let each = start.rules.iter().flat_map(|given| {
+        Self::of_each(&start.rules, |of| start.there.contains(&of))
+    }
+
+    /// The rules `rules`, each of every instance of the machine it is of, then
+    /// of the one there is where `is_there` says so of that machine.
+    pub(super) fn of_each(
+        rules: &[StartRule<'m>],
+        is_there: impl Fn(MachineRef<'m>) -> bool,
+    ) -> Vec<Self> {
+        let each = rules.iter().flat_map(|given| {
             let every = given.each.map(|of| Self::of_every(given.rule, of));
-            let is_there = given.each.is_none_or(|of| start.there.contains(&of));
-            let one = is_there.then_some(Self::new(given.rule));
+            let one = given.each.is_none_or(&is_there);
+            let one = one.then_some(Self::new(given.rule));
             every.into_iter().chain(one)
         });
         each.collect()
@@ -1175,13 +1184,16 @@ impl<T> AtTypes<T> {
 }
 
 impl AtTypes<Sym> {
-    /// It, as a message names it: `tells`, `tells[int]`.
+    /// It, as a message names it: `tells`, `tells[int]`. Types of which none is shown are
+    /// left out.
     pub(super) fn cited(self, signed: &SignedFiles) -> CitedText<Cited> {
         let symbols = signed.names().symbols();
         let mut said = CitedText::new().cite(symbols.path(self.of));
+        let unshown = signed.types().unshown_param();
         let types = self
             .types
-            .and_then(|types| signed.types().ty(types).as_tuple());
+            .and_then(|types| signed.types().ty(types).as_tuple())
+            .filter(|types| types.iter().any(|ty| *ty != unshown));
         for (at, ty) in types.into_iter().flatten().enumerate() {
             said = said
                 .text(if at == 0 { "[" } else { ", " })
@@ -1452,11 +1464,15 @@ impl<'m> Calling<'m> {
                 ReadBy::Method(op) => of.map(|_| Callable::Method(op)),
                 ReadBy::Answer(_) | ReadBy::Op(_) => return None,
             },
+            CallingOf::Typed(ty) => {
+                let (at, value) = (said_at(ty, self.model)?, args.first()?.clone());
+                let holds = Eval::over(within).tests(value, at, ty).ok()?;
+                return Some(EvalValue::Truth(holds));
+            }
             CallingOf::ReadsAt(..)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_)
-            | CallingOf::Typed(_) => return None,
+            | CallingOf::Picked(_) => return None,
         };
         let at = self.model.signed().names().symbols().node(of.of.symbol())?;
         Eval::over(within).apply_at(of, args, at).ok()

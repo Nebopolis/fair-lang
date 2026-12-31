@@ -124,7 +124,7 @@ pub(crate) use checked::Spanned;
 pub(crate) use checked::SubjectKey;
 pub(crate) use checked::Unkeyed;
 pub use checked::{Checked, Finding};
-pub use fair_check::{Became, EachBelow, ProverLimits, RowOutcome};
+pub use fair_check::{Became, CheckPart, EachBelow, NoSuchPart, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use kept::{KeepsChecks, Shown, TextSums};
 pub use map::DesignMap;
