@@ -1792,7 +1792,7 @@
 67a3fxgg	section	language/sema		what_a_design_states_of_what_no_body_gives	a2facb69
 67de9w56	rule	language		r_a_row_of_the_ids_table_that_does_not_read_is_in_every_scope	d30675a2
 67jqngk7	rule	language	6fjrdw18	are_errors_of_the_language	01eb2999
-67m9gkxh	record	language/terms		PureBodyDeps	d9cdbed8
+67m9gkxh	record	language/terms		PureBodyDeps	02d90ddb
 684et04r	fn	language/check		selected	e7f7d26c
 68d7sf4h	case	language/types	vyy5rd95		89978851
 68e1fdg0	op	language/sema	rt9xmm0e	takers	2eaf31d6
@@ -3364,7 +3364,7 @@ bq72165s	section	language/interp		step_answers	a2facb69
 bqgb3xnq	op	language/base	ek2zt0qb	is_always_error	901c1e5c
 bqjkccvp	fn	language/deliverables		path_ships	64122973
 bqm7yjej	case	language/check	vthzztzw		b218f302
-bqrgyx61	fn	language/terms		fns_named	5e702c0b
+bqrgyx61	fn	language/terms		calls_named	380b4000
 bqv7gh2v	case	language/base	ggtq2npn		e22e28c0
 bqvsh8g0	fn	foundation/os		record_in	c69e1ad0
 bqvytfh4	op	language/sema	pghewhgn	meets_place	fe4ea59b
@@ -5429,7 +5429,7 @@ jtfx92cw	enum	language/sema		AttrMisuse	ef4f2a1f
 jtm0v7e3	fn	language/interp		reads_right	09c2606c
 jtmh473g	rule	language/core	0v5y4qbt	holds_it_where_none_clash	60a7059d
 jtrjp9tf	enum	docs		Page	014b7710
-jvdhnajf	fn	language/terms		is_pure	b6d6842d
+jvdhnajf	fn	language/terms		is_pure	a6a9012c
 jvgmwj65	rule	language/base	8p59zvz7	its_place_is_under_the_design_folder	7b6450a1
 jvn6fg64	provided	language/base	qzgggyhb		fd5f22aa
 jvpchyg1	section	language/syntax		why_an_edit_is_refused	a2facb69
@@ -8591,7 +8591,7 @@ xx2rbt37	const	language/compare		steps_a_choice	840afeab
 xx557g5j	case	language/sema	jfb54767		31f12207
 xx7rvryv	record	language/solve		SearchStats	52d13c3a
 xxg969me	fn	language/prove		run_takes	04026328
-xxs9d253	fn	language/terms		pure_deps	52078d86
+xxs9d253	fn	language/terms		pure_deps	7cfc541a
 xxv0g6v4	enum	language/sema		ReachesAll	e17c79bd
 xy4bh1yq	provision	language/base	9a9471mf		1ef73a03
 xy87qnnr	enum	language/interp		Said	27ca630a
