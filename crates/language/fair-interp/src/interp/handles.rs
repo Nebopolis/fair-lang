@@ -1590,6 +1590,8 @@ pub(super) enum Why {
     /// An effect or an op that a rule of a call names, whose own calls no `do` makes here,
     /// so what it leaves is not read.
     Unlisted(fair_names::symbols::Sym),
+    /// What a call leaves or gives that its rules limit, and that none says the value of.
+    Unsaid(Atom),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1609,6 +1611,7 @@ impl Why {
             Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
             Why::Shares((param, _)) => NoValue::Model(param.symbol()),
+            Why::Unsaid(_) => NoValue::State,
         }
     }
 }
@@ -1679,6 +1682,7 @@ impl<'m> Unmeant<'m> {
             | Why::Owed(_)
             | Why::Grows(_)
             | Why::Unlisted(_)
+            | Why::Unsaid(_)
             | Why::Shares(_) => UnmeantKind::Unlowered(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
@@ -1746,6 +1750,17 @@ impl<'m> Unmeant<'m> {
                     ", which makes calls of its own, so what it leaves is read only where a `do` \
                      makes it: list it in the `do` of what calls it",
                 ),
+            // A rule names a place that a call leaves as one after the step, whichever call it is.
+            Why::Unsaid(left) => {
+                let left = left.at(Moment::After).shown(symbols);
+                (CitedText::new().text("its rules limit ").then(&left))
+                    .text(" and none says what that is: say it by ")
+                    .then(&left)
+                    .text(
+                        " = … or `is` with a pattern, or state one outcome that they allow in a \
+                         rule graded `may`",
+                    )
+            }
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }
     }

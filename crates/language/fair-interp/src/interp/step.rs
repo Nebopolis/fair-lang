@@ -628,7 +628,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             typing: Typing::Every,
             ..outcome
         };
-        Ok(self.outcome_stands(rules, outcome, beside, w))
+        self.outcome_stands(rules, outcome, beside, w)
     }
 
     fn atom_count(&self) -> usize {
