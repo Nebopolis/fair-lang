@@ -69,6 +69,27 @@ fn a_rule_an_input_breaks_names_the_input_and_what_the_function_gives() {
 }
 
 #[test]
+fn a_break_says_each_duration_in_its_unit_and_a_number_as_it_is() {
+    let text = "record shift { lasts: duration, people: int }\n\
+        fn rest(turn: shift) → duration = turn.lasts × turn.people\n  \
+        rule r_long must when turn.people = 3 ∧ turn.lasts = 7s then result ≥ 1m\n\
+        fn waits(tried: duration?) → list[duration] = [250ms, 2h]\n  \
+        rule r_none must when tried = 36h then length(result) = 0\n";
+    let design = Design::load(text);
+    let shown = |function: &str, rule: &str| {
+        let (decided, ..) = asked(&design, function, Some(rule));
+        (decided.shown()).unwrap_or_else(|| panic!("a break shown by its inputs, not {decided:?}"))
+    };
+    let rest = shown("rest", "r_long");
+    assert!(rest.contains("lasts` = 7s, "), "{rest}");
+    assert!(rest.contains("people` = 3 "), "{rest}");
+    assert!(rest.contains(", where it gives 21s"), "{rest}");
+    let waits = shown("waits", "r_none");
+    assert!(waits.contains("tried` = 36h, "), "{waits}");
+    assert!(waits.contains("where it gives [250ms, 2h]"), "{waits}");
+}
+
+#[test]
 fn a_rule_under_a_function_with_no_body_is_a_given_and_asks_nothing() {
     let text = "type pos = int where self > 0\nfn size(n: int) → int\n  \
         rule r_size must then result > 0\n\
@@ -1912,6 +1933,25 @@ fn a_function_that_tests_for_a_type_that_grows_at_each_call_ends_the_check() {
     assert_eq!(code, "steps.undecided");
     let grows = "deep` calls itself at a type that grows each time";
     assert!(words.contains(grows), "{words}");
+}
+
+/// `deep` calls itself at a type that grows each time, and `turned` at its two in turn.
+#[test]
+fn a_function_that_calls_itself_at_other_types_is_read_at_each() {
+    let text = "\
+type nat = int where self ≥ 0
+fn deep[T](x: T, n: nat) → int = (match n > 0 | true → deep([x], n - 1) | false → 0)
+  rule r_nought must then result = 0
+fn claims(x: text) → int = deep(x, 3)
+  rule r_one must then result = 1
+fn turned[T, U](x: T, y: U, n: nat) → (T ∪ U) = (
+  match n > 0 | true → turned[U, T](y, x, n - 1) | false → x
+)
+  rule r_either must then result = x ∨ result = y
+  rule r_first must then result = x
+";
+    let breaks = super::binders::breaking(&["r_one", "r_first"]);
+    assert_eq!(super::binders::found(text), breaks);
 }
 
 /// A type of texts by what each letter is, which many texts meet.

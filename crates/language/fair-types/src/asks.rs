@@ -591,8 +591,11 @@ impl Asking<'_> {
                 });
                 self.ty(*of, env);
             }
-            TyForm::Param(kinds::Param(param)) => {
-                if let Some((bound, outer)) = env.and_then(|frame| frame.bound(*param)) {
+            TyForm::Param(kinds::Param { param, is_own }) => {
+                let bound = env
+                    .filter(|_| !is_own)
+                    .and_then(|frame| frame.bound(*param));
+                if let Some((bound, outer)) = bound {
                     self.ty(bound, outer);
                 }
             }

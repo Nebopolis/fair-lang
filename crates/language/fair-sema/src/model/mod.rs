@@ -36,7 +36,7 @@ use declared::{Any, Declarations, Declared, Kind, kind};
 use fair_names::scope::occurs::NameWritten;
 
 use applied::{Applied, HasAttrs};
-use effects::{Effects, Footprint, Touch, Touches};
+use effects::{Effects, Footprint, Reading, Site, Touch, Touches};
 use flow::{DataFlow, HasFlows};
 use handles::MachineRef;
 use lines::LineRef;
@@ -46,7 +46,7 @@ use place::{Place, Reach, ReachesAll};
 use crate::HasTypes;
 use crate::calls::Caller;
 use crate::elaborated::{Bodies, DesignElaborated, Elaborated, HasTerms, StdElaborated};
-use crate::form::{AttrSite, KeptRule, Valued};
+use crate::form::{AttrSite, Does, KeptRule, Valued};
 use crate::route::{AtCalls, Promise};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Contract, Viewed};
@@ -258,8 +258,8 @@ impl Modelled {
     }
 
     /// Each rule of a state over places that nothing in the design changes,
-    /// some of which a step or a rule of `machine` reads: it holds before each
-    /// step, as no step is asked to keep it.
+    /// some of which a step or a rule of `machine` says something of: it holds
+    /// before each step, as no step is asked to keep it.
     pub(crate) fn rules_at_rest(&self, machine: MachineId) -> &[RuleId] {
         let each = self.at_rest.get_or_init(|| self.every_at_rest());
         each.get(&machine).map_or(&[], AsRef::as_ref)
@@ -311,22 +311,69 @@ impl Modelled {
 
     fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
         let rest = self.resting();
-        let of = |(machine, model): (MachineId, &machine::MachineModel)| {
-            let mut read: place::Reach = [model.state.clone()].into_iter().collect();
-            for step in model.steps.ids().map(|id| model.steps.get(id)) {
-                read.join(step.reads.clone());
-            }
-            for held in &model.rules {
-                read.join(held.reads.clone());
+        let machines = self.model.machines.modelled(machine::Within::Every);
+        let said: Vec<_> = machines
+            .map(|(machine, model)| (machine, self.said_by(machine, model)))
+            .collect();
+        let calls = said.iter().flat_map(|(_, (_, calls))| calls);
+        let through = self.read_through(calls.map(Site::callee).collect(), Reading::Said);
+        let of = |(machine, (mut read, calls)): (MachineId, (Reach, Vec<Site>))| {
+            for call in &calls {
+                if let Some(callee) = through.get(&call.callee()) {
+                    read.join(call.carry(callee, false));
+                }
             }
             let found = read.gather(rest.iter().collect(), |(_, reads)| reads);
             let mut found: Vec<_> = found.into_iter().map(|(rule, _)| *rule).collect();
             found.sort_unstable();
             (machine, found.into())
         };
-        (self.model.machines.modelled(machine::Within::Every))
-            .map(of)
-            .collect()
+        said.into_iter().map(of).collect()
+    }
+
+    /// The places that the transitions of `machine` and the rules it is held to
+    /// say something of, and each call in them.
+    fn said_by(&self, machine: MachineId, model: &machine::MachineModel) -> (Reach, Vec<Site>) {
+        let mut reads: Reach = [model.state.clone()].into_iter().collect();
+        let mut calls = Vec::new();
+        let mut add = |(read, made): (Reach, Vec<Site>)| {
+            reads.join(read);
+            calls.extend(made);
+        };
+        let doer = Place::instance(self, machine);
+        let steps = model.steps.ids().map(|id| model.steps.get(id));
+        let lines: BTreeSet<_> = steps
+            .filter_map(|step| Some(step.line.as_ref()?.step))
+            .collect();
+        for viewed in lines
+            .into_iter()
+            .filter_map(|line| self.bodies().view(line))
+        {
+            let parts = viewed.parts();
+            let cases = parts.cases.iter().flat_map(|case| {
+                let read = case.guard.into_iter().chain(case.answer);
+                read.chain(case.does.iter().filter_map(Does::call))
+            });
+            let terms = parts.when.into_iter().chain(cases);
+            add(effects::said(
+                self,
+                viewed,
+                (machine.symbol(), &doer),
+                terms,
+            ));
+        }
+        for viewed in (model.rules.iter()).filter_map(|held| self.bodies().view(held.rule)) {
+            let parts = &viewed.parts().parts;
+            let doer = (parts.machine()).map_or_else(Place::doer, |of| Place::instance(self, of));
+            let terms = parts.when.into_iter().chain([parts.then]);
+            add(effects::said(
+                self,
+                viewed,
+                (viewed.built().owner(), &doer),
+                terms,
+            ));
+        }
+        (reads, calls)
     }
 
     /// Whether what `place` holds may change at no step of a machine: where a
@@ -1235,20 +1282,25 @@ impl Modelled {
         self.none_told.get_or_init(|| none::NoneTold::of(self))
     }
 
-    /// The least that grows no more, over each callee that a rule names a call
-    /// of and those such a call leads to.
+    /// What [`Modelled::named_reads`] says of each callee that a rule names a call of.
     fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
-        let mut open: Vec<Callee> = Vec::new();
+        let mut named: Vec<Callee> = Vec::new();
         for (_, rule) in self.bodies().every::<RuleId>() {
-            open.extend(self.calls_named(rule).map(|call| call.callee));
+            named.extend(self.calls_named(rule).map(|call| call.callee));
         }
+        self.read_through(named, Reading::Named)
+    }
+
+    /// The places that a call of each of `open`, and of each callee such a call
+    /// leads to, reads as `reading` has it: the least that grows no more.
+    fn read_through(&self, mut open: Vec<Callee>, reading: Reading) -> BTreeMap<Callee, Reach> {
         let mut reads = BTreeMap::new();
         let mut sites = Vec::new();
         while let Some(callee) = open.pop() {
             if reads.contains_key(&callee) {
                 continue;
             }
-            let (own, calls) = effects::named(self, callee, self.stated_of(callee));
+            let (own, calls) = effects::named(self, (callee, reading), self.stated_of(callee));
             open.extend(calls.iter().map(effects::Site::callee));
             sites.extend(calls.into_iter().map(|site| (callee, site)));
             reads.insert(callee, own);

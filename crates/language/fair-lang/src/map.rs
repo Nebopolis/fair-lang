@@ -164,6 +164,9 @@ struct MapDeliverable {
     /// The word that each field holds that takes one of a few, such as the kind of a page.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     choices: BTreeMap<Name, Name>,
+    /// The text that each field holds that takes one, such as what a page is about.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    texts: BTreeMap<Name, String>,
 }
 
 /// What the check says of one node's goals.
@@ -221,6 +224,7 @@ impl Design {
                         .covered()
                         .map_or_default(|covered| covered.parts().clone()),
                     choices: one.choices(),
+                    texts: one.text_by_field(),
                 })
                 .collect(),
         }
