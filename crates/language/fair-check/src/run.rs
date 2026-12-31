@@ -112,7 +112,8 @@ impl ImpactSelection {
 #[derive(Clone, Copy)]
 pub(crate) enum GoalFilter<'a> {
     All,
-    Span(&'a dyn Fn(Span) -> bool),
+    /// The goals about a node that it keeps.
+    About(&'a dyn Fn(NodeRef) -> bool),
     Selection(&'a GoalSelection),
 }
 
@@ -253,7 +254,9 @@ pub fn check_profiled<D: HoldsDelivered + ?Sized>(
         profiled: true,
         ..Proving::within(limits, each)
     };
-    check_with(design, proving, GoalFilter::Span(&keep))
+    let model = design.delivered().interpreted().model();
+    let about = |node| keep(model.span(node));
+    check_with(design, proving, GoalFilter::About(&about))
 }
 
 fn check_with<'d, D: HoldsDelivered + ?Sized>(
@@ -280,21 +283,18 @@ fn drafted<'d, D: HoldsDelivered + ?Sized>(
     Ok(Drafted::of(within, roles, deliver, staged, proving, filter))
 }
 
-/// Runs every check over the own text of the model `within` interprets
-/// beside `findings`, proves what they ask, and renders the ledger into
-/// findings and open items: a design's, against its `design` deliverables,
-/// or std's, with none. What each budgeted command reads comes last.
+/// Runs every check over std's own text, which `within` interprets, and gives
+/// the ledger of the goals they ask about a node that `keep` keeps.
 #[cfg(test)]
-pub(crate) fn over<'m>(
+pub(crate) fn over_std<'m>(
     within: &'m Interpreted,
     roles: CheckRoles<'m>,
-    design: Option<Deliver<'_>>,
-    findings: Findings<'m>,
-) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
+    keep: &dyn Fn(NodeRef) -> bool,
+) -> Ledger<'m> {
     let proving = Proving::within(ProverLimits::defaults(), one_by_one);
-    let drafted = Drafted::of(within, roles, design, findings, proving, GoalFilter::All);
-    fair_os::on_each_core(drafted.entries.len(), &|nth| drafted.decide(nth));
-    drafted.proved()
+    let (kept, none) = (GoalFilter::About(keep), Findings::default());
+    let (_, _, ledger, _) = Drafted::of(within, roles, None, none, proving, kept).proved();
+    ledger
 }
 
 /// What the checks of one design found by themselves, with the goals they ask
@@ -388,10 +388,8 @@ impl<'m> Drafted<'m> {
 pub(crate) fn apply_filter(draft: &mut GoalDraft<'_>, model: &Modelled, filter: GoalFilter<'_>) {
     match filter {
         GoalFilter::All | GoalFilter::Selection(GoalSelection::All) => {}
-        GoalFilter::Span(keep) => {
-            draft
-                .entries
-                .retain(|entry| keep(model.span(entry.meta.about.node)));
+        GoalFilter::About(keep) => {
+            draft.entries.retain(|entry| keep(entry.meta.about.node));
         }
         GoalFilter::Selection(GoalSelection::PlacesOnly(changed_spans)) => {
             filter_places_only(draft, model, changed_spans);

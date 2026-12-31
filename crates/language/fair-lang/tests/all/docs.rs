@@ -41,10 +41,16 @@ static GENRE: KindField = KindField {
     about: "what sort of page it is",
 };
 
+static ABOUT: KindField = KindField {
+    name: fair_base::fixed!(Name, "about"),
+    ty: FieldType::text(),
+    about: "who reads it, and for what",
+};
+
 static DOC_TARGET: KindDecl<HeadedTarget, Covering> = KindDecl {
     name: fair_base::fixed!(KindName, "page"),
     about: "a Markdown file or folder of Markdown files",
-    fields: &[&EXCLUDE, &INDEXES, &GENRE],
+    fields: &[&EXCLUDE, &INDEXES, &GENRE, &ABOUT],
     scope: Covering,
     form: HeadedTarget {
         extensions: &[fair_base::fixed!(Extension, "md")],
@@ -118,17 +124,22 @@ fn headed_target_accepts_markdown_files_and_folders_and_rejects_wrong_extensions
 }
 
 #[test]
-fn a_deliverable_tells_the_words_that_the_design_chose_for_it() {
+fn a_deliverable_tells_the_words_and_the_texts_that_the_design_gave_it() {
     let design = load_minted(
         &doc_std(),
         &[(
             "project.fair",
             "# fair 1.0\n\
-             deliver.page about { path = \"../about.md\", kind = summary, covers = { item } }\n\
+             deliver.page about {\n  path = \"../about.md\",\n  kind = summary,\n  \
+             about = \"Somebody new.\",\n  covers = { item }\n}\n\
              deliver.page readme { path = \"../README.md\", covers = { item } }\n\
              pub record item { id: int }\n",
         )],
     );
+    let about: Vec<Option<String>> = (design.deliverables().iter())
+        .map(|one| one.text_by_field().remove(&ABOUT.name))
+        .collect();
+    assert_eq!(about, [Some("Somebody new.".to_owned()), None]);
     let chosen: Vec<Vec<(String, String)>> = (design.deliverables().iter())
         .map(|one| {
             let words = one.choices().into_iter();
