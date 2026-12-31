@@ -8,7 +8,7 @@ use fair_interp::eval::{Eval, Met};
 use fair_names::layout::LaidOut;
 use fair_sema::model::declared::kind;
 use fair_syntax::NodeRef;
-use fair_value::{Culprit, EvalValue, Evaluated, NoValue, Partial};
+use fair_value::{Bound, Culprit, EvalValue, Evaluated, NoValue, Partial};
 
 /// Loads `text` as the one file of a design, and gives `with` the
 /// evaluator over it and the design.
@@ -360,6 +360,22 @@ fn type_membership_holds_for_a_value_of_an_arm_of_a_non_sum() {
         assert_eq!(shown_value(design, "arm_yes"), "true");
         assert_eq!(shown_value(design, "arm_zero"), "false");
         assert_eq!(shown_value(design, "arm_no"), "false");
+    });
+}
+
+/// `twice(20)` makes 2,097,151 calls, none more than 21 deep.
+#[test]
+fn a_value_that_takes_more_calls_than_a_goal_may_read_is_none() {
+    let text = "type nat = int where self ≥ 0\n\
+        fn twice(n: nat) → bool = n = 0 ∨ (n > 0 ∧ twice(n - 1) ∧ twice(n - 1))\n\
+        const few: bool = twice(10)\nconst many: bool = twice(20)\n";
+    design(text, |design| {
+        assert_eq!(shown_value(design, "few"), "true");
+        let said = value_of(design, "many");
+        assert!(
+            matches!(said, Err(NoValue::Past(Bound::Work, _))),
+            "{said:?}"
+        );
     });
 }
 

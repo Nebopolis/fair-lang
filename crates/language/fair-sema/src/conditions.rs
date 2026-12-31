@@ -62,7 +62,8 @@ impl Condition {
             BodyRead::Filled(..)
             | BodyRead::Call(_)
             | BodyRead::Named(_)
-            | BodyRead::Default(_) => BTreeSet::new(),
+            | BodyRead::Default(_)
+            | BodyRead::ByName(_) => BTreeSet::new(),
         }
     }
 }
@@ -127,7 +128,10 @@ pub(crate) fn running_given(
                 BodyRead::Filled(callee, ty) => {
                     callee.fn_id().is_some_and(is_declared) && signed.types().ty(ty).reads_param()
                 }
-                BodyRead::Call(_) | BodyRead::Named(_) | BodyRead::Default(_) => false,
+                BodyRead::Call(_)
+                | BodyRead::Named(_)
+                | BodyRead::Default(_)
+                | BodyRead::ByName(_) => false,
             })
         })
     };

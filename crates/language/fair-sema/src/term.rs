@@ -16,7 +16,7 @@ use crate::model::handles::MachineRef;
 use crate::model::machine::{Asked, Event, subset_events};
 
 pub use fair_terms::{ArgRelation, Callee, HandsOn, Lists, RecursionCall};
-use fair_terms::{CallRef, LocalRef, PatRef, RunClaim, TermRef, Terms};
+use fair_terms::{CallRef, LocalRef, PatRef, RunClaim, TermRef, Terms, Walks};
 
 /// The id of a body among the bodies of std and of a design.
 pub(crate) type BodyId = Id<Body>;
@@ -245,18 +245,14 @@ impl<'b> Opened<'b, FnParts> {
     }
 
     /// Everything this body reads that another gives, with what of its parameters it hands
-    /// on, where `lists` says what each function called lists.
-    pub(crate) fn recursion_calls(
-        &self,
-        lists: &dyn Fn(CallRef<'b>) -> Lists,
-    ) -> Vec<RecursionCall> {
-        self.root().recursion_calls(&self.params(), lists)
+    /// on.
+    pub(crate) fn recursion_calls(&self, walks: Walks<'_, 'b>) -> Vec<RecursionCall> {
+        self.root().recursion_calls(&self.params(), walks)
     }
 
-    /// How each member of the list or set that this body gives stands to its parameters,
-    /// where `lists` says the same of each function called.
-    pub(crate) fn lists(&self, lists: &dyn Fn(CallRef<'b>) -> Lists) -> Lists {
-        self.root().lists(&self.params(), lists)
+    /// How each member of the list or set that this body gives stands to its parameters.
+    pub(crate) fn lists(&self, walks: Walks<'_, 'b>) -> Lists {
+        self.root().lists(&self.params(), walks)
     }
 }
 
@@ -268,12 +264,9 @@ impl<'b> Opened<'b, CondParts> {
     }
 
     /// Everything this condition reads that another body gives, with what of `self` it hands
-    /// on, where `lists` says what each function called lists.
-    pub(crate) fn recursion_calls(
-        &self,
-        lists: &dyn Fn(CallRef<'b>) -> Lists,
-    ) -> Vec<RecursionCall> {
-        self.root().recursion_calls(self.itself().as_slice(), lists)
+    /// on.
+    pub(crate) fn recursion_calls(&self, walks: Walks<'_, 'b>) -> Vec<RecursionCall> {
+        self.root().recursion_calls(self.itself().as_slice(), walks)
     }
 }
 
@@ -301,14 +294,10 @@ impl<'b> Opened<'b, EffectParts> {
     }
 
     /// Everything the calls of its `do` list read that another body gives, themselves
-    /// included, with what of its parameters each hands on, where `lists` says what each
-    /// function called lists.
-    pub(crate) fn recursion_calls(
-        &self,
-        lists: &dyn Fn(CallRef<'b>) -> Lists,
-    ) -> Vec<RecursionCall> {
+    /// included, with what of its parameters each hands on.
+    pub(crate) fn recursion_calls(&self, walks: Walks<'_, 'b>) -> Vec<RecursionCall> {
         let params = self.params();
-        let each = (self.calls()).map(|call| call.term.recursion_calls(&params, lists));
+        let each = (self.calls()).map(|call| call.term.recursion_calls(&params, walks));
         each.flatten().collect()
     }
 }
