@@ -329,6 +329,16 @@ impl<'m> Blocker<'m> {
         }
     }
 
+    /// What to write so that a contract it blocks, of which no answer is stated, can be decided:
+    /// nothing where an answer makes no difference.
+    pub(crate) fn hint_of_an_answer(&self) -> &'static str {
+        if self.is_of_work() || matches!(self, Blocker::Unwitnessed) {
+            "; state an answer that meets it, by `via met_by { answer = … }` under it"
+        } else {
+            ""
+        }
+    }
+
     /// The one rule of a call that blocked it, where one alone did.
     pub(crate) fn call(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
@@ -498,11 +508,10 @@ fn may_be_held(from: &[State<'_>], size: Option<usize>) -> CitedText<Cited> {
 /// Why a contract is open where each answer that was tried fails at `at`, or none is shown
 /// to meet it.
 fn no_answer(at: Option<&Witness<'_>>) -> CitedText<Cited> {
-    let said = match at {
+    match at {
         Some(at) => (CitedText::new().text("each answer that was tried fails")).then(&at.told()),
         None => CitedText::new().text("no answer that was tried is shown to meet it"),
-    };
-    said.text(": state one that meets it with `via met_by`")
+    }
 }
 
 /// Why a goal that rests on what `by` state, which no value meets, is not

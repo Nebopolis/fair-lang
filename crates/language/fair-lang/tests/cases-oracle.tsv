@@ -69,6 +69,7 @@ kind	calls-unordered	Right in the new core: a rule says that both calls of `put`
 kind	out-of-reach	Right in the new core: a step breaks the rule only from a state no run of the machine comes to, so it breaks nothing (LANGUAGE.md section 14, Runs). The old core asked each step from every state the rules allow.
 kind	machine-end	The new core asks of each machine whether each run of it can go on to an end, or where it has none out of the state it is in. The old core asks no such thing.
 kind	endless-op	Right in the new core: a definition whose `do` calls its own op on `this` again never ends (LANGUAGE.md section 10, Recursion). The old core followed the calls of functions and of effects alone.
+kind	unshown-answer	Right in the new core: what is stated of a function with no body asks for an answer that meets it, and one that is not shown to have one fails the check (LANGUAGE.md section 14). The old core asked no such thing. A row that counts the same code of another kind counts these too.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -361,6 +362,7 @@ rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_ask
 rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_asked__04	-	error[types.refinement]	1	baseline
 rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_asked__04	-	warning[types.refinement]	1	baseline
 rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_asked__05	+	note[flows.unbrought]	1	baseline
+rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_asked__06	+	error[steps.undecided]	1	unshown-answer
 rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_asked__07	+	error[names.clash]	1	core-name
 rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_asked__07	+	error[steps.undecided]	1	unasked
 rules__a_contract_on_a_result_reaches_the_fields_of_what_equals_it__01	+	note[flows.unbrought]	1	baseline
@@ -413,7 +415,7 @@ rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_mem
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[shapes.tautology]	2	tautology
 rules__a_function_rule_reads_a_callee_contract_over_another_call__01	+	error[shapes.tautology]	1	tautology
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[steps.breaks]	1	call-precondition
-rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[steps.undecided]	1	unasked
+rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[steps.undecided]	3	unasked
 rules__a_function_reads_the_parameters_its_cases_match__01	+	error[steps.breaks]	1	decided-now
 rules__a_function_reads_the_parameters_its_cases_match__01	+	note[flows.unbrought]	1	baseline
 rules__a_function_reads_the_parameters_its_cases_match__01	+	note[flows.unsent]	1	one-weight

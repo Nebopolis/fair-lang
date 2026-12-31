@@ -22,7 +22,7 @@ use crate::deliver::Deliver;
 use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::{Before, Ledger, Row};
+use crate::ledger::{HeldBy, Ledger, Row};
 use crate::oblige::{Entry, GoalDraft};
 use crate::suite;
 
@@ -412,10 +412,10 @@ impl<'m> Drafted<'m> {
         }
     }
 
-    /// Takes the goal `nth` to stand as an earlier check found it.
-    pub(crate) fn stands(&mut self, nth: usize, before: Before) {
+    /// Takes the goal `nth` to hold `by` this, as an earlier check found it.
+    pub(crate) fn stands(&mut self, nth: usize, by: HeldBy) {
         if let (Some(entry), Some(row)) = (self.entries.get(nth), self.rows.get_mut(nth)) {
-            *row = OnceLock::from(Row::asked_before(entry.clone(), before));
+            *row = OnceLock::from(Row::asked_before(entry.clone(), by));
         }
     }
 

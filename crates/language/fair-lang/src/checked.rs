@@ -9,7 +9,7 @@ use fair_base::{
     Cited, CitedText, Codes, DeclaredCode, DesignFile, DesignHome, FolderPath, Located, NodeKey,
     NodePath, RepoDir, RepoPath, RowKey, SavedText, Severity, StatedAt, StatedFinding, Word,
 };
-use fair_check::{Became, HeldBy, LeftOpen, RowOutcome, ShownFinding, Subject};
+use fair_check::{Became, HeldBy, RowOutcome, ShownFinding, Subject};
 use fair_edit::NodePart;
 
 use crate::region::Region;
@@ -27,7 +27,6 @@ pub struct Checked {
     design: Design,
     findings: Vec<Finding>,
     open: Vec<OpenItem>,
-    unanswered: Option<usize>,
 }
 
 impl Checked {
@@ -47,14 +46,6 @@ impl Checked {
     #[must_use]
     pub fn open(&self) -> &[OpenItem] {
         &self.open
-    }
-
-    /// How many of the goals it asked [`Ledger::unanswered`] gives, so those
-    /// of the parts of a check add up to that of the whole. None of a check of
-    /// one place, or with limits of its own, which does not say it of the design.
-    #[must_use]
-    pub fn unanswered(&self) -> Option<usize> {
-        self.unanswered
     }
 
     /// Its findings on the folder `path` names, or else on the node it
@@ -84,7 +75,6 @@ impl Checked {
             design: self.design,
             findings,
             open: Vec::new(),
-            unanswered: None,
         }
     }
 }
@@ -151,13 +141,11 @@ impl Unjoined {
         &self.open
     }
 
-    /// The design's check, with the findings `stated` joined in, and `unanswered`
-    /// as [`Checked::unanswered`] gives it.
+    /// The design's check, with the findings `stated` joined in.
     pub(crate) fn joined(
         self,
         design: &Design,
         stated: impl IntoIterator<Item = Finding>,
-        unanswered: Option<usize>,
     ) -> Checked {
         let LanguageFindings(mut findings) = self.findings;
         findings.extend(stated);
@@ -165,7 +153,6 @@ impl Unjoined {
             design: design.clone(),
             findings,
             open: self.open,
-            unanswered,
         }
     }
 }
@@ -823,12 +810,6 @@ impl Ledger {
     pub fn rows(&self) -> &[LedgerRow] {
         &self.rows
     }
-
-    /// Each row of a function or an op with no body for which it is not known whether some answer
-    /// meets all that is stated of it. No finding tells of one.
-    pub fn unanswered(&self) -> impl Iterator<Item = &LedgerRow> {
-        self.rows.iter().filter(|row| row.is_left_open)
-    }
 }
 
 /// What became of one goal. It shows as where its node is written and what
@@ -857,24 +838,9 @@ pub struct LedgerRow {
     pub(crate) stated: Vec<NodePath>,
     /// The law of the design it asks, where it holds without being shown.
     pub(crate) unproved: Option<NodePath>,
-    /// Whether it asks if some value meets a contract, and that is not known.
-    pub(crate) is_left_open: bool,
 }
 
 impl LedgerRow {
-    /// Why it is not known whether some value meets the contract it asks of, none where that is
-    /// known or it asks anything else.
-    pub(crate) fn left_open(&self) -> Option<LeftOpen> {
-        let by = match self.outcome() {
-            RowOutcome::Undecided(by) => Some(by),
-            _ => None,
-        };
-        self.is_left_open.then(|| LeftOpen {
-            by,
-            said: self.reason.clone(),
-        })
-    }
-
     /// What it holds by, none where it does not hold.
     pub(crate) fn holds_by(&self) -> Option<HeldBy> {
         let RowOutcome::Holds(evidence) = self.outcome() else {

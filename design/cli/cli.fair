@@ -15,7 +15,6 @@ pub enum Command =
     json: bool = false,
     fresh: bool = false,
     part: CheckPart? = none,
-    unanswered: bool = false,
     work_limit: (int where self > 0)? = none,
     timeline_limit: (int where self > 0)? = none,
     strict_deliverables: bool = false,
@@ -86,12 +85,7 @@ rule r_one_place_alone_is_the_folder must then (
 pub enum Listed = off_path | unreferenced
 fn clashes(c: Command) → bool = (
   match c
-  | Command.check { unanswered = true, @at, @json, @work_limit, @timeline_limit, etc } when (
-    json ∨ part_asked(at) ≠ none ∨ work_limit ≠ none ∨ timeline_limit ≠ none
-  ) → true
-  | Command.check { @at, @part, @unanswered, etc } when (
-    part ≠ none ∧ (unanswered ∨ part_asked(at) ≠ none)
-  ) → true
+  | Command.check { @at, @part, etc } when part ≠ none ∧ part_asked(at) ≠ none → true
   | Command.check { @json, @require_coverage, etc } → (
     match compares(c) | true → json | false → require_coverage
   )
@@ -131,7 +125,6 @@ enum Seen =
   | not_compared { found: (list[Finding] where self ≠ []) }
   | left_out { files: (set[path] where self ≠ {}) }
   | unregistered { kinds: (list[text] where self ≠ []) }
-  | unanswered { functions: (int where self ≥ 0) }
   | told
   | faulted { why: Fault }
 

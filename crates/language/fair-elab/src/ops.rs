@@ -587,15 +587,13 @@ impl<'a> Elab<'_, 'a> {
                 );
             }
         }
-        let (left, right, joined) = match self.common(at, left, right) {
-            Ok((left, right, common, _)) => {
-                let joined = common.ty();
-                (left, right, joined)
-            }
+        let (left, right, common) = match self.common(at, left, right) {
+            Ok((left, right, common, _)) => (left, right, common.ty()),
             Err(failed) => return failed,
         };
         if let Some(op) = op {
-            self.lower_set_op(op, left, right, joined, at)
+            let made = self.made_of(common);
+            self.lower_set_op(op, left, right, made, at)
         } else {
             let truth = self.truth();
             self.lower_subset(left, right, truth, at)
@@ -665,9 +663,18 @@ impl<'a> Elab<'_, 'a> {
 
     fn concat_lists(&mut self, at: NodeRef, left: DraftTerm, right: DraftTerm) -> DraftTerm {
         match self.common(at, left, right) {
-            Ok((left, right, common, _)) => self.lower_concat(left, right, common.ty(), at),
+            Ok((left, right, common, _)) => {
+                let made = self.made_of(common.ty());
+                self.lower_concat(left, right, made, at)
+            }
             Err(failed) => failed,
         }
+    }
+
+    /// The type of the collection an operator makes of two of `common`: a
+    /// condition that both meet may not hold of it.
+    fn made_of(&mut self, common: OpenTy) -> OpenTy {
+        self.types.peel_refined(common)
     }
 
     fn no_concat(&mut self, left: DraftTerm, right: DraftTerm) -> DraftTerm {
