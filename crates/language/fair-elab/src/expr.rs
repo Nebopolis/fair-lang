@@ -2232,19 +2232,26 @@ impl<'a> Elab<'_, 'a> {
         })
     }
 
-    fn with_bound<T>(
+    /// What `asked` asks once each of the type parameters `slots` is what `said`
+    /// says of it. One that nothing is said of yet is an unknown of its own there,
+    /// so what is read by the answer says nothing of the parameter by itself.
+    fn asked_by_said(
         &mut self,
+        asked: OpenTy,
         slots: &[OpenTy],
-        vars: &[(usize, OpenTy)],
-        with: impl FnOnce(&mut Elab<'_, 'a>) -> T,
-    ) -> T {
+        said: &[(usize, OpenTy)],
+    ) -> OpenTy {
+        let said_of = |slot| said.iter().find(|(of, _)| *of == slot);
+        let mut each = Vec::with_capacity(slots.len());
+        for (slot, var) in slots.iter().enumerate() {
+            let ty = said_of(slot).map_or_else(|| self.types.fresh_one(), |(_, ty)| *ty);
+            each.push((*var, ty));
+        }
         self.trial(|elab| {
-            for (slot, ty) in vars {
-                if let Some(var_ty) = slots.get(*slot) {
-                    elab.types.bind_ty(*var_ty, *ty);
-                }
+            for (var, ty) in each {
+                elab.types.bind_ty(var, ty);
             }
-            (with(elab), fair_types::Trial::Discard)
+            (elab.types.settle(asked), fair_types::Trial::Discard)
         })
     }
 
@@ -2283,14 +2290,7 @@ impl<'a> Elab<'_, 'a> {
                 if self.waits(*arg) != late {
                     continue;
                 }
-                let hint = self.with_bound(slots, &so_far, |elab| elab.types.settle(*asked));
-                let closed = self.types.tables().1.find_var(hint, &|_| true).is_none();
-                let typed = !closed && self.asks_type(hint) && self.as_type(*arg).is_some();
-                let peeled = self.peel(hint);
-                let wanted = self.types.tables().1.ty(peeled);
-                let is_list = wanted.element().is_some_and(|(kind, _)| !kind.is_set());
-                let gathered = arg.is_binder() && (is_list || wanted.map_arm().is_some());
-                let hint = (closed || typed || gathered).then_some(hint);
+                let hint = Some(self.asked_by_said(*asked, slots, &so_far));
                 let term = match by.get(place) {
                     Some(by) => self.asked_by(*by, |elab| elab.infer(*arg, hint)),
                     None => self.infer(*arg, hint),
