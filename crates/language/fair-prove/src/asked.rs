@@ -516,10 +516,16 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     ) -> Result<Vec<OneAsked<'m, W>>, NoTerm<'m>> {
         let mut s = open()?;
         let mut w = (self.fresh)();
+        // A step whose calls state nothing can be taken whatever it reads.
+        if !s.states_calls(&mut w) {
+            let claim = w.truth_of(true);
+            return Ok(vec![question((Part::Goal, Asks::Always), (s, w), claim)]);
+        }
+        // What its calls are is known once it is read.
         let checks = s.call_checks();
         let may_be_unordered = s.may_be_unordered();
         let mut each = Vec::new();
-        if let Some(before) = before.filter(|_| s.states_calls(&mut w)) {
+        if let Some(before) = before {
             let mut s = open()?;
             let mut w = (self.fresh)();
             let claim = s.call_precondition(&before, &mut w);

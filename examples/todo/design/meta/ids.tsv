@@ -16,7 +16,7 @@ cswfn3sq	transition		8jqbb0e9		3d736d6a
 cxrqcysv	section			limits	a2facb69
 d3fqx8dt	rule			r_list_bounded	a65038fc
 e67c7b1p	rule		8jqbb0e9	r_blocked_says_why	51a0077f
-efc3s3yr	rule		kz950v82	r_finished_stamped	32a49a6e
+efc3s3yr	rule		kz950v82	r_finished_stamped	f0bc5990
 efe9w9pv	section			choosing	a2facb69
 enqyfv4f	rule		8jqbb0e9	r_live_unstamped	62c25ee8
 fqwqxnye	rule		8jqbb0e9	r_done_stamped	19582dc5
@@ -26,7 +26,7 @@ hj6z6nm4	const			max_items	f1c219e4
 j8g6cy7t	fn			next_item	aa5e9bfa
 je0gbv1j	transition		8jqbb0e9		39ddbed5
 jpykj7yz	rule		8jqbb0e9	r_others_unblocked	68d8653f
-k6abqaxj	rule		yyxhrwyf	r_blocker_set	316541a6
+k6abqaxj	rule		yyxhrwyf	r_blocker_set	b92d57be
 kx2xf5z0	transition		8jqbb0e9		09145236
 kz950v82	effect			stamp_finished	636c8f9f
 m08fa0kn	transition		8jqbb0e9		f0db9038
