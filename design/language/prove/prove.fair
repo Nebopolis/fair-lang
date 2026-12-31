@@ -80,7 +80,6 @@ pub enum EvidenceKind =
   | satisfied
   | unstated
   | unwritten
-  | kept
   | runs
   | stated
   | stated_undecided

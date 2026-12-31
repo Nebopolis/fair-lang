@@ -374,7 +374,6 @@ const fn stated_code(evidence: EvidenceKind) -> Option<StepsCode> {
         | EvidenceKind::Satisfied
         | EvidenceKind::Unstated
         | EvidenceKind::Unwritten
-        | EvidenceKind::Kept
         | EvidenceKind::Runs
         | EvidenceKind::Stated => None,
     }

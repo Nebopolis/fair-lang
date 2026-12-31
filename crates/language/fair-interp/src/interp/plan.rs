@@ -279,6 +279,19 @@ impl<'m> StepPlan<'m> {
         self.moment(self.ends_at(moment).unwrap_or(0))
     }
 
+    /// Whether the calls of the step alone say what it leaves in `place`: one writes it, or a
+    /// part of it, and the step's target does not.
+    pub(super) fn is_of_calls(&self, place: &Place) -> bool {
+        let meets = |one: &Place| one.meets(place);
+        match self.of {
+            Planned::Step(step) => {
+                let is_moved = step.moves() && meets(step.machine().state());
+                step.writes().raw().touches(meets) && !is_moved
+            }
+            Planned::Lone(lone) => lone.writes().touches(meets),
+        }
+    }
+
     /// What the stretch that ends at `moment` does to `place`.
     pub(super) fn frame(&self, moment: Moment, place: &Place) -> Frame {
         let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));

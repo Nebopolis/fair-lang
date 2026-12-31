@@ -1404,20 +1404,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Where one of `rules`, those of the calls a step makes, says what `place` or a part of it
-    /// holds after the step. A rule that only limits it leaves it a value of its type, so where
-    /// each that reads it does that, it is nowhere, and everywhere where none reads it.
+    /// holds after the step. What a call writes there that no rule says is a value of its type.
+    /// It is said everywhere where more than the calls change it, as the step's target does.
     pub(super) fn said_where(
         &mut self,
         place: &Place,
         rules: Result<Vec<CallRule<'m, W>>, Why>,
         w: &mut W,
     ) -> W::Truth {
-        let (mut said, mut is_limited) = (Vec::new(), false);
+        if !self.plan().is_some_and(|plan| plan.is_of_calls(place)) {
+            return w.truth_of(true);
+        }
+        let mut said = Vec::new();
         let mut each = |s: &mut Self, part: Part<'m, W::Truth>, _: &mut W| {
-            match s.is_said(part.term, place) {
-                Some(true) => said.push(part.there),
-                Some(false) => is_limited = true,
-                None => {}
+            if s.is_said(part.term, place) {
+                said.push(part.there);
             }
             Ok(None)
         };
@@ -1425,15 +1426,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let mut rules = rules.iter();
             rules.try_for_each(|rule| self.each_part(rule, Reads::Stated, &mut each, w))
         });
-        if read.is_err() || (said.is_empty() && !is_limited) {
+        if read.is_err() {
             return w.truth_of(true);
         }
         truths::any(said, w)
     }
 
-    /// Whether the condition `t` says what `place` or a part of it holds after the step, or
-    /// only limits that. None where it reads nothing of it that the step leaves.
-    fn is_said(&self, t: TermRef<'m>, place: &Place) -> Option<bool> {
+    /// Whether the condition `t` says what `place` or a part of it holds after the step.
+    fn is_said(&self, t: TermRef<'m>, place: &Place) -> bool {
         let is_of_place = |left: Atom| {
             let at = left.held_at().map(|(_, at)| at);
             at.zip(left.place()).is_some_and(|(at, of)| {
@@ -1448,17 +1448,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             matches!(place.root, PlaceRoot::Local(_)) && self.left_at(side).is_none()
         };
-        let each = t.descendants();
-        if self
-            .stated_by(t)
-            .into_iter()
-            .any(|(left, _)| is_of_place(left))
-            || (each.iter().flat_map(|one| sides_of(*one))).any(|(side, _)| is_of_member(side))
-        {
-            return Some(true);
-        }
-        let mut read = each.into_iter().filter_map(|one| self.left_at(one));
-        read.any(is_of_place).then_some(false)
+        let mut stated = self.stated_by(t).into_iter();
+        let mut each = t.descendants().into_iter().flat_map(sides_of);
+        stated.any(|(left, _)| is_of_place(left)) || each.any(|(side, _)| is_of_member(side))
     }
 
     /// Each thing that `rule`, a rule of a call the step makes, says the value of where it

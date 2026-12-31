@@ -4115,7 +4115,7 @@ e8sy88b6	record	language/lang_derive		UnitVariant	04f39d33
 e8tdnq30	fn	language		is_run_of	862d5248
 e8x2teey	fn	language/std_lib		leads_back	d98f84e7
 e8x6x6gj	const	language/check		unasked_code	d41b6459
-e90fvgtf	enum	language/prove		EvidenceKind	71294e61
+e90fvgtf	enum	language/prove		EvidenceKind	6a554675
 e90re3cm	rule	language/core_ids	5mvcyrst	holding_gives_a_layer_of_the_table	b69f583e
 e9326g94	fn	language/syntax		holds_a_node	514945a5
 e972yh8f	rule	language/lang_base	901pde02	a_run_that_ends_carried_every_part	417b4839
@@ -5418,7 +5418,7 @@ jqz8mqb5	fn	language/edits		innermost	de8e96de
 jr0mxsjj	fn	language/elab		event_fault	0e094c2f
 jr0qbwyy	op	language/types	t5bgsv1s	parts	b3dec038
 jr59yqx8	case	language/terms	06e3efv7		576ccb44
-jr9w5xyn	op	language/solve	kycqdyrh	deduct_budget	651f60e6
+jr9w5xyn	op	language/solve	kycqdyrh	deduct_budget	57052cee
 jrnj6vmg	rule	language		r_what_a_change_reaches_is_asked_again	fd3a4733
 jrsdghwt	fn	language/prove		start_decision	f2510bd2
 js83sx71	rule	language/interp	zsj0vytk	a_part_a_nested_call_writes_leaves_the_rest_to_the_call	07324eca
@@ -5975,6 +5975,7 @@ mr7deqpv	rule	language/base		r_a_folder_reads_back_and_shows_dotted	3ad946d5
 mr85j9fd	fn	language/edits		files_naming	9ae01098
 mra936wf	section	foundation/os		what_a_run_printed	a2facb69
 mrbpg0qy	rule	model	8301zz66	makes_the_calls_of_the_step	745b5645
+mrcs9r1w	rule	language/solve	vns2ytdd	an_addition_of_none_changes_nothing	dc2be42b
 mrdcpmnm	rule	language/types	34xf6wcx	a_variable_is_solved_once_and_never_by_a_type_that_holds_it	0e086be7
 mrrnzfq3	rule	language/edits	2c8q0pd7	are_lines	3e0f38db
 ms0z2t02	record	language/lang_base		Reported	ef5edc59
@@ -9068,6 +9069,7 @@ ze1p4fw7	fn	language/derive		beside_self	a5b9c847
 ze43qqx4	rule	language/interp		a_stated_rule_is_never_given_to_its_own_question	1dfbfe41
 ze6m51mq	rule	language/edits	s600pe6g	ends_in_passes_over_a_provision	decdb30d
 ze8sbv1n	record	language/names		StdFiles	fb30e543
+ze9n305n	rule	language/solve	vns2ytdd	an_addition_that_failed_leaves_all_as_it_was_or_spoils_it	c633cf06
 zedp4x70	case	language/elab	r11ndvpe		87898d12
 zedt9tjs	provision	foundation/os	rkf3zrgy		0a6714c5
 zeny9fgb	provided	language/base	81r4wdwq		1a63a975

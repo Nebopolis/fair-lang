@@ -353,7 +353,6 @@ impl<'m> Evidence<'m> {
             Evidence::Satisfied => EvidenceKind::Satisfied,
             Evidence::Unstated => EvidenceKind::Unstated,
             Evidence::Unwritten => EvidenceKind::Unwritten,
-            Evidence::Kept => EvidenceKind::Kept,
             Evidence::Runs => EvidenceKind::Runs,
             Evidence::Stated {
                 fits: Fits::Undecided(_),
@@ -379,7 +378,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -395,7 +393,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -412,7 +409,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -428,7 +424,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Satisfied
             | Evidence::Unstated
             | Evidence::Unwritten
-            | Evidence::Kept
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => &[],
@@ -928,9 +923,6 @@ pub(crate) enum Evidence<'m> {
     Unstated,
     /// The step changes nothing it reads.
     Unwritten,
-    /// Each model that breaks it rests on a value no rule of the step
-    /// states, and such a value keeps what its type asks.
-    Kept,
     /// It breaks in no state a run comes to, and every such state was gone on
     /// from.
     Runs,

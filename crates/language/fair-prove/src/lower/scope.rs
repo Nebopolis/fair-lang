@@ -77,15 +77,13 @@ enum RefuteStep<'m, 's> {
     Model(Model<'s>),
 }
 
-enum OpenInputsOutcome<'m, 's> {
-    Confirmed,
-    HoldsKept,
-    Advance {
-        next: Search<'m>,
-        numbers: bool,
-        /// Each part of the inputs gone past, as what holds of them there.
-        past: Vec<Sx<'s, BoolS>>,
-    },
+/// Inputs a search goes past, as a break at them rests on a write no rule of the step gives.
+struct OpenInputs<'m, 's> {
+    open: ReadOpen<'m>,
+    /// Whether they read a number.
+    numbers: bool,
+    /// What holds of them alone.
+    these: Sx<'s, BoolS>,
 }
 
 /// The most models of inputs that read a number a goal's search goes past,
@@ -454,9 +452,6 @@ impl<'m, 's> Scope<'m, 's> {
 struct Inputs<'s> {
     /// What the model gives them, as facts.
     given: Diagram<'s>,
-    /// Whether a given states something of a value the step makes that the
-    /// goal reads.
-    stated: bool,
     /// The goal and each given it depends on.
     cone: Vec<Term<'s>>,
 }
@@ -467,53 +462,9 @@ struct Inputs<'s> {
 enum Refuting {
     /// Of every given. A model breaks the goal.
     Rule,
-    /// The same, asked only of what the step's facts state: where a model
-    /// of the same inputs holds it, the value it fails at is one no fact
-    /// states, which keeps what its type asks, and the goal holds.
-    Stated,
     /// The same, of which calls the step makes, whatever they leave: any model
     /// is a step it may take.
     Made,
-}
-
-/// Where a refutation stands after the breaks it went past.
-enum Search<'m> {
-    /// No break passed.
-    Fresh,
-    /// A break passed rested on a write no rule of the step gives, the first
-    /// of them this one.
-    Unstated(ReadOpen<'m>),
-    /// Each break passed was of a stated question, by a value no fact states.
-    Free,
-}
-
-impl<'m> Search<'m> {
-    /// The search after it also passes `next`.
-    fn past(self, next: Search<'m>) -> Search<'m> {
-        match (self, next) {
-            (first @ Search::Unstated(_), _) => first,
-            (Search::Fresh | Search::Free, next) => next,
-        }
-    }
-
-    /// The verdict where the solver proved the goal but for the inputs the
-    /// search went past, with what the proof used.
-    fn proved(self, used: &[Source<'m>]) -> Concluding<'m> {
-        match self {
-            Search::Fresh => Ok(Concluded::Holds(Evidence::proved(used))),
-            Search::Unstated(why) => Err(Blocker::Unstated(why.words()).into()),
-            Search::Free => Ok(Concluded::Holds(Evidence::Kept)),
-        }
-    }
-
-    /// The verdict where the search ends before the solver has answered of
-    /// every input.
-    fn given_up(self) -> NoTerm<'m> {
-        match self {
-            Search::Fresh | Search::Free => Blocker::Refinements(MOST_REFINED).into(),
-            Search::Unstated(why) => Blocker::Unstated(why.words()).into(),
-        }
-    }
 }
 
 /// What the solver says of whether a step's calls can all hold.
@@ -570,21 +521,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         self.refute(s, Refuting::Rule, asked, confirm)
-    }
-
-    /// The same, of what the step's facts state alone: where a model of
-    /// the same inputs holds the goal, the value it fails at is one no
-    /// fact states, which keeps what its type asks.
-    pub(crate) fn decide_stated<Over: Standing<'m> + Clone>(
-        &mut self,
-        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
-        asked: Truth<'m, 's>,
-        confirm: impl FnMut(
-            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
-            &ModelRead<'_, 'm, 'e, 's>,
-        ) -> Result<Witness<'m>, NoTerm<'m>>,
-    ) -> Concluding<'m> {
-        self.refute(s, Refuting::Stated, asked, confirm)
     }
 
     /// The same, of which calls the step makes: what they leave, which a rule
@@ -1020,53 +956,32 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         Ok(met)
     }
 
-    fn check_open_inputs<Over: Standing<'m> + Clone>(
+    /// The inputs of `model`, a break, where it rests on a write no rule of the step gives:
+    /// another model of the same inputs keeps the goal. None where they break it.
+    fn open_inputs<Over: Standing<'m> + Clone>(
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
-        refuting: Refuting,
         model: &Model<'s>,
         asked: Sx<'s, BoolS>,
         state: &mut RefuteState<'m, 's>,
-    ) -> Result<OpenInputsOutcome<'m, 's>, NoTerm<'m>> {
+    ) -> Result<Option<OpenInputs<'m, 's>>, NoTerm<'m>> {
         let Some(inputs) = self
             .domain
             .inputs_of(s, model, asked, &state.active_goal_givens)
         else {
-            return Ok(OpenInputsOutcome::Confirmed);
+            return Ok(None);
         };
         let inputs = inputs?;
-        if refuting == Refuting::Stated && !inputs.stated {
-            self.domain.share.shows()?;
-            return Ok(OpenInputsOutcome::HoldsKept);
-        }
-        let other = self.met_at(&inputs.given.facts, asked, state)?;
-        let open = match &other {
-            Some(other) => ModelRead::of(&self.domain, model).left_open(other, &inputs.cone)?,
-            None => None,
+        let Some(other) = self.met_at(&inputs.given.facts, asked, state)? else {
+            return Ok(None);
         };
-        let numbers = inputs.given.numbers;
+        let open = ModelRead::of(&self.domain, model).left_open(&other, &inputs.cone)?;
         let these = self.domain.engine.and(&inputs.given.facts);
-        Ok(match (refuting, other) {
-            (Refuting::Rule | Refuting::Made, _) => match open {
-                Some(open) => OpenInputsOutcome::Advance {
-                    next: Search::Unstated(open),
-                    numbers,
-                    past: vec![these],
-                },
-                None => OpenInputsOutcome::Confirmed,
-            },
-            // Wherever the facts allow what this model gives the values the step
-            // makes, those inputs keep the goal as these do.
-            (Refuting::Stated, Some(other)) => {
-                let alike = (self.domain).kept_by(&other, asked, &state.active_goal_givens)?;
-                OpenInputsOutcome::Advance {
-                    next: Search::Free,
-                    numbers,
-                    past: vec![these, alike],
-                }
-            }
-            (Refuting::Stated, None) => OpenInputsOutcome::Confirmed,
-        })
+        Ok(open.map(|open| OpenInputs {
+            open,
+            numbers: inputs.given.numbers,
+            these,
+        }))
     }
 
     fn next_refute_model<Over: Standing<'m> + Clone>(
@@ -1248,9 +1163,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let witness = confirm(read, model)?;
             // A law is given at the terms the goal has, and may rule the model
             // out at a value none of them is, such as one a contract calls itself at.
-            if refuting != Refuting::Stated
-                && let Allowed::Unfound(gave) = read.calls_are_allowed()?
-            {
+            if let Allowed::Unfound(gave) = read.calls_are_allowed()? {
                 return Err(Blocker::Unshown(Box::new(witness), gave).into());
             }
             if let Some(why) = read.held_back() {
@@ -1269,7 +1182,8 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             added_learnt: 0,
             defer_defines: s.uses_induction(),
         };
-        let mut search = Search::Fresh;
+        // The first write that no rule of the step gives and that a break passed rested on.
+        let mut open: Option<ReadOpen<'m>> = None;
         let mut numbered = 0;
         let mut lacked: Option<NoTerm<'m>> = None;
         let mut rounds = Rounds::default();
@@ -1283,7 +1197,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                         return Err(Blocker::Unmet(unmet).into());
                     }
                     let used: Vec<_> = used.into_iter().map(|(of, _)| of).collect();
-                    return search.proved(&used);
+                    return match open {
+                        Some(open) => Err(Blocker::Unstated(open.words()).into()),
+                        None => Ok(Concluded::Holds(Evidence::proved(&used))),
+                    };
                 }
                 RefuteStep::Model(model) => model,
             };
@@ -1294,39 +1211,26 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 state.defer_defines = false;
                 continue;
             }
-            if confirmed.is_ok() && refuting != Refuting::Made {
-                // A value that keeps the goal is one only where it meets every definition.
-                if refuting == Refuting::Stated && state.defer_defines {
-                    state.defer_defines = false;
-                    continue;
-                }
-                match self.check_open_inputs(s, refuting, &model, asked, &mut state)? {
-                    OpenInputsOutcome::HoldsKept => return Ok(Concluded::Holds(Evidence::Kept)),
-                    OpenInputsOutcome::Advance {
-                        next,
-                        numbers,
-                        past,
-                    } => {
-                        search = search.past(next);
-                        if numbers {
-                            numbered += 1;
-                            if numbered > MOST_NUMBERED {
-                                break;
-                            }
-                        }
-                        for inputs in past {
-                            state.learnt.push(self.domain.engine.not(inputs));
-                        }
-                        continue;
+            if confirmed.is_ok()
+                && refuting != Refuting::Made
+                && let Some(past) = self.open_inputs(s, &model, asked, &mut state)?
+            {
+                open.get_or_insert(past.open);
+                if past.numbers {
+                    numbered += 1;
+                    if numbered > MOST_NUMBERED {
+                        break;
                     }
-                    OpenInputsOutcome::Confirmed => {}
                 }
+                state.learnt.push(self.domain.engine.not(past.these));
+                continue;
             }
             return self.domain.confirmed_by(confirmed);
         }
-        match lacked {
-            Some(why) => self.domain.confirmed_by(Err(why)),
-            None => Err(search.given_up()),
+        match (lacked, open) {
+            (Some(why), _) => self.domain.confirmed_by(Err(why)),
+            (None, Some(open)) => Err(Blocker::Unstated(open.words()).into()),
+            (None, None) => Err(Blocker::Refinements(MOST_REFINED).into()),
         }
     }
 }
@@ -1607,26 +1511,7 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
             Ok(diagram) => diagram,
             Err(why) => return Some(Err(why.into())),
         };
-        Some(Ok(Inputs {
-            given,
-            stated: cone.len() > 1,
-            cone: terms,
-        }))
-    }
-
-    /// What must hold of the inputs for the values `model` gives what the
-    /// step makes to meet `asked` and each given in its cone.
-    fn kept_by(
-        &mut self,
-        model: &Model<'s>,
-        asked: Sx<'s, BoolS>,
-        given: &[Sx<'s, BoolS>],
-    ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
-        let truths = self.cone(asked, given);
-        let entities = &self.entities;
-        let made = |key: &SolverKey| named_by(entities, key).is_some_and(|one| !one.is_input());
-        let truths = self.engine.at_values(model, &truths, &made)?;
-        Ok(self.engine.and(&truths))
+        Some(Ok(Inputs { given, cone: terms }))
     }
 
     /// What a confirmation comes to. Where evaluation shows the model of

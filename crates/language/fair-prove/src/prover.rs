@@ -1114,15 +1114,14 @@ impl<'a> BySolver<'_, 'a> {
             }
         }
         let met = self.each_met(goal, &checks);
-        if matches!(met, Ok(Concluded::Holds(_))) {
-            return allowed;
-        }
-        // Rules that hold together in no state are told of by their names.
+        // What contradicts itself in every state is told of by its names, also where each call
+        // has an outcome and the step's target is what does not go with them.
         let share = self.budget.get() / FIRST_SHARE;
         let whole = self.with_capped_budget(share, |by| by.of_calls(goal, OfCalls::Together));
-        match whole {
-            Ok(Concluded::Breaks(_)) => whole,
-            _ => met,
+        match (whole, met) {
+            (whole @ Ok(Concluded::Breaks(_)), _) => whole,
+            (_, Ok(Concluded::Holds(_))) => allowed,
+            (_, met) => met,
         }
     }
 

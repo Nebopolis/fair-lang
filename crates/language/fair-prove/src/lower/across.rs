@@ -82,7 +82,7 @@ pub(crate) fn still_meets<'m, 'e, 's>(
     s: &mut Session<'m, 'e, 's, Refinement<'m>>,
 ) -> Concluding<'m> {
     let asked = s.still_meets(w.domain());
-    w.decide_stated(s, asked, |read, _| {
+    w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken(true))?;
         let met = read.still_meets();
         Witness::broken(met, || read.named()).map(|witness| witness.assuming(assumed))
@@ -110,7 +110,7 @@ pub(crate) fn left_within<'m, 'e, 's>(
     s: &mut Session<'m, 'e, 's, LoneRefinement<'m>>,
 ) -> Concluding<'m> {
     let asked = s.still_meets(w.domain());
-    w.decide_stated(s, asked, |read, _| {
+    w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken(true))?;
         let met = read.still_meets();
         Witness::broken(met, || read.named()).map(|witness| witness.assuming(assumed))

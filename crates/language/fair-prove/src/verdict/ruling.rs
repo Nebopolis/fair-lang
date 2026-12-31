@@ -83,8 +83,6 @@ pub enum EvidenceKind {
     Unstated,
     /// The step changes nothing it reads.
     Unwritten,
-    /// Each breaking model rests on an unstated value kept by its type.
-    Kept,
     /// It breaks in no state a run comes to.
     Runs,
     /// It is a fact, part of what a function with no body is or so outside the
@@ -110,7 +108,6 @@ impl EvidenceKind {
             | EvidenceKind::Satisfied
             | EvidenceKind::Unstated
             | EvidenceKind::Unwritten
-            | EvidenceKind::Kept
             | EvidenceKind::Runs => true,
             EvidenceKind::Stated | EvidenceKind::StatedUndecided | EvidenceKind::UpTo => false,
         }
@@ -134,7 +131,6 @@ impl fmt::Display for EvidenceKind {
             EvidenceKind::Satisfied => "satisfied",
             EvidenceKind::Unstated => "unstated",
             EvidenceKind::Unwritten => "unwritten",
-            EvidenceKind::Kept => "kept",
             EvidenceKind::Runs => "runs",
             EvidenceKind::Stated => "stated",
             EvidenceKind::StatedUndecided => "stated_undecided",
