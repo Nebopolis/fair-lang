@@ -222,7 +222,18 @@ fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
     // One event leads on from some states, and another from the rest.
     all_end(&told("n > 3 ∧ own.open → d\n      | n < 3 ∧ ¬ own.open"));
     held(&told("n = own.n ∧ own.open"));
-    let small = desk(" terminal d", &told("n = own.n"))
-        .replace("{ n: int }", "{ n: (int where self > 0) }");
-    assert_ne!(ends(&small), []);
+    // What the event brings beside that is of its type, whatever that asks.
+    let brings = |guard: &str, brought: &str, declared: &str| {
+        let desk = desk(" terminal d", &told(guard));
+        let desk = desk.replace("told { n: int }", &format!("told {{ {brought} }}"));
+        ends(&desk.replace("enum ev", &format!("{declared}enum ev")))
+    };
+    let opened = "fn opens(n: int) → bool\ntype opened = int where opens(self)\n";
+    assert_eq!(brings("n = own.n", "n: int, by: opened", opened), []);
+    // A value that is not of the field's type is none it brings, though a contract speaks
+    // of a call of it.
+    assert_ne!(brings("n = own.n", "n: (int where self > 0)", ""), []);
+    let few = "type few = int where self > 0\nfn same_few(n: few) → few\n  \
+               rule few_is_same must then result = n\n";
+    assert_ne!(brings("same_few(n) = own.n", "n: few", few), []);
 }

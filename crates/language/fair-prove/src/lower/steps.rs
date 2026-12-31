@@ -13,6 +13,7 @@ use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{
     Branded, Overlap, Own, Pair, Per, State, States, StepRef, StepTaking, Taker,
 };
+use fair_solve::Rest;
 use fair_terms::TermRef;
 use strum::VariantArray as _;
 
@@ -722,7 +723,8 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
 
     /// Asks the solver whether, whatever holds in `state`, some event takes one of
     /// `takers`, each of a pair of it. Each event looked for is one that takes a case where
-    /// none before it does, written as a term of what holds there.
+    /// none before it does, written as a term of what holds there: first with each part that
+    /// the case sets nothing beside as any event brings it, and then whole.
     pub(crate) fn some_event_takes(
         mut self,
         state: Own<'b, State<'m>>,
@@ -739,37 +741,58 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
                 each.push((taker, own, taken));
             }
         }
+        // Where no event brings anything, each case is taken by any or by none.
+        if each.iter().all(|(_, own, _)| own.is_empty()) {
+            return Err(NoTerm::NO_TACTIC);
+        }
         let held: Vec<_> = each.iter().map(|(.., taken)| taken.clone()).collect();
         let can_be = any_of(w.domain(), &held);
-        let mut is_taken = w.domain().truth_of(false);
-        for _ in 0..ANSWERS {
-            let there = in_state(*s, state, is_taken.clone(), w.domain());
-            let there = w.domain().not(there);
-            let asked = w.domain().and(there, can_be.clone());
-            let Guessed::Model(model) = w.guess(s, asked)? else {
-                break;
-            };
-            let found = {
-                let read = ModelRead::of(w.domain(), &model);
-                (each.iter()).find(|(.., taken)| read.holds(taken) == Some(true))
-            };
-            let Some((taker, own, _)) = found else {
-                break;
-            };
-            let mut brings: Vec<Value<'m, 's>> = Vec::with_capacity(own.len());
-            for value in own {
-                let rest = own.iter().skip(brings.len());
-                let each: Vec<_> = brings.iter().chain(rest).cloned().collect();
-                let asked = s.taken_by(*taker, &each, w.domain());
-                brings.extend((w.domain()).answer(&model, (value, &asked), (&[], None))?);
+        let mut ways = Vec::new();
+        let mut said = Err(NoTerm::NO_TACTIC);
+        for rest in [Rest::Kept, Rest::Written(&[], None)] {
+            // A way that keeps a part reads it of the very event looked for, so those
+            // written whole are looked for without it.
+            let before = ways.len();
+            for _ in 0..ANSWERS {
+                let is_taken = any_of(w.domain(), &ways[before..]);
+                let there = in_state(*s, state, is_taken, w.domain());
+                let there = w.domain().not(there);
+                let asked = w.domain().and(there, can_be.clone());
+                let Guessed::Model(model) = w.guess(s, asked)? else {
+                    break;
+                };
+                let found = {
+                    let read = ModelRead::of(w.domain(), &model);
+                    (each.iter()).find(|(.., taken)| read.holds(taken) == Some(true))
+                };
+                let Some((taker, own, _)) = found else {
+                    break;
+                };
+                let mut is_new = false;
+                let mut brings: Vec<Value<'m, 's>> = Vec::with_capacity(own.len());
+                for value in own {
+                    let left = own.iter().skip(brings.len());
+                    let each: Vec<_> = brings.iter().chain(left).cloned().collect();
+                    let asked = s.taken_by(*taker, &each, w.domain());
+                    let one = (w.domain()).answer_with(&model, (value, &asked), rest)?;
+                    is_new |= one.is_some();
+                    brings.push(one.unwrap_or_else(|| value.clone()));
+                }
+                let way = s.taken_by(*taker, &brings, w.domain());
+                if !is_new || way.is_err() {
+                    break;
+                }
+                ways.push(way);
             }
-            if brings.len() < own.len() {
-                break;
+            if ways.len() > before {
+                let is_taken = any_of(w.domain(), &ways);
+                let asked = in_state(*s, state, is_taken, w.domain());
+                said = w.decide(s, asked, |_, _| Err(NoTerm::NO_TACTIC));
+                if matches!(said, Ok(Concluded::Holds(_))) {
+                    break;
+                }
             }
-            let taken = s.taken_by(*taker, &brings, w.domain());
-            is_taken = w.domain().or(is_taken, taken);
         }
-        let asked = in_state(*s, state, is_taken, w.domain());
-        w.decide(s, asked, |_, _| Err(NoTerm::NO_TACTIC))
+        said
     }
 }

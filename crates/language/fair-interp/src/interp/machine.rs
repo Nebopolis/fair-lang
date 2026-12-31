@@ -28,7 +28,7 @@ use super::session::{
     BoundLocals, Interpreting, LocalBound, Meaning, Meant, Opens, OverMachine, Session, Truthful,
 };
 use super::theory::{Theory, World};
-use super::truths::{self, all_truthful, both};
+use super::truths::{self, Reach, all_truthful, both};
 
 /// That a step is taken on one pair of a state and an event: it leaves
 /// the state, and its guard holds with what the event carries. It keeps
@@ -94,31 +94,40 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
             .collect()
     }
 
-    /// That the step of `taker` is taken on its pair by an event that brings `values`,
-    /// one for each of [`Self::brought`] and each a value the event may bring.
+    /// That the event of `taker` may bring `values`, one for each of [`Self::brought`],
+    /// and that the step is taken on its pair where it does.
     pub fn taken_by(
         &mut self,
         taker: Own<'b, Taker<'m>>,
         values: &[W::Value],
         w: &mut W,
     ) -> W::Truth {
-        let event = taker.pair().event().id();
-        let mut brought = values.to_vec();
-        self.swap_brought(event, &mut brought);
-        let taken = self.pair_taken(*taker, w);
-        self.swap_brought(event, &mut brought);
+        let holds = self.may_bring(*taker, values, w).and_then(|may_bring| {
+            let event = taker.pair().event().id();
+            let mut brought = values.to_vec();
+            self.swap_brought(event, &mut brought);
+            // What a call gives at values the event cannot bring is no fact.
+            let reach = Reach::Case(may_bring.clone());
+            let guarded = self.reached_by(reach, w, |s, w| s.pair_taken(*taker, w));
+            self.swap_brought(event, &mut brought);
+            let (is_taken, _) = guarded?;
+            Ok(both(may_bring, &is_taken, w))
+        });
+        self.truth_or_failed(holds, w)
+    }
+
+    /// That the event of `taker` may bring `values`.
+    fn may_bring(&mut self, taker: Taker<'m>, values: &[W::Value], w: &mut W) -> Truthful<'m, W> {
+        let (event, at) = (taker.pair().event().id(), taker.step().at());
         let atoms = self.innermost().atoms.iter();
         let own = atoms.filter(|(atom, ..)| atom.is_brought_by(event));
         let types: Vec<TyId> = own.map(|(.., ty)| *ty).collect();
-        let holds = taken.and_then(|(holds, _)| {
-            let mut all = vec![holds];
-            for (value, ty) in values.iter().zip(types) {
-                let value = Meant::answer(value.clone(), ty, w)?;
-                all.push(self.may_be_brought(event, value, taker.step().at(), w)?);
-            }
-            Ok(truths::all(all, w))
-        });
-        self.truth_or_failed(holds, w)
+        let mut all = Vec::with_capacity(values.len());
+        for (value, ty) in values.iter().zip(types) {
+            let value = Meant::answer(value.clone(), ty, w)?;
+            all.push(self.may_be_brought(event, value, at, w)?);
+        }
+        Ok(truths::all(all, w))
     }
 
     /// The truth of `term` before the step, with each local the guard of
@@ -203,7 +212,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// That `event` may bring `value`: it is one of its type, and of the variant.
+    /// That `event` may bring `value`, as far as the one it brings is given to be: of its
+    /// type, with no two members that share what each has alone, and of the variant.
     fn may_be_brought(
         &mut self,
         event: Event,

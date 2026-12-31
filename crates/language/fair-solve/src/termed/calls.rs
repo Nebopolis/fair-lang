@@ -3,6 +3,7 @@
 //! how much a call of it gives, is then stated of it as far as the calls are said to be.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::hash::Hash;
 
 use crate::answer::Unanswered;
@@ -68,8 +69,9 @@ impl<K: Clone + Eq + Hash> Saying<'_, '_, K> {
     fn beside(&mut self, said: &[TermId]) -> Result<Vec<(TermId, TermId)>, Unanswered> {
         let mut found = Vec::new();
         let mut todo = said.to_vec();
+        let mut seen = HashSet::new();
         while let Some(t) = todo.pop() {
-            if !self.reads.is(self.store, t) {
+            if !seen.insert(t) || !self.reads.is(self.store, t) {
                 continue;
             }
             let ways = match &self.store.get(t).node {
@@ -80,25 +82,28 @@ impl<K: Clone + Eq + Hash> Saying<'_, '_, K> {
                 Node::Or(or) => or.parts().to_vec(),
                 _ => vec![t],
             };
-            for &way in &ways {
+            let mut eval = Eval::new(self.store, self.model);
+            let holding = |way: &TermId| eval.of::<BoolS>(*way) == Ok(true);
+            let hold: Vec<TermId> = ways.iter().copied().filter(holding).collect();
+            for &way in &hold {
                 let (stated, is_so) = match &self.store.get(way).node {
                     Node::Not(not) => (not.of(), false),
                     _ => (way, true),
                 };
                 if self.is_call(stated) {
-                    // It is so where no other way holds, or is not only where one does.
-                    let others = ways.iter().copied().filter(|other| *other != way);
-                    let mut term = self.store.or(others);
-                    if is_so {
-                        term = self.store.not(term);
+                    // Where another way holds too, nothing says what the call gives.
+                    if hold.len() == 1 {
+                        let others = ways.iter().copied().filter(|other| *other != way);
+                        let mut term = self.store.or(others);
+                        if is_so {
+                            term = self.store.not(term);
+                        }
+                        found.push((stated, term));
                     }
-                    found.push((stated, term));
-                } else if Eval::new(self.store, self.model).of::<BoolS>(way) == Ok(true) {
-                    if is_so && matches!(self.store.get(way).node, Node::And(_) | Node::Or(_)) {
-                        todo.push(way);
-                    } else {
-                        self.beside_in(stated, is_so, &mut found)?;
-                    }
+                } else if is_so && matches!(self.store.get(way).node, Node::And(_) | Node::Or(_)) {
+                    todo.push(way);
+                } else {
+                    self.beside_in(stated, is_so, &mut found)?;
                 }
             }
         }
