@@ -787,8 +787,6 @@ impl<'a> BySolver<'_, 'a> {
         trusted: Trusted,
         unsaid: &[Declared<'a, Any>],
     ) -> Concluding<'a> {
-        /// How often an answer is looked for.
-        const TIMES: usize = 12;
         self.solve_for(lower::Seeks::Answers, |w| {
             let mut s: Interpreting<'a, _, OverDesign> = Interpreting::over(self.within, trusted);
             s.rest_on_none_of(unsaid);
@@ -827,7 +825,7 @@ impl<'a> BySolver<'_, 'a> {
                     Err(_) => {}
                 }
             }
-            for _ in 0..TIMES {
+            for _ in 0..lower::ANSWERS {
                 let mut there = any.clone();
                 if let Some(at) = &fails_at {
                     let takes = at.iter().map(|(_, value)| value.raw().clone());
@@ -1020,25 +1018,19 @@ impl<'a> BySolver<'_, 'a> {
             let guards = Guards::of(m, |step| self.prover.guard(m, step));
             let mut used = Vec::new();
             let ways = lower::ways_on(m, &guards, |state, takers| {
-                let whatever_comes = || {
-                    self.on_machine(m, |w, mut s| {
-                        Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
-                    })
-                };
-                let by_one_that_may = takers.iter().map(|taker| {
-                    self.on_machine(m, |w, mut s| {
-                        Machine::new(w, &mut s, m).taken_as_compared(state, *taker)
-                    })
+                let mut said = self.on_machine(m, |w, mut s| {
+                    Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
                 });
-                let shown = std::iter::once_with(whatever_comes)
-                    .chain(by_one_that_may)
-                    .find_map(|said| match said {
-                        Ok(Concluded::Holds(by)) => Some(by),
-                        _ => None,
+                if !matches!(said, Ok(Concluded::Holds(_))) {
+                    said = self.on_machine(m, |w, mut s| {
+                        Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
                     });
-                let is_taken = shown.is_some();
-                used.extend(shown);
-                is_taken
+                }
+                let Ok(Concluded::Holds(by)) = said else {
+                    return false;
+                };
+                used.push(by);
+                true
             })?;
             match ways {
                 WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&used))),

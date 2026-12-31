@@ -2114,7 +2114,8 @@ impl<V> Coercion<V> {
     }
 
     /// Whether reading a value so asks a refinement of it, or of a part of it.
-    fn owes(&self) -> bool {
+    #[must_use]
+    pub fn owes(&self) -> bool {
         !self.asked().is_empty()
     }
 

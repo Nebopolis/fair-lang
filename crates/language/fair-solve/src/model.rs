@@ -227,15 +227,22 @@ impl Model<'_> {
         self.tables.get(&(head, args.into())).cloned()
     }
 
-    /// The value `f` gives at the argument values: its table's row, or
-    /// the value of its result sort no fact fixes.
+    /// The value `f` gives at the argument values: its table's row, what it
+    /// reads of a whole data value, or the value of its result sort no fact
+    /// fixes.
     pub(crate) fn applied<K: Clone + Eq + Hash>(
         &self,
         store: &Store<K>,
         f: FnSym,
         args: &[Value],
     ) -> Value {
-        (self.row(f, args)).unwrap_or_else(|| Value::default(store.function(f).result))
+        let of = store.function(f);
+        let read = || match (&*of.takes, args) {
+            (&[sort], [Value::Data(whole)]) => store.data(sort)?.read(f, whole),
+            _ => None,
+        };
+        let known = self.row(f, args).or_else(read);
+        known.unwrap_or_else(|| Value::default(of.result))
     }
 
     /// The value of the term in the model, whole: a value of a data sort as

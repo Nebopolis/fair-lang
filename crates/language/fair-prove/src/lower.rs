@@ -38,7 +38,7 @@ pub(crate) use keeping::KeepsCalls;
 pub(crate) use lowered::Lowered;
 pub(crate) use natives::Native;
 pub(crate) use readout::{ModelRead, SolverModel};
-pub(crate) use scope::{Guessed, Satisfied, Scope, Source};
+pub(crate) use scope::{ANSWERS, Guessed, Satisfied, Scope, Source};
 pub(crate) use solving::Reflected;
 pub(crate) use steps::{Guards, Machine, Taken, WaysOn, ways_on};
 pub(crate) use termless::NoTerm;

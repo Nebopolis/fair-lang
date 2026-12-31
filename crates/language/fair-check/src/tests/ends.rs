@@ -26,7 +26,8 @@ fn ends(text: &str) -> Vec<(&'static str, String)> {
 }
 
 /// A desk that starts in `a`, with the machine line's end, its `lines` and the
-/// effects they call.
+/// effects they call, beside a function that gives what it takes and one that may
+/// give less, neither with a body.
 fn desk(end: &str, lines: &str) -> String {
     let effects = [
         (
@@ -42,6 +43,8 @@ fn desk(end: &str, lines: &str) -> String {
     let called: String = called.map(|(_, effect)| *effect).collect();
     format!(
         "use std.observed\nenum st = a | b | c | d\n\
+         fn same(n: int) → int\n  rule same_is_same must then result = n\n\
+         fn low(n: int) → int\n  rule low_is_no_more must then result ≤ n\n\
          enum ev = go | shut | asked {{ yes: bool }} | told {{ n: int }}\n\
          record box {{ s: st, open: bool, n: int }}\n\
          component user\n  via observed.outside\n\
@@ -112,6 +115,12 @@ fn a_step_that_lets_the_machine_go_on_leaves_nothing_to_find() {
 #[test]
 fn a_guard_on_the_event_alone_is_a_way_on() {
     all_end("    a on asked { @yes }\n      | yes → d\n      | else → stay\n");
+    let by_an_op = desk(
+        " terminal d",
+        "    a on told { @n }\n      | coin { of = n }.twice() ≥ 4 → d\n      | else → stay\n",
+    );
+    let coin = "record coin { of: int }\n  op twice(self) → int = self.of + self.of\n";
+    assert_eq!(ends(&format!("{by_an_op}{coin}")), []);
 }
 
 #[test]
@@ -181,7 +190,7 @@ fn a_state_no_transition_leaves_is_no_second_finding() {
 #[test]
 fn what_runs_do_not_settle_is_an_error_that_names_the_states_and_what_settles_them() {
     let lines = "    a on told { @n } → b do hold(n)\n    b on told { @n }\n      \
-                 | n > own.n → d\n      | else → stay\n";
+                 | low(n) > own.n → d\n      | else → stay\n";
     let found = ends(&desk(" terminal d", lines));
     let [("undecided", words)] = found.as_slice() else {
         panic!("one that is not decided, not {found:?}");
@@ -222,7 +231,7 @@ fn a_loop_that_never_comes_back_to_where_it_may_rest_is_found() {
 }
 
 #[test]
-fn an_event_that_brings_what_a_guard_compares_it_with_is_a_way_on() {
+fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
     let told = |guard: &str| {
         format!(
             "    a on told {{ @n }} → b do hold(n)\n    b on told {{ @n }}\n      \
@@ -232,8 +241,30 @@ fn an_event_that_brings_what_a_guard_compares_it_with_is_a_way_on() {
     all_end(&told("n = own.n"));
     all_end(&told("own.n = n"));
     all_end(&told("n = own.n + 1"));
+    all_end(&told("n > own.n"));
+    all_end(&told("n ≥ 0 ∧ same(n) ≥ 0"));
+    all_end(&told("same(n) > own.n"));
+    // One event leads on from some states, and another from the rest.
+    all_end(&told("n > 3 ∧ own.open → d\n      | n < 3 ∧ ¬ own.open"));
     held(&told("n = own.n ∧ own.open"));
-    let small = desk(" terminal d", &told("n = own.n"))
-        .replace("{ n: int }", "{ n: (int where self > 0) }");
-    assert_ne!(ends(&small), []);
+    // What the event brings beside that is of its type, whatever that asks.
+    let brings = |guard: &str, brought: &str, declared: &str| {
+        let desk = desk(" terminal d", &told(guard));
+        let desk = desk.replace("told { n: int }", &format!("told {{ {brought} }}"));
+        ends(&desk.replace("enum ev", &format!("{declared}enum ev")))
+    };
+    let opened = "fn opens(n: int) → bool\ntype opened = int where self ≥ 0 ∧ opens(self)\n";
+    assert_eq!(brings("n = own.n", "n: int, by: opened", opened), []);
+    // A value that is not of the field's type is none it brings, though a contract speaks
+    // of a call of it.
+    assert_ne!(brings("n = own.n", "n: (int where self > 0)", ""), []);
+    let few = "type few = int where self > 0\nfn same_few(n: few) → few\n  \
+               rule few_is_same must then result = n\n\
+               fn by_body(n: few) → int = same_few(n)\n\
+               fn is_past(n: few, m: int) → bool = same_few(n) > m\n";
+    assert_ne!(brings("same_few(n) = own.n", "n: few", few), []);
+    assert_ne!(brings("by_body(n) = own.n", "n: few", few), []);
+    // What a body says of a call it makes is known of the event too.
+    assert_eq!(brings("by_body(n) > own.n", "n: few", few), []);
+    assert_eq!(brings("is_past(n, own.n)", "n: few", few), []);
 }
