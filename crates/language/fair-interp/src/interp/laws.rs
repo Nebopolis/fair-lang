@@ -36,9 +36,7 @@ use super::calls::{by_theory, called_bounds};
 use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
-use super::handles::{
-    AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, ProvidedAt, Why,
-};
+use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
@@ -684,13 +682,12 @@ impl Linked<'_> {
 }
 
 /// How a provider's values are put in the one sort of every interface
-/// value: of the provider's type `from`, read at `at` as the interface type
-/// `to`. One injection's values answer each op by one definition.
+/// value: of the provider's type `from`, as the interface type `to`. One
+/// injection's values answer each op by one definition.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Injection {
     pub(super) from: TyId,
     pub(super) to: TyId,
-    pub(super) at: ProvidedAt,
 }
 
 /// The moment a frame's reads read, and the one its primed reads read.
@@ -1810,7 +1807,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The frame the law `defined`, of `of`, is read in, at the moments and the
     /// types it is of. Each type parameter it holds at every type of is an opaque
-    /// sort unlike every other, which it gives too.
+    /// sort unlike every other, which it gives too. It says nothing of a type that
+    /// may share a value with one that the parameter's own are told apart from.
     pub(super) fn law_frame(
         &mut self,
         defined: Defined,
@@ -1842,10 +1840,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return (head, params);
         }
         let symbols = self.model.signed().names().symbols();
-        for (nth, param) in (symbols.type_params_of(of.into()).into_iter()).enumerate() {
-            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, param), w);
+        let own = symbols.type_params_of(of.into());
+        for (nth, param) in own.iter().enumerate() {
+            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, *param), w);
             params.push(sort.clone());
-            head.types.push((param, TypeIs::Sort(sort)));
+            head.types.push((*param, TypeIs::Sort(sort)));
+        }
+        let types = self.model.signed().types();
+        for (param, sort) in own.iter().zip(&params) {
+            // The sort of a law's type parameter tells `none` apart by itself.
+            let told = self.model.told_apart(*param);
+            for told in told.filter(|told| *told != types.none_alone()) {
+                // A type parameter of another declaration may stand for any type.
+                let read = types.ty(told).params();
+                let is_own = read.iter().all(|read| own.contains(read));
+                let told = is_own
+                    .then(|| self.framed(head.clone(), Vec::new(), |s| s.sort_of(told, w).ok()));
+                w.tell_apart(sort, told.flatten().as_ref());
+            }
         }
         (head, params)
     }
@@ -2371,7 +2383,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
         };
         let this_sort = self.sort_of(*this_ty, w)?;
-        let injected = w.provide(this.clone(), &this_sort, &interface, through.at);
+        let provisions = (self.model.signed().provided(through.from, through.to))
+            .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+        let read_at = self.provider_at(through.from, &provisions)?;
+        let injected = w.provide(this.clone(), &this_sort, &interface, read_at);
         let mut takes = vec![through.to];
         takes.extend(rest_tys);
         let by = self.calling_of(ReadBy::Op(op), None, result);

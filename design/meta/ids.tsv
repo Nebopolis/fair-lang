@@ -260,7 +260,7 @@
 0vf18v51	case	language/solve	k4hpjs7s		4159859b
 0vf86mpp	rule	language/types		r_an_error_arm_is_the_sum	e90119c5
 0vh3sttm	case	foundation/os	w0cfhp7f		dd7fd0ca
-0vhvh45d	rule	language/sema	m7az9d6m	no_text_is_taken_as_shown_at_an_optional_it_tells_apart	e9c974bc
+0vhvh45d	rule	language/sema	m7az9d6m	no_text_is_taken_as_shown_at_a_type_it_tells_apart	d81637ad
 0vjzxep3	rule	language/terms	sec2fx7p	a_part_of_it_is_smaller	c272a26a
 0vkv516w	case	language/terms	zfja7b27		11abdd53
 0vyww5wv	const	language/base		heads	9c8a0d5e
@@ -3579,7 +3579,7 @@ cf0wgts7	rule	foundation/os	p0d1wqec	r_a_removal_of_nothing_is_done	d39611ba
 cf90ah76	fn	language/compare		is_so	eb4fce5d
 cfedkcwa	fn	language/deliverables		claims	a6e791ae
 cfp6f61k	record	language/core		Wrote	11165d2b
-cfqje23r	op	language/sema	w8meajfq	unshown	05bba003
+cfqje23r	op	language/sema	w8meajfq	unshown	8a87d0f3
 cgdx0xw1	fn	language/check		parts_of	af1ad383
 cghde73c	case	language/terms	3rmz8e58		022a4c3a
 cgk1bn46	op	language/sema	pghewhgn	covers	fe4ea59b
@@ -6083,7 +6083,7 @@ n4f2cv60	const	language/base		not_digits	fbc0a712
 n4pyqtf2	fn	language/check		has_route_fault	1aa2819b
 n4syc8gp	section	cli		what_a_command_writes	a2facb69
 n5a25hmz	record	language/sema		OutputMisfit	af603dd0
-n5gqzfc9	fn	language/sema		asked_at	6b4d99d2
+n5gqzfc9	fn	language/sema		asked_at	5c08a224
 n5sb5kzx	fn	language		owner_of	7c539c62
 n5xtfbjq	fn	language/value		in_rank_order	cb16e555
 n65js1wp	op	language/base	mdnwkdc1	split	ea0c1536
@@ -6113,7 +6113,7 @@ n8myhngk	case	language/sema	fe2jqrx9		6ff5df29
 n8myvrk7	record	language/lang_derive		MapImpl	71f61251
 n8t6mgth	case	language/base	290rhmps		08634122
 n8wkc8hg	rule	language/edits	0x9rp7cc	follow_gives_a_key_to_one_node	7cfa360b
-n8wrwk0k	rule	language/sema	n5gqzfc9	no_text_is_asked_at_more_than_one_call_gives_it	5e8c16e4
+n8wrwk0k	rule	language/sema	n5gqzfc9	no_text_is_asked_at_more_than_one_call_gives_it	84b8a363
 n90vk8hk	interface	language/base		IsUnit	cf4c2ff6
 n94sajzv	section	language/lang_derive		what_a_derive_reads	a2facb69
 n95aka47	type	language/deliverables		KindName	76f805f2
@@ -7150,7 +7150,7 @@ rs29jepa	case	language/lang_derive	asveq7ja		444fec4b
 rs4m4wxn	fn	language/check		found_by_rows	14da10a5
 rs68sh5a	record	language/base		StatedFinding	95ca323e
 rs8sdkk9	section	language/syntax		where_a_node_is	a2facb69
-rs9349cs	rule	language/sema	n5gqzfc9	each_text_is_asked_at_all_that_a_call_gives_it_together	daa44171
+rs9349cs	rule	language/sema	n5gqzfc9	each_text_is_asked_at_all_that_a_call_gives_it_together	28c51ba6
 rs9592ce	case	language/types	ryx4prz3		a7f8ea9e
 rsaapz59	section	foundation/form		why_an_input_does_not_read	a2facb69
 rsd57g9r	section	language/elab		how_many_names_a_binder_takes	a2facb69
@@ -8150,7 +8150,7 @@ w8ejmq7f	rule	language/check	d2vf68j8	keeps_what_the_draft_found	4d4dc63c
 w8f4rxqw	record	language/solve		Round	96e2625f
 w8grxbew	enum	language/check		Passes	57113e1e
 w8j5nvp1	op	language/syntax	hgeeej7w	lettering	57c7051a
-w8meajfq	record	language/sema		TypeParams	1de73f73
+w8meajfq	record	language/sema		TypeParams	56877ffa
 w8pne0zy	fn	language/value		spelled_name	cf1d29c8
 w8qa7yge	case	language	be20kpvj		7137154e
 w90km9t7	case	language/prove	7vnk1472		b79e31cd
@@ -8891,6 +8891,7 @@ yxfag9h2	record	foundation/os		Batch	e0f7390a
 yxqnc36r	enum	language/terms		TemporalOp	06887d1f
 yxr58bnb	fn	language/terms		atoms_named	dc1e6157
 yxtgvfa2	op	language/prove	j91aynep	ruling	d9efafee
+yxvpm80t	record	language/sema		OtherType	799cc19c
 yxwywv98	fn	language/deliverables		the_first	ad2a471e
 yxxqhmmp	section	language/sema		where_a_routes_fields_go	a2facb69
 yy70ktap	case	language/syntax	6db4k5rk		daf53d52
@@ -9161,6 +9162,7 @@ zt8q1a1k	case	language/lang_base	8cswrcaq		f8e8c557
 ztarvk94	rule	language/syntax	txfw2qwk	two_within_each_other_are_one	955157c3
 ztbjpcg4	fn	language/sema		most_read	2de02166
 ztm7yp7d	case	language/types	qg7j2a2j		d2199f60
+ztpexq5d	op	language/sema	w8meajfq	unshown_in	60b8eab0
 zts0221r	op	language/derive	ksne9fm2	word	0574f24e
 ztshjb6b	fn	language/solve		few_givens_answer	8c614419
 ztshwym6	fn	cli		is_fmt_of	ad00819f

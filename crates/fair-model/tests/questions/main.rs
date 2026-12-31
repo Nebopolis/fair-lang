@@ -385,20 +385,20 @@ fn what_is_called_at_two_types_is_asked_as_a_function_for_each() {
 
 /// Functions that test for their types: one called at two types in turn, and one that calls
 /// itself at a type that grows each time.
-const TESTS_FOR_ITS_TYPES: &str = r"# fair
+const TESTS_FOR_ITS_TYPES: &str = r#"# fair
 type small = int where self ≤ 10
-type big = int where self ≥ 5
+type named = text where self ≠ ""
 fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
-fn same(x: (small ∪ big)) → bool = tells[small, big](x) = tells[big, small](x)
+fn same(x: (small ∪ named)) → bool = tells[small, named](x) = tells[named, small](x)
   rule r_same must then result
-fn both(x: (small ∪ big)) → bool = tells[small, big](x) ∧ tells[big, small](x)
-  rule r_both must then result ⇒ x ∈ small ∧ x ∈ big
+fn both(x: (small ∪ named)) → bool = tells[small, named](x) ∧ tells[named, small](x)
+  rule r_both must then ¬ result
 
 fn level(n: int) → int ∈ int
 fn deep[T](x: T, n: int) → bool ∈ bool where self ⇒ x ∈ T ∧ level(n) ≥ 0 ∧ deep([x], n)
 fn claims(n: int) → int = level(n)
   rule r_level must then result ≥ 0 ∨ result < 5
-";
+"#;
 
 #[test]
 fn a_function_that_tests_for_its_types_is_asked_as_another_at_each() {

@@ -1732,7 +1732,7 @@ impl<'m> Theory<'m> for Writer<'m> {
         v
     }
 
-    /// The value of a function of its own, one for each type it is read at.
+    /// The value of a function of its own, one for each way it is read.
     fn provide(
         &mut self,
         v: Written,
@@ -1741,10 +1741,12 @@ impl<'m> Theory<'m> for Writer<'m> {
         at: ProvidedAt,
     ) -> Written {
         let v = v?;
-        let read_at = at.written(self.within.model());
+        let model = self.within.model();
+        let read_at = at.written(model);
         let read_at = read_at.unwrap_or_else(|| said_sort(from));
+        let through = Vec::from_iter(at.interfaces(model)).join(", ");
         let func = Rc::new(FuncAt {
-            name: format!("{read_at} as {}", said_sort(to)).into(),
+            name: format!("{read_at} through {through} as {}", said_sort(to)).into(),
             takes: vec![Rc::clone(from)],
             gives: Rc::clone(to),
             own: false,

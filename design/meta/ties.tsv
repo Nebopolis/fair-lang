@@ -6834,7 +6834,7 @@ cew7j5kj	brwbsx4t:src/finding.rs	Merged::put	carries	worker	8cb98391.678edf44
 cew7j5kj	brwbsx4t:src/ledger.rs	tests::findings_with_one_key_are_one_that_keeps_what_each_found	tests	worker	8cb98391.3adc9a18	decision: findings of one key merge at the gravest severity
 cfedkcwa	ym64b9sr:src/scope.rs	keep	carries	worker	a6e791ae.9112dd6f
 cfp6f61k	fpyqczw9:src/record.rs	Tables::question	carries	worker	11165d2b.df233421
-cfqje23r	s8an18b8:src/model/mod.rs	Modelled::given_optional	carries	worker
+cfqje23r	s8an18b8:src/model/mod.rs	Modelled::given_shared	carries	worker
 cgk1bn46	s8an18b8:src/model/place.rs	Place::holds	carries	worker	56f53c0a.4ef588a1
 cgmwddha	6x2qb4ms:src/layout.rs	Fields	carries	worker	70a77fb9.028383bc
 cgmwddha	6x2qb4ms:src/layout.rs	Layout	carries	worker	70a77fb9.6e3ac6f9
@@ -11890,7 +11890,7 @@ n4pyqtf2	brwbsx4t:src/surface.rs	shapeless_headers	carries	worker	1aa2819b.ddd40
 n5a25hmz	s8an18b8:src/model/view.rs	<OutputMisfit as fmt::Display>::fmt	carries	worker	af603dd0.02c96e5c
 n5a25hmz	s8an18b8:src/model/view.rs	OutputMisfit	carries	worker	af603dd0.7c16d017
 n5gqzfc9	s8an18b8:src/model/declared.rs	Modelled::obligations	carries	worker
-n5gqzfc9	s8an18b8:src/model/none.rs	NoneTold::read_at_optional	carries	worker
+n5gqzfc9	s8an18b8:src/model/told.rs	Told::read_where_shared	carries	worker
 n5sb5kzx	tg5w6s9t:src/same.rs	owner_of	carries	worker	7c539c62.53b14658
 n65js1wp	46e774mr:src/num/sign.rs	Sign::split	carries	worker	ea0c1536.0d241ee7
 n6823g2d	46e774mr:src/repo.rs	InDeliverable::under	carries	worker	0841cd0a.795ee946
@@ -15069,7 +15069,7 @@ w8f4rxqw	3w7e0emq:src/narrow.rs	Untold	carries	worker	96e2625f.579e3c10
 w8f4rxqw	3w7e0emq:src/narrow.rs	untold	carries	worker	96e2625f.aeac387f
 w8grxbew	brwbsx4t:src/routines.rs	SccEdge	carries	worker	57113e1e.5e8e5d5a
 w8j5nvp1	qg8jwzjv:src/changes.rs	File::lettering	carries	worker	a40513da.10fdb056
-w8meajfq	s8an18b8:src/model/none.rs	NoneTold	carries	worker
+w8meajfq	s8an18b8:src/model/told.rs	Told	carries	worker
 w93bh4rb	tyxavpnq:src/codes.rs	expand_codes::CODE	carries	worker	d3531cfa.858c27a7
 w93bh4rb	tyxavpnq:src/codes.rs	expand_codes::DECLARED	carries	worker	d3531cfa.97522650
 w93bh4rb	tyxavpnq:src/codes.rs	expand_codes::declared	carries	worker	d3531cfa.1a9a0f66
@@ -17311,6 +17311,7 @@ zs8118pv	tg5w6s9t:src/design.rs	Design::changes_only_deliverables	carries	worker
 zsj0vytk	n7ntmxj9:src/interp/plan.rs	StepPlan::inner_writes	carries	worker	c93a17fc.7b084615
 zsqx2yq4	brwbsx4t:src/surface.rs	header_clashes	carries	worker	a234a718.422bc798
 zsyp5xef	46e774mr:src/design.rs	NodePath::last	carries	worker	bcf10000.df47d694
+ztpexq5d	s8an18b8:src/model/told.rs	Told::read_where_shared	carries	worker
 zts0221r	tyxavpnq:src/numbered.rs	expand_numbered::PREFIX	carries	worker	0574f24e.2452837b
 zts0221r	tyxavpnq:src/numbered.rs	expand_numbered::number	carries	worker	0574f24e.9c45d332
 zts0221r	tyxavpnq:src/numbered.rs	expand_numbered::word	carries	worker	0574f24e.091c16f6

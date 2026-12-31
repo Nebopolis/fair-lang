@@ -31,6 +31,9 @@ impl<'m, 's> Solving<'m, '_, 's> {
         if declared.is_optional() {
             self.engine.set_apart(at_params);
         }
+        if declared.is_union() {
+            self.engine.set_union(at_params);
+        }
         Ok(Rc::new(DataFamily::of(self.engine, at_params, declared)))
     }
 
@@ -161,6 +164,13 @@ impl<'m, 's> Sorts<'m> for Solving<'m, '_, 's> {
             self.engine.keep_apart(sort);
         }
         Rc::new(Encoding::Opaque { sort, of })
+    }
+
+    fn tell_apart(&mut self, param: &Sort<'m, 's>, sort: Option<&Sort<'m, 's>>) {
+        if let Encoding::Opaque { sort: param, .. } = **param {
+            let sort = sort.and_then(|sort| sort.solver(self.engine).ok());
+            self.engine.tell_apart(param, sort);
+        }
     }
 
     fn failed_sort(&mut self, why: Unmeant<'m>) -> Sort<'m, 's> {
