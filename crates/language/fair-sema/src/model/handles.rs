@@ -20,7 +20,7 @@ use crate::form::{BodyKey, Goes, StepOn};
 use crate::model::declared::kind;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    ConstId, FieldId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, Symbols, VariantId,
+    ConstId, FieldId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, VariantId,
 };
 use fair_terms::{CallRef, Callee, Passed, TermId, TermRef, Terms, Viewed as ViewedTerms};
 use fair_types::StateSet;
@@ -31,7 +31,7 @@ use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
-    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, clock, stood,
+    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Unrefined, clock, stood,
 };
 use super::place::{Place, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
@@ -1122,16 +1122,55 @@ impl<'m> MachineRef<'m> {
         (self.of.rules.iter()).map(move |held| Declared::of(model, held.rule.symbol()))
     }
 
-    /// Each move of its cases that no move of `refined` matches by names.
+    /// Each move that keeps it from refining `refined`, the moves of both compared by names.
     #[must_use]
-    pub fn moves_unmatched(&self, refined: MachineRef<'_>) -> Vec<MachineMove<'m>> {
+    pub fn unrefined(&self, refined: MachineRef<'m>) -> Vec<(Unrefined, MachineMove<'m>)> {
+        let (own, theirs) = (self.moves(), refined.moves());
+        let by_key = |moves: &[MachineMove<'m>]| -> BTreeMap<MoveKey<'m>, MachineMove<'m>> {
+            moves.iter().map(|moved| (moved.key(), *moved)).collect()
+        };
+        let (kept, allowed) = (by_key(&own), by_key(&theirs));
+        let required = theirs.into_iter().filter(|moved| moved.is_must);
+        let unkept = required.filter_map(|moved| match kept.get(&moved.key()) {
+            None => Some((Unrefined::Dropped, moved)),
+            Some(mine) if !mine.is_must => Some((Unrefined::Weakened, *mine)),
+            Some(_) => None,
+        });
+        let added = (own.into_iter())
+            .filter(|moved| !allowed.contains_key(&moved.key()))
+            .map(|moved| (Unrefined::Added, moved));
+        unkept.chain(added).collect()
+    }
+
+    /// Each move of its cases, the first of those alike by names, and `must` where one of them
+    /// is.
+    fn moves(&self) -> Vec<MachineMove<'m>> {
         let symbols = self.model.signed().names().symbols();
-        let theirs: BTreeSet<MoveKey<'_>> = (moves(refined.of, symbols).iter())
-            .map(MachineMove::key)
-            .collect();
-        (moves(self.of, symbols).into_iter())
-            .filter(|moved| !theirs.contains(&moved.key()))
-            .collect()
+        let mut each: Vec<MachineMove<'m>> = Vec::new();
+        let mut nth: BTreeMap<MoveKey<'m>, usize> = BTreeMap::new();
+        for step in self.steps().filter(StepRef::is_case) {
+            let Ok(to) = step.step.to.as_ref() else {
+                continue;
+            };
+            for state in step.step.leaves() {
+                for event in step.step.events() {
+                    let moved = MachineMove {
+                        state,
+                        event,
+                        to,
+                        at: step.step.at,
+                        is_must: step.is_must(),
+                        symbols,
+                    };
+                    let first = *nth.entry(moved.key()).or_insert(each.len());
+                    match each.get_mut(first) {
+                        Some(alike) => alike.is_must |= moved.is_must,
+                        None => each.push(moved),
+                    }
+                }
+            }
+        }
+        each
     }
 
     /// Each case step that owes a shadow check: shadowed by an earlier case or
@@ -2536,31 +2575,6 @@ pub(super) fn asked(
         }
     }
     found
-}
-
-/// Each move of the cases of `of`, the first of those alike by names.
-fn moves<'a>(of: &'a MachineModel, symbols: &'a Symbols) -> Vec<MachineMove<'a>> {
-    let mut each: Vec<MachineMove<'a>> = Vec::new();
-    let mut kept: BTreeSet<MoveKey<'a>> = BTreeSet::new();
-    let steps = of.steps.ids().map(|id| of.steps.get(id));
-    for step in steps.filter(|step| step.by.is_case()) {
-        let Ok(to) = step.to.as_ref() else { continue };
-        for state in step.leaves() {
-            for event in step.events() {
-                let moved = MachineMove {
-                    state,
-                    event,
-                    to,
-                    at: step.at,
-                    symbols,
-                };
-                if kept.insert(moved.key()) {
-                    each.push(moved);
-                }
-            }
-        }
-    }
-    each
 }
 
 /// `record` and each record a field of it holds, at any depth.

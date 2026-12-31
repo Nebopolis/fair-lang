@@ -231,7 +231,20 @@ pub struct MachineMove<'m> {
     pub(super) event: Event,
     pub(super) to: &'m Goes,
     pub(super) at: NodeRef,
+    /// Whether a transition graded `must` makes it.
+    pub(super) is_must: bool,
     pub(super) symbols: &'m Symbols,
+}
+
+/// How a move keeps a machine from refining another.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Unrefined {
+    /// The other requires it, and the machine leaves it out.
+    Dropped,
+    /// The other requires it, and the machine only allows it.
+    Weakened,
+    /// The machine has it, and the other does not allow it.
+    Added,
 }
 
 impl<'m> MachineMove<'m> {
