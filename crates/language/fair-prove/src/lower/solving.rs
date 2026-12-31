@@ -382,15 +382,8 @@ impl<'m, 's> Theory<'m> for Solving<'m, '_, 's> {
     ) -> Value<'m, 's> {
         let v = v?;
         let (source, target) = (from.solver(self.engine)?, to.solver(self.engine)?);
-        let known = &mut self.families.provide;
-        let family = match known.iter().find(|(one, _)| *one == at) {
-            Some((_, family)) => *family,
-            None => {
-                let family = self.engine.family();
-                known.push((at, family));
-                family
-            }
-        };
+        let family = self.families.provide.entry(at);
+        let family = *family.or_insert_with(|| self.engine.family());
         let made = self.engine.function(family, &[source], target);
         Ok(Lowered::of(self.engine.apply(made, &[v.term()])?, to))
     }

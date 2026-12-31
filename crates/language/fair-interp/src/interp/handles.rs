@@ -1249,7 +1249,7 @@ impl CallingOf {
 /// The type a provider's value is read at as its interface's: the provider's where a
 /// definition that answers for it rests on what that type's parameters stand for. One value
 /// read at two is two values.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ProvidedAt(pub(super) Option<TyId>);
 
 impl ProvidedAt {
