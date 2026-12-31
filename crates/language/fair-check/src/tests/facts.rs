@@ -181,3 +181,46 @@ fn a_fact_is_not_shown_by_a_rule_that_rests_on_it() {
         \x20 via holds_by { rules = { part.big } }\n";
     assert_ne!(codes(text), Vec::<String>::new());
 }
+
+/// A step sets `top` to 0, so what rests on `top` may be another value after it.
+#[test]
+fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
+    let after = |stated: &str, rule: &str| {
+        let mut codes = codes(&format!(
+            "enum state = idle | busy\nenum event = go\nrecord task {{ state: state }}\n\
+             var top: int\ntype near = int where self = top\n\
+             effect up writes top\n  rule r_up must then top' = 0\n\
+             machine m over task.state on event initial idle terminal busy otherwise stay\n  \
+             idle on go → busy do up\n{stated}\n{rule}\n"
+        ));
+        codes.retain(|code| code != "flows.unbrought");
+        codes
+    };
+    let by_a_rule = "fn good(n: int) → int\n  rule r_good must then result = top + n";
+    let by_its_type = "fn good(n: int) → near\n  rule r_good must then result ≥ top - n × n";
+    let by_what_it_calls = &format!(
+        "{}\nfn good(n: int) → int\n  rule r_calls must then result = low(n)",
+        by_a_rule.replace("good", "low")
+    );
+    let of_an_op = "record box { k: int }\n  op size(self, n: int) → int\n    \
+        rule r_size must then result = top + n\n\
+        fn good(n: int) → int = (box { k = n }).size(n)";
+    for stated in [by_a_rule, by_its_type, by_what_it_calls, of_an_op] {
+        for of in ["good(n)", "high(n)"] {
+            let stated = format!("{stated}\nfn high(n: int) → int = good(n) + 0");
+            let kept = after(
+                &stated,
+                &format!("rule r must then ∀ n ∈ {{ 1, 2 }} · {of} > 2"),
+            );
+            assert_ne!(kept, Vec::<String>::new(), "{stated}: {of}");
+        }
+    }
+    let is_low = "rule r for m must when task.state = busy then ∀ n ∈ { 1, 2 } · good(n) ≤ 2";
+    for stated in [by_a_rule, by_its_type] {
+        assert_eq!(after(stated, is_low), Vec::<String>::new(), "{stated}");
+    }
+    // It rests on no place, so what a step finds of it stays.
+    let beside = "fn good(n: int) → int\n  rule r_good must then result ≥ n";
+    let stays = "rule r for m must when task.state = busy then good(3) ≥ 3";
+    assert_eq!(after(beside, stays), Vec::<String>::new());
+}

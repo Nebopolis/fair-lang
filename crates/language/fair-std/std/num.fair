@@ -15,11 +15,26 @@ fn quotient_order(a: ratio, b: ratio, x: ratio, y: ratio) = (
   via law
 fn quotient_sign(a: ratio, b: ratio) = 0 ≤ a ∧ 0 < b ⇒ 0 ≤ a / b
   via law
+fn quotient_share(a: ratio, b: ratio) = 0 < b ∧ a ≤ b ⇒ a / b ≤ 1
+  via law
 fn abs_bounds(a: ratio) = 0 ≤ abs(a) ∧ a ≤ abs(a) ∧ -a ≤ abs(a)
   via law
 fn round(u: ratio) → int ∈ int where u - 0.5 ≤ self ∧ self ≤ u + 0.5
   via met_by { answer = floor(u + 0.5) }
+fn whole_steps(u: (ratio where self ≥ 0)) → (int where self ≥ 0) = (
+  match u < 1 | true → 0 | false → 1 + whole_steps(u - 1)
+)
+  rule reach_no_further_than_it must then result ≤ u
+  rule leave_less_than_one must then u < result + 1
 fn floor(u: ratio) → int ∈ int where self ≤ u ∧ u - 1 < self
+  via met_by {
+    answer = (
+      match (0 ≤ u, whole_steps(abs(u)))
+      | (true, @steps) → steps
+      | (false, @steps) → (match steps = -u | true → -steps | false → -steps - 1)
+    )
+  }
+  via holds_by { rules = { whole_steps.reach_no_further_than_it, whole_steps.leave_less_than_one } }
 fn ceil(u: ratio) → int ∈ int where u ≤ self ∧ self < u + 1
   via met_by { answer = -floor(-u) }
 fn is_whole(v: ratio) → bool = floor(v) = v
@@ -29,12 +44,16 @@ fn denominator(v: ratio) → int ∈ int where (
   ∧ (is_whole(v) ⇒ self = 1)
   ∧ (∀ k ∈ int · 0 < k ∧ k < self ⇒ ¬ is_whole(v × k))
 )
-fn numerator(v: ratio) → int = floor(v × denominator(v))
+fn times(n: int, v: ratio) → ratio = n × v
+  rule once_is_itself must when n = 1 then result = v
+fn numerator(v: ratio) → int = floor(times(denominator(v), v))
   rule over_the_denominator_is_the_number must then result = v × denominator(v)
   rule of_a_whole_number_is_itself must when is_whole(v) then result = v
+    via holds_by { rules = { times.once_is_itself } }
 fn percent_of(part: ratio, whole: ratio) → ratio ∈ ratio where (
   (0 < whole ⇒ self = part / whole × 100) ∧ (0 ≤ part ∧ part ≤ whole ⇒ 0 ≤ self ∧ self ≤ 100)
 )
+  via met_by { answer = match 0 < whole | true → part / whole × 100 | false → 0 }
 fn median[T](l: list[T]) → T? ∈ T? where (l = [] ⇔ self = none) ∧ (self ≠ none ⇒ self ∈ l)
   given median
 fn micros(x: ratio) → ratio = x × 1_000_000

@@ -428,7 +428,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let symbols = model.signed().names().symbols();
         for answer in provisions.answers(symbols) {
             if model.bodies().sound(Callable::Answer(answer)).is_some() {
-                self.ask_law(Defined::Through(answer, through));
+                self.ask_through(answer, through);
             }
         }
         let is_unending = |one| self.within.laws().is_unending(Callable::Answer(one));
@@ -442,6 +442,42 @@ impl<'m, W: World<'m>> Session<'m, W> {
             });
         }
         Meant::answer(injected, through.to, w)
+    }
+
+    /// Asks for the law that `answer` gives of its op on a value put in by `through`: at the
+    /// moments the frame reads and at each that a call of the op is read at, where what the
+    /// op gives rests on a place.
+    fn ask_through(&mut self, answer: AnswerId, through: Injection) {
+        let Ok(sig) = self.model.signed().sigs().of(answer) else {
+            return;
+        };
+        let op = ReadBy::Op(sig.op);
+        self.ask_law(Defined::Through(answer, through, self.placed_at(op)));
+        let read_at: Vec<Moments> = (self.memo.funcs.iter())
+            .filter_map(|made| made.of.op_at())
+            .filter_map(|(of, moments)| (ReadBy::Op(of) == op).then_some(moments))
+            .collect();
+        for moments in read_at {
+            self.ask_law(Defined::Through(answer, through, Some(moments)));
+        }
+    }
+
+    /// Asks for each law that a definition of `op` gives of a value put in, at `moments`,
+    /// which a call of the op is read at.
+    fn ask_through_at(&mut self, op: OpId, moments: Moments) {
+        let sigs = self.model.signed().sigs();
+        let defines = |answer: AnswerId| sigs.of(answer).is_ok_and(|sig| sig.op == op);
+        let put_in: Vec<Defined> = (self.memo.defines.iter())
+            .filter_map(|law| match *law {
+                Defined::Through(answer, through, _) if defines(answer) => {
+                    Some(Defined::Through(answer, through, Some(moments)))
+                }
+                _ => None,
+            })
+            .collect();
+        for law in put_in {
+            self.ask_law(law);
+        }
     }
 
     /// The type that a provider's value of `from` is read at through `provisions`.
@@ -474,6 +510,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<W::Func, Why> {
         if let Some(by) = of.read_by() {
             self.memo.applied.insert(by.symbol());
+        }
+        if let Some((op, moments)) = of.op_at() {
+            self.ask_through_at(op, moments);
         }
         let takes: Vec<TyId> = takes.iter().map(|ty| self.resolved(*ty)).collect();
         let gives = self.resolved(gives);
@@ -735,8 +774,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         args: &Passed<'m, W>,
     ) -> Option<Meaning<'m, W>> {
         let case = self.case.as_ref()?;
-        let reads_state = |of| self.within.laws().reads_state(of);
-        if of.callable().is_some_and(reads_state) {
+        if self.within.laws().reads_state(of) {
             return None;
         }
         // What the design says nothing of is a question it leaves open, and no value breaks a goal.
@@ -2094,7 +2132,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The moments the frame on top reads, where the value of `of` rests on a
     /// place.
-    fn placed_at(&self, of: Callable) -> Option<Moments> {
+    fn placed_at(&self, of: impl Into<ReadBy>) -> Option<Moments> {
         (self.within.laws().reads_state(of)).then(|| self.moments())
     }
 
@@ -2106,7 +2144,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let model = self.model;
         let laws = self.std_only().is_some();
         let read = self.read_at_types(of, t);
-        let named = match of.callable().and_then(|of| self.placed_at(of)) {
+        let named = match self.placed_at(of) {
             Some((now, next)) => CallingOf::ReadsAt(read, now, next),
             None => CallingOf::By(read),
         };

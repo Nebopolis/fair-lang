@@ -27,7 +27,7 @@ use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Opa
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
-use super::laws::{Defined, said_at};
+use super::laws::{Defined, Moments, said_at};
 pub use super::precondition::CallCheck;
 
 /// What an arm of a data or finite sort is of the design.
@@ -1249,6 +1249,21 @@ impl CallingOf {
         }
     }
 
+    /// The op of an interface it is, and the moments it is read at, where what the op gives
+    /// rests on a place.
+    pub(super) const fn op_at(self) -> Option<(OpId, Moments)> {
+        match self {
+            CallingOf::ReadsAt(
+                AtTypes {
+                    of: ReadBy::Op(op), ..
+                },
+                now,
+                next,
+            ) => Some((op, (now, next))),
+            _ => None,
+        }
+    }
+
     /// The types it is called at, where its value rests on them.
     pub(super) const fn types(self) -> Option<TyId> {
         match self {
@@ -1462,7 +1477,13 @@ impl<'m> Calling<'m> {
             CallingOf::Reflect | CallingOf::Picked(_) => true,
             CallingOf::By(AtTypes {
                 of: ReadBy::Op(op), ..
-            }) => {
+            })
+            | CallingOf::ReadsAt(
+                AtTypes {
+                    of: ReadBy::Op(op), ..
+                },
+                ..,
+            ) => {
                 let symbols = self.model.signed().names().symbols();
                 let of = super::calls::interface_of(self.model, op);
                 !symbols.type_params_of(of).is_empty()
