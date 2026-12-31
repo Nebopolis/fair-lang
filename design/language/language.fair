@@ -189,6 +189,7 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
   pub op walk_from(self, region: Region?) → Walk
     rule r_a_walk_reads_each_node_in_one_layer must then sets.distinct(flatten(result.layers))
+  pub op map(self, checked: Checked?) → DesignMap = map_of(self, checked)
   pub op blinded(self) → Result[Blinded, Error]
     rule r_a_copy_is_whole_and_its_names_are_told_once must then (
       match result

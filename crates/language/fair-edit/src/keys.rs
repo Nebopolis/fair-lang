@@ -60,6 +60,12 @@ impl<'d> Sheet<'d> {
         self.id
     }
 
+    /// The text of its file.
+    #[must_use]
+    pub const fn text(&self) -> &'d str {
+        self.text
+    }
+
     /// The words its file holds, in prose and in forms.
     #[must_use]
     pub const fn words(&self) -> Words {

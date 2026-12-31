@@ -16,6 +16,7 @@ use fair_types::kind::{Base, EnumHeld, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
 use fair_value::{EvalValue, Opaque, OpaqueKind, ValueOf};
 
+use super::super::handles::AtTypes;
 use super::along::{Along, Graph};
 use super::mail::Mail;
 use super::run::{At, Far, Held, Kept, Running};
@@ -238,11 +239,21 @@ enum Makes {
     Other,
 }
 
+/// An input that a case read.
+#[derive(Clone)]
+pub(super) struct ReadInput {
+    pub(super) input: Input,
+    /// Its type, which a call that was given its value does not say.
+    pub(super) ty: Option<TyId>,
+    /// None where the case has none.
+    pub(super) value: Option<EvalValue>,
+}
+
 /// What one case holds.
 #[derive(Clone, Default)]
 pub(super) struct Now {
-    /// Each input the case read, with its value, or none where it has none.
-    pub(super) inputs: Vec<(Input, Option<EvalValue>)>,
+    /// Each input the case read.
+    pub(super) inputs: Vec<ReadInput>,
     /// The texts, numbers and opaque values it holds, by their type with no
     /// refinement.
     met: Vec<(TyId, EvalValue)>,
@@ -282,7 +293,7 @@ pub(super) struct Now {
 }
 
 /// A call of what no body computes, at its arguments.
-type Call = (ReadBy, Box<[EvalValue]>);
+type Call = (AtTypes<ReadBy>, Box<[EvalValue]>);
 
 /// All that what comes after a state of a run reads of what was before.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -631,7 +642,7 @@ impl<'m> Values<'m> {
     /// state reached before.
     pub(super) fn goes_on_from(&mut self) {
         let mut state = self.now.clone();
-        state.inputs.retain(|(input, _)| !input.is_of_run());
+        state.inputs.retain(|read| !read.input.is_of_run());
         self.from.push_back(state);
         if self.reached.each.len() > STATES {
             self.left.set(0);
@@ -665,14 +676,10 @@ impl<'m> Values<'m> {
         let Some(run) = &self.now.run else {
             return true;
         };
-        let calls = self
-            .now
-            .inputs
-            .iter()
-            .filter_map(|(input, value)| match input {
-                Input::Call(of, args) => Some(((*of, args.clone()), value.clone())),
-                Input::Atom(_) | Input::At(..) => None,
-            });
+        let calls = self.now.inputs.iter().filter_map(|read| match &read.input {
+            Input::Call(of, args) => Some(((*of, args.clone()), read.value.clone())),
+            Input::Atom(_) | Input::At(..) => None,
+        });
         let (held, kept) = run.stands();
         let state = State {
             held: held.clone(),
@@ -721,9 +728,9 @@ impl<'m> Values<'m> {
         // The types of what a call is at are not known here, so all that was
         // met of what it holds is kept.
         let mut of_calls = Vec::new();
-        for (input, value) in &self.now.inputs {
-            if let Input::Call(_, args) = input {
-                of_calls.extend(args.iter().chain(value));
+        for read in &self.now.inputs {
+            if let Input::Call(_, args) = &read.input {
+                of_calls.extend(args.iter().chain(&read.value));
             }
         }
         let mut leaves = BTreeSet::new();
@@ -831,8 +838,8 @@ impl<'m> Values<'m> {
 
     /// The value of `input`, of the type `ty`, the same at each read.
     pub(super) fn input(&mut self, input: Input, ty: TyId) -> Option<EvalValue> {
-        if let Some((_, known)) = self.now.inputs.iter().find(|(one, _)| *one == input) {
-            return known.clone();
+        if let Some(known) = self.now.inputs.iter().find(|read| read.input == input) {
+            return known.value.clone();
         }
         self.now.makes = match &input {
             Input::Atom(atom) | Input::At(_, atom)
@@ -861,7 +868,11 @@ impl<'m> Values<'m> {
                 gave.insert(one.clone());
             });
         }
-        self.now.inputs.push((input, value.clone()));
+        self.now.inputs.push(ReadInput {
+            input,
+            ty: Some(ty),
+            value: value.clone(),
+        });
         value
     }
 
@@ -871,7 +882,11 @@ impl<'m> Values<'m> {
         for_each_leaf(value, &mut |one| {
             gave.insert(one.clone());
         });
-        self.now.inputs.push((call, Some(value.clone())));
+        self.now.inputs.push(ReadInput {
+            input: call,
+            ty: None,
+            value: Some(value.clone()),
+        });
     }
 
     /// Adds to `each`, values of `ty`, those of `values` that are of it.

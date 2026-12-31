@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 
 use crate::codes::{StepsCode, WaitsCode};
 use fair_base::KindCode;
-use fair_sema::model::declared::kind;
+use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::Kept;
+use fair_syntax::NodeRef;
 
 use crate::layer::Cx;
 use crate::oblige::{
@@ -65,10 +66,8 @@ fn starting<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
             if !seen.insert(rule.id()) {
                 continue;
             }
-            let about = About {
-                node: rule.node(),
-                subject: Subject::declared(machine),
-            };
+            let at_machine = (machine.node(), Subject::declared(rule));
+            let about = about(rule, Subject::declared(machine), at_machine);
             if let Some(ruled) = out.rule(about.clone(), rule) {
                 let goal = |rule| Starts { rule, machine };
                 out.oblige_rule(ruled, about, StepsCode::Breaks, goal);
@@ -110,6 +109,22 @@ fn unheld<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
     }
 }
 
+/// What a goal of `rule` is about: the rule, for `asked`, where the design
+/// states it, and for a rule of std the part of the design it is asked of.
+fn about(
+    rule: Declared<'_, kind::Rule>,
+    asked: Subject,
+    (node, subject): (NodeRef, Subject),
+) -> About {
+    match rule.at_design() {
+        Some(node) => About {
+            node,
+            subject: asked,
+        },
+        None => About { node, subject },
+    }
+}
+
 /// Asks each rule `held` gives across its step, as the goal `goal` makes of it.
 /// The prover (`Prover::decide`) refuses any goal that rests on a failed part.
 pub(crate) fn ask_kept<'m, H: Kept<'m>, G: Into<Goal<'m>>>(
@@ -119,11 +134,9 @@ pub(crate) fn ask_kept<'m, H: Kept<'m>, G: Into<Goal<'m>>>(
     out: &mut Asked<'_, 'm>,
 ) {
     for h in held {
-        let step = h.step();
-        let about = About {
-            node: h.rule().node(),
-            subject: Subject::step(step.named()),
-        };
+        let (rule, step) = (h.rule(), h.step());
+        let at_step = (step.at(), Subject::after(rule.any(), step.named()));
+        let about = about(rule, Subject::step(step.named()), at_step);
         if let Some(ruled) = out.rule_step(about.clone(), step, h) {
             out.oblige_step_rule(ruled, about, step, breaks, &goal);
         }

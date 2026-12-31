@@ -14,11 +14,11 @@ use fair_solve::{Computes, Family, FnSym, IntS, MapS, Number, SeqS, Sx, Term};
 
 use super::{DataLayouts, Encoding, Lowered, NoTerm, Solving, Sort, Value};
 
-/// A callable, with the one family every function of it is of, so a law's
+/// What a call calls, with the one family every function of it is of, so a law's
 /// trigger at its parameters' sorts matches its applications at others.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Callee<'m, 's> {
-    /// The callable.
+    /// What the call calls.
     pub(crate) of: Calling<'m>,
     /// Its family of functions.
     pub(crate) family: Family<'s>,

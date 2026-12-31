@@ -8,7 +8,9 @@ use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
 use crate::tests::Design;
 use fair_prove::{CanGive, Decision, Goal, Prover};
+use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
+use fair_syntax::NodeRef;
 use std::collections::BTreeSet;
 
 /// The functions of std with no body of which it is not shown yet that some
@@ -78,29 +80,86 @@ const UNSHOWN: &[&str] = &[
     "std.tables.table.reads_back steps.undecided",
 ];
 
-#[test]
-fn every_goal_about_std_s_own_text_holds_but_for_the_rules_listed() {
+/// The path of what `node` of `model` declares, none where it declares nothing.
+fn declared_path(model: &Modelled, node: NodeRef) -> Option<String> {
+    Some(model.declared_at(node)?.path().to_string())
+}
+
+/// The part of the goals that those about the declaration `path` are in.
+fn part_of(path: &str) -> usize {
+    let mixed = |sum: usize, byte| sum.wrapping_mul(31).wrapping_add(usize::from(byte));
+    path.bytes().fold(0, mixed) % PARTS
+}
+
+/// Decides the goals of the part `nth`: they hold, but for the rules of it that
+/// [`UNSHOWN`] lists.
+fn holds_but_for_the_rules_listed(nth: usize) {
     let interpreted = fair_deliver::fixture::std().interpreted();
     let model = interpreted.model();
     let roles = CheckRoles::find(model).expect("std holds what the checks read");
-    let (_, _, ledger, _) = crate::run::over(interpreted, roles, None, Findings::default());
+    let is_here = |node| part_of(&declared_path(model, node).unwrap_or_default()) == nth;
+    let ledger = crate::run::over_std(interpreted, roles, &is_here);
     let mut ledger_findings = Findings::default();
     ledger.render(&mut ledger_findings, &mut OpenItems::default());
     let mut failing: Vec<String> = (ledger_findings.iter())
         .map(|(key, _)| {
             let declared = match &key.at {
-                FoundAt::Node(about) => model.declared_at(about.node),
+                FoundAt::Node(about) => declared_path(model, about.node),
                 FoundAt::Staged(_) => None,
             };
-            match declared {
-                Some(declared) => format!("{} {}", declared.path(), key.code),
-                None => format!("{:?} {}", key.at, key.code),
-            }
+            let at = declared.unwrap_or_else(|| format!("{:?}", key.at));
+            format!("{at} {}", key.code)
         })
         .collect();
     failing.sort_unstable();
+    let listed = UNSHOWN.iter().copied();
+    let listed = listed.filter(|rule| {
+        let path = rule.split_once(' ').map_or(*rule, |(path, _)| path);
+        part_of(path) == nth
+    });
     assert!(!ledger.rows().is_empty(), "std's text asks goals");
-    assert_eq!(failing, UNSHOWN);
+    assert_eq!(failing, listed.collect::<Vec<_>>());
+}
+
+/// One test for each part of the goals, so that they run at once.
+macro_rules! in_parts {
+    ($($part:ident = $nth:literal),+ $(,)?) => {
+        const PARTS: usize = [$($nth),+].len();
+
+        /// No part is left out: each number below [`PARTS`] has its test.
+        const _: () = {
+            let mut below = 0;
+            $(
+                assert!($nth == below);
+                below += 1;
+            )+
+            assert!(below == PARTS);
+        };
+
+        mod every_goal_about_std_s_own_text_holds_but_for_the_rules_listed {
+            $(
+                #[test]
+                fn $part() {
+                    super::holds_but_for_the_rules_listed($nth);
+                }
+            )+
+        }
+    };
+}
+
+in_parts! {
+    part_0 = 0,
+    part_1 = 1,
+    part_2 = 2,
+    part_3 = 3,
+    part_4 = 4,
+    part_5 = 5,
+    part_6 = 6,
+    part_7 = 7,
+    part_8 = 8,
+    part_9 = 9,
+    part_10 = 10,
+    part_11 = 11,
 }
 
 /// `text`, the module `module` of std, read as a design: the check compares what

@@ -24,6 +24,7 @@ use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 
 use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
+use super::handles::AtTypes;
 use super::interpreted::{Computed, Interpreted, Once, Told};
 use super::laws::{Beside, Linked};
 use super::readback::BreakingInputs;
@@ -119,10 +120,15 @@ impl Case<'_> {
 
     /// The value of the call of `of`, which no body computes, at `args`, of
     /// the type `ty`, the same at each call; none where the case makes none.
-    pub(super) fn called(&self, of: ReadBy, args: Vec<EvalValue>, ty: TyId) -> Option<EvalValue> {
+    pub(super) fn called(
+        &self,
+        of: AtTypes<ReadBy>,
+        args: Vec<EvalValue>,
+        ty: TyId,
+    ) -> Option<EvalValue> {
         let mut values = self.values.as_ref()?.borrow_mut();
         let call = Input::Call(of, args.into());
-        if values.now.closed && !values.now.inputs.iter().any(|(input, _)| *input == call) {
+        if values.now.closed && !values.now.inputs.iter().any(|read| read.input == call) {
             return None;
         }
         values.now.given += 1;
@@ -138,7 +144,7 @@ impl Case<'_> {
     }
 
     /// Each call it gave a value, with its arguments.
-    pub(super) fn calls_given(&self) -> Vec<(ReadBy, Box<[EvalValue]>)> {
+    pub(super) fn calls_given(&self) -> Vec<(AtTypes<ReadBy>, Box<[EvalValue]>)> {
         let Some(values) = &self.values else {
             return Vec::new();
         };
@@ -147,7 +153,7 @@ impl Case<'_> {
             .now
             .inputs
             .iter()
-            .filter_map(|(input, _)| match input {
+            .filter_map(|read| match &read.input {
                 Input::Call(of, args) => Some((*of, args.clone())),
                 Input::Atom(_) | Input::At(..) => None,
             });
@@ -156,7 +162,7 @@ impl Case<'_> {
 
     /// Notes that all the design states of what the call of `of` at `args`
     /// gives was given there.
-    pub(super) fn stated(&self, of: ReadBy, args: Vec<EvalValue>) {
+    pub(super) fn stated(&self, of: AtTypes<ReadBy>, args: Vec<EvalValue>) {
         if let Some(values) = &self.values {
             let call = Input::Call(of, args.into());
             values.borrow_mut().now.stated.push(call);
@@ -164,11 +170,11 @@ impl Case<'_> {
     }
 
     /// Whether the case gave the call of `of` at `args` its value.
-    pub(super) fn gave(&self, of: ReadBy, args: Vec<EvalValue>) -> bool {
+    pub(super) fn gave(&self, of: AtTypes<ReadBy>, args: Vec<EvalValue>) -> bool {
         let call = Input::Call(of, args.into());
         self.values.as_ref().is_some_and(|values| {
             let inputs = &values.borrow().now.inputs;
-            inputs.iter().any(|(input, _)| *input == call)
+            inputs.iter().any(|read| read.input == call)
         })
     }
 
@@ -177,8 +183,8 @@ impl Case<'_> {
     fn leaves_calls_open(&self) -> bool {
         self.values.as_ref().is_some_and(|values| {
             let now = &values.borrow().now;
-            (now.inputs.iter())
-                .any(|(input, _)| matches!(input, Input::Call(..)) && !now.stated.contains(input))
+            (now.inputs.iter().map(|read| &read.input))
+                .any(|input| matches!(input, Input::Call(..)) && !now.stated.contains(input))
         })
     }
 
@@ -512,7 +518,7 @@ enum Input {
     /// What the step a run takes after this many reads that is its own.
     At(u32, Atom),
     /// A call at these arguments of what no body computes.
-    Call(ReadBy, Box<[EvalValue]>),
+    Call(AtTypes<ReadBy>, Box<[EvalValue]>),
 }
 
 impl Input {
@@ -531,19 +537,18 @@ impl Input {
         let symbols = signed.names().symbols();
         match self {
             Input::Atom(atom) | Input::At(_, atom) => atom.shown(symbols),
-            Input::Call(of, args) => call_shown(*of, args, signed),
+            Input::Call(of, args) => call_shown(of.map(Sym::from), args, signed),
         }
     }
 }
 
 /// The call of `of` at `args`, as a message names it: `load(1)`.
 pub(super) fn call_shown(
-    of: impl Into<Sym>,
+    of: AtTypes<Sym>,
     args: &[EvalValue],
     signed: &SignedFiles,
 ) -> CitedText<Cited> {
-    let path = signed.names().symbols().path(of.into());
-    let mut said = CitedText::new().cite(path);
+    let mut said = of.cited(signed);
     if args.is_empty() {
         return said;
     }
@@ -632,7 +637,7 @@ pub enum Asked<'q, 'm> {
 }
 
 /// A call no body gives at these arguments, and what it gave.
-pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
+pub(super) type Gave = (AtTypes<ReadBy>, Vec<EvalValue>, EvalValue);
 
 /// Whether functions the design allows are found that give the calls `gave` what they gave,
 /// and that anything else is stated of what the functions `of_state` give, whose results at
@@ -653,7 +658,7 @@ pub(super) fn are_allowed(
         unsaid,
         is_apart: &is_apart,
     };
-    let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+    let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| of.of.symbol()).collect();
     of.extend(of_state);
     if let Some(by) = within.laws().waits_on(&of, beside, told) {
         return Err(by);
@@ -860,7 +865,7 @@ impl<'q, 'm> Cases<'q, 'm> {
                     values.give(Input::Call(*of, args.as_slice().into()), value);
                 }
                 drop(values);
-                let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+                let of: Vec<Sym> = gave.iter().map(|(of, ..)| of.of.symbol()).collect();
                 let is_apart = |by| told.is_apart(by);
                 let beside = Beside {
                     but,
@@ -931,7 +936,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             | Trusted::Promises => None,
         };
         let of: Vec<Sym> = (self.case.calls_given().into_iter())
-            .map(|(of, _)| Sym::from(of))
+            .map(|(of, _)| of.of.symbol())
             .collect();
         let Some(linked) = self.within.laws().linked(&of, Beside::rule(but)) else {
             return Said::Unread;
@@ -959,7 +964,10 @@ impl<'q, 'm> Cases<'q, 'm> {
             self.case.calls_given()
         };
         let at_calls: Vec<(TyId, EvalValue)> = (calls.into_iter())
-            .filter_map(|(of, args)| Some((s.types_of(Linked::Promise(of.callable()?))?, args)))
+            .filter_map(|(of, args)| {
+                let by = of.of.callable()?;
+                Some((s.types_of(Linked::Promise(of.map(|_| by)))?, args))
+            })
             .flat_map(|(types, args)| types.into_iter().zip(args))
             .collect();
         let of_each = |one: &Linked<'_>| -> Option<Vec<Vec<EvalValue>>> {
@@ -1054,7 +1062,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             if further.is_empty() {
                 return Said::Held;
             }
-            let is_large = |(_, args): &(ReadBy, Box<[EvalValue]>)| {
+            let is_large = |(_, args): &(AtTypes<ReadBy>, Box<[EvalValue]>)| {
                 args.iter().any(|arg| !arg.has_at_most(PARTS))
             };
             if self.spent() || calls.len() > first + FOLLOWED || further.iter().any(is_large) {
@@ -1083,19 +1091,20 @@ impl<'q, 'm> Cases<'q, 'm> {
             }
             // One that promises something of its own call alone is not among `linked`.
             for (of, args) in further {
-                let Some(by) = of.callable() else {
-                    if self.within.model().promised(*of).next().is_some() {
+                let Some(by) = of.of.callable() else {
+                    if self.within.model().promised(of.of).next().is_some() {
                         return Said::Unread;
                     }
                     continue;
                 };
-                let is_linked = |one: &Linked<'_>| matches!(one, Linked::Promise(of) if *of == by);
+                let is_linked =
+                    |one: &Linked<'_>| matches!(one, Linked::Promise(of) if of.of == by);
                 let is_unsaid = matches!(self.asked, Asked::Calls(_, _, unsaid, _)
-                    if unsaid.contains(&Sym::from(*of)));
+                    if unsaid.contains(&Sym::from(by)));
                 if is_unsaid || linked.iter().any(is_linked) {
                     continue;
                 }
-                let said = said_at(Linked::Promise(by), args);
+                let said = said_at(Linked::Promise(of.map(|_| by)), args);
                 if said != Said::Held {
                     return said;
                 }
@@ -1253,10 +1262,13 @@ impl<'q, 'm> Cases<'q, 'm> {
     fn named_where(&self, which: fn(&Input) -> bool) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
         let model = self.within.model();
         (self.values.borrow().now.inputs.iter())
-            .filter(|(input, _)| which(input))
-            .filter_map(|(input, value)| {
-                let value = ModelValue::new(model, value.clone()?);
-                Some((input.shown(model.signed()), value))
+            .filter(|read| which(&read.input))
+            .filter_map(|read| {
+                let mut value = ModelValue::new(model, read.value.clone()?);
+                if let Some(ty) = read.ty {
+                    value = value.of_type(ty);
+                }
+                Some((read.input.shown(model.signed()), value))
             })
             .collect()
     }
@@ -1278,15 +1290,15 @@ impl<'q, 'm> Cases<'q, 'm> {
         let result = Session::whole_of(result).ok()?;
         let symbols = model.signed().names().symbols();
         let values = self.values.borrow();
-        let given = trial.params().filter_map(|(param, _)| {
-            let read = Input::Atom(input_atom(param));
-            let (_, value) = values.now.inputs.iter().find(|(input, _)| *input == read)?;
-            let value = ModelPartial::new(model, Partial::Whole(value.clone()?));
-            Some((Cited::from(symbols.path(param)), value))
+        let given = trial.params().filter_map(|(param, ty)| {
+            let input = Input::Atom(input_atom(param));
+            let read = values.now.inputs.iter().find(|read| read.input == input)?;
+            let value = ModelPartial::new(model, Partial::Whole(read.value.clone()?));
+            Some((Cited::from(symbols.path(param)), value.of_type(ty)))
         });
         Some(BreakingInputs {
             given: given.collect(),
-            result: ModelValue::new(model, result),
+            result: ModelValue::new(model, result).of_type(trial.gives_ty()),
         })
     }
 }
