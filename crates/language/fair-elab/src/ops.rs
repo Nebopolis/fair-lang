@@ -159,9 +159,11 @@ impl<'a> Elab<'_, 'a> {
             let asked = self.ty_of(right);
             (self.infer(left, Some(asked)), right)
         } else {
-            let left = self.infer(left, hint);
-            let asked = self.ty_of(left);
-            (left, self.infer(right, Some(asked)))
+            let read = self.infer(left, hint);
+            let asked = self.ty_of(read);
+            let right = self.infer(right, Some(asked));
+            let beside = self.ty_of(right);
+            (self.read_beside(left, read, beside), right)
         }
     }
 
@@ -634,11 +636,12 @@ impl<'a> Elab<'_, 'a> {
         elem: Node<'a, Expr>,
         of: Node<'a, Expr>,
     ) -> DraftTerm {
-        let (elem, read) = self.domain(of, elem);
-        let (of, member, _) = match read {
-            Ok(read) => read,
-            Err(failed) => return self.rests(at, failed, vec![elem, failed]),
+        let (read, domain) = self.domain(of, elem);
+        let (of, member, _) = match domain {
+            Ok(domain) => domain,
+            Err(failed) => return self.rests(at, failed, vec![read, failed]),
         };
+        let elem = self.read_beside(elem, read, member);
         match of {
             Domain::Collection(held) => self.in_held(at, negated, elem, held, member),
             Domain::Type(ty) => self.in_typed(at, negated, elem, ty),
