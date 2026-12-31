@@ -104,6 +104,12 @@ fn a_step_that_lets_the_machine_go_on_leaves_nothing_to_find() {
 #[test]
 fn a_guard_on_the_event_alone_is_a_way_on() {
     all_end("    a on asked { @yes }\n      | yes → d\n      | else → stay\n");
+    let by_an_op = desk(
+        " terminal d",
+        "    a on told { @n }\n      | coin { of = n }.twice() ≥ 4 → d\n      | else → stay\n",
+    );
+    let coin = "record coin { of: int }\n  op twice(self) → int = self.of + self.of\n";
+    assert_eq!(ends(&format!("{by_an_op}{coin}")), []);
 }
 
 #[test]
