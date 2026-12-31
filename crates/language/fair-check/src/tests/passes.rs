@@ -201,6 +201,48 @@ fn a_crash_before_a_send_leaves_the_copy_behind() {
     );
 }
 
+/// The code of each finding of a step that makes the calls `does`, held to `then`. The op
+/// `Srv.Put` is another component's, and `tell` puts what it is given.
+fn calling(does: &str, then: &str) -> Vec<String> {
+    let text = format!(
+        "use std.observed\n\
+         enum phase = idle | busy\nenum ev = go via observed.observed\n\
+         interface Srv\n  op Put(k: int, v: text) → int\n\
+         component till\n  via observed.outside\n\
+         component shop\n  var s: phase\n  var n: int\n\
+         \x20 effect tell(k: int) do Srv.Put(k, \"a\")\n    rule told must then Srv.Put(k, \"a\")\n\
+         \x20 machine m over s on ev initial idle terminal busy\n\
+         \x20   idle on go → busy do {does}\n    rule asked must when go then {then}\n\
+         flow shop → till {{ Srv.Put }}\n"
+    );
+    found(&text).into_iter().map(|(code, _)| code).collect()
+}
+
+#[test]
+fn a_call_of_an_op_a_flow_carries_is_the_one_with_its_arguments() {
+    for does in ["Srv.Put(n, \"a\")", "tell(n)"] {
+        for made in ["Srv.Put(n, \"a\")", "Srv.Put", "¬ Srv.Put(n + 1, \"a\")"] {
+            assert_eq!(
+                calling(does, made),
+                <[&str; 0]>::default(),
+                "{does}, {made}"
+            );
+        }
+        for unmade in [
+            "Srv.Put(n + 1, \"a\")",
+            "Srv.Put(n, \"b\")",
+            "¬ Srv.Put(n, \"a\")",
+        ] {
+            assert_eq!(calling(does, unmade), ["steps.breaks"], "{does}, {unmade}");
+        }
+    }
+    // Each of two calls answers for itself, and one the step does not make has no answer.
+    let alike = "Srv.Put(1, \"a\").answer = Srv.Put(2, \"a\").answer";
+    let both = "Srv.Put(1, \"a\"), Srv.Put(2, \"a\")";
+    assert_eq!(calling(both, alike), ["steps.breaks"]);
+    assert_eq!(calling("tell(1)", alike), ["steps.undecided"]);
+}
+
 /// A machine whose step calls an effect with the rules `rules` that writes
 /// `m`, a number above 0.
 fn put(rules: &str) -> String {
