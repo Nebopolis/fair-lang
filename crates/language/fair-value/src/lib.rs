@@ -2856,7 +2856,7 @@ pub enum Bound {
     Depth,
     /// A collection this large.
     Size,
-    /// This many bodies of binders read for one goal.
+    /// This many bodies of binders and of calls read for one goal.
     Work,
 }
 
@@ -2867,8 +2867,9 @@ impl Bound {
     /// How many members a collection may hold.
     pub const SIZE: usize = 10_000;
 
-    /// How many bodies of binders one goal reads, one for each tuple of
-    /// members, nested binders' included.
+    /// How many bodies of binders and of calls one goal reads: one for each
+    /// tuple of members, nested binders' included, and one for each call that
+    /// is not computed once for every goal.
     pub const WORK: usize = 1_000_000;
 }
 

@@ -9,7 +9,7 @@
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
@@ -833,6 +833,13 @@ impl SignedFiles {
         self.said_of(ty).refines
     }
 
+    /// Each refinement that says which values a binder over `ty` ranges over: those `ty`
+    /// asks, and those of each type that provides an interface a value of it holds.
+    #[must_use]
+    pub fn asks_of_each(&self, ty: TyId) -> BTreeSet<RefineId> {
+        asks::Asking::of_each(self.records(), self.types(), ty)
+    }
+
     /// Every refinement `ty` asks of a value, each once and after those that its own
     /// condition rests on.
     #[must_use]
@@ -1065,6 +1072,13 @@ impl SignedFiles {
                 };
                 had == arg || types.ty(*arg).reads_param() || default() == Some(*arg)
             })
+    }
+
+    /// Whether a value of `ty` may be or hold the name of a node. What a value of an
+    /// interface or of a type parameter holds is not known, so it may.
+    #[must_use]
+    pub fn may_hold_a_name(&self, ty: TyId) -> bool {
+        self.records().may_hold_a_name(self.types(), ty)
     }
 
     /// What a value of `ty`, unrefined, holds directly by its form: the

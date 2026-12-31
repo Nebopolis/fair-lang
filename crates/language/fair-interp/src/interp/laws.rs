@@ -1706,8 +1706,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         let given = Given::new(GivenOf::Law(defined), None, self.model);
-        let read = self.model.signed().types().ty(ty).holder();
-        let read = read.and_then(|of| self.model.signed().names().symbols().node(of));
+        let read = said_at(ty, self.model);
         let at = match read.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm)) {
             Ok(at) => at,
             Err(why) => return self.assume(Err(why), given, w),
@@ -1907,7 +1906,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let by = self.calling_of(ReadBy::from(call.of), None);
+        let by = self.calling_of(ReadBy::from(call.of), None, call.gives);
         let func = self.func(by, &call.takes, call.gives, w)?;
         let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
         Meant::answer(applied, call.gives, w)
@@ -2308,7 +2307,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Course(_)
             | Defined::Typed(_) => Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
             Defined::Call(of, _) => {
-                let by = self.calling_of(ReadBy::from(of.of), None);
+                let by = self.calling_of(ReadBy::from(of.of), None, root_ty);
                 let func = self.func(by, tys, root_ty, w)?;
                 let call = CallAt::new(Calling::new(by, self.model), at);
                 Ok(w.apply(&func, call, vars))
@@ -2511,6 +2510,16 @@ fn bodied(layer: &Modelled) -> Vec<Callable> {
         .map(Callable::Answer)
         .filter(|of| bodies.sound(*of).is_some());
     functions.chain(methods).chain(answers).collect()
+}
+
+/// Where the declarations say what `ty` asks of a value: its condition, or the record or
+/// enum it is.
+pub(super) fn said_at(ty: TyId, model: &Modelled) -> Option<NodeRef> {
+    let signed = model.signed();
+    match signed.types().kind(ty) {
+        TyForm::Refined(kinds::Refined { by, .. }) => Some(signed.shapes().refine_site(*by).0),
+        _ => (signed.types().ty(ty).holder()).and_then(|of| signed.names().symbols().node(of)),
+    }
 }
 
 /// Each callable of `layer` with a body that leads to one that comes back to itself.

@@ -1029,8 +1029,8 @@ pub(super) struct Memo<'m, W: World<'m>> {
     /// What each declared value the goal read means, by its line.
     pub(super) declared: HashMap<ValueId, Meant<'m, W>>,
     /// Each const and declared value the session was charged as its
-    /// interpretation computed it, with the bodies of binders that one's
-    /// own terms read.
+    /// interpretation computed it, with the bodies of binders and of calls
+    /// that one's own terms read.
     pub(super) charged: BTreeMap<Kept, usize>,
     /// The values declared of each record a goal ranged over or read the
     /// declared fields of, each with its value or why it has none.
@@ -1081,7 +1081,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
     }
 }
 
-/// The bodies of binders a goal may still read, which
+/// The bodies of binders and of calls a goal may still read, which
 /// [`fair_value::Bound::WORK`] bounds, and the picks it has read.
 pub(super) struct Work {
     left: usize,
@@ -1205,7 +1205,7 @@ pub struct Session<'m, W: World<'m>> {
     /// The scopes a binder or a law opened inside it, the outermost first.
     pub(super) inner: Vec<Layer<'m, W>>,
     pub(super) memo: Memo<'m, W>,
-    /// The bodies of binders the goal may still read.
+    /// The bodies of binders and of calls the goal may still read.
     pub(super) work: Work,
     /// The function, rule, and SCC whose rules hold at recursive calls within
     /// the SCC while a trial reads its body.

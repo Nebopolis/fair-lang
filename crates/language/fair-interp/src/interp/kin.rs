@@ -221,10 +221,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Logic::And,
                 under,
                 |s, w| {
-                    if s.refining.contains(by) {
-                        return Ok(known_of(Value::Truth(true), truth_ty));
-                    }
                     let read = s.narrowed(value.clone(), *of, at, w)?;
+                    // Its own condition tests for it: of a value not known, that goes on
+                    // without end, so the test is held as one that a law states.
+                    if W::TESTS_TYPES && read.whole().is_none() && s.refining.contains(by) {
+                        if !s.tests_types(ty) {
+                            return Err(Why::from(NoValue::Unread(ty)));
+                        }
+                        let read = s.value(read, w)?;
+                        let test = s.type_test(read, ty, at, w)?;
+                        return Meant::answer(test, truth_ty, w);
+                    }
                     s.refined(*by, read, w)
                 },
                 truth_ty,
@@ -236,7 +243,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if own == ty {
             return self.of_type(&value, ty, at, w);
         }
-        if value.whole().is_none() && self.is_told_by_type(own, ty)? && self.one_sort(own, ty)? {
+        // What the type says leaves out a condition being read, which a test does not.
+        if value.whole().is_none()
+            && !self.is_read_now(ty)
+            && self.is_told_by_type(own, ty)?
+            && self.one_sort(own, ty)?
+        {
             return self.says_all(&value.retyped(ty), ty, at, w);
         }
         let known = |holds| Ok(known_of(Value::Truth(holds), truth_ty));
