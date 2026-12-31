@@ -259,7 +259,7 @@ impl<'m> Eval<'m> {
     ///
     /// # Errors
     /// Why it does not compute.
-    pub(crate) fn is_of(
+    pub fn is_of(
         &mut self,
         value: EvalValue,
         at: NodeRef,
