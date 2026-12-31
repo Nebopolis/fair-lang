@@ -2,20 +2,18 @@
 //! change since reaches.
 //!
 //! A goal that broke or was not decided is asked again, so what is wrong with
-//! a design always comes from an answer of the check that says it. One that asks
-//! whether some value meets a contract, and was not decided, is told by no finding:
-//! it is kept too, since the same work ends the same way.
+//! a design always comes from an answer of the check that says it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Cited, DesignFile, Digest, NodePath, WordsOf};
-use fair_check::{Asking, Before, HeldBy, LeftOpen};
+use fair_check::{Asking, HeldBy};
 use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::Format as _;
 use serde::{Deserialize, Serialize};
 
 use crate::goals::{Alike, GoalName, named};
-use crate::{BlockerKind, Design, DesignFiles, DesignText, EvidenceKind, Ledger, LedgerRow};
+use crate::{Design, DesignFiles, DesignText, EvidenceKind, Ledger, LedgerRow};
 
 /// The digest of each file of a design's text.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -56,9 +54,6 @@ pub struct Shown {
     rows: usize,
     /// Each goal that holds, by its row.
     goals: BTreeMap<usize, GoalHeld>,
-    /// Each question of a contract with no answer, by its row.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    open: BTreeMap<usize, GoalOpen>,
 }
 
 /// A place that keeps what checks showed between runs. What it cannot read or
@@ -124,40 +119,6 @@ impl GoalHeld {
     }
 }
 
-/// A question whether some value meets a contract that was not decided.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-struct GoalOpen {
-    /// The line it is on, by which a later check knows it reads the row as it was written.
-    at: String,
-    /// What left it undecided, as [`BlockerKind`] has it, none where the checker faulted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    said: Option<WordsOf<Cited, ()>>,
-}
-
-impl GoalOpen {
-    /// The question of `row`, none where it asks another or was answered.
-    fn of(row: &LedgerRow) -> Option<GoalOpen> {
-        let open = row.left_open()?;
-        Some(GoalOpen {
-            at: row.at.to_string(),
-            by: open.by.map(|by| by.to_string()),
-            said: open.said.map(|said| WordsOf::new((), said)),
-        })
-    }
-
-    /// Why it was left open. None where this build knows no such blocker.
-    fn why(&self) -> Option<LeftOpen> {
-        let by = match &self.by {
-            Some(by) => Some(BlockerKind::named(by)?),
-            None => None,
-        };
-        let said = self.said.as_ref().map(|said| said.text().clone());
-        Some(LeftOpen { by, said })
-    }
-}
-
 /// How many goals share each name.
 fn counts(names: &BTreeMap<usize, GoalName>) -> BTreeMap<&Alike, usize> {
     let mut counts = BTreeMap::new();
@@ -175,9 +136,8 @@ impl Shown {
             return None;
         }
         let rows = ledger.rows();
-        let each = || rows.iter().enumerate();
-        let goals = each().filter_map(|(nth, row)| Some((nth, GoalHeld::of(row)?)));
-        let open = each().filter_map(|(nth, row)| Some((nth, GoalOpen::of(row)?)));
+        let goals = rows.iter().enumerate();
+        let goals = goals.filter_map(|(nth, row)| Some((nth, GoalHeld::of(row)?)));
         let texts = design.files().texts().iter();
         let files = texts.map(|(file, text)| (file.clone().into(), text.text().to_owned()));
         Some(Shown {
@@ -185,15 +145,7 @@ impl Shown {
             files: files.collect(),
             rows: rows.len(),
             goals: goals.collect(),
-            open: open.collect(),
         })
-    }
-
-    /// The line and the step of what is kept of the row `row`.
-    fn stood(&self, row: usize) -> Option<(&str, Option<&str>)> {
-        let held = self.goals.get(&row);
-        let held = held.map(|held| (held.at.as_str(), held.step.as_deref()));
-        held.or_else(|| Some((self.open.get(&row)?.at.as_str(), None)))
     }
 
     /// The text checked. None where it is no design's.
@@ -212,27 +164,26 @@ impl Shown {
         let mut names = BTreeMap::new();
         let mut known = 0;
         for (goal, name) in named(was, &asked) {
-            if let Some(stood) = self.stood(goal.row) {
+            if let Some(held) = self.goals.get(&goal.row) {
                 let at = crate::found::whereabouts(was, goal.span).to_string();
-                if (at.as_str(), name.0.2.as_deref()) != stood {
+                if (&at, &name.0.2) != (&held.at, &held.step) {
                     return None;
                 }
                 known += 1;
             }
             names.insert(goal.row, name);
         }
-        let kept = self.goals.len() + self.open.len();
-        (known == kept && asked.rows() == self.rows).then_some(names)
+        (known == self.goals.len() && asked.rows() == self.rows).then_some(names)
     }
 
-    /// What is kept of each goal `asking` asks of `design` that no change since
-    /// reaches, by its row. None where the reach of the change is not known. A
+    /// What each goal `asking` asks of `design` that no change since reaches
+    /// holds by, by its row. None where the reach of the change is not known. A
     /// file that does not read any more is a change of all that stood in it.
     pub(crate) fn still(
         &self,
         design: &Design,
         asking: &Asking<'_, Design>,
-    ) -> Option<Vec<(usize, Before)>> {
+    ) -> Option<Vec<(usize, HeldBy)>> {
         if design.has_version_mismatch() || self.over != design.std().text_sum() {
             return None;
         }
@@ -241,11 +192,8 @@ impl Shown {
         let impact = crate::compare::impact(&was, design)?;
         let reached: BTreeSet<usize> = asking.reached(&impact).map(|goal| goal.row).collect();
         let held = self.goals.iter();
-        let held = held.filter_map(|(row, held)| Some((*row, Before::Held(held.by()?))));
-        let open = self.open.iter();
-        let open = open.filter_map(|(row, open)| Some((*row, Before::LeftOpen(open.why()?))));
-        let mut stood: BTreeMap<&GoalName, Before> = (held.chain(open))
-            .filter_map(|(row, stood)| Some((before.get(&row)?, stood)))
+        let mut held: BTreeMap<&GoalName, &GoalHeld> = held
+            .filter_map(|(row, held)| Some((before.get(row)?, held)))
             .collect();
         // One that is evaluated costs less to ask than to keep.
         let quick = asking.goals().filter(|goal| goal.goal.is_fast_eval());
@@ -262,8 +210,8 @@ impl Shown {
             let is_kept = !moved.contains(alike)
                 && !quick.contains(row)
                 && counted_before.get(alike) == counted.get(alike);
-            let stood = if is_kept { stood.remove(name) } else { None };
-            Some((*row, stood?))
+            let held = if is_kept { held.remove(name) } else { None };
+            Some((*row, held?.by()?))
         });
         Some(still.collect())
     }

@@ -64,10 +64,7 @@ fn still_meets(design: &Design) -> Vec<Decided<'_>> {
                 {
                     found.push(decided.clone());
                 }
-                Outcome::Asked { .. }
-                | Outcome::Held { .. }
-                | Outcome::LeftOpen(_)
-                | Outcome::NotAsked(_) => {}
+                Outcome::Asked { .. } | Outcome::Held { .. } | Outcome::NotAsked(_) => {}
             }
         }
     }
@@ -539,6 +536,8 @@ store.dir bin_dir { path = \"~/.local/bin\" }
 fn launcher_path(c: cmd) → path ∈ path where (
   parent(self) = store.path_of(bin_dir) ∧ (∀ d ∈ cmd · d ≠ c ⇒ self ≠ launcher_path(d))
 )
+  via met_by { answer = join_path(store.path_of(bin_dir), name(c)) }
+fn name(c: cmd) → path = match c | claude → \"claude\" | codex → \"codex\" | agy → \"agy\" | other → \"other\"
 enum st = idle | done
 enum ev = go
 record r { s: st, changed: bool }
