@@ -17,6 +17,7 @@ use super::place::{Place, Reach};
 use super::rests::owner_of;
 use crate::form::{BodyKey, Does};
 use crate::route::NotAsked;
+use crate::term::Opened;
 
 /// Which rules a rule is given to where a run starts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -407,7 +408,7 @@ impl Modelled {
             fact.parts(&mut |term: TermRef<'_>| terms.push(term));
         }
         let asked = self.bodies().sound(owed.ask.refine);
-        terms.extend(asked.iter().flat_map(|asked| asked.roots()));
+        terms.extend(asked.iter().flat_map(Opened::roots));
         let effects = &self.model.effects;
         effects.reads_of(self, (text.owner(), doer), terms)
     }
