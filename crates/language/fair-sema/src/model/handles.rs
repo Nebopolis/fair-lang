@@ -31,7 +31,7 @@ use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
-    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Within, clock, stood,
+    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, clock, stood,
 };
 use super::place::{Place, Reach, ReachAt, ReachesAll};
 use super::reach::Times;

@@ -576,7 +576,7 @@ rule r_an_assumed_rule_is_given_only_where_it_says_something must then (
   ∀ open ∈ OpenReads
   · (
     open.given_law()
-    ⇒ ¬ open.is_of_a_state() ∧ ¬ open.route.over_run() ∧ (open.open ≠ {} ∨ open.says_of ≠ {})
+    ⇒ ¬ open.route.rule.reads_state ∧ ¬ open.route.over_run() ∧ (open.open ≠ {} ∨ open.says_of ≠ {})
   )
 )
 rule r_a_rule_over_what_nothing_changes_holds_before_each_step_near_it must then (

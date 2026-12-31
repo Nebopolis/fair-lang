@@ -11,18 +11,14 @@ record OpenReads {
   route: Route,
   open: set[ReadBy],
   says_of: set[ReadBy],
-  called: set[ReadBy],
-  resting_on_a_place: set[ReadBy],
+  rests_on_a_place: bool,
   is_held: bool
 }
-  op is_of_a_state(self) → bool = (
-    self.route.rule.reads_state
-    ∨ (self.is_held ∧ (∃ one ∈ self.called · one ∈ self.resting_on_a_place))
-  )
   op stated_law(self) → bool = (
     self.route.rule.stands = RuleStands.design
     ∧ self.route.not_asked() = none
-    ∧ ¬ self.is_of_a_state()
+    ∧ ¬ self.route.rule.reads_state
+    ∧ ¬ (self.is_held ∧ self.rests_on_a_place)
     ∧ ¬ self.route.over_run()
     ∧ self.open ≠ {}
   )
@@ -32,7 +28,7 @@ record OpenReads {
       self.route.rule.stands = RuleStands.design
       ∧ self.route.not_asked() = NotAsked.assumed
       ∧ self.route.rule.error = none
-      ∧ ¬ self.is_of_a_state()
+      ∧ ¬ self.route.rule.reads_state
       ∧ ¬ self.route.over_run()
       ∧ self.says_of ≠ {}
     )

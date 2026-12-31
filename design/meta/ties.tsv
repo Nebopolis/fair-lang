@@ -11025,7 +11025,6 @@ k6n1hz0s	6x2qb4ms:src/symbols/forms.rs	FormLocal::WORDS	carries	worker
 k6n1hz0s	6x2qb4ms:src/symbols/forms.rs	FormLocal::reserved	carries	worker
 k6npse5y	s8an18b8:src/route.rs	AtCalls	carries	worker	37a251f0.089a6516
 k6npse5y	s8an18b8:src/route.rs	AtCalls::is_contract	carries	worker	37a251f0.a20d1abb
-k6x9qn8v	s8an18b8:src/model/declared.rs	Declared<kind::Rule>::is_of_a_state	carries	worker
 k7629cn3	4wycjk5d:src/files.rs	<DesignFiles as DesignTexts>::ids	carries	worker	95b71073.479bcf60
 k7629cn3	4wycjk5d:src/files.rs	<DesignFiles as DesignTexts>::texts	carries	worker	95b71073.9cd16749
 k7629cn3	4wycjk5d:src/files.rs	<DesignFiles as FromIterator<(DesignFile, DesignText)>>::from_iter	carries	worker	95b71073.a593304a

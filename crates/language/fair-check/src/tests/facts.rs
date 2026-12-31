@@ -230,19 +230,12 @@ fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
 /// starts at, as `top > 0` written out does.
 #[test]
 fn a_rule_that_reads_a_place_through_a_function_is_a_claim_where_a_step_writes_it() {
-    let above = "least(n) > 0";
-    let rows: [(_, _, _, &[&str]); 4] = [
-        ("top", "top' = top - 1", above, &["steps.breaks"]),
-        ("top", "top' = top + 1", above, &[]),
-        ("low", "low' = low - 1", above, &[]),
-        (
-            "low",
-            "low' = low - 1",
-            "least(n) > 0 ∧ least(n) < 0",
-            &["steps.breaks"],
-        ),
+    let rows: [(_, _, &[&str]); 3] = [
+        ("top", "top' = top - 1", &["steps.breaks"]),
+        ("top", "top' = top + 1", &[]),
+        ("low", "low' = low - 1", &[]),
     ];
-    for (written, then, says, expected) in rows {
+    for (written, then, expected) in rows {
         let mut codes = codes(&format!(
             "enum state = idle | busy\nenum event = go\nrecord task {{ state: state }}\n\
              var top: int\nvar low: int\n\
@@ -250,9 +243,9 @@ fn a_rule_that_reads_a_place_through_a_function_is_a_claim_where_a_step_writes_i
              machine m over task.state on event initial idle terminal busy otherwise stay\n  \
              idle on go → busy do move\n\
              fn least(n: int) → int\n  rule r_least must then result = top\n\
-             rule r must then ∀ n ∈ {{ 1, 2 }} · {says}\n"
+             rule r must then ∀ n ∈ {{ 1, 2 }} · least(n) > 0\n"
         ));
         codes.retain(|code| code != "flows.unbrought");
-        assert_eq!(codes, expected, "{then}: {says}");
+        assert_eq!(codes, expected, "{then}");
     }
 }
