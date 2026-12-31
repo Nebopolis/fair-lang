@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use fair_base::Parts as _;
 use fair_names::symbols::{Group as _, MachineId, RuleId, Sym};
-use fair_terms::{Owed, TermRef};
+use fair_terms::{Owed, Terms};
 use fair_types::kind::TyId;
 
 use super::Modelled;
@@ -284,7 +284,8 @@ impl<'m> ObligationRef<'m> {
             _ => None,
         };
         let doer = machine.map_or_else(Place::doer, |of| of.doer());
-        let mut read = self.model.reads_where(self.owed, &doer);
+        let text = self.owed.value.body();
+        let mut read = self.model.reads_where(text, [self.owed], &doer);
         let written = self.written_since(&doer);
         let is_kept = |reads: &Reach| written.as_ref().is_some_and(|by| !by.meets(reads));
         let mut rules = Vec::new();
@@ -398,19 +399,26 @@ impl Modelled {
         }
     }
 
-    /// The places that the value of `owed`, what is known where it stands and
+    /// The places that each value of `owed`, all of `text`, what is known where it stands and
     /// what is asked of it read, `doer` being the instance that is read there.
-    fn reads_where(&self, owed: Owed<'_>, doer: &Place) -> Reach {
-        let text = owed.value.body();
+    fn reads_where<'t>(
+        &self,
+        text: &Terms,
+        owed: impl IntoIterator<Item = Owed<'t>>,
+        doer: &Place,
+    ) -> Reach {
         if text.error().is_some() {
             return Reach::NOTHING;
         }
-        let mut terms = vec![owed.value];
-        for fact in owed.facts() {
-            fact.parts(&mut |term: TermRef<'_>| terms.push(term));
+        let mut terms = Vec::new();
+        for owed in owed {
+            terms.push(owed.value);
+            for fact in owed.facts() {
+                fact.parts(&mut |term| terms.push(term));
+            }
+            let asked = self.bodies().sound(owed.ask.refine);
+            terms.extend(asked.iter().flat_map(Opened::roots));
         }
-        let asked = self.bodies().sound(owed.ask.refine);
-        terms.extend(asked.iter().flat_map(Opened::roots));
         let effects = &self.model.effects;
         effects.reads_of(self, (text.owner(), doer), terms)
     }
@@ -422,11 +430,8 @@ impl Modelled {
         let texts = self.bodies().every::<BodyKey>();
         let asking = texts.filter_map(|(key, viewed)| {
             let text = viewed.built();
-            let mut owed = text.owed();
-            let is_asking = owed.any(|owed| {
-                let reads = self.reads_where(owed, &doer);
-                reads.touches(|place| !place.root().given_by_call())
-            });
+            let reads = self.reads_where(text, text.owed(), &doer);
+            let is_asking = reads.touches(|place| !place.root().given_by_call());
             is_asking.then(|| owner_of(key, text))?
         });
         asking.collect()
