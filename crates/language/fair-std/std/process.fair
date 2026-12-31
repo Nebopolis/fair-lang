@@ -1,6 +1,7 @@
 # fair
-use std.observed { observed }
+use std.observed { observed, fact, outside }
 use std.clock { blocking, limit }
+use std.formats { utf8_bytes }
 fn own_exe → path
   via observed { by = system }
 fn started(pid: int) → time?
@@ -12,8 +13,11 @@ effect run(program: text)
 fn wrapped(wrapper: list[text], program: text, args: list[text]) → list[text] = (
   wrapper ++ [program] ++ args
 )
+component shell
+  via outside { version = "POSIX.1-2017" }
 fn shell_words(t: text) → list[text]?
-fn shell_quote(t: text) → text ∈ text where shell_words(self) = [t]
+fn shell_quote(t: text) → text ∈ text where 0 ∈ utf8_bytes(t) ∨ shell_words(self) = [t]
+  via fact { of = shell, source = "POSIX.1-2017, Shell Command Language, section 2.2.2" }
 record own_group {}
   via attr { on = { `op`, `effect`, `fn` } }
 record detached {}

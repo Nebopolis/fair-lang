@@ -9,7 +9,7 @@ fn percent_decoded(t: text) → text ∈ text where ¬ contains(t, "%") ⇒ self
   via fact { of = uris, source = "RFC 3986, section 2.1" }
 fn percent_encoded(t: text, marks: set[text]) → text
   rule reads_back must then percent_decoded(result) = t
-    via fact { of = uris, source = "RFC 3986, section 2.1" }
+    via fact { of = uris, source = "RFC 3986, sections 2.1 and 2.4" }
   rule holds_no_mark must when (
     ∀ mark ∈ marks · length(mark) = 1 ∧ ¬ contains("%0123456789ABCDEF", mark)
   ) then (∀ mark ∈ marks · ¬ contains(result, mark))
