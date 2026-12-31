@@ -9,8 +9,9 @@ use std::thread;
 /// work goes as deep in either.
 const STACK: usize = 8 << 20;
 
-/// How many cores this process may use. Each may run as two threads, and the
-/// second slows the first.
+/// How many cores this process may use, and no more than its limit on CPU time
+/// lets run at once. Each may run as two threads, and the second slows the
+/// first.
 #[must_use]
 pub fn cores() -> NonZeroUsize {
     let at_once = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
@@ -23,8 +24,8 @@ fn cores_of(threads: NonZeroUsize, at_once: NonZeroUsize) -> NonZeroUsize {
     (NonZeroUsize::new(threads.get().div_ceil(2)).unwrap_or(NonZeroUsize::MIN)).min(at_once)
 }
 
-/// The threads of the machine that this process may run on, whatever limit is
-/// set on its time.
+/// The threads of the machine that this process may run on. A limit on its CPU
+/// time does not count here, as it does in `available_parallelism`.
 #[cfg(target_os = "linux")]
 fn threads() -> Option<NonZeroUsize> {
     let on = rustix::thread::sched_getaffinity(None).ok()?;
