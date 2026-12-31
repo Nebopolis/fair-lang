@@ -430,7 +430,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let is_unending = |one| self.within.laws().is_unending(Callable::Answer(one));
-        if self.std_only().is_some() && provisions.answers(symbols).any(is_unending) {
+        let is_new = || self.memo.providers.iter().all(|by| by.made != injected);
+        let is_read = self.std_only().is_some() && provisions.answers(symbols).any(is_unending);
+        if is_read && is_new() {
             self.memo.providers.push(Provider {
                 made: injected.clone(),
                 value: value.retyped(through.from),
