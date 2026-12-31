@@ -16,25 +16,6 @@ use fair_syntax::NodeRef;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-/// The functions of std with no body of which it is not shown yet, here or in
-/// `lean/`, that some value meets all that is stated. A design takes what they
-/// state as settled. One of which each statement is a fact of the outside world
-/// is not among them.
-const UNSETTLED: &[&str] = &["std.strings.hex_of"];
-
-/// The rules of std that are not shown yet, here or in `lean/`. A design takes them as
-/// settled, and so does the proof of each other rule of std that names one of them.
-const UNSHOWN: &[&str] = &[
-    "std.strings.folder_of.is_plain_too steps.undecided",
-    "std.strings.in_folder.lies_right_in_it steps.undecided",
-    "std.strings.lengthened.lies_in_the_same_folder steps.undecided",
-    "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
-    "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
-    "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word steps.undecided",
-    "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
-    "std.tables.line_over.adds_its_line steps.undecided",
-];
-
 /// The path of what `node` of `model` declares, none where it declares nothing.
 fn declared_path(model: &Modelled, node: NodeRef) -> Option<String> {
     Some(model.declared_at(node)?.path().to_string())
@@ -46,9 +27,8 @@ fn part_of(path: &str) -> usize {
     path.bytes().fold(0, mixed) % PARTS
 }
 
-/// Decides the goals of the part `nth`: they hold, but for the rules of it that
-/// [`UNSHOWN`] lists.
-fn holds_but_for_the_rules_listed(nth: usize) {
+/// Decides the goals of the part `nth`: each holds, here or by a proof in `lean/`.
+fn holds(nth: usize) {
     let interpreted = fair_deliver::fixture::std().interpreted();
     let model = interpreted.model();
     let roles = CheckRoles::find(model).expect("std holds what the checks read");
@@ -71,13 +51,8 @@ fn holds_but_for_the_rules_listed(nth: usize) {
         !undecided.is_some_and(is_shown_in_lean)
     });
     failing.sort_unstable();
-    let listed = UNSHOWN.iter().copied();
-    let listed = listed.filter(|rule| {
-        let path = rule.split_once(' ').map_or(*rule, |(path, _)| path);
-        part_of(path) == nth
-    });
     assert!(!ledger.rows().is_empty(), "std's text asks goals");
-    assert_eq!(failing, listed.collect::<Vec<_>>());
+    assert_eq!(failing, Vec::<String>::new());
 }
 
 /// One test for each part of the goals, so that they run at once.
@@ -95,11 +70,11 @@ macro_rules! in_parts {
             assert!(below == PARTS);
         };
 
-        mod every_goal_about_std_s_own_text_holds_but_for_the_rules_listed {
+        mod every_goal_about_std_s_own_text_holds {
             $(
                 #[test]
                 fn $part() {
-                    super::holds_but_for_the_rules_listed($nth);
+                    super::holds($nth);
                 }
             )+
         }
@@ -204,7 +179,7 @@ fn is_shown_in_lean(path: &str) -> bool {
 }
 
 #[test]
-fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are_listed() {
+fn some_answer_meets_all_that_std_states_of_each_function_with_no_body() {
     let mut unsettled = Vec::new();
     // Core declares the types that every design is read by.
     let modules = fair_deliver::fixture::std().modules();
@@ -223,7 +198,7 @@ fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are
         }
     }
     unsettled.sort_unstable();
-    assert_eq!(unsettled, UNSETTLED);
+    assert_eq!(unsettled, Vec::<String>::new());
 }
 
 #[test]
