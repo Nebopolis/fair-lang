@@ -401,11 +401,11 @@ fn place_in[T](l: list[T], x: T) → int = match index(l, x) | none → length(l
     ∀ y ∈ T · sets.precedes(l, x, y) ⇒ place_in(l, x) < place_in(l, y)
   )
 fn next_in_turn[T](es: set[edge[T]], l: list[T], left: set[T]) → T? = (
-  min x ∈ sinks(es, left) by place_in(l, x)
+  min x ∈ sinks(es, left) where x ∈ l by place_in(l, x)
 )
   rule is_the_first_that_waits_for_none must then (
     match result
-    | none → sinks(es, left) = {}
+    | none → left ⊆ sets.set_of(l) ⇒ sinks(es, left) = {}
     | @next → (
       next ∈ left
       ∧ (∀ e ∈ es · e.from = next ⇒ e.to ∉ left)
@@ -419,7 +419,9 @@ fn next_in_turn[T](es: set[edge[T]], l: list[T], left: set[T]) → T? = (
         place_in.is_less_where_it_precedes
       }
     }
-  rule is_there_without_a_cycle must when acyclic(es) ∧ left ≠ {} then result ≠ none
+  rule is_there_without_a_cycle must when acyclic(es) ∧ left ≠ {} ∧ left ⊆ sets.set_of(l) then (
+    result ≠ none
+  )
     via holds_by { rules = { sinks.has_one, next_in_turn.is_the_first_that_waits_for_none } }
 fn is_next_first[T](es: set[edge[T]], l: list[T], order: list[T]) → bool = (
   match order
@@ -454,11 +456,9 @@ fn in_turn[T](es: set[edge[T]], l: list[T], left: set[T], steps: (int where self
 )
   rule holds_each_once must then sets.set_of(result) = left ∧ sets.distinct(result)
     via holds_by { rules = { next_in_turn.is_the_first_that_waits_for_none } }
-  rule starts_with_the_next must when acyclic(es) ∧ length(left) ≤ steps then is_next_first(
-    es,
-    l,
-    result
-  )
+  rule starts_with_the_next must when (
+    acyclic(es) ∧ left ⊆ sets.set_of(l) ∧ length(left) ≤ steps
+  ) then is_next_first(es, l, result)
     via holds_by {
       rules = {
         next_in_turn.is_the_first_that_waits_for_none,
@@ -466,9 +466,9 @@ fn in_turn[T](es: set[edge[T]], l: list[T], left: set[T], steps: (int where self
         in_turn.holds_each_once
       }
     }
-  rule goes_on_with_the_next must when acyclic(es) ∧ length(left) ≤ steps then (
-    ∀ at ∈ int · 0 ≤ at ⇒ is_next_at(es, l, result, at)
-  )
+  rule goes_on_with_the_next must when (
+    acyclic(es) ∧ left ⊆ sets.set_of(l) ∧ length(left) ≤ steps
+  ) then (∀ at ∈ int · 0 ≤ at ⇒ is_next_at(es, l, result, at))
     via holds_by {
       rules = {
         next_in_turn.is_the_first_that_waits_for_none,
