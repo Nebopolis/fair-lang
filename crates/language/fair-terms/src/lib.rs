@@ -9,7 +9,7 @@ use fair_lang_base::{Diagnosed, Leaf};
 use fair_lang_derive::Role;
 use fair_names::symbols::Symbols;
 use fair_syntax::NodeRef;
-use fair_types::kind::{TyId, Types};
+use fair_types::kind::{Base, TyForm, TyId, Types, kinds};
 use fair_value::{EvalValue, Evaluated, NoValue};
 
 mod anti_theatre;
@@ -239,6 +239,17 @@ impl Op {
         match self {
             $( Op::$variant => computed_reads!(typed $($reads)?), )*
         }
+    }
+
+    /// Whether it is computed where its value is of the type `of` of `types`. One that reads
+    /// that type is so at a base type of numbers or characters alone, which says no more.
+    #[must_use]
+    pub fn computes_at(self, types: &Types, of: TyId) -> bool {
+        let base = || match types.kind(of) {
+            TyForm::Base(kinds::BaseOf(base)) => Some(*base),
+            _ => None,
+        };
+        !self.reads_type() || matches!(base(), Some(Base::Num(_) | Base::Chars(_)))
     }
 
     /// The native's value at the known `args`, of the type `of` of `types`, called at `at`.
