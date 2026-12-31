@@ -292,3 +292,37 @@ fn a_value_read_through_two_provisions_is_two_values() {
     assert_eq!(of(included, same), ["steps.breaks"]);
     assert_eq!(of(included, one_op), Vec::<String>::new());
 }
+
+/// Each design is clean with the rule `a` graded `must`, and rests on it.
+#[test]
+fn a_rule_graded_may_promises_nothing_wherever_it_stands() {
+    let step = "enum state = idle | busy\nenum event = go\nrecord task { state: state }\n\
+        var top: int\nvar low: int\n\
+        machine m over task.state on event initial idle terminal busy\n  \
+        idle on go → busy do move\neffect move writes low\n";
+    let rows = [
+        "fn f(n: int) → int\n  rule a GRADE then result = 5\n\
+         fn g(n: int) → int = f(n)\n  rule b must then result = 5"
+            .to_owned(),
+        "fn f(n: int) → int\nrule a GRADE then ∀ n ∈ int · f(n) = 5\n\
+         fn g(n: int) → int = f(n)\n  rule b must then result = 5"
+            .to_owned(),
+        "interface source\n  op get(int) → int\nrule a GRADE when source.get then answer = 5\n\
+         fn g(s: source, n: int) → int = s.get(n)\n  rule b must then result = 5"
+            .to_owned(),
+        format!("{step}  rule a GRADE then low' = 5\nrule b for m must when go then low' = 5"),
+        format!(
+            "{step}  rule r_move must then low' = top\n\
+             rule a GRADE then top = 5\nrule b for m must when go then low' = 5"
+        ),
+    ];
+    for row in rows {
+        let found = |grade: &str| {
+            let mut codes = codes(&format!("{}\n", row.replace("GRADE", grade)));
+            codes.retain(|code| code != "flows.unbrought");
+            codes
+        };
+        assert_eq!(found("must"), Vec::<String>::new(), "{row}");
+        assert_ne!(found("may"), Vec::<String>::new(), "{row}");
+    }
+}
