@@ -52,7 +52,8 @@ struct CallBinding<'a, 'm, W: World<'m>> {
 /// A call read by its contract alone, with its value, which a readback
 /// reads for the call.
 pub(super) struct Applied<'m, W: super::theory::Theory<'m>> {
-    pub(super) of: ReadBy,
+    /// What is called, at the types at which a call of it may give the value.
+    pub(super) gives_at: AtTypes<ReadBy>,
     pub(super) calling_of: CallingOf,
     pub(super) at: NodeRef,
     pub(super) args: Vec<Meant<'m, W>>,
@@ -1782,8 +1783,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let calling_of = self.calling_of(of, Some(t), t.ty());
         let value = self.application(t, of, args, values, w)?;
         let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
+        let gives_at = self.gives_at(of.callee(), &self.types_read_at(of, t));
         self.innermost_mut().applied.push(Applied {
-            of,
+            gives_at: gives_at.map(|_| of),
             calling_of,
             at: t.at(),
             args: args.iter().map(|(_, arg)| arg.clone()).collect(),
@@ -1840,7 +1842,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// That `applied`, what the call `t` of `of` gives for `args`, is what
     /// the question holds it to: the first that says something of `args`,
-    /// where several do. None where it holds `of` to nothing.
+    /// where several do. None where it holds `of` to nothing at the types of the call.
     fn pinned(
         &mut self,
         t: TermRef<'m>,
@@ -1849,7 +1851,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         applied: &Meant<'m, W>,
         w: &mut W,
     ) -> Option<Truthful<'m, W>> {
-        let pins = self.pins.iter().filter(|(by, _)| *by == of);
+        if !self.is_held(of) {
+            return None;
+        }
+        let types = self.types_read_at(of, t);
+        let gives_at = self.gives_at(of.callee(), &types).map(|_| of);
+        let pins = self.pins.iter().filter(|(by, _)| by.covers(&gives_at));
         let pins: Vec<Pin> = pins.map(|(_, pin)| pin.clone()).collect();
         if pins.is_empty() {
             return None;
@@ -1880,7 +1887,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
                         let ty = s.truth_ty()?;
                         let one = Meant::known(Interim::from(EvalValue::Truth(*answer)), ty);
-                        let meets = s.meets_all(&call, &given, &one, t.at(), w)?;
+                        let mut head = s.head().under(Opens::Callee);
+                        head.types.clone_from(&types);
+                        let meets = s.framed(head, Vec::new(), |s| {
+                            s.meets_all(&call, &given, &one, t.at(), w)
+                        })?;
                         let holds = if *answer { meets } else { w.not(meets) };
                         let value = Meant::answer_truth(holds, ty, w)?;
                         Held {
@@ -1890,7 +1901,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     }
                     Pin::Stated => {
                         let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
-                        let Some(value) = s.answer_at(of, &given, w)? else {
+                        let Some(value) = s.answer_at((of, types.clone()), &given, w)? else {
                             continue;
                         };
                         Held {
@@ -1984,7 +1995,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let args: Vec<Value> = one.args.iter().cloned().map(Value::from).collect();
         let stated = (self.outer.applied.iter()).any(|call| {
-            call.of == of
+            call.gives_at.of == of
                 && call.at == at
                 && call.args.iter().map(Meant::whole).eq(args.iter().map(Some))
         });

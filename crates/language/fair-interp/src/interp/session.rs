@@ -27,7 +27,7 @@ use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
+use fair_terms::{Callee, CalleeSig, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
@@ -1254,7 +1254,7 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
     /// What each call of what is known by its contract alone is held to, by
     /// what is called.
-    pub(super) pins: Vec<(ReadBy, Pin)>,
+    pub(super) pins: Vec<(AtTypes<ReadBy>, Pin)>,
     /// The place of the one thing asked, of those the refinement of the goal says.
     pub(super) alone: Option<usize>,
     /// The rules that bodies and contracts show, so that one the goal is not
@@ -1716,7 +1716,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// is a doubt of the goal, which the domain is handed failed.
     pub(super) fn assume(&mut self, holds: Truthful<'m, W>, from: Given<'m>, w: &mut W) {
         let holds = self.truth_or_failed(holds, w);
-        let pinned = (from.stated_of()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
+        let pinned = (from.stated_of()).is_some_and(|of| self.is_held(of));
         if pinned && let Some(diverted) = &mut self.diverted {
             diverted.push(w.where_taken(holds));
             return;
@@ -1929,6 +1929,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         head
     }
 
+    /// What each type parameter of `of` stands for at the call `t` of it.
+    pub(super) fn types_read_at(&self, of: ReadBy, t: TermRef<'_>) -> TypesAre<'m, W> {
+        let generic = of.callee().generic(self.model.signed().names().symbols());
+        let types = generic.map(|generic| self.types_of_call(generic, t));
+        types.unwrap_or_default()
+    }
+
     /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
     /// that it answers.
     fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
@@ -2039,7 +2046,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// The functions each call of which the session reads as the answer stated of it.
     pub(super) fn answers_asked(&self) -> BTreeSet<Sym> {
         let stated = self.pins.iter().filter(|(_, pin)| *pin == Pin::Stated);
-        stated.map(|(by, _)| Sym::from(*by)).collect()
+        stated.map(|(by, _)| by.of.symbol()).collect()
     }
 
     /// Whether what `callee` promises is what the session asks of a stated answer, or is
@@ -2216,6 +2223,32 @@ impl<'m, W: World<'m>> Session<'m, W> {
         AtTypes {
             of,
             types: Some(types.as_one(each)),
+        }
+    }
+
+    /// `callee` at `types`, what its type parameters stand for at a call of it, where what one
+    /// call gives is no value of a call at other types: its value rests on them, or the type of
+    /// what it gives names one.
+    pub(super) fn gives_at(
+        &self,
+        callee: Callee,
+        types: &[(TypeParamId, TypeIs<'m, W>)],
+    ) -> AtTypes<Callee> {
+        let signed = self.model.signed();
+        let symbols = signed.names().symbols();
+        let rests = |of| self.within.laws().reads_its_types(of);
+        let gives = (callee.sig(signed.sigs()).ok()).and_then(CalleeSig::gives);
+        let is_of_types =
+            callee.callable().is_some_and(rests) || gives.is_some_and(|ty| self.generic(ty));
+        let Some(generic) = callee.generic(symbols).filter(|_| is_of_types) else {
+            return AtTypes::any(callee);
+        };
+        let own = |param| signed.types().own_param(param);
+        let params = symbols.type_params_of(generic).into_iter();
+        let each = params.map(|param| given(types, param).unwrap_or_else(|| own(param)));
+        AtTypes {
+            of: callee,
+            types: Some(signed.types().as_one(each.collect())),
         }
     }
 
