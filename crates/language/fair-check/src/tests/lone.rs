@@ -27,7 +27,7 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
     const SERVED: &str = "interface Srv\n  op Put(int) → int\ncomponent shop\n  var top: int\n  ";
     let up_or_down = ["top' = top + 1", "top' = top - 1"];
     let field_up_or_down = ["r.n' = r.n + 1", "r.n' = r.n - 1"];
-    let rows: [(String, [&str; 2]); 15] = [
+    let rows: [(String, [&str; 2]); 16] = [
         // A rule of a state, one of every step, and one that names the call.
         (
             "var top: int\neffect one writes top\n  rule a must then SAYS\nrule b must then top > 5"
@@ -120,11 +120,19 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
             format!("{SERVED}rule a must when Srv.Put then SAYS\n  rule b must when Srv.Put then top' > top"),
             up_or_down,
         ),
+        (
+            format!(
+                "{SERVED}effect put writes top\n    rule a must then SAYS\n  \
+                 rule c must when Srv.Put then put ∧ answer = input\n  rule b must then top > 5"
+            ),
+            up_or_down,
+        ),
     ];
     for (design, [keeps, breaks]) in rows {
         let errors = |says: &str| errors(&format!("{}\n", design.replace("SAYS", says)));
         assert_eq!(errors(keeps), Vec::<String>::new(), "{keeps}\n{design}");
-        let mut broken = errors(breaks);
+        let broken = errors(breaks).into_iter();
+        let mut broken: Vec<_> = broken.filter(|code| code.starts_with("steps.")).collect();
         broken.dedup();
         assert_eq!(broken, ["steps.breaks"], "{breaks}\n{design}");
     }

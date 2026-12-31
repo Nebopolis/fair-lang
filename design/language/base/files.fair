@@ -107,7 +107,9 @@ pub enum PathChange = added | changed | removed
 pub record FileChanges { changes: map[RepoPath, PathChange] }
   via cost.table
   pub op `record`(self, path: RepoPath, change: PathChange) writes self.changes
-    rule the_last_word_on_a_path_stands must then puts(self.changes, self.changes', path, change)
+    rule the_last_word_on_a_path_stands must then (
+      self.changes' = sets.with_entry(self.changes, path, change)
+    )
   pub op of_kind(self, kind: PathChange) → list[RepoPath] = (
     each path ∈ sets.keys(self.changes)
     where lookup(self.changes, path) = kind
@@ -122,38 +124,41 @@ pub record FileChanges { changes: map[RepoPath, PathChange] }
     )
   }
 
-pub record FileWrites { writes: map[RepoPath, text?] }
+pub enum FileWrite = holds { printed: text } | removed
+  pub op left(self) → text? = match self | FileWrite.holds { @printed } → printed | _ → none
+
+pub record FileWrites { writes: map[RepoPath, FileWrite] }
   via cost.table
   pub op put(self, path: RepoPath, printed: text) writes self.writes
-    rule it_writes_the_file_whole must then puts(self.writes, self.writes', path, printed)
+    rule it_writes_the_file_whole must then (
+      self.writes' = sets.with_entry(self.writes, path, FileWrite.holds { printed })
+    )
   pub op remove(self, path: RepoPath) writes self.writes
-    rule it_removes_the_file must then puts(self.writes, self.writes', path, none)
+    rule it_removes_the_file must then (
+      self.writes' = sets.with_entry(self.writes, path, FileWrite.removed)
+    )
   pub op write(self, path: RepoPath, printed: Result[text, text]) → Unwritten? writes self.writes
     rule what_does_not_print_is_not_written must then (
       match printed
-      | Result.ok { @value } → result = none ∧ puts(self.writes, self.writes', path, value)
+      | Result.ok { @value } → (
+        result = none
+        ∧ self.writes' = sets.with_entry(self.writes, path, FileWrite.holds { printed = value })
+      )
       | Result.err { @error } → (
         self.writes' = self.writes
         ∧ result = Unwritten.unprintable(path, crate_words(text_piece(error)))
       )
     )
 
-fn puts[V](was: map[RepoPath, V], after: map[RepoPath, V], path: RepoPath, value: V) → bool = (
-  path ∈ sets.keys(after)
-  ∧ sets.keys(after) = sets.keys(was) ∪ { path }
-  ∧ lookup(after, path) = value
-  ∧ (∀ other ∈ sets.keys(was) · other ≠ path ⇒ lookup(after, other) = lookup(was, other))
-)
-
 rule r_a_write_to_one_path_leaves_every_other must then (
-  ∀ was, after ∈ map[RepoPath, PathChange]
+  ∀ was ∈ map[RepoPath, PathChange]
   · (
     ∀ path, other ∈ RepoPath
     · (
       ∀ change ∈ PathChange
       · (
-        puts(was, after, path, change)
-        ⇒ lookup(after, path) = change ∧ (other ≠ path ⇒ lookup(after, other) = lookup(was, other))
+        lookup(sets.with_entry(was, path, change), path) = change
+        ∧ (other ≠ path ⇒ lookup(sets.with_entry(was, path, change), other) = lookup(was, other))
       )
     )
   )
@@ -213,9 +218,7 @@ fn written(files: MemoryFiles, batch: FileWrites) → MemoryFiles = MemoryFiles 
 }
 
 fn after_batch(files: MemoryFiles, batch: FileWrites, path: RepoPath) → text? = (
-  match path ∈ sets.keys(batch.writes)
-  | true → lookup(batch.writes, path)
-  | false → lookup(files.files, path)
+  match lookup(batch.writes, path) | none → lookup(files.files, path) | @write → write.left()
 )
 
 fn change_of(was: text?, held: text?) → PathChange? = (

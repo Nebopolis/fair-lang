@@ -27,6 +27,8 @@ use super::truths::{Reach, both};
 /// Which rules of a step one question asks of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum CallIndex {
+    /// None yet: what a step no machine takes is given before any call of it.
+    Before,
     /// Those of the call at this place of [`StepPlan::calls`], each after the calls of its
     /// own `do` list.
     Direct(usize),
@@ -46,6 +48,18 @@ pub struct CallCheck<'m> {
 }
 
 impl<'m> CallCheck<'m> {
+    /// What a step no machine takes, of a design of `model`, is given: whether some state
+    /// allows it.
+    #[must_use]
+    pub const fn before(model: &'m Modelled) -> CallCheck<'m> {
+        CallCheck {
+            index: CallIndex::Before,
+            of: None,
+            by: None,
+            model,
+        }
+    }
+
     /// Cited name of the called effect or op, or `None` for the step's own rules.
     #[must_use]
     pub fn said(&self) -> Option<CitedText<Cited>> {

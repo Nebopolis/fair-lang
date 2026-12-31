@@ -2,7 +2,7 @@
 //! first where it computes the goal, and the solver after it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -11,7 +11,7 @@ use fair_lang_base::Reported;
 
 use fair_interp::eval::{Eval, Met};
 use fair_interp::interp::courses::Course;
-use fair_interp::interp::handles::Given;
+use fair_interp::interp::handles::{CallCheck, Given};
 use fair_interp::interp::interpreted::{Interpreted, Told};
 use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
 use fair_interp::interp::session::{
@@ -31,6 +31,7 @@ use crate::goal::{
     KeepsAlone, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Posed, ReachGoal,
     Starts, StepGoal,
 };
+use crate::lower::across::OfCalls;
 use crate::lower::{
     self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
     Source, Taken, WaysOn,
@@ -1068,95 +1069,102 @@ impl<'a> BySolver<'_, 'a> {
         })
     }
 
-    /// Whether the rules that say what a step does, of a machine or of none, can
-    /// all hold from every state where the step can be taken. They can on the events
-    /// `by_runs`, by number, that a run takes it on, where the solver leaves
-    /// it open.
-    fn can_take(&self, goal: &CanTake<'a>, by_runs: &BTreeSet<usize>) -> Concluding<'a> {
+    /// Whether the rules that say what a step does, of a machine or of none, can all hold
+    /// from every state where the step can be taken: each call has the outcome its rules
+    /// state wherever the step makes it, in an order that is said.
+    fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
         let within = self.within;
-        let checks = RefCell::new(Vec::new());
-        let is_open = std::cell::Cell::new(false);
-        let first = self.solve(|w| match goal.step {
+        let opened = RefCell::new(None);
+        let allowed = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
-                let decided = lower::across::can_take(w, &mut s, by_runs);
-                is_open.set(s.may_be_unordered());
-                *checks.borrow_mut() = s.call_checks();
-                decided
+                let is_stated = s.states_calls(w.domain());
+                *opened.borrow_mut() = is_stated.then(|| (s.may_be_unordered(), s.call_checks()));
+                Ok(Concluded::Holds(Evidence::Unstated))
             }
             goal::Taken::Lone(step) => {
                 let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
-                let decided = lower::across::can_take_alone(w, &mut s);
-                is_open.set(s.may_be_unordered());
-                *checks.borrow_mut() = s.call_checks();
-                decided
+                let is_stated = s.states_calls(w.domain());
+                *opened.borrow_mut() = is_stated.then(|| (s.may_be_unordered(), s.call_checks()));
+                Ok(Concluded::Holds(Evidence::Unstated))
             }
         })?;
-        // What a step leaves says nothing where the order of its calls is not said.
-        if is_open.get() {
-            let ordered = self.solve(|w| match goal.step {
-                goal::Taken::Machine(step) => {
-                    let mut s = Interpreting::across(within, step, self.trusted)?;
-                    lower::across::in_order(w, &mut s)
-                }
-                goal::Taken::Lone(step) => {
+        let Some((may_be_unordered, checks)) = opened.into_inner() else {
+            return Ok(allowed);
+        };
+        // Whoever makes a call meets what it asks, which some state has to allow.
+        let allowed = match goal.step {
+            goal::Taken::Machine(_) => Ok(allowed),
+            goal::Taken::Lone(step) => {
+                let before = CallCheck::before(step.model());
+                self.solve(|w| {
                     let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
-                    lower::across::in_order(w, &mut s)
-                }
-            })?;
+                    lower::across::can_be_called(w, &mut s, &before)
+                })
+            }
+        };
+        if matches!(allowed, Ok(Concluded::Breaks(_))) {
+            return allowed;
+        }
+        // What a step leaves says nothing where the order of its calls is not said.
+        if may_be_unordered {
+            let ordered = self.of_calls(goal, OfCalls::Order)?;
             if matches!(ordered, Concluded::Breaks(_)) {
                 return Ok(ordered);
             }
         }
-        let checks = checks.into_inner();
-        let is_taken = matches!(
-            first,
-            Concluded::Holds(Evidence::Satisfied | Evidence::Unstated)
-        );
-        if !is_taken || checks.is_empty() {
-            return Ok(first);
+        let met = self.each_met(goal, &checks);
+        if matches!(met, Ok(Concluded::Holds(_))) {
+            return allowed;
         }
-        let mut unmet = Vec::new();
-        let mut undecided = None;
-        for check in &checks {
+        // Rules that hold together in no state are told of by their names.
+        let share = self.budget.get() / FIRST_SHARE;
+        let whole = self.with_capped_budget(share, |by| by.of_calls(goal, OfCalls::Together));
+        match whole {
+            Ok(Concluded::Breaks(_)) => whole,
+            _ => met,
+        }
+    }
+
+    /// What the solver says of what `asks` asks of the rules of the step `goal` is of.
+    fn of_calls(&self, goal: &CanTake<'a>, asks: OfCalls<'_, 'a>) -> Concluding<'a> {
+        let within = self.within;
+        self.solve(|w| match goal.step {
+            goal::Taken::Machine(step) => {
+                let mut s = Interpreting::across(within, step, self.trusted)?;
+                lower::across::of_calls(w, &mut s, asks, Witness::contradicts)
+            }
+            goal::Taken::Lone(step) => {
+                let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                lower::across::of_calls(w, &mut s, asks, Witness::contradicts_stated)
+            }
+        })
+    }
+
+    /// Whether what each of `checks` is of holds wherever the step reaches it: each that
+    /// does not is told of.
+    fn each_met(&self, goal: &CanTake<'a>, checks: &[CallCheck<'a>]) -> Concluding<'a> {
+        let (mut by, mut unmet, mut undecided) = (Vec::new(), Vec::new(), None);
+        for check in checks {
             if self.budget.get() == 0 && undecided.is_some() {
                 break;
             }
-            let result = self.solve(|w| match goal.step {
-                goal::Taken::Machine(step) => {
-                    let mut s = Interpreting::across(within, step, self.trusted)?;
-                    lower::across::call_precondition(w, &mut s, check)
-                }
-                goal::Taken::Lone(step) => {
-                    let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
-                    lower::across::call_precondition(w, &mut s, check)
-                }
-            });
-            match result {
-                Ok(Concluded::Holds(_)) => {}
+            match self.of_calls(goal, OfCalls::Met(check)) {
+                Ok(Concluded::Holds(evidence)) => by.push(evidence),
                 Ok(Concluded::Breaks(Witness::UnmetCalls { first, rest })) => {
                     unmet.push(first);
                     unmet.extend(rest);
                 }
                 Ok(Concluded::Breaks(other)) => return Ok(Concluded::Breaks(other)),
-                Err(why) => {
-                    if undecided.is_none() {
-                        undecided = Some(why);
-                    }
-                }
+                Err(why) => undecided = undecided.or(Some(why)),
             }
         }
         if !unmet.is_empty() {
             let first = unmet.remove(0);
-            return Ok(Concluded::Breaks(Witness::UnmetCalls {
-                first,
-                rest: unmet.into_boxed_slice(),
-            }));
+            let rest = unmet.into_boxed_slice();
+            return Ok(Concluded::Breaks(Witness::UnmetCalls { first, rest }));
         }
-        if let Some(why) = undecided {
-            return Err(why);
-        }
-        Ok(first)
+        undecided.map_or_else(|| Ok(Concluded::Holds(Evidence::all(&by))), Err)
     }
 
     /// Whether a value meets what its type asks, each thing the type says asked at once and
@@ -2160,16 +2168,6 @@ impl<'a> Prover<'a> {
             GoalForms::CanGive(asked) if asked.states_an_answer() => self.answered(asked)?,
             _ => self.in_turn(&goal, self.limits.work_budget())?,
         };
-        if let GoalForms::CanTake(asked) = &goal.0
-            && let goal::Taken::Machine(step) = asked.step
-            && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
-        {
-            let by_runs = small::taken_on(step, self.within, self.limits.taken_steps());
-            if !by_runs.is_empty() {
-                let work = self.limits.work_budget();
-                verdict = self.ruled(work, |by| by.can_take(asked, &by_runs))?.0;
-            }
-        }
         if let Verdict::Concluded(Concluded::Holds(Evidence::Stated { fits, .. })) = &mut verdict
             && let Fits::Undecided(why) = fits
             && let Some(found) = small::fits(&goal, self.within, self.limits, why, |rule| {
@@ -2755,7 +2753,7 @@ impl<'a> Prover<'a> {
             GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::KeepsAlone(goal) => solver().keeps_alone(*goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
-            GoalForms::CanTake(goal) => solver().can_take(goal, &BTreeSet::new()),
+            GoalForms::CanTake(goal) => solver().can_take(goal),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),
             GoalForms::Reach(goal) => solver().reach(*goal),
             GoalForms::Step(goal) => solver().step(goal),

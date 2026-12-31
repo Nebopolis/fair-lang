@@ -50,13 +50,19 @@ pub record BySeverity {
     | _, Severity.note → self.note
     | _, Severity.expected → self.expected
     | _, Severity.gap → self.gap
+  op with(self, severity: Severity, one: Severity) → Count32 = (
+    match one = severity ∧ self.of(one) < u32_most | true → self.of(one) + 1 | false → self.of(one)
+  )
   pub op add(self, severity: Severity) writes self
     rule it_counts_one_and_stops_at_the_most must then (
-      ∀ s ∈ Severity
-      · (
-        self'.of(s)
-        = (match s = severity ∧ self.of(s) < u32_most | true → self.of(s) + 1 | false → self.of(s))
-      )
+      self'
+      = BySeverity {
+        error = self.with(severity, Severity.error),
+        warning = self.with(severity, Severity.warning),
+        note = self.with(severity, Severity.note),
+        expected = self.with(severity, Severity.expected),
+        gap = self.with(severity, Severity.gap)
+      }
     )
 
 const tally: BySeverity = BySeverity { error = 1, warning = 2, note = 3, expected = 4, gap = 5 }

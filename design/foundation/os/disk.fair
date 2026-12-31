@@ -112,8 +112,7 @@ fn landed(t: map[path, Facts], t2: map[path, Facts], p: path, how: Change) → b
   | Change.remove_dir → (∀ q ∈ sets.keys(t2) · ¬ under(q, p))
   | Change.remove_empty_dir → (
     lookup(t2, p) = none
-    ∧ children(t, p) = {}
-    ∧ (lookup(t, p) = none ∨ kind_of(lookup(t, p)) = NodeKind.folder)
+    ∧ (lookup(t, p) = none ∨ (kind_of(lookup(t, p)) = NodeKind.folder ∧ children(t, p) = {}))
   )
   | Change.rename { @to } → (
     lookup(t, p) ≠ none

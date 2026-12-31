@@ -7,13 +7,10 @@ use std.sets
 section ids_of_one_container
 
 pub opaque record StageId[C, K] { of: Id[K] }
-  pub op mint(arena: Arena[K], entry: K) → StageId[C, K] writes arena
+  pub op mint(arena: Arena[K], entry: K) → StageId[C, K] writes arena do arena.alloc(entry)
     via reject { kind = compile_fail }
     rule mint_brands_the_arenas_own_id must then (
-      result.of.index = arena.next()
-      ∧ arena'.next() = arena.next() + 1
-      ∧ arena'.get(result.of) = entry
-      ∧ (∀ old ∈ Id[K] · arena.holds(old) ⇒ arena'.get(old) = arena.get(old))
+      arena.has_room() ∧ result.of = Id { index = arena.next() }
     )
   pub op id(self) → Id[K] = self.of
     via reject { kind = compile_fail }
@@ -93,9 +90,6 @@ pub opaque record Settled[N, V] { table: Layered[map[N, V]] }
     · match self.get(node) | none → {} | @met → { (node, met) }
   )
   pub op settle(self, rules: Settles[V], node: N, value: V, at: Span) writes self
-    rule settle_writes_one_fact_in_the_own_layer must then takes(
-      self.table,
-      self'.table,
-      node,
-      settled_as(self, rules, node, value, at)
+    rule settle_writes_one_fact_in_the_own_layer must then (
+      self'.table = with_fact(self.table, node, settled_as(self, rules, node, value, at))
     )

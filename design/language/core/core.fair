@@ -36,7 +36,7 @@ pub record Question {
   lacks: list[text]
 }
 
-pub enum Asks = always | sometimes | kept | takes | stated | condition
+pub enum Asks = always | sometimes | kept | stated | condition
 
 pub record Fact { from: text, footing: Footing, of_call: bool, sorts: list[text], holds: Term }
 pub enum Footing = stated | defines | owed

@@ -4,6 +4,7 @@
 //! that decides none writes every question down.
 
 use fair_base::{Cited, CitedText};
+use fair_interp::interp::handles::CallCheck;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::machine::PairTaken;
 use fair_interp::interp::session::{
@@ -116,9 +117,6 @@ pub enum Asks {
     /// claim can hold with it: what the step leaves that no fact states
     /// keeps what its type asks.
     Kept,
-    /// That the claim, that the step is taken on an event, can hold with all of
-    /// it, or that it cannot even without the rules of the step's calls.
-    Takes,
     /// That the claim, which the design states of functions with no body,
     /// can hold for some of them with all of it.
     Stated,
@@ -132,9 +130,6 @@ pub enum Asks {
 pub enum Part {
     /// The goal's own.
     Goal,
-    /// Whether the rules of the step's calls can hold on the nth event it
-    /// takes, after the first.
-    Event(usize),
     /// Whether the rules of the nth call the step makes can hold where it is
     /// made.
     Call(usize),
@@ -494,25 +489,26 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     fn can_take(&mut self, goal: &CanTake<'m>) -> Result<Vec<OneAsked<'m, W>>, NoTerm<'m>> {
         let within = self.within;
         match goal.step {
-            goal::Taken::Machine(step) => self.calls_hold(Asks::Takes, || {
+            goal::Taken::Machine(step) => self.calls_hold(None, || {
                 Ok(Interpreting::across(within, step, Trusted::All)?)
             }),
-            goal::Taken::Lone(step) => self.calls_hold(Asks::Sometimes, || {
-                Ok(Interpreting::across_lone(
-                    within,
-                    (step, step),
-                    Trusted::All,
-                )?)
-            }),
+            goal::Taken::Lone(step) => {
+                self.calls_hold(Some(CallCheck::before(step.model())), || {
+                    Ok(Interpreting::across_lone(
+                        within,
+                        (step, step),
+                        Trusted::All,
+                    )?)
+                })
+            }
         }
     }
 
-    /// Whether the rules of the calls of the step `open` opens a session
-    /// across can all hold on each event it takes, as `asks` says, and whether
-    /// each call's can wherever it is made.
+    /// Whether some state allows the step `open` opens a session across, where `before` asks
+    /// that, and whether the rules of each call can all hold wherever it is made.
     fn calls_hold<H: Clone>(
         &mut self,
-        asks: Asks,
+        before: Option<CallCheck<'m>>,
         open: impl Fn() -> Result<
             Interpreting<'m, W, fair_interp::interp::session::Across<'m, H>>,
             NoTerm<'m>,
@@ -523,18 +519,13 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         let checks = s.call_checks();
         let may_be_unordered = s.may_be_unordered();
         let mut each = Vec::new();
-        if s.states_calls(&mut w) {
-            let mut taken = s.taken_on_each(&mut w);
-            let events = taken.len();
-            each.push(question((Part::Goal, asks), (s, w), taken.swap_remove(0)));
-            for nth in 1..events {
-                let mut s = open()?;
-                let mut w = (self.fresh)();
-                let claim = s.taken_on_each(&mut w).swap_remove(nth);
-                each.push(question((Part::Event(nth), asks), (s, w), claim));
-            }
+        if let Some(before) = before.filter(|_| s.states_calls(&mut w)) {
+            let mut s = open()?;
+            let mut w = (self.fresh)();
+            let claim = s.call_precondition(&before, &mut w);
+            each.push(question((Part::Goal, Asks::Sometimes), (s, w), claim));
         } else {
-            // A step whose calls state nothing can be taken whatever it reads.
+            // The calls below say all that is asked of it.
             let claim = w.truth_of(true);
             each.push(question((Part::Goal, Asks::Always), (s, w), claim));
         }

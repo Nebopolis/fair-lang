@@ -4,7 +4,6 @@
 //! to a size.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -162,15 +161,6 @@ pub(crate) fn ends<'m>(
         steps,
     };
     of_runs(OfRuns::Ends(machine, untold), within, bounds)
-}
-
-/// Each of the events of `step`, by number, that a run over small values takes
-/// it on, each sought in as many `steps` of evaluation.
-pub(crate) fn taken_on(step: StepRef<'_>, within: &Interpreted, steps: u64) -> BTreeSet<usize> {
-    let events = step.on_events().map_or(0, <[_]>::len);
-    (0..events)
-        .filter(|nth| taking((step, Some(*nth)), within, steps, |_| ()).is_some())
-        .collect()
 }
 
 /// What `read` reads of a run over small values that ends by taking `step`,

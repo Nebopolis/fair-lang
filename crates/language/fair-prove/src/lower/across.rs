@@ -4,8 +4,6 @@
 //! writing definition, the step of its op. The interpreter's session over the step says what
 //! each means; the goal asks the solver and confirms its model.
 
-use std::collections::BTreeSet;
-
 use fair_interp::interp::handles::CallCheck;
 use fair_interp::interp::readback::ReadBack;
 use fair_interp::interp::recorded::Recorded;
@@ -17,7 +15,7 @@ use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking};
-use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source, Truth};
+use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source};
 use crate::goal::KeepsLimit;
 use crate::verdict::{Concluded, Evidence, UnmetCall, Witness};
 
@@ -49,7 +47,7 @@ pub(crate) fn keeps<'m, 'e, 's, H: Kept<'m>>(
 
 /// Asks the solver whether the call of the writing definition the session
 /// was opened across keeps the rule of its op. Whether its calls' rules can
-/// all hold is the definition's own question ([`can_take_alone`]).
+/// all hold is the definition's own question ([`can_be_called`]).
 pub(crate) fn definition_keeps<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, Promised<'m>>,
@@ -119,55 +117,70 @@ pub(crate) fn left_within<'m, 'e, 's>(
     })
 }
 
-/// Asks the solver whether the rules of the step's calls can all hold
-/// where the step is taken, on each event it takes. They can on the events
-/// `by_runs`, by number, that a run takes it on, where the solver leaves it open.
-pub(crate) fn can_take<'m, 'e, 's>(
-    w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, StepRef<'m>>,
-    by_runs: &BTreeSet<usize>,
-) -> Concluding<'m> {
-    if !s.states_calls(w.domain()) {
-        return Ok(Concluded::Holds(Evidence::Unstated));
-    }
-    let (mut by, mut open) = (Vec::new(), None);
-    for (nth, taken) in s.taken_on_each(w.domain()).into_iter().enumerate() {
-        match can_take_where(w, s, taken) {
-            Ok(Concluded::Holds(evidence)) => by.push(evidence),
-            Ok(broken) => return Ok(broken),
-            Err(NoTerm::Undecided(_)) if by_runs.contains(&nth) => by.push(Evidence::Satisfied),
-            Err(why) => open = open.or(Some(why)),
-        }
-    }
-    if let Some(why) = open {
-        return Err(why);
-    }
-    let is_taken = by.iter().any(|one| matches!(one, Evidence::Satisfied));
-    Ok(Concluded::Holds(if is_taken {
-        Evidence::Satisfied
-    } else {
-        Evidence::all(&by)
-    }))
+/// What one question asks of the rules that say what a step does.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OfCalls<'c, 'm> {
+    /// That a `do` list says the order of each two calls, where it matters.
+    Order,
+    /// That what this is of holds in every state where the step reaches it.
+    Met(&'c CallCheck<'m>),
+    /// That all of them hold together in some state.
+    Together,
 }
 
-/// Asks the solver whether the rules of the step's calls can all hold where
-/// `taken` does. Where the step is never taken so, it holds.
-fn can_take_where<'m, 'e, 's>(
+/// Asks the solver what `asks` says of the step the session was opened across, whose rules
+/// that hold together in no state break as `cannot` says.
+pub(crate) fn of_calls<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, StepRef<'m>>,
-    taken: Truth<'m, 's>,
+    s: &mut Session<'m, 'e, 's, H>,
+    asks: OfCalls<'_, 'm>,
+    cannot: fn(&[Source<'m>]) -> Witness<'m>,
 ) -> Concluding<'m> {
-    let kept = calls_hold(w, s, taken.clone(), Witness::contradicts)?;
-    let Concluded::Breaks(contradicts) = kept else {
-        return Ok(kept);
+    match asks {
+        OfCalls::Order => in_order(w, s),
+        OfCalls::Met(check) => call_precondition(w, s, check),
+        OfCalls::Together => together(w, s, cannot),
+    }
+}
+
+/// Asks the solver whether the rules of the step can all hold together. Where the step is
+/// never taken, they do.
+fn together<'m, 'e, 's, H: Clone>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, H>,
+    cannot: fn(&[Source<'m>]) -> Witness<'m>,
+) -> Concluding<'m> {
+    let always = w.domain().truth_of(true);
+    let kept = w.satisfy(s, always.clone(), KeepsCalls::Kept, |read, _| {
+        confirmed_taking(read.can_be_taken(true)).map(drop)
+    })?;
+    let Satisfied::Cannot(used) = kept else {
+        return Ok(Concluded::Holds(Evidence::Satisfied));
     };
+    let contradicts = cannot(&used);
     // Where they cannot, the step is never taken or its calls' rules contradict.
-    let left = w.satisfy(s, taken, KeepsCalls::Left, |read, _| {
+    let left = w.satisfy(s, always, KeepsCalls::Left, |read, _| {
         confirmed_taking(read.taken(false)).map(drop)
     })?;
     Ok(match left {
         Satisfied::Cannot(used) => Concluded::Holds(Evidence::proved(&used)),
         Satisfied::Can => Concluded::Breaks(contradicts),
+    })
+}
+
+/// Asks the solver whether some state allows the call that the step no machine takes is.
+pub(crate) fn can_be_called<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, Lone<'m>>,
+    before: &CallCheck<'m>,
+) -> Concluding<'m> {
+    let given = s.call_precondition(before, w.domain());
+    let said = w.satisfy(s, given, KeepsCalls::Kept, |read, _| {
+        confirmed_taking(read.taken_for_call(before)).map(drop)
+    })?;
+    Ok(match said {
+        Satisfied::Cannot(used) => Concluded::Breaks(Witness::contradicts_stated(&used)),
+        Satisfied::Can => Concluded::Holds(Evidence::Satisfied),
     })
 }
 
@@ -194,23 +207,9 @@ pub(crate) fn may_be<'m, 'e, 's, T>(
     })
 }
 
-/// Asks the solver whether the rules of the step no machine takes the
-/// session was opened across can all hold. One whose rules cannot is taken
-/// nowhere, which breaks it, naming its own rules among them.
-pub(crate) fn can_take_alone<'m, 'e, 's>(
-    w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, Lone<'m>>,
-) -> Concluding<'m> {
-    if !s.states_calls(w.domain()) {
-        return Ok(Concluded::Holds(Evidence::Unstated));
-    }
-    let always = w.domain().truth_of(true);
-    calls_hold(w, s, always, Witness::contradicts_stated)
-}
-
 /// Asks the solver whether what the rules `check` is of ask holds in every
 /// state where the step reaches it.
-pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
+fn call_precondition<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
     check: &CallCheck<'m>,
@@ -230,7 +229,7 @@ pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
 
 /// Asks the solver whether a `do` list says the order of each two calls the
 /// step makes both of, where the order changes what the step leaves.
-pub(crate) fn in_order<'m, 'e, 's, H: Clone>(
+fn in_order<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
 ) -> Concluding<'m> {
@@ -241,23 +240,5 @@ pub(crate) fn in_order<'m, 'e, 's, H: Clone>(
             return Err(NoTerm::UNCONFIRMED);
         };
         Ok(Witness::Unordered(clash, read.named()).assuming(assumed))
-    })
-}
-
-/// Whether the rules of the calls of the step the session was opened
-/// across can all hold with its taking where `taken` does, or break as
-/// `cannot` says of the givens that cannot.
-fn calls_hold<'m, 'e, 's, H: Clone>(
-    w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, H>,
-    taken: Truth<'m, 's>,
-    cannot: fn(&[Source<'m>]) -> Witness<'m>,
-) -> Concluding<'m> {
-    let kept = w.satisfy(s, taken, KeepsCalls::Kept, |read, _| {
-        confirmed_taking(read.can_be_taken(true)).map(drop)
-    })?;
-    Ok(match kept {
-        Satisfied::Cannot(used) => Concluded::Breaks(cannot(&used)),
-        Satisfied::Can => Concluded::Holds(Evidence::Satisfied),
     })
 }

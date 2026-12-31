@@ -43,11 +43,7 @@ pub opaque record Occurrences {
   )
   pub op settle(self, node: NodeRef, value: Occurrence) writes self.own
     rule settle_changes_one_name must then (
-      ∀ other ∈ NodeRef
-      · (
-        lookup(self.own', other)
-        = (match other = node | true → self.kept(node, value) | false → lookup(self.own, other))
-      )
+      self.own' = sets.with_entry(self.own, node, self.kept(node, value))
     )
   pub op with_layer(self) → Occurrences = Occurrences {
     below = each node ∈ sets.keys(self.below) ∪ sets.keys(self.own) · (node, self.get(node))

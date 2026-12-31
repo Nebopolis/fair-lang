@@ -128,6 +128,19 @@ enum CallStop<'m, W: World<'m>> {
     },
 }
 
+impl<'m, W: World<'m>> CallStop<'m, W> {
+    /// Whether it stops before each call of the step.
+    const fn is_before_all(&self) -> bool {
+        matches!(
+            self,
+            CallStop::At {
+                target: CallIndex::Before,
+                ..
+            }
+        )
+    }
+}
+
 /// What each part a step says is given as, with its truth.
 pub(super) type Parts<'m, W> = Vec<(GivenOf, Truthful<'m, W>)>;
 
@@ -536,7 +549,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             } => {
                 self.tie_gaves(w);
                 let nth = match target {
-                    CallIndex::Direct(_) => {
+                    CallIndex::Before | CallIndex::Direct(_) => {
                         self.register_later_calls(std::mem::take(following), w);
                         return;
                     }
@@ -1417,16 +1430,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// effect, a rule that serves its op, or a call a rule of those names.
     pub fn states_calls(&mut self, w: &mut W) -> bool {
         self.session.states_calls(w)
-    }
-
-    /// For each event the step takes, that it is taken on it: true where it
-    /// takes one alone, on which the givens have it taken.
-    pub fn taken_on_each(&mut self, w: &mut W) -> Vec<W::Truth> {
-        self.session.ensure_taking(w);
-        match self.session.given.takings() {
-            [] | [_] => vec![w.truth_of(true)],
-            each => each.iter().map(|one| one.holds.clone()).collect(),
-        }
     }
 
     /// Each question about the rules of the calls of this step, and of the step itself.

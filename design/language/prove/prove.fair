@@ -202,6 +202,7 @@ rule what_shows_a_goal_shows_the_truth must when Shows.shows then (
   | none → true
   | @laws → (are_so(laws) ⇒ is_true(goal)) ∧ (∀ law ∈ laws · may_rest_on(goal, law))
 )
+rule a_goal_may_go_unshown may when Shows.shows then answer = none
 
 pub opaque record Prover { limits: ProverLimits, shower: Shows? = none }
   pub op `over`() → Prover = Prover { limits = default_limits }

@@ -27,8 +27,8 @@ pub interface Numbered
   op prefix() → text
   op number() → NonNeg
 
-pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.number then (
-  this.word() = id_word(this.prefix(), answer)
+pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.word then (
+  answer = id_word(this.prefix(), this.number())
 )
 
 fn id_word(prefix: text, number: NonNeg) → text = strings.numbered(prefix, "", number)
@@ -46,6 +46,7 @@ pub rule r_an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then s
   answer,
   lower_letters
 )
+rule a_prefix_may_be_one_letter may when Numbered.prefix then answer = "f"
 
 pub fn numbered_digits(prefix: text, raw: text) → text? = (
   match (starts_with(raw, prefix), strings.tail(raw, length(raw) - length(prefix)))

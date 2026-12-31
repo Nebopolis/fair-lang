@@ -385,7 +385,6 @@ impl Asking<'_> {
             Aim::Fails => "fails",
             Aim::Holds => "holds",
             Aim::Given => "given",
-            Aim::HoldsBare => "holds-bare",
         };
         let script = match script(self.questions, self.question, aim) {
             Ok(script) => script,
@@ -429,15 +428,6 @@ impl Asking<'_> {
                 _ if self.question.asks == "stated" && self.answer(Aim::Fails) == Answer::Unsat => {
                     Found::Holds
                 }
-                other => other.open(),
-            },
-            "takes" => match self.answer(Aim::Holds) {
-                Answer::Unsat => match self.answer(Aim::HoldsBare) {
-                    Answer::Unsat => Found::Holds,
-                    model if model.is_model() => Found::Breaks,
-                    other => other.open(),
-                },
-                model if model.is_model() => Found::Holds,
                 other => other.open(),
             },
             "kept" => self.kept(),

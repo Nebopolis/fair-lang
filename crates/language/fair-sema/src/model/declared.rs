@@ -1778,21 +1778,20 @@ impl<'m> Declared<'m, kind::Rule> {
     }
 
     /// Whether it is of the contract of `op`, which says the same of each call whoever serves
-    /// it. One graded `may` that reads what a step holds, or is a component's or a machine's,
-    /// is of what serves the op.
+    /// it. One that reads what a step holds or makes a call, or is a component's or a
+    /// machine's, is of what serves the op.
     pub(super) fn is_of_contract(&self, op: OpId) -> bool {
-        if !self.is_may() {
-            let mut promised = self.model.promised(ReadBy::Op(op));
-            return promised.any(|(rule, _)| rule == self.id());
-        }
-        let symbols = self.model.signed().names().symbols();
+        let signed = self.model.signed();
         self.view().is_some_and(|viewed| {
             let parts = &viewed.parts().parts;
             let mut terms = parts.when.into_iter().chain([parts.then]);
             matches!(parts.stands(), RuleStands::Design)
-                && symbols.component_of(self.id()).is_none()
+                && signed.names().symbols().component_of(self.id()).is_none()
                 && parts.ops().any(|one| one == op)
-                && !terms.any(|term| viewed.built().term(term).reads_state())
+                && !terms.any(|term| {
+                    let term = viewed.built().term(term);
+                    term.reads_state() || term.calls_made(signed).iter().any(|(_, made, _)| *made)
+                })
         })
     }
 

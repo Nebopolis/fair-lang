@@ -82,7 +82,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut parts: Parts<'m, W> = Vec::new();
         let mut calls = Vec::new();
         self.framed(goal, passed_locals(lone, &params), |session| {
-            for made in &plan.calls {
+            let made = if cursor.is_before_all() {
+                &[]
+            } else {
+                &plan.calls[..]
+            };
+            for made in made {
                 session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
             }
             session.makes_lone(lone, &params, w);
@@ -168,7 +173,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             } => {
                 self.tie_gaves(w);
                 let nth = match target {
-                    CallIndex::Direct(_) => {
+                    CallIndex::Before | CallIndex::Direct(_) => {
                         self.met_by_caller(lone, parts, w);
                         self.register_later_calls(std::mem::take(following), w);
                         return;
