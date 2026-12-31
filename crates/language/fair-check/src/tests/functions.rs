@@ -69,6 +69,27 @@ fn a_rule_an_input_breaks_names_the_input_and_what_the_function_gives() {
 }
 
 #[test]
+fn a_break_says_each_duration_in_its_unit_and_a_number_as_it_is() {
+    let text = "record shift { lasts: duration, people: int }\n\
+        fn rest(turn: shift) → duration = turn.lasts × turn.people\n  \
+        rule r_long must when turn.people = 3 ∧ turn.lasts = 7s then result ≥ 1m\n\
+        fn waits(tried: duration?) → list[duration] = [250ms, 2h]\n  \
+        rule r_none must when tried = 36h then length(result) = 0\n";
+    let design = Design::load(text);
+    let shown = |function: &str, rule: &str| {
+        let (decided, ..) = asked(&design, function, Some(rule));
+        (decided.shown()).unwrap_or_else(|| panic!("a break shown by its inputs, not {decided:?}"))
+    };
+    let rest = shown("rest", "r_long");
+    assert!(rest.contains("lasts` = 7s, "), "{rest}");
+    assert!(rest.contains("people` = 3 "), "{rest}");
+    assert!(rest.contains(", where it gives 21s"), "{rest}");
+    let waits = shown("waits", "r_none");
+    assert!(waits.contains("tried` = 36h, "), "{waits}");
+    assert!(waits.contains("where it gives [250ms, 2h]"), "{waits}");
+}
+
+#[test]
 fn a_rule_under_a_function_with_no_body_is_a_given_and_asks_nothing() {
     let text = "type pos = int where self > 0\nfn size(n: int) → int\n  \
         rule r_size must then result > 0\n\

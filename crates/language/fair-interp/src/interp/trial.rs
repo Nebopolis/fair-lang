@@ -318,6 +318,14 @@ impl Trial<'_> {
         self.params.iter().map(|param| (param.symbol, param.ty))
     }
 
+    /// The type of what the function gives.
+    pub(super) fn gives_ty(&self) -> TyId {
+        match &self.gives {
+            Gives::Body(root) => root.ty(),
+            Gives::Unbodied(contract) => contract.answer.ty(),
+        }
+    }
+
     /// The node of what the rule states.
     pub(super) fn at(&self) -> NodeRef {
         self.at
