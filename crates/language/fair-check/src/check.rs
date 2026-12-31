@@ -13,7 +13,7 @@ use crate::at::{FoundAt, PlacesOf};
 use crate::awaiting::Awaits;
 use crate::cost::CommandCost;
 use crate::finding::{Findings, Found, ModelFinding, ModelKey, ModelOpen, OpenItems, Payload};
-use crate::ledger::{Became, BecameKind, HeldBy, Ledger, LeftOpen, Outcome, Row};
+use crate::ledger::{Became, BecameKind, HeldBy, Ledger, Outcome, Row};
 use crate::oblige::About;
 use crate::within::Subject;
 
@@ -294,7 +294,7 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
         step.or_else(|| match &self.row.outcome {
             Outcome::Asked { decided, .. } => decided.goal().start(),
             Outcome::Held { start, .. } => start.clone(),
-            Outcome::LeftOpen(_) | Outcome::NotAsked(_) => None,
+            Outcome::NotAsked(_) => None,
         })
     }
 
@@ -304,9 +304,6 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
         Became(match &self.row.outcome {
             Outcome::Asked { decided, .. } => BecameKind::Asked(decided.ruling()),
             Outcome::Held { by, .. } => BecameKind::Asked(Ruling::Holds(by.evidence)),
-            Outcome::LeftOpen(open) => {
-                BecameKind::Asked(open.by.map_or(Ruling::Faulted, Ruling::Undecided))
-            }
             Outcome::NotAsked(why) => BecameKind::NotAsked(why.clone()),
         })
     }
@@ -315,13 +312,6 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
     #[must_use]
     pub fn holds_by(&self) -> Option<HeldBy> {
         self.row.holds_by()
-    }
-
-    /// Why it is not known whether some value meets the contract the goal asks of, none where
-    /// that is known or it asks anything else.
-    #[must_use]
-    pub fn left_open(&self) -> Option<LeftOpen> {
-        self.row.left_open()
     }
 
     /// Profile data collected for this goal when run via [`crate::check_profiled`].
@@ -355,7 +345,6 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
         match &self.row.outcome {
             Outcome::Asked { decided, .. } => decided.explanation(),
             Outcome::Held { by, .. } => by.said.clone(),
-            Outcome::LeftOpen(open) => open.said.clone(),
             Outcome::NotAsked(_) => None,
         }
     }

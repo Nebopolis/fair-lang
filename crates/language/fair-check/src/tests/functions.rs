@@ -5,7 +5,6 @@
 use super::{Decided, Decision, Design, Goal, Outcome, Read as _, Row, decided_of, find};
 use crate::Awaits;
 use crate::codes::{ModelCode, StepsCode};
-use crate::ledger::LeftOpen;
 use fair_base::{DeclaredCode, Plainly};
 use fair_prove::ForInputs;
 use fair_sema::model::declared::kind;
@@ -851,19 +850,33 @@ fn an_interim_is_one_of_the_values_its_hole_may_take() {
 
 /// What the check says of `text`, each finding by its code and its words.
 fn told(text: &str) -> Vec<(String, String)> {
-    told_and_open(text).0
-}
-
-/// What the check says of `text`, and why each contract in it is left open.
-fn told_and_open(text: &str) -> (Vec<(String, String)>, Vec<LeftOpen>) {
     let design = Design::load(text);
     let checked = design.checked();
     let each = checked.findings().map(|shown| {
         let words = Plainly(&shown.message()).to_string();
         (shown.code().to_string(), words)
     });
-    let open = checked.ledger.rows().iter().filter_map(Row::left_open);
-    (each.collect(), open.collect())
+    each.collect()
+}
+
+/// The words of each break that the check names in `text`, whatever it leaves undecided.
+fn breaks_of(text: &str) -> Vec<String> {
+    let each = told(text).into_iter();
+    let breaks = each.filter(|(code, _)| code != "steps.undecided");
+    let words = breaks.map(|(code, words)| {
+        assert_eq!(code, "steps.breaks", "{words}");
+        words
+    });
+    words.collect()
+}
+
+/// The words of each finding of `text`, all of which say that a question is not decided.
+fn undecided(text: &str) -> Vec<String> {
+    let each = told(text).into_iter().map(|(code, words)| {
+        assert_eq!(code, "steps.undecided", "{words}");
+        words
+    });
+    each.collect()
 }
 
 /// Only the comparison shows the case of `ty.open`, and only the solver the other.
@@ -1068,11 +1081,10 @@ fn contracts_that_cannot_be_met_together_break_though_each_can_alone() {
 
 #[test]
 fn contracts_that_turn_on_each_other_are_open_until_they_are_shown_to_be_met_together() {
-    let (found, open) = told_and_open(
+    let open = undecided(
         "fn f(n: int) → int ∈ int where self ≥ g(n)\nfn g(n: int) → int ∈ int where self ≥ f(n)\n\
         fn h(n: int) → int ∈ int where self ≥ f(n)\n",
     );
-    assert_eq!(found, []);
     assert_eq!(open.len(), 2, "`h` can be met whatever `f` gives: {open:?}");
 }
 
@@ -1084,8 +1096,7 @@ fn a_contract_over_a_type_that_asks_the_same_contract_does_not_pass_where_an_inp
         "(n = 0 ⇒ self) ∧ (n > 0 ⇒ (self ⇔ ¬ even(n - 1))) ∧ (n = 2 ⇒ (∃ m ∈ evens · m = n - 1))",
     ] {
         let contract = format!("fn even(n: int) → bool ∈ bool where ({contract})\n");
-        let (found, open) = told_and_open(&format!("{contract}{evens}"));
-        assert!(!found.is_empty() || !open.is_empty(), "{contract}");
+        assert_ne!(told(&format!("{contract}{evens}")), [], "{contract}");
     }
 }
 
@@ -1120,8 +1131,8 @@ fn a_contract_is_answered_by_what_it_says_of_the_value() {
          match self | none → true | @b → read_from(b, x) = x\n)\n\
          fn read_from[T](b: text, x: T) → T ∈ T where b ≠ \"\" ⇒ self = x",
     ] {
-        let found = told_and_open(&format!("{ROWS}fn {contract}\n"));
-        assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");
+        let found = told(&format!("{ROWS}fn {contract}\n"));
+        assert_eq!(found, [], "{contract}");
     }
 }
 
@@ -1164,8 +1175,8 @@ fn a_collection_is_answered_by_what_is_said_of_each_key_of_it() {
         "listed(rows: list[row]) → list[text] ∈ list[text] where (\n  \
          ∀ n ∈ text · n ∈ self ⇔ (∃ r ∈ rows · r.id = n ∧ r.at > 9)\n)",
     ] {
-        let found = told_and_open(&format!("{given}{ROWS}fn {contract}\n"));
-        assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");
+        let found = told(&format!("{given}{ROWS}fn {contract}\n"));
+        assert_eq!(found, [], "{contract}");
     }
 }
 
@@ -1183,14 +1194,14 @@ fn a_contract_reads_the_first_of_a_filtered_list_of_a_type() {
          ∀ node ∈ hash\n  \
          · lookup(self, node) = first(each one ∈ asks where one.node = node · one.seen)\n)",
     ] {
-        let found = told_and_open(&format!("{given}fn {contract}\n"));
-        assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");
+        let found = told(&format!("{given}fn {contract}\n"));
+        assert_eq!(found, [], "{contract}");
     }
 }
 
 #[test]
 fn a_contract_that_names_a_value_of_a_type_is_answered_by_one_of_it() {
-    let found = told_and_open(
+    let found = told(
         "type named = text where self ≠ \"\"\n\
          enum ty = word { name: named } | many { parts: list[ty] } | none_of\n\
          record field { at: named, held: ty }\n\
@@ -1201,26 +1212,26 @@ fn a_contract_that_names_a_value_of_a_type_is_answered_by_one_of_it() {
          fn with_simpler(f: field) → field ∈ field where (\n  \
          self = field { at = f.at, held = simpler(f.held) }\n)\n",
     );
-    assert_eq!(found, (Vec::new(), Vec::new()));
+    assert_eq!(found, []);
 }
 
 #[test]
 fn an_answer_of_a_type_that_holds_itself_is_held_to_what_the_type_says_of_each_part() {
     let asked = |states: &str| {
-        told_and_open(&format!(
+        told(&format!(
             "record tree {{ n: (int where self ≥ 0), kids: list[tree] }}\n\
              record row {{ lo: int, hi: int, under: list[row] }} where lo ≤ hi\n\
              fn made(t: tree) → {states}\n"
         ))
     };
-    let (found, _) = asked("tree ∈ tree where ∃ k ∈ self.kids · k.n < 0");
+    let found = asked("tree ∈ tree where ∃ k ∈ self.kids · k.n < 0");
     let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["steps.breaks"], "{found:?}");
     for kept in [
         "tree ∈ tree where t.kids ≠ [] ⇒ self ∈ t.kids",
         "list[row] ∈ list[row] where t.n = 0 ⇔ self = []",
     ] {
-        assert_eq!(asked(kept), (Vec::new(), Vec::new()), "{kept}");
+        assert_eq!(asked(kept), [], "{kept}");
     }
 }
 
@@ -1243,21 +1254,20 @@ fn a_promise_of_a_call_shows_nothing_of_the_type_of_what_it_takes() {
 
 #[test]
 fn a_list_is_answered_by_what_is_said_of_each_place_of_it() {
-    let found = told_and_open(&format!(
+    let found = told(&format!(
         "{ROWS}fn raised(rows: list[row]) → list[int] ∈ list[int] where (\n  \
          length(self) = length(rows)\n  ∧ (\n    ∀ i ∈ 0 .. length(self) - 1\n    \
          · match (nth(self, i), nth(rows, i)) \
          | (@a, @b) when a ≠ none ∧ b ≠ none → a = b.at + 1 | _ → false\n  )\n)\n"
     ));
-    assert_eq!(found, (Vec::new(), Vec::new()));
+    assert_eq!(found, []);
 }
 
 #[test]
-fn a_set_that_would_have_no_end_is_left_open() {
-    let (found, open) = told_and_open(
+fn a_set_that_would_have_no_end_is_not_decided() {
+    let open = undecided(
         "fn above(low: int) → set[int] ∈ set[int] where (∀ n ∈ int · n ∈ self ⇔ n > low)\n",
     );
-    assert_eq!(found, []);
     assert_eq!(open.len(), 1, "{open:?}");
 }
 
@@ -1299,11 +1309,11 @@ fn a_contract_met_at_most_inputs_breaks_at_the_others() {
 #[test]
 fn a_contract_that_nothing_meets_at_some_input_is_never_answered() {
     let is_answered = |gives: &str, states: &str| {
-        let (found, open) = told_and_open(&format!(
+        let found = told(&format!(
             "use std.sets\n{ROWS}record both {{ items: list[text], count: int }}\n\
              fn made(rows: list[row], s: set[text]) → {gives} ∈ {gives} where (\n  {states}\n)\n"
         ));
-        found.is_empty() && open.is_empty()
+        found.is_empty()
     };
     for (gives, states) in [
         ("map[text, int]", "∀ r ∈ rows · lookup(self, r.id) = r.at"),
@@ -1330,30 +1340,22 @@ fn a_contract_that_nothing_meets_at_some_input_is_never_answered() {
 
 #[test]
 fn a_key_that_a_binder_of_its_statement_names_is_no_fault() {
-    let (found, open) = told_and_open(&format!(
+    let open = undecided(&format!(
         "{ROWS}fn applied(rows: list[row]) → map[text, int] ∈ map[text, int] where (\n  \
          ∀ r ∈ rows · ∃ last ∈ rows · last.id = r.id ∧ lookup(self, last.id) = last.at\n)\n"
     ));
-    assert_eq!(found, []);
-    let [open] = &open[..] else {
-        panic!("one left open, not {open:?}");
-    };
-    // A fault of the checker's own has no reason of this kind.
-    assert!(open.by.is_some(), "{open:?}");
+    assert_eq!(open.len(), 1, "{open:?}");
 }
 
 #[test]
-fn a_contract_left_open_names_the_inputs_where_each_answer_tried_fails() {
-    let (found, open) = told_and_open(
+fn a_contract_not_decided_names_the_inputs_where_each_answer_tried_fails() {
+    let open = undecided(
         "use std.strings { chars }\nfn zeros(n: (int where self ≥ 0)) → text ∈ text where (\n  \
          length(self) = n ∧ (∀ c ∈ chars(self) · c = \"0\")\n)\n",
     );
-    assert_eq!(found, []);
-    let [open] = &open[..] else {
-        panic!("one left open, not {open:?}");
+    let [said] = &open[..] else {
+        panic!("one not decided, not {open:?}");
     };
-    let said = open.said.as_ref().map(|said| Plainly(said).to_string());
-    let said = said.unwrap_or_default();
     assert!(said.contains("fails when `a.zeros.n` = "), "{said}");
 }
 
@@ -1368,9 +1370,7 @@ fn a_contract_is_no_break_at_an_input_that_another_contract_rules_out() {
         "fn is_word(t: text) → bool ∈ bool where self ⇒ t ≠ \"\"\n\
          fn headed(t: (text where is_word(self))) → text ∈ text where self = t ∧ self ≠ \"\"\n",
     ] {
-        let (found, open) = told_and_open(text);
-        assert_eq!(found, [], "{text}");
-        assert_eq!(open, [], "{text}");
+        assert_eq!(told(text), [], "{text}");
     }
 }
 
@@ -1401,13 +1401,12 @@ fn no_contract_rules_out_the_input_at_which_it_fails_itself() {
         ),
     ] {
         let other = format!("fn held(n: {takes}) → bool ∈ bool where {says}\n");
-        let found = told(&format!(
+        let found = breaks_of(&format!(
             "fn g(n: int) → int ∈ int where {gives}\n\
              fn kept(n: {seven}) → bool ∈ bool where g(n) = 0 ∨ n < 20\n{other}"
         ));
         assert_eq!(found.len(), breaks.len(), "{other}: {found:?}");
-        for ((code, words), at) in found.iter().zip(breaks) {
-            assert_eq!(code, "steps.breaks", "{other}: {words}");
+        for (words, at) in found.iter().zip(breaks) {
             assert!(words.contains(at), "{other}: {words}");
         }
     }
@@ -1625,7 +1624,8 @@ fn a_contract_is_met_where_steps_rule_out_each_input_at_which_it_is_not() {
         ),
         (
             "type from_0 = int where self ≥ 0\n\
-             fn g(n: from_0) → int ∈ int where (n = 0 ⇒ self = 6) ∧ (n > 0 ⇒ self = g(n - 1))"
+             fn g(n: from_0) → int ∈ int where (n = 0 ⇒ self = 6) ∧ (n > 0 ⇒ self = g(n - 1))\n\
+             \x20 via met_by { answer = 6 }"
                 .to_owned(),
             "fn kept(n: (from_0 where g(self) = 4)) → bool ∈ bool where n < 60",
         ),
@@ -1712,8 +1712,7 @@ fn a_contract_is_met_where_a_rule_rules_out_each_input_at_which_it_is_not() {
             "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
         ),
     ] {
-        let (found, open) = told_and_open(&format!("{stated}\n{contract}\n"));
-        assert!(found.is_empty() && open.is_empty(), "{found:?}, {open:?}");
+        assert_eq!(told(&format!("{stated}\n{contract}\n")), []);
         // The rule alone does so.
         let without = stated.split("\nrule").next().unwrap_or(stated);
         let found = told(&format!("{without}\n{contract}\n"));
@@ -1736,14 +1735,12 @@ fn a_break_not_shown_to_be_possible_is_an_error_that_names_the_values() {
         "fn g(n: int) → int ∈ int where n > 1000 ⇒ self = 3\n\
          rule r_up must then ∀ n ∈ (int where self ≥ 0) · g(n + 1) ≥ g(n)",
     ] {
-        let (found, open) = told_and_open(&format!(
+        let found = undecided(&format!(
             "{late}\nfn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41\n"
         ));
-        assert!(open.is_empty(), "{open:?}");
-        let [(code, words)] = &found[..] else {
+        let [words] = &found[..] else {
             panic!("one finding beside {late}, not {found:?}");
         };
-        assert_eq!(code, "steps.undecided");
         let values = "breaks when `a.kept.n` = 41, and whether functions";
         assert!(words.contains(values), "{words}");
     }
@@ -1813,11 +1810,10 @@ fn a_break_is_named_where_each_function_may_give_one_value_at_every_input() {
         ),
     ] {
         let g = "fn g(n: int) → int ∈ int where self ≥ 0";
-        let found = told(&format!("{g}\n{stated}\n{kept}\n"));
-        let [(code, words)] = &found[..] else {
-            panic!("one finding beside {stated}, not {found:?}");
+        let found = breaks_of(&format!("{g}\n{stated}\n{kept}\n"));
+        let [words] = &found[..] else {
+            panic!("one break beside {stated}, not {found:?}");
         };
-        assert_eq!(code, "steps.breaks", "{stated}: {words}");
         assert!(words.contains("`a.kept.n` = 41"), "{stated}: {words}");
     }
 }
@@ -1862,15 +1858,11 @@ fn a_break_is_named_where_a_contract_that_does_not_bear_on_it_is_not_told() {
             "`a.r.n` = 4",
         ),
     ] {
-        let found = told(&format!(
+        let found = breaks_of(&format!(
             "fn cost(n: int) → int ∈ int where self ≥ n\n{stated}\n\
              rule r must then ∀ n ∈ (int where cost(self) = 9) · n ≠ 4\n"
         ));
-        let breaks: Vec<_> = found
-            .iter()
-            .filter(|(code, _)| code == "steps.breaks")
-            .collect();
-        let [(_, words)] = &breaks[..] else {
+        let [words] = &found[..] else {
             panic!("one break beside {stated}, not {found:?}");
         };
         assert!(words.contains(input), "{words}");
@@ -1886,22 +1878,21 @@ fn a_break_is_named_at_an_input_that_a_contract_allows_by_calling_itself() {
             "`a.kept.n` = 2",
         ),
     ] {
-        let found = told(&format!("{EVEN}{stated}\n"));
-        let [(code, words)] = &found[..] else {
+        let found = breaks_of(&format!("{EVEN}{stated}\n"));
+        let [words] = &found[..] else {
             panic!("one break of {stated}, not {found:?}");
         };
-        assert_eq!(code, "steps.breaks");
         assert!(words.contains(input), "{words}");
     }
 }
 
 #[test]
 fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
-    let found = told(
+    let found = breaks_of(
         "fn ahead(a: int, b: int) → bool ∈ bool where (\n  \
          (a = b ⇒ ¬ self) ∧ (a ≠ b ⇒ self ⇔ ¬ ahead(b, a)) ∧ (a + 1 = b ⇒ self)\n)\n",
     );
-    assert_eq!(found, []);
+    assert_eq!(found, Vec::<String>::new());
 }
 
 #[test]
@@ -1914,14 +1905,12 @@ fn a_contract_no_value_meets_fails_the_check() {
 
 #[test]
 fn a_contract_that_counts_members_beside_the_one_it_gives_is_asked() {
-    let (found, open) = told_and_open(
+    // No fault of the checker, whether an answer is found or not.
+    undecided(
         "fn middle(passed: list[int]) → int? ∈ int? where (\n  match self\n  \
          | none → passed = []\n  \
          | @u → u ∈ passed ∧ 2 × (count t ∈ passed · t ≤ u) ≥ length(passed)\n)\n",
     );
-    assert_eq!(found, []);
-    // No fault of the checker leaves it open.
-    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
 }
 
 #[test]
@@ -1949,14 +1938,14 @@ fn a_contract_over_a_generic_type_filled_in_by_what_it_holds_is_answered() {
          record pair[T] { key: value[T], held: value[T] }\n\
          fn perhaps(v: worded) → worded? ∈ worded? where self ≠ none\n",
     ] {
-        let found = told_and_open(&format!("{held}{text}"));
-        assert_eq!(found, (Vec::new(), Vec::new()), "{text}");
+        let found = told(&format!("{held}{text}"));
+        assert_eq!(found, [], "{text}");
     }
 }
 
 #[test]
 fn a_contract_may_set_a_value_beside_an_optional_of_its_type() {
-    let found = told_and_open(
+    let found = told(
         "use std.sets\nrecord place { n: int, at: text }\nrecord truth { at: place? }\n\
          type diff = map[text, int?]\n\
          fn read_out(t: truth) → place ∈ place where t.at ≠ none ⇒ self = t.at\n\
@@ -1968,16 +1957,15 @@ fn a_contract_may_set_a_value_beside_an_optional_of_its_type() {
          fn first_kept(l: list[int?]) → int? ∈ int? where self = first(l)\n\
          fn at_place(l: list[int?], n: int) → int? ∈ int? where self = nth(l, n)\n",
     );
-    assert_eq!(found, (Vec::new(), Vec::new()));
+    assert_eq!(found, []);
 }
 
 #[test]
 fn a_definition_known_by_its_contract_is_asked_at_the_types_its_provider_states() {
     let asked = |provider: &str, contract: &str| {
-        let (found, open) = told_and_open(&format!(
+        let found = told(&format!(
             "interface adds[T]\n  op add(more: T) → list[T]\n{provider}\n    op add\n{contract}"
         ));
-        assert_eq!(open, []);
         found.into_iter().map(|(code, _)| code).collect::<Vec<_>>()
     };
     let total = "record total { at: int }\n  provides adds[int]";
@@ -1993,19 +1981,17 @@ fn a_definition_known_by_its_contract_is_asked_at_the_types_its_provider_states(
 
 #[test]
 fn a_generic_function_that_calls_itself_in_its_contract_is_asked() {
-    let (found, open) = told_and_open(
+    // No fault of the checker, whether an answer is found or not.
+    undecided(
         "fn apart[T](a: list[T], b: list[T]) → int ∈ int where (\n  \
          match (a, b)\n  | ([], _) → self = length(b)\n  | (_, []) → self = length(a)\n  \
          | ([_, ...@xs], [_, ...@ys]) → self = 1 + apart(xs, ys)\n)\n",
     );
-    assert_eq!(found, []);
-    // No fault of the checker leaves it open.
-    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
 }
 
 #[test]
 fn a_contract_no_value_of_a_generic_record_with_a_condition_meets_breaks() {
-    let (found, open) = told_and_open(
+    let found = told(
         "fn kept[T](l: list[T]) → list[T]\n  | [] → []\n  | [@one, ...@rest] → [one] ++ kept(rest)\n\
          record pile[T] { all: list[T] } where kept(all) = all\n  \
          op beside(self) → pile[T]\n    \
@@ -2013,23 +1999,17 @@ fn a_contract_no_value_of_a_generic_record_with_a_condition_meets_breaks() {
          rule r_less must then length(result.all) < length(self.all)\n",
     );
     let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
-    assert_eq!(
-        (codes, open),
-        (vec!["steps.breaks"], Vec::new()),
-        "{found:?}"
-    );
+    assert_eq!(codes, ["steps.breaks"], "{found:?}");
 }
 
 #[test]
 fn a_type_that_grows_each_time_it_holds_itself_ends_the_check() {
-    let (found, open) = told_and_open(
+    let open = undecided(
         "record grows[T] { v: T, more: grows[list[T]]? }\n\
          fn again(g: grows[int]) → grows[int] ∈ grows[int] where self = g\n\
          fn lead(g: grows[int]) → int = g.v\n  rule r_lead must then result = g.v\n",
     );
-    let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
-    assert_eq!(codes, ["steps.undecided"], "{found:?}");
-    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
+    assert_eq!(open.len(), 2, "{open:?}");
 }
 
 #[test]
@@ -2073,12 +2053,12 @@ const ID: &str = "use std.strings\ntype id = text where length(self) = 8 \
 
 #[test]
 fn a_contract_that_gives_a_text_of_a_type_is_answered_by_one_that_meets_it() {
-    let (found, open) = told_and_open(&format!(
+    let found = told(&format!(
         "{ID}record row {{ key: id, at: int }}\nfn any_id(raw: text) → id ∈ id\n\
          fn same_as(one: id) → id ∈ id where self = one\n\
          fn row_at(at: int) → row ∈ row where self.at = at\n"
     ));
-    assert_eq!((found, open), (Vec::new(), Vec::new()));
+    assert_eq!(found, []);
 }
 
 #[test]

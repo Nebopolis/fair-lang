@@ -16,7 +16,7 @@ use crate::deliver::Deliver;
 use crate::finding::Findings;
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::{Before, Row};
+use crate::ledger::{HeldBy, Row};
 use crate::oblige::{Entry, GoalDraft};
 use crate::run::{Drafted, EachBelow, ImpactSelection, Proving, Reach};
 use crate::suite;
@@ -77,7 +77,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         self,
         limits: ProverLimits,
         each: EachBelow,
-        before: impl IntoIterator<Item = (usize, Before)>,
+        before: impl IntoIterator<Item = (usize, HeldBy)>,
     ) -> ModelCheck<'m, D> {
         let within = self.design.interpreted();
         let found = (self.findings.into_found(), self.costs);

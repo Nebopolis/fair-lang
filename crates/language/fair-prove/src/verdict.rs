@@ -196,7 +196,10 @@ impl<'m> Decided<'m> {
                 | GoalForms::CanGive(_)
                 | GoalForms::Reach(_) => CitedText::new().text("not decided: ").then(&why.reason()),
             }
-            .text(crate::small::named_on(&self.goal).map_or("", |of| why.hint(of))),
+            .text(match &self.goal.0 {
+                GoalForms::CanGive(asked) if !asked.states_an_answer() => why.hint_of_an_answer(),
+                _ => crate::small::named_on(&self.goal).map_or("", |of| why.hint(of)),
+            }),
             Verdict::Faulted(fault) => CitedText::new()
                 .text("the checker failed to ask it: ")
                 .then(fault),
@@ -323,18 +326,6 @@ impl<'m> Decided<'m> {
     #[must_use]
     pub const fn is_of_a_contract(&self) -> bool {
         matches!(self.goal.0, GoalForms::CanGive(_))
-    }
-
-    /// Whether it is asked that, no input is found at which no value does, and the design
-    /// states no answer.
-    #[must_use]
-    pub fn leaves_a_contract_open(&self) -> bool {
-        let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(..)));
-        let states_an_answer = match &self.goal.0 {
-            GoalForms::CanGive(asked) => asked.states_an_answer(),
-            _ => false,
-        };
-        self.is_of_a_contract() && !is_unshown && !states_an_answer
     }
 
     /// The law of the design this goal asks, or the rule under a function, which a

@@ -32,29 +32,8 @@ pub(crate) enum Outcome<'m> {
         /// The start it is asked of, in words, where it is of one.
         start: Option<CitedText<Cited>>,
     },
-    /// An earlier check asked whether some value meets a contract, and could not answer.
-    LeftOpen(LeftOpen),
     /// It was not asked.
     NotAsked(Skip),
-}
-
-/// Why it is not known whether some value meets a contract. It is told by no finding, so
-/// an earlier check's answer says all that the check says of it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct LeftOpen {
-    /// What left it undecided, none where the checker faulted.
-    pub by: Option<BlockerKind>,
-    /// What the check says of it.
-    pub said: Option<CitedText<Cited>>,
-}
-
-/// What an earlier check found of a goal that no change since reaches.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Before {
-    /// It holds, by this.
-    Held(HeldBy),
-    /// It is not known whether some value meets a contract.
-    LeftOpen(LeftOpen),
 }
 
 /// What a goal holds by.
@@ -182,7 +161,7 @@ impl Row<'_> {
             Outcome::Asked { decided, .. } => {
                 decided.undecided_call().and_then(|rule| rule.at_design())
             }
-            Outcome::Held { .. } | Outcome::LeftOpen(_) | Outcome::NotAsked(_) => None,
+            Outcome::Held { .. } | Outcome::NotAsked(_) => None,
         };
         match call {
             Some(node) => About {
@@ -249,36 +228,12 @@ impl<'m> Row<'m> {
         }
     }
 
-    /// The row of `entry`, of which an earlier check found `before`.
-    pub(crate) fn asked_before(entry: Entry<'m>, before: Before) -> Row<'m> {
-        let outcome = match before {
-            Before::Held(by) => {
-                let start = entry.asked.ok().and_then(|obliged| obliged.goal.start());
-                Outcome::Held { by, start }
-            }
-            Before::LeftOpen(open) => Outcome::LeftOpen(open),
-        };
+    /// The row of `entry`, which an earlier check found to hold `by` this.
+    pub(crate) fn asked_before(entry: Entry<'m>, by: HeldBy) -> Row<'m> {
+        let start = entry.asked.ok().and_then(|obliged| obliged.goal.start());
         Row {
             meta: entry.meta,
-            outcome,
-        }
-    }
-
-    /// Why it is not known whether some value meets the contract it asks of: none where that is
-    /// known, and for a goal that asks anything else.
-    pub(crate) fn left_open(&self) -> Option<LeftOpen> {
-        match &self.outcome {
-            Outcome::Asked { decided, .. } if decided.leaves_a_contract_open() => {
-                let by = match decided.ruling() {
-                    Ruling::Undecided(by) => Some(by),
-                    Ruling::Faulted => None,
-                    Ruling::Holds(_) | Ruling::Breaks => return None,
-                };
-                let said = decided.explanation();
-                Some(LeftOpen { by, said })
-            }
-            Outcome::LeftOpen(open) => Some(open.clone()),
-            Outcome::Asked { .. } | Outcome::Held { .. } | Outcome::NotAsked(_) => None,
+            outcome: Outcome::Held { by, start },
         }
     }
 
@@ -293,7 +248,7 @@ impl<'m> Row<'m> {
         match &self.outcome {
             Outcome::Asked { decided, .. } => HeldBy::of(decided),
             Outcome::Held { by, .. } => Some(by.clone()),
-            Outcome::LeftOpen(_) | Outcome::NotAsked(_) => None,
+            Outcome::NotAsked(_) => None,
         }
     }
 
@@ -302,7 +257,7 @@ impl<'m> Row<'m> {
         match &self.outcome {
             Outcome::Asked { decided, .. } => decided.unproved_law().map(|law| law.path()),
             Outcome::Held { by, .. } => by.unproved.clone(),
-            Outcome::LeftOpen(_) | Outcome::NotAsked(_) => None,
+            Outcome::NotAsked(_) => None,
         }
     }
 
@@ -325,8 +280,6 @@ impl<'m> Row<'m> {
         };
         let open_for = match &self.outcome {
             Outcome::Asked { decided, breaks } => match decided.decision() {
-                // It is told only where no value meets it: what rests on it asks again.
-                Decision::Undecided | Decision::Faulted if decided.leaves_a_contract_open() => None,
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     let payload = Payload::Verdict(Box::new(decided.clone()));
@@ -351,7 +304,6 @@ impl<'m> Row<'m> {
                 }
             },
             Outcome::Held { by, .. } => held(by, findings),
-            Outcome::LeftOpen(_) => None,
             Outcome::NotAsked(skip @ Skip(skipped)) => match skipped {
                 // A goal an error keeps from being asked is not decided, where it is about.
                 Skipped::Failed(error) | Skipped::NoModel(error) => {
