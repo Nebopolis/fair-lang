@@ -94,7 +94,9 @@ enum AskedOf = a_where | a_rule { has_result: bool, written: set[FieldId] }
     )
   )
 
-fn asked_of(`of`: Callable) → AskedOf ∈ AskedOf
+fn asked_of(`of`: Callable) → AskedOf ∈ AskedOf where (
+  `of` is method ∨ self.asked() = { Unknown.result }
+)
 
 pub fn fixed(`of`: Callable) → Result[Fixed, Unfixed] ∈ Result[Fixed, Unfixed] where (
   match self | Result.ok { @value } → value.asked = asked_of(`of`).asked() | _ → true

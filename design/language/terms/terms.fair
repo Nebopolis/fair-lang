@@ -111,7 +111,7 @@ fn depth(form: Form) → ReadDepth
 
 section a_native_of_std
 
-pub type Op
+pub enum Op = first | nth | other { name: text }
 pub fn native_value(native: Op, args: list[EvalValue], at: NodeRef) → Evaluated ∈ Evaluated where (
   match std_says(native, args)
   | none → self is err
