@@ -4,6 +4,7 @@ use language.lang_base { Reported }
 use language.names { Callable, ComponentId, Doer, Holder, MachineId, RecordId, RuleId, Sym }
 use language.syntax { NodeRef }
 use language.terms { Callee, StepMade }
+use std.observed
 use std.sets
 
 section the_model_of_a_design
@@ -53,6 +54,7 @@ fn drafts_of(elaborated: Elaborated, std: map[Callee, Footprint]) → Drafts = D
   std
 }
 fn drafted(elaborated: Elaborated, callee: Callee) → Drafted ∈ Drafted
+  via observed.observed
 
 fn source_of(elaborated: Elaborated, prints: map[Callee, Footprint], id: MachineId) → Result[
   MachineSource,
@@ -114,7 +116,9 @@ fn machine_read(elaborated: Elaborated, prints: map[Callee, Footprint], id: Mach
   | Result.ok { @value } → Result.ok { value = value.modelled() }
   | Result.err { @error } → Result.err { error }
 )
-fn attributes_in(elaborated: Elaborated) → map[RecordId, AttrType] ∈ map[RecordId, AttrType]
+fn attributes_in(elaborated: Elaborated) → map[RecordId, AttrType] ∈ map[RecordId, AttrType] where (
+  (∃ key ∈ sets.keys(elaborated.bodies.own) · key is attribute) ∨ self = {}
+)
 fn flows_in(elaborated: Elaborated) → DataFlow ∈ DataFlow where self.lines = elaborated.lines
   via met_by {
     answer = DataFlow {

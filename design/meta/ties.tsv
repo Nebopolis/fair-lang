@@ -2298,6 +2298,7 @@
 3rhd6wac	z0ys07xq:src/tree.rs	WorkingTree::has_outside	carries	worker	a32223a0.eccf9dc1
 3rhd6wac	z0ys07xq:src/tree.rs	has_under	carries	worker	a32223a0.1ea49f96
 3rmz8e58	nx80506c:src/called.rs	Callee::generic	carries	worker	55e8ee78.67b36c1b
+3rnzckdq	szc3skfa:src/taken.rs	Headed	carries	worker
 3rrrdm2b	fpyqczw9:src/write.rs	Writer::open_called	carries	worker	e3ca311e.7f73495a
 3rrrdm2b	fpyqczw9:src/write.rs	Writer::wrote	carries	worker	e3ca311e.2432462d
 3rrrdm2b	fpyqczw9:src/write.rs	Wrote	carries	worker	e3ca311e.46295c49
@@ -3384,6 +3385,7 @@
 69bxr4y7	s8an18b8:src/model/start.rs	Modelled::rests_with	carries	worker	6ad87898.423c561a
 69bxr4y7	s8an18b8:src/model/start.rs	Modelled::start_of	carries	worker	6ad87898.e7c6d85a
 69jxsnre	k9fnwmfc:src/lib.rs	std	carries	worker	2f963ea0.f7538d79
+69wt93nx	brwbsx4t:src/cost.rs	Dropped	carries	worker
 6aates3v	har4b06b:src/prover.rs	BySolver::runs	carries	worker	f996f43a.49b4c5ad
 6asscn1d	fk2ds5t3:Findings of your own		page	worker
 6b5f2fcr	vmsscg2n:src/lib.rs	Partial	carries	worker	72e9456d.75e1ccb9
@@ -4815,6 +4817,7 @@
 84zm2vcn	qg8jwzjv:src/tree.rs	Listing::head	carries	worker	192684ba.d4aaa1c0
 84zm2vcn	qg8jwzjv:src/tree.rs	Listing::lines	carries	worker	192684ba.4e9dd1d6
 84zm2vcn	qg8jwzjv:src/tests/file.rs	an_enum_is_one_list_of_variants_however_it_is_laid_out	tests	worker	192684ba.5b63a9c4	decision: both layouts of an enum read as one list of variants
+851fwz55	k9fnwmfc:src/pat.rs	Elab::arms_of	carries	worker
 86jp0k0e	s8an18b8:src/model/effects.rs	Effects::of	carries	worker
 86qpbwkn	4wycjk5d:src/name.rs	<DoubtedTarget as fair_base::Word>::word	carries	worker	48141a9b.a25fb35f
 86qpbwkn	4wycjk5d:src/name.rs	<DoubtedTarget as std::str::FromStr>::Err	carries	worker	48141a9b.7ff05abc
@@ -5065,6 +5068,7 @@
 8jysdag5	har4b06b:src/timeline.rs	Walk::cap	carries	worker	6879b295.aba692ba
 8khnprs7	a4v9xr0s:tests/form.rs	json_json_line_toml_and_unread_json_roundtrip	tests	worker	0741a9c8.fbf11dd7	relied_on: JSON reads back what it prints.
 8m7aervz	ym64b9sr:src/scope.rs	UnreadValue	carries	worker	cc11dbb6.c047cfc4
+8mamkmyt	nx80506c:src/lib.rs	ops	carries	worker
 8mc6e1b6	46e774mr:src/branch.rs	<NameWord as From<crate::JobHash>>::from	carries	worker	098c70f9.f373a53d
 8na1qzr8	ym64b9sr:src/kinds/sealed.rs	GroupingScope	carries	worker	463aebd4.38082061
 8na1qzr8	ym64b9sr:src/kinds/sealed.rs	GroupingScope::folders	carries	worker	463aebd4.8c11ff24
@@ -10191,7 +10195,6 @@ j7q1zr44	vmsscg2n:src/lib.rs	ValueOf::mul	carries	worker	d318ae7b.9a888301
 j7q1zr44	vmsscg2n:src/lib.rs	ValueOf::number_at	carries	worker	d318ae7b.94c7225f
 j7q1zr44	vmsscg2n:src/lib.rs	ValueOf::sub	carries	worker	d318ae7b.f4a33be9
 j88hz67x	brwbsx4t:src/steps.rs	starting	carries	worker	c2d863b6.b1187d08
-j8gqg0eb	brwbsx4t:src/cost.rs	Limits	carries	worker	d3e07f56.102917c8
 j8xnnq1w	n7ntmxj9:src/growth.rs	Growth::joins	carries	worker	40e8ba26.097b4ed7	the two fields a union joins
 j90hrcd4	46e774mr:src/design/file.rs	DesignFile::as_fair	carries	worker	215dab78.ab88648c
 j91aynep	har4b06b:src/verdict.rs	<Decided as PartialEq>::eq	carries	worker	6c3fa12e.73daf251
@@ -13318,7 +13321,6 @@ r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::show	carries	worker	15059f9c.09dcd909
 r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::type_params_of	carries	worker	15059f9c.6c972409
 r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::walk	carries	worker	15059f9c.08484294
 r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::within	carries	worker	15059f9c.38b3b59b
-r7572z4g	k9fnwmfc:src/pat.rs	Elab::arms_of	carries	worker	d3e07f56.ad5984ac
 r79db5ye	m18fgyva:src/trace.rs	TraceState::check_fields	carries	worker
 r7d58qjz	s8an18b8:src/form.rs	RuleParts::ops	carries	worker	7cb64ec0.8c847eec
 r7extp73	6x2qb4ms:src/symbols.rs	Realm	carries	worker	08a6128b.594704d1
@@ -14123,7 +14125,6 @@ sxq8v168	pp3wztrb:src/settled.rs	<Settled as Default>::default	carries	worker	af
 sxq8v168	pp3wztrb:src/settled.rs	<SettledLayer as Default>::default	carries	worker	af71e4b1.5544f0e8
 sxq8v168	pp3wztrb:src/settled.rs	Settled	carries	worker	af71e4b1.bb08370a
 sxq8v168	pp3wztrb:src/settled.rs	SettledLayer	carries	worker	af71e4b1.57c00bb3
-sy63gdxp	brwbsx4t:src/cost.rs	Dropped	carries	worker	d3e07f56.5feae888
 syjvqvww	z0ys07xq:src/log.rs	LineLog::append_line	carries	worker	d8bd2668.383d9ad3
 sywavrtg	ym64b9sr:src/scope.rs	Deliverables::unplaced	carries	worker	828cfe6e.28e94100
 syxq5k7a	s8an18b8:src/model/effects.rs	Site	carries	worker	d028edf6.cbc0e38d
@@ -16072,6 +16073,7 @@ xn67hvct	vmsscg2n:src/lib.rs	Value::text	carries	worker	1d561d80.6f7496db
 xnmkyy49	s8an18b8:src/model/rests.rs	Edges::promised	carries	worker
 xnmnybty	46e774mr:src/stated.rs	RowKey::of	carries	worker	add4156b.629b671d
 xp5687k7	s8an18b8:src/model/rests.rs	Edges::texts	carries	worker
+xpmqhvrw	brwbsx4t:src/cost.rs	Limits	carries	worker
 xpz4jxh3	n7ntmxj9:src/interp/plan.rs	StepPlan::frame	carries	worker	abfc880e.1eb2bb70	whether a stretch changes a place
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum	carries	worker	2e4d07ff.72e4f5b8
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum::NAME	carries	worker	2e4d07ff.517dda80

@@ -4002,6 +4002,8 @@
 
 3rmz8e58	nx80506c:src/called.rs	Callee::generic	c384f794
 
+3rnzckdq	szc3skfa:src/taken.rs	Headed	0556c13f
+
 3rrrdm2b	fpyqczw9:src/write.rs	Writer::open_called	69007fe3
 
 3rrrdm2b	fpyqczw9:src/write.rs	Writer::wrote	c1d76710
@@ -5791,6 +5793,8 @@
 69bxr4y7	s8an18b8:src/model/start.rs	Modelled::start_of	18966fa9
 
 69jxsnre	k9fnwmfc:src/lib.rs	std	15e740d3
+
+69wt93nx	brwbsx4t:src/cost.rs	Dropped	6faf1701
 
 6aates3v	har4b06b:src/prover.rs	BySolver::runs	e8a138d4
 
@@ -7672,6 +7676,8 @@
 
 84zm2vcn	qg8jwzjv:src/tree.rs	Listing::lines	da745ce1
 
+851fwz55	k9fnwmfc:src/pat.rs	Elab::arms_of	ec273134
+
 86jp0k0e	s8an18b8:src/model/effects.rs	Effects::of	6eb477f9
 
 86qpbwkn	4wycjk5d:src/name.rs	<DoubtedTarget as fair_base::Word>::word	4be50c56
@@ -7945,6 +7951,8 @@
 8khnprs7	a4v9xr0s:tests/form.rs	json_json_line_toml_and_unread_json_roundtrip	9ba674c8
 
 8m7aervz	ym64b9sr:src/scope.rs	UnreadValue	5c90a4c8
+
+8mamkmyt	nx80506c:src/lib.rs	ops	888a9601
 
 8mc6e1b6	46e774mr:src/branch.rs	<NameWord as From<crate::JobHash>>::from	d2baf8c5
 
@@ -17582,8 +17590,6 @@ j7q1zr44	vmsscg2n:src/lib.rs	ValueOf::sub	7500aab5
 
 j88hz67x	brwbsx4t:src/steps.rs	starting	de12f627
 
-j8gqg0eb	brwbsx4t:src/cost.rs	Limits	8c01f428
-
 j90hrcd4	46e774mr:src/design/file.rs	DesignFile::as_fair	818d3b10
 
 j91aynep	har4b06b:src/verdict.rs	<Decided as PartialEq>::eq	fc9717c2
@@ -22914,8 +22920,6 @@ r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::walk	6027c2b0
 
 r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::within	895412d9
 
-r7572z4g	k9fnwmfc:src/pat.rs	Elab::arms_of	ec273134
-
 r79db5ye	m18fgyva:src/trace.rs	TraceState::check_fields	a17c0ef0
 
 r7d58qjz	s8an18b8:src/form.rs	RuleParts::ops	8dac72a6
@@ -24373,8 +24377,6 @@ sxq8v168	pp3wztrb:src/settled.rs	<SettledLayer as Default>::default	d552b085
 sxq8v168	pp3wztrb:src/settled.rs	Settled	8776d198
 
 sxq8v168	pp3wztrb:src/settled.rs	SettledLayer	9e80218b
-
-sy63gdxp	brwbsx4t:src/cost.rs	Dropped	6faf1701
 
 syjvqvww	z0ys07xq:src/log.rs	LineLog::append_line	9ac23f2c
 
@@ -27477,6 +27479,8 @@ xnmkyy49	s8an18b8:src/model/rests.rs	Edges::promised	a2296aea
 xnmnybty	46e774mr:src/stated.rs	RowKey::of	6b2f3abe
 
 xp5687k7	s8an18b8:src/model/rests.rs	Edges::texts	5f66e75e
+
+xpmqhvrw	brwbsx4t:src/cost.rs	Limits	8c01f428
 
 xq3dd44s	kz9hhsqm:src/own.rs	own_enum	faf4d635
 
@@ -32794,8 +32798,6 @@ j82myfh4	d710d2b8
 
 j88hz67x	335bc913
 
-j8gqg0eb	422e7496
-
 j90hrcd4	9026e453
 
 j91aynep	f1a5a047
@@ -33802,8 +33804,6 @@ r6k4j7n8	71f0c3c0
 
 r6ttct7q	35f0181e
 
-r7572z4g	c0432176
-
 r7extp73	3de5618d
 
 r7ms47d0	989afbe6
@@ -34079,8 +34079,6 @@ swrvnw5c	30525a83
 sx6kf52e	759ecb51
 
 sxq8v168	23536b15
-
-sy63gdxp	ab8b589a
 
 syjvqvww	6b24efc3
 
