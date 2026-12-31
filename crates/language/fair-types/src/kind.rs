@@ -705,8 +705,7 @@ impl<V: TyVar> Types<V> {
 
     /// The type parameter `param`.
     pub fn param(&mut self, param: TypeParamId) -> TyId<V> {
-        let is_own = false;
-        self.intern(TyForm::Param(kinds::Param { param, is_own }))
+        self.intern(TyForm::Param(kinds::Param::Given(param)))
     }
 
     /// The values of `of` that `refine` holds of.
@@ -891,7 +890,9 @@ impl<V: TyVar> Types<V> {
                 .then(&list(elems, ", "))
                 .text(")"),
             TyForm::Sum(kinds::Sum(arms)) => list(arms, " ∪ "),
-            TyForm::Param(kinds::Param { param, .. }) => cited(param.symbol()),
+            TyForm::Param(param) => {
+                (param.of()).map_or_else(|| CitedText::new().text("_"), |of| cited(of.symbol()))
+            }
             TyForm::Refined(kinds::Refined { of, .. }) => CitedText::new()
                 .text("(")
                 .then(&self.said(*of, symbols))
@@ -1277,9 +1278,10 @@ impl<'t, V: TyVar> Ty<'t, V> {
     }
 
     fn params_that(self, own: bool) -> Vec<TypeParamId> {
-        match self.types.kind(self.id) {
-            TyForm::Param(kinds::Param { param, is_own }) if *is_own == own => vec![*param],
-            form => (form.all_parts().into_iter())
+        match (self.types.kind(self.id), own) {
+            (TyForm::Param(kinds::Param::Given(param)), false)
+            | (TyForm::Param(kinds::Param::Own(param)), true) => vec![*param],
+            (form, _) => (form.all_parts().into_iter())
                 .flat_map(|part| self.at(part).params_that(own))
                 .collect(),
         }
@@ -1563,7 +1565,7 @@ impl<'t, V: TyVar> Ty<'t, V> {
     #[must_use]
     pub(crate) fn as_param(self) -> Option<TypeParamId> {
         match self.types.kind(self.id) {
-            TyForm::Param(kinds::Param { param, is_own }) => (!is_own).then_some(*param),
+            TyForm::Param(kinds::Param::Given(param)) => Some(*param),
             _ => None,
         }
     }
@@ -2161,8 +2163,16 @@ impl Types {
     /// one.
     #[must_use]
     pub fn own_param(&self, param: TypeParamId) -> TyId {
-        let (mut table, is_own) = (self, true);
-        Makes::intern(&mut table, TyForm::Param(kinds::Param { param, is_own }))
+        let mut table = self;
+        Makes::intern(&mut table, TyForm::Param(kinds::Param::Own(param)))
+    }
+
+    /// The one type of every parameter that nothing at a call shows, as [`Self::filled`] notes
+    /// one.
+    #[must_use]
+    pub fn unshown_param(&self) -> TyId {
+        let mut table = self;
+        Makes::intern(&mut table, TyForm::Param(kinds::Param::Unshown))
     }
 
     /// The optional of [`Self::own_param`], for `param` to stand for.

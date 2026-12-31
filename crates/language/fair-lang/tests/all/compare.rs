@@ -1392,6 +1392,32 @@ fn a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full() {
 }
 
 #[test]
+fn a_dir_that_comes_to_be_kept_reaches_the_steps_that_remove_it_and_matches_full() {
+    let dirs = |removed: &str| {
+        format!("# fair\nuse std.store\npub store.dir cache {{ path = \"~/cache\"{removed} }}\n")
+    };
+    let machine = "# fair\nuse base { cache }\nuse std.store\nenum st = idle | busy\nenum ev = go\n\
+                   var v: st\nmachine m over v on ev initial idle otherwise stay\n\
+                   \x20 idle on go → busy do store.remove(cache)\n";
+    let before = keyed_of(&[
+        ("base/base.fair", &dirs(", removed = swept")),
+        ("a/a.fair", machine),
+    ]);
+    let after = apply_written(&before, &[("base/base.fair", &dirs(""))]);
+    // No rule of the design names the dir or the call: std's does.
+    let cmp = assert_scoped(&before, &after);
+    assert!(
+        has_file_code(&cmp.refused, "a/a.fair", "steps.breaks"),
+        "{cmp:?}"
+    );
+    let cmp = assert_scoped(&after, &before);
+    assert!(
+        has_file_code(&cmp.cleared, "a/a.fair", "steps.breaks"),
+        "{cmp:?}"
+    );
+}
+
+#[test]
 fn a_rule_that_leaves_no_start_with_or_without_the_one_edited_matches_full() {
     let flags = "# fair\npub record flags { x: bool, z: bool }\npub var f: flags\n";
     let machine = |rule: &str| {

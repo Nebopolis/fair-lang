@@ -79,6 +79,7 @@ Run `fair fmt` after you write or change a design, then `fair check`. A new node
 |---|---|---|
 | `--json` | off | Prints one JSON object in place of lines |
 | `--fresh` | off | Asks every goal, whatever an earlier check showed, and keeps nothing |
+| `--part NTH/COUNT` | off | Asks one part of the goals, such as `1/4` for the first of four, and keeps nothing. The design passes its check where each of the four passes, so four machines can share one check |
 | `--unanswered` | off | Lists each function with no body for which no answer is shown to meet all that is stated of it, with the reason |
 | `--work-limit N` | 20000000 | The work the prover may spend each time it asks one goal. It asks a goal that stays open several times |
 | `--timeline-limit N` | 2048 | How many points in time the check may follow from one start, for rules about what happens later |
@@ -290,7 +291,7 @@ Prints the design as one JSON object, for a program that shows it. `--unproved` 
 | `machines` | The states and steps of each state machine |
 | `findings` | What `fair check` prints |
 | `open` | What the design leaves open, with how many nodes rest on it |
-| `deliverables` | What the design delivers, the path of each and the parts it covers. `choices` has the word that each field holds that takes one of a few, such as `kind` on a page |
+| `deliverables` | What the design delivers, the path of each and the parts it covers. `choices` has the word that each field holds that takes one of a few, such as `kind` on a page, and `texts` the text that each field holds that takes one |
 
 The `standing` of a rule is one of these words. `unshown` lists each goal of a node that is not shown, and `by` the facts and laws that its proofs used.
 

@@ -386,6 +386,14 @@ impl Vocab {
             )
     }
 
+    /// Whether the checker computes `function` or reads it off the design, and to the same
+    /// value whatever its type parameters stand for.
+    #[must_use]
+    pub fn gives_at_any_type(&self, function: FnId) -> bool {
+        let reads_type = self.fn_op(function).is_some_and(Op::reads_type);
+        !reads_type && (self.computes(function) || self.reads_model(function))
+    }
+
     /// Whether `function` reads the design being evaluated: a computed
     /// operation that reads the design's symbols, a model function, or a
     /// native that says so.

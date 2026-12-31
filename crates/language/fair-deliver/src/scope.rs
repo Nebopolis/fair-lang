@@ -147,6 +147,16 @@ impl Deliverable {
             .collect()
     }
 
+    /// Each of its fields that was given a text, with that text.
+    #[must_use]
+    pub fn text_by_field(&self) -> BTreeMap<Name, String> {
+        let held = self.fields.iter();
+        held.filter_map(|(name, value)| Some((name, value.string()?)))
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(name, text)| (name.clone(), text.to_owned()))
+            .collect()
+    }
+
     /// The text string its field `field` holds, else empty.
     #[must_use]
     pub fn text(&self, field: &KindField) -> &str {

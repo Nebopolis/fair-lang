@@ -2177,12 +2177,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// arguments of the call `t`, each read in the frames around it.
     fn type_args(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
         let form = t.form();
-        let (Form::Call(_, types, _) | Form::Computed(_, types, _)) = &form else {
+        let (Form::Call(_, args, _) | Form::Computed(_, args, _)) = &form else {
             return Vec::new();
         };
-        let params = self.model.signed().names().symbols().type_params_of(of);
-        let each = params.into_iter().zip(types.iter());
-        each.filter_map(|(param, arg)| arg.ty().map(|ty| (param, TypeIs::Ty(self.resolved(ty)))))
+        let signed = self.model.signed();
+        let is = |arg: Option<TyId>| match arg {
+            Some(ty) => self.resolved(ty),
+            None => signed.types().unshown_param(),
+        };
+        let params = signed.names().symbols().type_params_of(of);
+        (params.into_iter().zip(args.iter()))
+            .map(|(param, arg)| (param, TypeIs::Ty(is(arg.ty()))))
             .collect()
     }
 

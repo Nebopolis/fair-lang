@@ -38,6 +38,7 @@ kind	a1-spec	The new core reads a form the spec states that it refused before: a
 kind	when-two-ways	A name in a rule's `when` that is an event of the rule's machine and also another declaration in scope reads two ways, so it is `names.ambiguous`, and the rule is not asked: here `set` is std.core's record and the event `set`.
 kind	keyed-via	A folder's top-level `via` line is a node with a row of its own in the ids table (LANGUAGE.md section 3), which the old core did not key, so the new core reports names.no_row at each such line the case's ids table gives no row. The rest of a row's count is as converted-lines says.
 kind	break-moved	The new core finds the break of the rule under a function that the old core finds, with inputs evaluation confirms, where the search once ended at a limit. The converter moved the rule to another line, so the break is on both sides at two lines.
+kind	std-rule-at-step	A step breaks a rule of std. The new core reports it at the step, and the old core at the declared value that the rule breaks for.
 kind	one-weight	A code has one weight, its declaration's. An event a flow carries from a component with no machine that is not the outside, which nothing sends, times or observes, is a note of its own, `flows.unsent`, where the old core and the first new core gave it as a note under `flows.unraised`, whose other findings are warnings.
 kind	one-check	A state and an event no transition answers is the machines check's alone, one `machines.unhandled` per pair. The old core also gave a `composition.unhandled` per state for the pairs whose event comes from the outside, another folder, a timer or the world, a subset of those the machines check reports at the same machine.
 kind	path-keys	A store dir's path is a template over the record its `keys` field names, and a dir that names none takes `store.no_holes`, a record with no fields (LANGUAGE.md section 9). A template with holes over a record with no fields is `types.template`, as one over a type that is no record is, and the message names the `keys` field.
@@ -313,8 +314,9 @@ rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01
 rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01	+	error[steps.undecided]	5	unasked
 rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01	-	error[steps.breaks]	2	baseline
 rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01	-	error[types.writes]	1	baseline
+rules__a_call_holds_by_its_arguments_and_std_holds_each_dir_it_keeps__01	+	error[steps.breaks]	1	std-rule-at-step
 rules__a_call_holds_by_its_arguments_and_std_holds_each_dir_it_keeps__01	+	note[flows.unbrought]	1	baseline
-rules__a_call_holds_by_its_arguments_and_std_holds_each_dir_it_keeps__01	-	error[steps.breaks]	1	baseline
+rules__a_call_holds_by_its_arguments_and_std_holds_each_dir_it_keeps__01	-	error[steps.breaks]	1	std-rule-at-step
 rules__a_call_is_found_where_a_later_gated_call_breaks_its_rules__01	+	note[flows.unbrought]	1	baseline
 rules__a_call_is_the_function_its_name_resolves_to_not_its_spelling__01	+	note[flows.unbrought]	1	baseline
 rules__a_call_is_the_function_its_name_resolves_to_not_its_spelling__01	-	warning[machines.unhandled]	1	undelivered-pair

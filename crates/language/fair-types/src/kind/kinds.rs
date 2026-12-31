@@ -83,11 +83,24 @@ pub struct Sum<V = NoVar>(pub Box<[TyId<V>]>);
 
 /// A type parameter where its declaration reads it, or what it is there where no use says.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf)]
-pub struct Param {
-    /// The parameter.
-    pub param: TypeParamId,
-    /// Whether it is a type of its own, which no use gives another.
-    pub is_own: bool,
+pub enum Param {
+    /// What a use gives it.
+    Given(TypeParamId),
+    /// A type of its own, which no use gives another.
+    Own(TypeParamId),
+    /// The one type of every parameter that nothing at a call shows.
+    Unshown,
+}
+
+impl Param {
+    /// The parameter, where it is of one.
+    #[must_use]
+    pub const fn of(self) -> Option<TypeParamId> {
+        match self {
+            Param::Given(of) | Param::Own(of) => Some(of),
+            Param::Unshown => None,
+        }
+    }
 }
 
 /// `(T where P)`: the values of the type its refinement holds of.
