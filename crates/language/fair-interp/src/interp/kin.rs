@@ -285,6 +285,54 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(holds.filter(|all| !all || asked == ty))
     }
 
+    /// Whether a value of `own` that is read as one of `ty` may be another value, or hold
+    /// another as a part, than it was: read of the parts of each pair of types `around`.
+    fn may_give_another(
+        &mut self,
+        own: TyId,
+        ty: TyId,
+        around: &mut Vec<(TyId, TyId)>,
+    ) -> Result<bool, Why> {
+        let (own, ty) = (self.resolved(own), self.resolved(ty));
+        let signed = self.model.signed();
+        let (had, asked) = (signed.types().unrefined(own), signed.types().unrefined(ty));
+        if had == asked || around.contains(&(had, asked)) {
+            return Ok(false);
+        }
+        let parts = match self.kin(had, Asked::read(asked))? {
+            Kin::Never | Kin::None | Kin::Absent => return Ok(false),
+            Kin::Each | Kin::Provides(_) | Kin::Whole | Kin::Unsaid | Kin::Taken => {
+                return Ok(matches!(self.kin(had, Asked::arm(asked))?, Kin::Never));
+            }
+            Kin::Held(held) => vec![(held, asked)],
+            Kin::OfHeld(of) => vec![(had, of)],
+            Kin::HeldBoth(held, of) | Kin::Members(held, of) => vec![(held, of)],
+            Kin::Pairs(keys, held) => vec![keys, held],
+            Kin::AtArm(arms) => arms.into_iter().map(|arm| (arm, asked)).collect(),
+            Kin::OfArm(arms) => arms.into_iter().map(|arm| (had, arm)).collect(),
+            Kin::Parts(among) => {
+                let holder = signed.types().ty(had).holder().and_then(Generic::of);
+                if holder.is_some_and(|of| signed.grows(of)) {
+                    return Ok(true);
+                }
+                let mut each = Vec::new();
+                for (arm, parts) in self.arms_shared((had, asked), among.as_deref())? {
+                    for (part, of) in parts {
+                        each.push((self.part_at(had, arm, part)?.1, of));
+                    }
+                }
+                each
+            }
+        };
+        around.push((had, asked));
+        let mut any = false;
+        for (held, of) in parts {
+            any = any || self.may_give_another(held, of, around)?;
+        }
+        around.pop();
+        Ok(any)
+    }
+
     /// The arms that `own` shares with the type `by`, as [`Self::arms_shared`] has them, at
     /// which some value of `own` may be of it, with how many it shares in all.
     fn arms_met(
@@ -497,8 +545,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Meant::answer_truth(same, self.truth_ty()?, w)
     }
 
-    /// Whether what the type asked says of its values tells which values of `own` are its: the two are one
-    /// type but for what refines them and the types they are made of.
+    /// Whether what the type asked says of its values tells which values of `own` are its: the
+    /// two are one type but for what refines them and the types they are made of.
     fn is_told_by_type(&self, own: TyId, by: Asked) -> Result<bool, Why> {
         let (own, ty) = (self.resolved(own), self.resolved(by.ty));
         let types = self.model.signed().types();
@@ -995,7 +1043,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let as_it_is = arms.iter().map(|arm| Asked::arm(*arm)).enumerate();
         let as_another = arms.iter().map(|arm| Asked::read(*arm)).enumerate();
         for (nth, arm) in as_it_is.chain(as_another) {
-            if takes.iter().any(|(taken, ..)| *taken == nth) {
+            // The same reading of the value tells no more of it.
+            if takes.iter().any(|(taken, ..)| *taken == nth)
+                && !self.may_give_another(value.ty, arm.ty, &mut Vec::new())?
+            {
                 continue;
             }
             let is = if known == Some(nth) {
