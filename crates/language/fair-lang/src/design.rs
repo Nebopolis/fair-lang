@@ -47,18 +47,7 @@ impl fmt::Display for ConstLiteral {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConstLiteral::Word(word) => f.write_str(word),
-            ConstLiteral::Millis(ms) => {
-                let units = [
-                    (86_400_000, "d"),
-                    (3_600_000, "h"),
-                    (60_000, "m"),
-                    (1000, "s"),
-                ];
-                let (size, unit) = (units.into_iter())
-                    .find(|(size, _)| *ms != 0 && ms % size == 0)
-                    .unwrap_or((1, "ms"));
-                write!(f, "{}{unit}", ms / size)
-            }
+            ConstLiteral::Millis(ms) => f.write_str(&fair_value::duration(*ms)),
         }
     }
 }

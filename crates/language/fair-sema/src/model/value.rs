@@ -7,6 +7,7 @@
 use fair_base::{Cited, CitedText};
 use fair_lang_base::{Rational, Reported};
 use fair_names::symbols::{FieldId, Group as _, Holder, Sym};
+use fair_types::kind::TyId;
 use fair_value::{Culprit, EvalValue, NoValue, Partial, ValueOf};
 
 use crate::model::Modelled;
@@ -17,6 +18,8 @@ use crate::model::declared::{Any, Declared, kind};
 pub struct ModelValue<'m> {
     model: &'m Modelled,
     value: EvalValue,
+    /// Its type, where who made it says so. Only its words read it.
+    ty: Option<TyId>,
 }
 
 impl PartialEq for ModelValue<'_> {
@@ -31,7 +34,20 @@ impl<'m> ModelValue<'m> {
     /// Binds `value` to `model`.
     #[must_use]
     pub const fn new(model: &'m Modelled, value: EvalValue) -> ModelValue<'m> {
-        ModelValue { model, value }
+        ModelValue {
+            model,
+            value,
+            ty: None,
+        }
+    }
+
+    /// The value as one of the type `ty`, so its words say the unit of a duration.
+    #[must_use]
+    pub fn of_type(self, ty: TyId) -> ModelValue<'m> {
+        ModelValue {
+            ty: Some(ty),
+            ..self
+        }
     }
 
     /// A text value bound to `model`.
@@ -43,19 +59,13 @@ impl<'m> ModelValue<'m> {
     /// A numeric value bound to `model`.
     #[must_use]
     pub const fn num(model: &'m Modelled, n: Rational) -> ModelValue<'m> {
-        ModelValue {
-            model,
-            value: ValueOf::Num(n),
-        }
+        ModelValue::new(model, ValueOf::Num(n))
     }
 
     /// A truth value bound to `model`.
     #[must_use]
     pub const fn truth(model: &'m Modelled, holds: bool) -> ModelValue<'m> {
-        ModelValue {
-            model,
-            value: ValueOf::Truth(holds),
-        }
+        ModelValue::new(model, ValueOf::Truth(holds))
     }
 
     /// The underlying unbound value.
@@ -73,7 +83,7 @@ impl<'m> ModelValue<'m> {
     /// The value as a message says it, each design name cited.
     #[must_use]
     pub fn said(&self) -> CitedText<Cited> {
-        self.value.said(self.model.signed())
+        self.value.said_of(self.model.signed(), self.ty)
     }
 
     /// The declaration this value names, where it is a reflected declaration node.
@@ -89,7 +99,7 @@ impl<'m> ModelValue<'m> {
         self.value.members().map(|each| {
             each.into_iter()
                 .cloned()
-                .map(|value| ModelValue { model, value })
+                .map(|value| ModelValue::new(model, value))
                 .collect()
         })
     }
@@ -100,19 +110,13 @@ impl<'m> ModelValue<'m> {
         self.value
             .field(field.id())
             .cloned()
-            .map(|value| ModelValue {
-                model: self.model,
-                value,
-            })
+            .map(|value| ModelValue::new(self.model, value))
     }
 
     /// The reflected node value for `sym`, bound to `model`.
     #[must_use]
     pub(crate) const fn node(model: &'m Modelled, sym: Sym) -> ModelValue<'m> {
-        ModelValue {
-            model,
-            value: EvalValue::Node(Holder::Decl(sym)),
-        }
+        ModelValue::new(model, EvalValue::Node(Holder::Decl(sym)))
     }
 }
 
@@ -121,6 +125,8 @@ impl<'m> ModelValue<'m> {
 pub struct ModelPartial<'m> {
     pub(super) model: &'m Modelled,
     value: Partial,
+    /// Its type, as [`ModelValue`] has it.
+    ty: Option<TyId>,
 }
 
 impl PartialEq for ModelPartial<'_> {
@@ -135,7 +141,20 @@ impl<'m> ModelPartial<'m> {
     /// Binds `value` to `model`.
     #[must_use]
     pub const fn new(model: &'m Modelled, value: Partial) -> ModelPartial<'m> {
-        ModelPartial { model, value }
+        ModelPartial {
+            model,
+            value,
+            ty: None,
+        }
+    }
+
+    /// The value as one of the type `ty`, as [`ModelValue::of_type`] has it.
+    #[must_use]
+    pub fn of_type(self, ty: TyId) -> ModelPartial<'m> {
+        ModelPartial {
+            ty: Some(ty),
+            ..self
+        }
     }
 
     /// A whole bound value as a partial value.
@@ -144,6 +163,7 @@ impl<'m> ModelPartial<'m> {
         ModelPartial {
             model: value.model,
             value: Partial::Whole(value.value),
+            ty: value.ty,
         }
     }
 
@@ -156,7 +176,7 @@ impl<'m> ModelPartial<'m> {
     /// The value as a message says it, each design name cited.
     #[must_use]
     pub fn said(&self) -> CitedText<Cited> {
-        self.value.said(self.model.signed())
+        self.value.said_of(self.model.signed(), self.ty)
     }
 
     /// Unwraps the whole value if every part computed whole, else returns `self`.
@@ -167,8 +187,8 @@ impl<'m> ModelPartial<'m> {
         let model = self.model;
         self.value
             .into_value()
-            .map(|value| ModelValue { model, value })
-            .map_err(|value| ModelPartial { model, value })
+            .map(|value| ModelValue::new(model, value))
+            .map_err(|value| ModelPartial::new(model, value))
     }
 
     /// The whole value of `field`, where this record holds `field` whole.
@@ -177,10 +197,7 @@ impl<'m> ModelPartial<'m> {
         self.value
             .whole_field(|one| one == field.id())
             .cloned()
-            .map(|value| ModelValue {
-                model: self.model,
-                value,
-            })
+            .map(|value| ModelValue::new(self.model, value))
     }
 
     /// The first field `pick` takes of this record that it holds no whole
