@@ -112,17 +112,16 @@ theorem join_body {θ : TyEnv} {sep : String} {ls : List (List Char)}
   cases e
   have i0 : int? (.num 0) = some 0 := rfl
   have c1 : count? (.num 1) = some 1 := rfl
-  have r1 : mkRat 1 1 = 1 := rfl
   match ls with
   | [] => fair [lengthV, members?, joinC, ofChars, texts]
-  | [l] => fair [lengthV, members?, joinC, ofChars, texts, i0, r1, optV]
+  | [l] => fair [lengthV, members?, joinC, ofChars, texts, i0, mkRat_one, optV]
   | l :: m :: ls =>
     have n0 : ¬ ((ls.length : Rat) + 1 + 1 = 0) := by norm_cast
     have n1 : ¬ ((ls.length : Rat) + 1 + 1 = 1) := by norm_cast; omega
     have n2 : (1 : Rat) ≤ (ls.length : Rat) + 1 + 1 := by norm_cast; omega
     have hF : F "std.strings.join" [] [.list (.text (String.ofList m) :: ls.map ofChars), .text sep] =
       .text (String.ofList (joinC sep.toList (m :: ls))) := hF _ _ rfl
-    fair [lengthV, members?, joinC, ofChars, texts, i0, c1, r1, n0, n1, n2, optV, hF,
+    fair [lengthV, members?, joinC, ofChars, texts, i0, c1, mkRat_one, n0, n1, n2, optV, hF,
       String.append_assoc]
 
 theorem made_of_body {θ : TyEnv} {s l : String} {t : Term}
@@ -136,8 +135,7 @@ theorem made_of_body {θ : TyEnv} {s l : String} {t : Term}
   · obtain ⟨c, -, rfl⟩ := List.mem_map.1 hv
     have hc : (cutC [c] l.toList).isSome = decide (c ∈ l.toList) :=
       Bool.eq_iff_iff.2 (cutC_one.trans (by simp))
-    have one : mkRat 1 1 = 1 := by decide
-    fair [textOp2, lengthV, hc, one]
+    fair [textOp2, lengthV, hc, mkRat_one]
   · rw [Value.bool.injEq, Bool.eq_iff_iff]; simp
 
 /-! Which answers these are, as functions that give every body what it says. -/
@@ -148,7 +146,8 @@ noncomputable def reads : List Fn :=
     fn.«std.sets.distinct», fn.«std.sets.precedes», fn.«std.sets.in_order_of»,
     fn.«std.formats.stored», fn.«std.formats.read_stored», fn.«n such that c6968f6fbc3775a2»,
     fn.«list such that 4a6a9dae6600f52e», fn.«text such that 7ba28aae057e6e87»,
-    fn.«std.strings.join», fn.«std.graph.reach»]
+    fn.«std.strings.join», fn.«std.strings.made_of», fn.«std.strings.path_of», fn.«std.strings.hex_of»,
+    fn.«std.graph.reach»]
 
 /-- What the functions with no body give here, where `F` gives what std's bodies say. -/
 structure Answers (D : Design) (F : Fns) : Prop where
@@ -159,6 +158,8 @@ structure Answers (D : Design) (F : Fns) : Prop where
   rank : ∀ t v, F "std.sets.rank" [t] [v] = natV v.number
   stored : ∀ t v, F "std.formats.stored" [t] [v] = storedV v
   read_stored : ∀ t b, F "std.formats.read_stored" [t] [b] = readV D t b
+  path_of : ∀ s, F "std.strings.path_of" [] [.text s] = .text s
+  hex_of : ∀ s, F "std.strings.hex_of" [] [.text s] = ofChars (hexOf s.toList)
   reach : ∀ t es s, F "std.graph.reach" [t] [es, s] = reachV es s
 
 open Classical in
@@ -179,6 +180,9 @@ noncomputable def answer (D : Design) : Fns := fun name tys args => match name, 
   | "text such that 7ba28aae057e6e87", _, [.text s] => .bool (decide (s ≠ ""))
   | "std.strings.join", _, [.list ls, .text sep] =>
     ofChars (joinC sep.toList (ls.map fun | .text s => s.toList | _ => []))
+  | "std.strings.made_of", _, [.text s, .text l] => .bool (decide (∀ c ∈ s.toList, c ∈ l.toList))
+  | "std.strings.path_of", _, [.text s] => .text s
+  | "std.strings.hex_of", _, [.text s] => ofChars (hexOf s.toList)
   | name, _, args => computed name args
 
 theorem edge_ty (hD : ∀ n f, design.family n = some f → D.family n = some f) {t : Ty} {v : Value} :
@@ -223,10 +227,10 @@ theorem read_ty (hD : ∀ n f, design.family n = some f → D.family n = some f)
 theorem answers (hD : ∀ n f, design.family n = some f → D.family n = some f) :
     Answers D (answer D) := by
   refine ⟨hD, ?_, fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-    fun _ _ _ => rfl⟩
+    fun _ => rfl, fun _ => rfl, fun _ _ _ => rfl⟩
   simp only [reads, List.forall_mem_cons]
   refine ⟨?floor, ?denominator, ?whole, ?rank, ?distinct, ?precedes, ?order, ?stored, ?read, ?byte,
-    ?bytes, ?some_text, ?join, ?reach, by simp⟩
+    ?bytes, ?some_text, ?join, ?made_of, ?path_of, ?hex_of, ?reach, by simp⟩
   case floor | denominator =>
     refine .of_open rfl fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
@@ -312,6 +316,20 @@ theorem answers (hD : ∀ n f, design.family n = some f → D.family n = some f)
     rw [show fn.«std.strings.join».name = "std.strings.join" from rfl, e]
     exact ⟨ofTy_text.2 ⟨_, rfl⟩, join_body (fun _ ms _ => e ms _) rfl⟩
 
+  case path_of | hex_of =>
+    refine .of_open rfl fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := ofTy_text.1 h
+    exact ofTy_text.2 ⟨_, rfl⟩
+  case made_of =>
+    refine .of_body rfl fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h1, _, _, rfl, h2, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := ofTy_text.1 h1
+    obtain ⟨l, rfl⟩ := ofTy_text.1 h2
+    exact ⟨ofTy_bool, made_of_body rfl⟩
+
 /-! What each promise says of those answers. -/
 
 theorem distinct_gives (a : Answers D F) {t : Ty} {xs : List Value}
@@ -387,6 +405,13 @@ theorem join_gives (a : Answers D F) (sep : String) (ls : List (List Char)) :
       (join_body (fun _ _ h => by cases h; exact ih) rfl) (by simp [ofChars])
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
     exact ⟨_, _, rfl, texts_ty, _, _, rfl, ofTy_text.2 ⟨_, rfl⟩, rfl⟩
+
+theorem made_of_gives (a : Answers D F) (s l : String) :
+    F "std.strings.made_of" [] [.text s, .text l] =
+      .bool (decide (∀ c ∈ s.toList, c ∈ l.toList)) := by
+  refine (a.gives _ (by simp [reads])).eq rfl [] _ rfl ?_ (made_of_body rfl) (by simp)
+  simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+  exact ⟨_, _, rfl, ofTy_text.2 ⟨_, rfl⟩, _, _, rfl, ofTy_text.2 ⟨_, rfl⟩, rfl⟩
 
 theorem values : fact.«promise(std.sets.values)».Holds D F ρ := by
   intro tys _
@@ -649,6 +674,31 @@ theorem decimal : fact.«promise(std.strings.decimal)».Holds D F ρ := by
       simp only [List.cons_prefix_cons, List.nil_prefix, and_true]
       grind
   · left; norm_cast
+
+theorem path_of (a : Answers D F) :
+    fact.«promise(std.strings.path_of)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_text]
+  rintro _ ⟨s, rfl⟩
+  right
+  fair [a.path_of]
+
+theorem hex_of (a : Answers D F) :
+    fact.«promise(std.strings.hex_of)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_text]
+  rintro _ ⟨s, rfl⟩
+  right
+  fair [a.hex_of, ofChars, made_of_gives a, andV_tt]
+  refine ⟨fun c m => by simpa using hexOf_digits m, ?_⟩
+  rw [den_every_ty]
+  rintro _ h
+  obtain ⟨o, rfl⟩ := ofTy_text.1 h
+  right
+  fair [a.hex_of, ofChars]
+  by_cases e : hexOf o.toList = hexOf s.toList
+  · exact .inr (String.toList_inj.1 (hexOf_inj e))
+  · exact .inl fun h => e (by simpa using congrArg String.toList h)
 
 theorem split (a : Answers D F) :
     fact.«promise(std.strings.split)».Holds D F ρ := by

@@ -260,7 +260,7 @@ Both read `Questions`, defined in `crates/language/fair-core/src/question.rs`. I
 
 `Otherwise` fails the test, unless the list `OTHERWISE` in `main.rs` gives the reason. Z3 does not know which states a run reaches. If a goal holds with the evidence `runs` and Z3 finds a break, the outcome is `Apart`.
 
-**Lean.** The folder `lean/` gives each term form a meaning in Lean 4. `lean/FairCore/Std.lean` proves what `lean/std.json` holds, but for the few laws it lists as assumed: the laws of std, what std states of functions with no body, and rules under functions. The program `faircases` in `lean/Cases.lean` computes known calls and compares its values with those of the evaluator. [lean/README.md](../lean/README.md) lists what those proofs trust.
+**Lean.** The folder `lean/` gives each term form a meaning in Lean 4. `Std.lean`, `Promises.lean` and `Rules.lean` in `lean/FairCore/` prove what `lean/std.json` holds, but for the few laws that `Std.lean` lists as assumed: the laws of std, what std states of functions with no body, and rules under functions. The program `faircases` in `lean/Cases.lean` computes known calls and compares its values with those of the evaluator. [lean/README.md](../lean/README.md) lists what those proofs trust.
 
 ## The repository describes itself
 

@@ -1,4 +1,4 @@
-import FairCore.Proof
+import FairCore.Path
 /-!
 What is true of texts, read as lists of characters.
 -/
@@ -78,6 +78,64 @@ theorem trim_keeps_start {s t : List Char} (hs : s ≠ []) (h : trimEndC (trimSt
   have : trimStartC (c :: r ++ x) = c :: r ++ x := by simp [trimStartC, hc]
   rw [this]
   exact trimEndC_append (last_of_trimEnd h2) hs
+
+theorem trim_of_none {cs : List Char} (h : ∀ c ∈ cs, isSpace c = false) :
+    trimEndC (trimStartC cs) = cs := by
+  have go : ∀ ds : List Char, (∀ c ∈ ds, isSpace c = false) → ds.dropWhile isSpace = ds := by
+    intro ds hd
+    cases ds with
+    | nil => rfl
+    | cons d ds => simp [hd d (by simp)]
+  unfold trimEndC trimStartC
+  rw [go cs h, go cs.reverse (by simpa using h), List.reverse_reverse]
+
+/-! ### Words -/
+
+theorem words_flatten (cs : List Char) : (wordsC cs).flatten = cs.filter (fun c => !isSpace c) := by
+  have keep : ∀ ls : List (List Char), (ls.filter (· ≠ [])).flatten = ls.flatten := by
+    intro ls
+    induction ls with
+    | nil => rfl
+    | cons l ls ih => cases l <;> simp_all
+  unfold wordsC
+  rw [keep]
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.foldr_cons, List.filter_cons]
+    cases e : isSpace c with
+    | true => simpa using ih
+    | false =>
+      simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
+      split <;> simp_all
+
+/-- A text that is its own one word holds no space. -/
+theorem none_of_words {cs : List Char} (h : wordsC cs = [cs]) : ∀ c ∈ cs, isSpace c = false := by
+  have := words_flatten cs
+  rw [h] at this
+  simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at this
+  intro c hc
+  simpa using List.filter_eq_self.1 this.symm c hc
+
+/-- A text of some letters and no space is its own one word. -/
+theorem words_of_none {cs : List Char} (hn : cs ≠ []) (h : ∀ c ∈ cs, isSpace c = false) :
+    wordsC cs = [cs] := by
+  have go : ∀ ds : List Char, (∀ c ∈ ds, isSpace c = false) →
+      ds.foldr (fun (c : Char) (acc : List (List Char)) =>
+        if isSpace c then [] :: acc else match acc with
+          | w :: ws => (c :: w) :: ws
+          | [] => [[c]]) [[]] = [ds] := by
+    intro ds hd
+    induction ds with
+    | nil => rfl
+    | cons d ds ih =>
+      rw [List.foldr_cons, ih (fun c hc => hd c (by simp [hc]))]
+      simp [hd d (by simp)]
+  have := go cs h
+  unfold wordsC
+  simp only [ne_eq] at *
+  rw [show ([cs] : List (List Char)) = [cs].filter (· ≠ []) by simp [hn]]
+  exact congrArg _ this
 
 /-! ### Texts cut and joined -/
 
@@ -361,5 +419,115 @@ theorem parse_decimal_back (n : Int) : parseDecimalC (toString n).toList = some 
   · have : n = (n.natAbs : Int) := by omega
     conv => rhs; rw [this]
     norm_cast
+
+/-! ### Lines -/
+
+/-- A text ends with a text of one letter where that is its last. -/
+theorem ends_one {c : Char} {cs : List Char} :
+    [c].isPrefixOf cs.reverse = true ↔ cs.getLast? = some c := by
+  rw [← List.head?_reverse]
+  cases cs.reverse with
+  | nil => simp
+  | cons d rs => simp only [List.isPrefixOf, List.head?_cons]; grind
+
+/-- The lines of a text that a line stands above. -/
+theorem linesC_over {l b : List Char} (h : '\n' ∉ l) (hr : l.getLast? ≠ some '\r') :
+    linesC (l ++ '\n' :: b) = l :: linesC b := by
+  have ne := splitC_ne '\n' b
+  unfold linesC
+  rw [splitC_append, splitC_one h]
+  obtain ⟨p, ps, e⟩ := List.exists_cons_of_ne_nil ne
+  rw [e]
+  have last : ([l] ++ p :: ps).getLast? = (p :: ps).getLast? := by simp
+  have front : ([l] ++ p :: ps).dropLast = l :: (p :: ps).dropLast := by simp
+  simp only [last, front, List.map_cons, ite_eq_right hr]
+  cases (p :: ps).getLast? with
+  | none => rfl
+  | some w => cases w <;> rfl
+
+/-- Lines strung on newlines are read back as those lines. -/
+theorem linesC_join {ls : List (List Char)}
+    (h : ∀ l ∈ ls, l ≠ [] ∧ '\n' ∉ l ∧ l.getLast? ≠ some '\r') : linesC (joinC ['\n'] ls) = ls := by
+  induction ls with
+  | nil => simp [joinC, linesC, splitC]
+  | cons l ls ih =>
+    have ⟨hn, hl, hr⟩ := h l (by simp)
+    cases ls with
+    | nil =>
+      simp only [joinC, linesC, splitC_one hl]
+      cases l with
+      | nil => exact absurd rfl hn
+      | cons c cs => simp
+    | cons m ls =>
+      have := ih (fun l hl => h l (by simp [hl]))
+      have over : joinC ['\n'] (l :: m :: ls) = l ++ '\n' :: joinC ['\n'] (m :: ls) := by
+        simp [joinC]
+      rw [over, linesC_over hl hr, this]
+
+/-! ### A text of its own in hex digits for each text -/
+
+def digit (n : Nat) : Char := "0123456789abcdef".toList.getD (n % 16) '0'
+/-- The number of a letter in eight hex digits, the last first. -/
+def eight (n : Nat) : List Char := (List.range 8).map (fun i => digit (n / 16 ^ i))
+def hexOf (t : List Char) : List Char := t.flatMap (fun c => eight c.toNat)
+
+theorem digit_mem (n : Nat) : digit n ∈ "0123456789abcdef".toList := by
+  have all : ∀ a : Fin 16, "0123456789abcdef".toList.getD a.1 '0' ∈ "0123456789abcdef".toList := by
+    decide
+  exact all ⟨_, Nat.mod_lt _ (by decide)⟩
+
+theorem digit_inj {m n : Nat} (h : digit m = digit n) : m % 16 = n % 16 := by
+  have hm : m % 16 < 16 := Nat.mod_lt _ (by decide)
+  have hn : n % 16 < 16 := Nat.mod_lt _ (by decide)
+  have all : ∀ a b : Fin 16, "0123456789abcdef".toList.getD a.1 '0' =
+      "0123456789abcdef".toList.getD b.1 '0' → a = b := by decide
+  exact congrArg Fin.val (all ⟨_, hm⟩ ⟨_, hn⟩ h)
+
+theorem eight_inj {m n : Nat} (hm : m < 16 ^ 8) (hn : n < 16 ^ 8) (h : eight m = eight n) :
+    m = n := by
+  simp only [eight, List.range, List.range.loop, List.map_cons, List.map_nil, List.cons.injEq,
+    and_true] at h
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩ := h
+  have h0 := digit_inj h0; have h1 := digit_inj h1; have h2 := digit_inj h2
+  have h3 := digit_inj h3; have h4 := digit_inj h4; have h5 := digit_inj h5
+  have h6 := digit_inj h6; have h7 := digit_inj h7
+  simp only [Nat.reducePow, Nat.div_one] at *
+  omega
+
+theorem char_small (c : Char) : c.toNat < 16 ^ 8 := by
+  have := c.valid
+  simp only [UInt32.isValidChar, Nat.isValidChar] at this
+  show c.val.toNat < _
+  omega
+
+theorem hexOf_inj {s t : List Char} (h : hexOf s = hexOf t) : s = t := by
+  have len : ∀ n, (eight n).length = 8 := by simp [eight]
+  induction s generalizing t with
+  | nil =>
+    cases t with
+    | nil => rfl
+    | cons d t =>
+      have := congrArg List.length h
+      simp only [hexOf, List.flatMap_nil, List.flatMap_cons, List.length_nil, List.length_append,
+        len] at this
+      omega
+  | cons c s ih =>
+    cases t with
+    | nil =>
+      have := congrArg List.length h
+      simp only [hexOf, List.flatMap_nil, List.flatMap_cons, List.length_nil, List.length_append,
+        len] at this
+      omega
+    | cons d t =>
+      simp only [hexOf, List.flatMap_cons] at h
+      have ⟨h1, h2⟩ := List.append_inj h (by simp [len])
+      have := eight_inj (char_small c) (char_small d) h1
+      rw [ih h2, Char.toNat_inj.1 this]
+
+theorem hexOf_digits {t : List Char} {c : Char} (h : c ∈ hexOf t) :
+    c ∈ "0123456789abcdef".toList := by
+  simp only [hexOf, List.mem_flatMap, eight, List.mem_map] at h
+  obtain ⟨_, _, _, _, rfl⟩ := h
+  exact digit_mem _
 
 end FairCore
