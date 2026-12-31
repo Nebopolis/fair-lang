@@ -1114,6 +1114,67 @@ impl Modelled {
         asked.flat_map(|asked| asked.roots()).collect()
     }
 
+    /// What says what a call of `of` gives: its body, and where that gives no value, each
+    /// condition of the type of what it gives and each rule that a call of it assumes.
+    fn says_what_it_gives(&self, of: ReadBy) -> Vec<fair_terms::TermRef<'_>> {
+        let body = of.callable().and_then(|of| self.bodies().sound(of));
+        let mut said: Vec<_> = body.into_iter().flat_map(|body| body.roots()).collect();
+        if self.is_left_open(of.symbol()) {
+            let answered = match of {
+                ReadBy::Answer(of) => self.handle::<kind::Answer>(of).op(),
+                _ => None,
+            };
+            for by in [Some(of), answered.map(|op| ReadBy::Op(op.id()))]
+                .into_iter()
+                .flatten()
+            {
+                said.extend(self.asked_of_the_value(by));
+                let rules = self.promised(by);
+                let rules = rules.filter_map(|(rule, _)| self.bodies().sound(rule));
+                said.extend(rules.flat_map(|rule| rule.roots()));
+            }
+        }
+        said
+    }
+
+    /// Each function, inherent op, definition and op of an interface whose value rests on a
+    /// place, so that calls of it at two moments of a step may give two values: what says what
+    /// it gives reads one, by the condition of a type it names too, or calls one that does. An op
+    /// of an interface gives what some definition of it does.
+    #[must_use]
+    pub fn resting_on_a_place(&self) -> BTreeSet<ReadBy> {
+        let sigs = self.signed().sigs();
+        let every = self.signed().names().symbols().every_id();
+        let every = every.filter_map(|of| {
+            let callable = Callable::of(of).map(ReadBy::from);
+            callable.or_else(|| OpId::of(of).map(ReadBy::Op))
+        });
+        let mut read_in: BTreeMap<ReadBy, Vec<ReadBy>> = BTreeMap::new();
+        let mut open = Vec::new();
+        for of in every {
+            let said = self.with_conditions(self.says_what_it_gives(of));
+            let calls = said.iter().flat_map(|term| term.calls());
+            for by in calls.filter_map(|call| call.callee.read_by(sigs)) {
+                read_in.entry(by).or_default().push(of);
+            }
+            if let ReadBy::Answer(answer) = of
+                && let Some(op) = self.handle::<kind::Answer>(answer).op()
+            {
+                read_in.entry(of).or_default().push(ReadBy::Op(op.id()));
+            }
+            if said.iter().any(|term| term.reads_state()) {
+                open.push(of);
+            }
+        }
+        let mut resting = BTreeSet::new();
+        while let Some(of) = open.pop() {
+            if resting.insert(of) {
+                open.extend(read_in.remove(&of).into_iter().flatten());
+            }
+        }
+        resting
+    }
+
     /// How each member of the list or set that `call` gives stands to its arguments, by the
     /// body of what it calls. That is not known of `within`, whose bodies are being read.
     /// `names_end` is as [`Walks`] says.

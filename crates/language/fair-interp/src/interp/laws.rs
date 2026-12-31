@@ -705,8 +705,9 @@ pub(super) enum Defined {
     /// A call of the function or the definition, read by its body, at these
     /// moments of the step where its value rests on a place.
     Call(AtTypes<Callable>, Option<Moments>),
-    /// A call of the definition's op on a value of the injection.
-    Through(AnswerId, Injection),
+    /// A call of the definition's op on a value of the injection, at these moments of
+    /// the step where what the op gives rests on a place.
+    Through(AnswerId, Injection, Option<Moments>),
     /// A rule the design states of an op with no body.
     Rule(RuleId),
     /// What the function or the definition, which no body gives, promises of
@@ -726,7 +727,7 @@ impl Defined {
         match self {
             Defined::Stated(of) => Some(Callable::Fn(of)),
             Defined::Call(of, _) => Some(of.of),
-            Defined::Through(answer, _) => Some(Callable::Answer(answer)),
+            Defined::Through(answer, ..) => Some(Callable::Answer(answer)),
             Defined::Rule(_) | Defined::Promised(_) | Defined::Course(_) | Defined::Typed(_) => {
                 None
             }
@@ -738,7 +739,7 @@ impl Defined {
         match self {
             Defined::Stated(of) => Some(of.symbol()),
             Defined::Call(of, _) | Defined::Promised(of) => Some(of.of.symbol()),
-            Defined::Through(answer, _) => Some(answer.symbol()),
+            Defined::Through(answer, ..) => Some(answer.symbol()),
             Defined::Rule(rule) => Some(rule.symbol()),
             Defined::Course(_) | Defined::Typed(_) => None,
         }
@@ -789,9 +790,8 @@ pub(crate) struct LawTable {
     /// Each callable whose body leads to one that comes back to itself: reading the
     /// bodies does not end at what it gives.
     unending: BTreeSet<Callable>,
-    /// Each callable (`fn`, inherent `op`, or `provides` answer) whose body,
-    /// or one it calls, reads a place.
-    reading: BTreeSet<Callable>,
+    /// Each function, inherent op, definition and op of an interface whose value rests on a place.
+    reading: BTreeSet<ReadBy>,
     /// Each callable whose value rests on what its type parameters stand for,
     /// and not on its arguments alone.
     typed: BTreeSet<Callable>,
@@ -864,7 +864,7 @@ impl LawTable {
         let called_again = (recursive.iter().copied())
             .filter(|of| !back.contains(of))
             .collect();
-        let reading = reading(layer);
+        let reading = layer.resting_on_a_place();
         let declarative = declarative(layer, &reading, &observed);
         let typed = typed(layer);
         LawTable {
@@ -893,11 +893,10 @@ impl LawTable {
         self.declarative.contains(&of)
     }
 
-    /// Whether `of`'s value rests on a place it or a callable it calls
-    /// reads, so two calls at one moment and arguments are one value and
-    /// calls at two moments need not be.
-    pub(super) fn reads_state(&self, of: Callable) -> bool {
-        self.reading.contains(&of)
+    /// Whether `of`'s value rests on a place, so two calls at one moment and
+    /// arguments are one value and calls at two moments need not be.
+    pub(super) fn reads_state(&self, of: impl Into<ReadBy>) -> bool {
+        self.reading.contains(&of.into())
     }
 
     /// Whether the value of `of` rests on what its type parameters stand
@@ -1819,10 +1818,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> (Opening<'m, W>, Vec<W::Sort>) {
         let mut head = match defined {
-            Defined::Call(_, Some(moments)) => self.head().over(Opens::Law, moments),
+            Defined::Call(_, Some(moments)) | Defined::Through(_, _, Some(moments)) => {
+                self.head().over(Opens::Law, moments)
+            }
             Defined::Call(_, None)
+            | Defined::Through(_, _, None)
             | Defined::Stated(_)
-            | Defined::Through(..)
             | Defined::Rule(_)
             | Defined::Promised(_)
             | Defined::Course(_)
@@ -1836,7 +1837,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
         // The law of one injection is of the one type it injects.
-        if let Defined::Through(answer, through) = defined {
+        if let Defined::Through(answer, through, _) = defined {
             head.types = self.types_provided(answer, through.from);
             return (head, params);
         }
@@ -2342,7 +2343,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let call = CallAt::new(Calling::new(by, self.model), at);
                 Ok(w.apply(&func, call, vars))
             }
-            Defined::Through(answer, through) => {
+            Defined::Through(answer, through, _) => {
                 self.answered_on((answer, through), (tys, root_ty), vars, at, w)
             }
         }
@@ -2373,7 +2374,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let injected = w.provide(this.clone(), &this_sort, &interface, through.at);
         let mut takes = vec![through.to];
         takes.extend(rest_tys);
-        let by = CallingOf::By(AtTypes::any(ReadBy::Op(op)));
+        let by = self.calling_of(ReadBy::Op(op), None, result);
         let func = self.func(by, &takes, result, w)?;
         let mut args = vec![injected];
         args.extend(rest.iter().cloned());
@@ -2440,24 +2441,6 @@ fn provided(layer: &Modelled) -> BTreeSet<OpId> {
     let answers = (layer.signed().names().symbols().ids()).filter_map(AnswerId::of);
     answers
         .filter_map(|answer| sigs.of(answer).ok().map(|sig| sig.op))
-        .collect()
-}
-
-/// Each callable (`fn`, inherent `op`, or `provides` answer) of `layer`
-/// whose body, or that of a callable it calls, reads a place, by the
-/// condition of a type it names too.
-fn reading(layer: &Modelled) -> BTreeSet<Callable> {
-    let bodies = layer.bodies();
-    let reads_place = |of: &Callable| {
-        bodies.sound(*of).is_some_and(|opened| {
-            let mut said = layer.with_conditions(opened.roots()).into_iter();
-            said.any(TermRef::reads_state)
-        })
-    };
-    let every = bodied(layer);
-    let places: BTreeSet<Callable> = every.iter().copied().filter(reads_place).collect();
-    (every.into_iter())
-        .filter(|of| (layer.callables_reached(*of)).any(|of| places.contains(&of)))
         .collect()
 }
 
@@ -2599,7 +2582,7 @@ fn unending(
 /// interface, reaches itself, or is one whose value the world or the run gives.
 fn declarative(
     layer: &Modelled,
-    reading: &BTreeSet<Callable>,
+    reading: &BTreeSet<ReadBy>,
     observed: &[Callable],
 ) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
@@ -2621,7 +2604,7 @@ fn declarative(
                         .all(|call| matches!(call.callee, Callee::Fn(_) | Callee::Method(_)))
             })
         });
-        !reading.contains(&of)
+        !reading.contains(&of.into())
             && !observed.contains(&of)
             && !layer.comes_back(of)
             && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))

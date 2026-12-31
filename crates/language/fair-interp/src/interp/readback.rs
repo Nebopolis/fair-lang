@@ -240,13 +240,12 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     ) -> Result<Allowed<'m>, Unmeant<'m>> {
         let within = self.session.within;
         let is_of_state = |one: &Gave| {
-            let reads_state = |of| within.laws().reads_state(of);
             // An op may give one value before a step and another after it.
             let gave_another = |other: &Gave| {
                 (other.gives_at, &other.args) == (one.gives_at, &one.args)
                     && other.value != one.value
             };
-            one.of.of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
+            within.laws().reads_state(one.of.of) || self.gave.iter().any(gave_another)
         };
         // A stated answer is what it is asked as, whatever its function promises.
         let answered = self.session.answers_asked();

@@ -8138,6 +8138,8 @@ fdmm22g7	fyszkwej:src/walk.rs	texts::try_map_parts	carries	worker	152f8c07.2d2be
 fdmm22g7	fyszkwej:src/base_tests.rs	map_parts_carries_a_versioned_form_to_its_viewed_handles	tests	worker	152f8c07.e3292178	relied_on: a leaf variant maps to itself and a run maps each child in order
 fdr33fgv	3w7e0emq:src/theory.rs	Budget	carries	worker	28f7452f.1d7d6b8a
 fe2jqrx9	s8an18b8:src/std_items.rs	GivenFn::reads_design	carries	worker	54d2beee.e75e5450
+fe77m9th	s8an18b8:src/model/mod.rs	Modelled::resting_on_a_place	carries	worker
+fe77m9th	s8an18b8:src/model/mod.rs	Modelled::says_what_it_gives	carries	worker
 femkwhqx	46e774mr:src/branch.rs	NameWord	carries	worker	e9607b90.74b4e96e
 fevzzd0a	46e774mr:src/__derived.rs	AnyValue	carries	worker	ea2a151c.b145e76c
 fevzzd0a	46e774mr:src/__derived.rs	IsName	carries	worker	ea2a151c.bd97a198
@@ -11150,7 +11152,6 @@ ken96n6v	n7ntmxj9:src/interp/laws.rs	Used	carries	worker	440fbd39.72f8afce	what 
 ken96n6v	n7ntmxj9:src/interp/laws.rs	covers	carries	worker	440fbd39.f091f491	what states a law, and the terms that call for it
 ken96n6v	n7ntmxj9:src/interp/laws.rs	declarative	carries	worker	440fbd39.5327a568	what states a law, and the terms that call for it
 ken96n6v	n7ntmxj9:src/interp/laws.rs	gives_value	carries	worker	440fbd39.436d26ba	what states a law, and the terms that call for it
-ken96n6v	n7ntmxj9:src/interp/laws.rs	reading	carries	worker	440fbd39.aaff5bff	what states a law, and the terms that call for it
 ken96n6v	n7ntmxj9:src/interp/laws.rs	recursive	carries	worker	440fbd39.cf283548	what states a law, and the terms that call for it
 ken96n6v	n7ntmxj9:src/interp/laws.rs	stated	carries	worker	440fbd39.58a3c307	what states a law, and the terms that call for it
 kex2b63c	fpyqczw9:src/write.rs	Writer::wrote	carries	worker	7bbd0540.2432462d
@@ -15895,6 +15896,8 @@ xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::failure	carries	worker	429fe6a6.
 xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::field	carries	worker	429fe6a6.33d3dad4
 xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::inherited	carries	worker	429fe6a6.2d658db2
 xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::written	carries	worker	429fe6a6.61422a4e
+xf1y31qv	n7ntmxj9:src/interp/calls.rs	Session::calling_of	carries	worker
+xf1y31qv	n7ntmxj9:src/interp/calls.rs	Session::placed_at	carries	worker
 xfn67thf	fyszkwej:src/diag.rs	Diags::of	carries	worker	7cc60155.1e3d46c0
 xfypd3xp	4wycjk5d:src/node.rs	NodePart::top_level	carries	worker	9d26a0ba.faa6eeaa
 xg1vfxzd	brwbsx4t:src/check.rs	<DeliveredDesign as HoldsDelivered>::delivered	carries	worker	e60307b8.a45dc73c
