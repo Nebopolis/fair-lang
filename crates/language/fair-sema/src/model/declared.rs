@@ -2160,8 +2160,8 @@ impl<'m> ObligationRef<'m> {
         if let Arose::Again(callee) = owed.arose
             && let Form::Call(_, given, _) = owed.value.form()
         {
-            let called = callee.callable();
-            if called.is_some_and(|called| model.shows_type_at_optional(called)) {
+            let by = callee.callable();
+            if by.is_some_and(|by| model.shows_type_at_optional(by)) {
                 return None;
             }
             let signed = model.signed();
