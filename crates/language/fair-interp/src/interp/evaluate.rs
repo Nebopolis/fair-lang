@@ -60,9 +60,11 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     pub(super) fn whole_of(meaning: Meaning<'m, Evaluator<'m, V>>) -> Evaluated {
         match meaning.map_err(Why::no_value)?.held {
             Repr::Known(value) => value.into_whole()?.leave(),
-            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
-                Err(NoValue::Fault(CheckerFault::UnexpectedForm))
-            }
+            Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => Err(NoValue::Fault(CheckerFault::UnexpectedForm)),
         }
     }
 
@@ -72,9 +74,11 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// Why it has no truth.
     pub(super) fn truth_of(meaning: Meaning<'m, Evaluator<'m, V>>) -> Result<bool, NoValue> {
         match meaning.map_err(Why::no_value)?.held {
-            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
-                Err(NoValue::Fault(CheckerFault::UnexpectedForm))
-            }
+            Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => Err(NoValue::Fault(CheckerFault::UnexpectedForm)),
             Repr::Known(Interim::Whole(ValueOf::Truth(holds))) => Ok(holds),
             Repr::Known(_) => Err(NoValue::Fault(NO_TRUTH)),
         }
@@ -251,9 +255,11 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     fn shown(part: Meant<'m, Evaluator<'m, V>>) -> Result<Partial, NoValue> {
         match part.held {
             Repr::Known(value) => value.shown(),
-            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
-                Err(NoValue::Fault(CheckerFault::UnexpectedForm))
-            }
+            Repr::Value(_)
+            | Repr::Made(..)
+            | Repr::Listed(..)
+            | Repr::Placed(..)
+            | Repr::Truth(_) => Err(NoValue::Fault(CheckerFault::UnexpectedForm)),
         }
     }
 

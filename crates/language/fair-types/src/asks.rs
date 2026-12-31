@@ -11,6 +11,7 @@ use fair_lang_derive::Layers;
 use fair_syntax::{CollectionKind, NodeRef};
 
 use crate::Signatures;
+use crate::fit::{Fit, Relation};
 use crate::kind::{
     Holes, Leaf, Makes, NameTarget, RefTy, TyForm, TyId, TyLeaf, TyVar, TypeOf, Types, kinds,
 };
@@ -119,11 +120,23 @@ pub struct Among {
     pub path: Vec<PartStep>,
 }
 
+/// The arms of a sum that come before the one the part of the value at `path` is at: a value of
+/// a sum is at the first arm that it is of, so the part is of none of them.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Diagnosed)]
+pub struct NoneOf {
+    /// The arms before it.
+    pub before: Vec<TyId>,
+    /// The part of the value that is of none of them, which is all of it at its arm.
+    pub path: Vec<PartStep>,
+}
+
 /// What a type says of each value of it that the value's form does not.
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Said {
     /// Each part that is one of some variants alone, once.
     pub among: Vec<Among>,
+    /// Each part at an arm of a sum that has another before it, once.
+    pub none_of: Vec<NoneOf>,
     /// Each refinement asked, once.
     pub refines: Vec<Ask>,
 }
@@ -133,6 +146,8 @@ impl Said {
     fn each_once(mut self) -> Said {
         self.among.sort();
         self.among.dedup();
+        self.none_of.sort();
+        self.none_of.dedup();
         self.refines.sort();
         self.refines.dedup();
         self
@@ -468,6 +483,7 @@ impl<'a> Records<'a> {
                 TyForm::Refined(_) => true,
                 TyForm::Enum(kinds::Enum { held, .. }) => held.only().is_some(),
                 TyForm::Record(kinds::RecordOf { of, .. }) => self.shapes.has_invariant(*of),
+                TyForm::Sum(kinds::Sum(arms)) => !self.arms_before(types, arms).is_empty(),
                 _ => false,
             };
             let Some(of) = holder(ty) else {
@@ -480,6 +496,51 @@ impl<'a> Records<'a> {
             }
         }
         says && (is_held || of == Tested::Named)
+    }
+
+    /// Whether some value of `a`, no sum or optional, may be one of `b`, which is none either.
+    /// Two types of one form are taken to share one, as every list has `[]`.
+    pub(crate) fn share_a_value(self, types: &Types, a: TyId, b: TyId) -> bool {
+        let none = types.none_alone();
+        if a == none || b == none {
+            return a == b;
+        }
+        let is_one_form = types.parts_beside(a, b).is_some();
+        is_one_form || Relation::new(types, self).apart(a, b).disjoint() != Ok(true)
+    }
+
+    /// Whether some value of `a` may be one of `b` as it is, of two such types: a record is read
+    /// as another value where it is read as one it takes its fields from, and so is a value read
+    /// as one of an interface.
+    pub(crate) fn share_as_is(self, types: &Types, a: TyId, b: TyId) -> bool {
+        let is_met = |ty: TyId| matches!(types.bare(ty), TyForm::Met(_));
+        let relation = Relation::new(types, self);
+        let is_another = |had, asked| match relation.fit(had, asked) {
+            Fit::Fits(how) | Fit::Owed(how) => how.changes_value(),
+            Fit::No(_) | Fit::Open(_) | Fit::Error(_) => false,
+        };
+        let is_one_form = || types.parts_beside(a, b).is_some();
+        !(is_met(a) || is_met(b))
+            && self.share_a_value(types, a, b)
+            && (is_one_form() || !(is_another(a, b) || is_another(b, a)))
+    }
+
+    /// Each arm of `arms` that has others before it which may share a value with it, by its
+    /// place, with those. A type parameter is a type of its own beside other arms, no value of
+    /// which another has.
+    pub(crate) fn arms_before(self, types: &Types, arms: &[TyId]) -> BTreeMap<usize, Vec<TyId>> {
+        let is_param = |ty: TyId| matches!(types.bare(ty), TyForm::Param(_));
+        let mut shared = BTreeMap::new();
+        for (nth, arm) in arms.iter().enumerate().filter(|(_, arm)| !is_param(**arm)) {
+            let before = arms.iter().take(nth).copied().filter(|one| !is_param(*one));
+            let before: Vec<TyId> = before
+                .filter(|one| self.share_as_is(types, *arm, *one))
+                .collect();
+            if !before.is_empty() {
+                shared.insert(nth, before);
+            }
+        }
+        shared
     }
 
     /// Whether a value of `ty` may be or hold the name of a node.
@@ -540,6 +601,13 @@ pub(crate) struct Asking<'a> {
     tested: Option<Tested>,
     /// The interfaces it has gone on from to the types that provide them, where it does.
     provided: Option<BTreeSet<InterfaceId>>,
+    /// Whether the design is finished, so that a type it does not write may be made.
+    is_finished: bool,
+}
+
+/// `ty`, read in `env`, with what its type parameters stand for there.
+fn filled(mut types: &Types, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) -> TyId {
+    env.map_or(ty, |env| types.rebuild_leaves(ty, env))
 }
 
 /// Writes to `out` what `ty` is where `env` reads it: the type, and what each
@@ -576,12 +644,28 @@ impl<'a> Asking<'a> {
             again: None,
             tested: None,
             provided: None,
+            is_finished: false,
         }
+    }
+
+    /// The walk of a finished design.
+    fn over_finished(records: Records<'a>, types: &'a Types) -> Asking<'a> {
+        Asking {
+            is_finished: true,
+            ..Asking::over(records, types)
+        }
+    }
+
+    /// Every refinement `ty` asks of a value.
+    pub(crate) fn asks(records: Records<'a>, types: &'a Types, ty: TyId) -> Vec<Ask> {
+        let mut walk = Asking::over(records, types);
+        walk.ty(ty, None);
+        walk.found.each_once().refines
     }
 
     /// What `ty` says of a value of it.
     pub(crate) fn said(records: Records<'a>, types: &'a Types, ty: TyId) -> Said {
-        let mut walk = Asking::over(records, types);
+        let mut walk = Asking::over_finished(records, types);
         walk.ty(ty, None);
         walk.found.each_once()
     }
@@ -589,7 +673,7 @@ impl<'a> Asking<'a> {
     /// Every refinement `ty` asks of a value, each once and after those that its own
     /// condition rests on: what the type it refines asks, and what the parts are asked.
     pub(crate) fn in_turn(records: Records<'a>, types: &'a Types, ty: TyId) -> Vec<Ask> {
-        let mut walk = Asking::over(records, types);
+        let mut walk = Asking::over_finished(records, types);
         walk.ty(ty, None);
         // The walk comes to a refinement before what it rests on.
         let mut asks: Vec<Ask> = Vec::with_capacity(walk.found.refines.len());
@@ -620,7 +704,7 @@ impl<'a> Asking<'a> {
         ty: TyId,
         tested: Tested,
     ) -> (Said, Vec<Again>) {
-        let mut walk = Asking::over(records, types);
+        let mut walk = Asking::over_finished(records, types);
         walk.again = Some(Vec::new());
         walk.tested = Some(tested);
         walk.ty(ty, None);
@@ -634,7 +718,7 @@ impl<'a> Asking<'a> {
     /// Each part of a value of `ty` where what the type says of it stops,
     /// once: none of a type that says nothing.
     pub(crate) fn again_of(records: Records<'a>, types: &'a Types, ty: TyId) -> Vec<Again> {
-        let mut walk = Asking::over(records, types);
+        let mut walk = Asking::over_finished(records, types);
         walk.again = Some(Vec::new());
         walk.ty(ty, None);
         let says = !walk.found.among.is_empty() || !walk.found.refines.is_empty();
@@ -681,11 +765,7 @@ impl Asking<'_> {
                     self.part(PartStep::TupleIndex(index), *el, env);
                 }
             }
-            TyForm::Sum(kinds::Sum(arms)) => {
-                for arm in arms {
-                    self.part(PartStep::Arm(*arm), *arm, env);
-                }
-            }
+            TyForm::Sum(kinds::Sum(arms)) => self.sum(ty, arms, env),
             TyForm::Record(kinds::RecordOf { of, args }) => {
                 if !self.record(*of, args, env) {
                     self.again(ty, env);
@@ -751,6 +831,28 @@ impl Asking<'_> {
         }
     }
 
+    /// A sum says of the value at each of its `arms` what that arm does, and that it is of none
+    /// before it.
+    fn sum(&mut self, ty: TyId, arms: &[TyId], env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+        // What its type parameters stand for may put its arms in another order.
+        if self.is_finished {
+            let read = filled(self.types, ty, env);
+            if read != ty {
+                return self.ty(read, None);
+            }
+        }
+        let mut shared = self.records.arms_before(self.types, arms);
+        for (nth, arm) in arms.iter().enumerate() {
+            self.path.push(PartStep::Arm(*arm));
+            if let Some(before) = shared.remove(&nth) {
+                let path = self.path.clone();
+                self.found.none_of.push(NoneOf { before, path });
+            }
+            self.ty(*arm, env);
+            self.path.pop();
+        }
+    }
+
     /// Goes on to each type that provides `interface`, once, where it is to.
     fn providers(&mut self, interface: InterfaceId) {
         if (self.provided.as_mut()).is_some_and(|gone| gone.insert(interface)) {
@@ -798,9 +900,7 @@ impl Asking<'_> {
         let Some(found) = &mut self.again else {
             return;
         };
-        let mut types = self.types;
-        let ty = env.map_or(ty, |env| types.rebuild_leaves(ty, env));
-        let path = self.path.clone();
+        let (ty, path) = (filled(self.types, ty, env), self.path.clone());
         found.push(Again { ty, path });
     }
 

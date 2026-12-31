@@ -1253,7 +1253,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let field_ty = self.field_ty(*field, t.ty())?;
             let value = match value.held {
                 // A value made of parts is no number, which is all fitting changes.
-                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) => value.retyped(field_ty),
+                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Placed(..) => {
+                    value.retyped(field_ty)
+                }
                 Repr::Value(_) | Repr::Truth(_) => {
                     let fitted = self.fit_value(value, field_ty, w)?;
                     Meant::answer(fitted, field_ty, w)?
@@ -1314,7 +1316,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let part = match value {
                 Ok(meant) => match &meant.held {
                     Repr::Known(known) => Ok(known.clone()),
-                    Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
+                    Repr::Value(_)
+                    | Repr::Made(..)
+                    | Repr::Listed(..)
+                    | Repr::Placed(..)
+                    | Repr::Truth(_) => {
                         return self.meant(t, w);
                     }
                 },
@@ -1537,7 +1543,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for one in meant {
                 let value = self.fit_value(one.clone(), element, w)?;
                 let item_meant = match one.held {
-                    Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) => one.retyped(element),
+                    Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Placed(..) => {
+                        one.retyped(element)
+                    }
                     Repr::Value(_) | Repr::Truth(_) => Meant::answer(value.clone(), element, w)?,
                 };
                 parts.push(ReadAt {

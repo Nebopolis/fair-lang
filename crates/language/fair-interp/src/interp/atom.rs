@@ -202,6 +202,17 @@ impl Atom {
             )
     }
 
+    /// Whether it is a whole value that `event` brings: what a variant carries, or an
+    /// input of an op.
+    pub(super) fn is_brought_by(&self, event: Event) -> bool {
+        let by = match self.root {
+            AtomOf::Event(by) => Some(by),
+            AtomOf::OpArg(op, _) => Some(Event::Op(op)),
+            _ => None,
+        };
+        self.fields.is_empty() && by == Some(event)
+    }
+
     /// Whether it is what a place holds once a call of the step wrote it.
     pub(super) fn is_written(&self) -> bool {
         self.held_at()
