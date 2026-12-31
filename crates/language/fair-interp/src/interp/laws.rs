@@ -1907,7 +1907,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let by = self.calling_of(ReadBy::from(call.of), None);
+        let by = self.calling_of(ReadBy::from(call.of), None, call.gives);
         let func = self.func(by, &call.takes, call.gives, w)?;
         let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
         Meant::answer(applied, call.gives, w)
@@ -2308,7 +2308,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Course(_)
             | Defined::Typed(_) => Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
             Defined::Call(of, _) => {
-                let by = self.calling_of(ReadBy::from(of.of), None);
+                let by = self.calling_of(ReadBy::from(of.of), None, root_ty);
                 let func = self.func(by, tys, root_ty, w)?;
                 let call = CallAt::new(Calling::new(by, self.model), at);
                 Ok(w.apply(&func, call, vars))
