@@ -7,6 +7,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use fair_base::Parts as _;
+use fair_lang_base::Reported;
 use fair_names::symbols::{EnumId, FieldId, Generic, RecordId, TypeParamId, VariantId};
 use fair_sema::model::Modelled;
 use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
@@ -159,13 +160,11 @@ struct Layout {
     arms: Vec<(ArmOf, Vec<LaidPart>)>,
 }
 
-/// What reads a part of a family's arm: a record's field, a field a variant
-/// carries at the type it holds it at, or the value of the family's
-/// parameter at this place.
+/// What reads a part of a family's arm: a field, with its type at the family's own type
+/// parameters, or the value of the family's parameter at this place.
 #[derive(Clone, Copy)]
 enum LaidPart {
-    Field(FieldId),
-    Carried(FieldId, TyId),
+    Field(FieldId, TyId),
     Param(usize),
     Slot(usize),
 }
@@ -196,18 +195,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
             },
             TyForm::Quantity(_) => Shape::Ratio,
             TyForm::Refined(form) => return self.shape_of(form.of),
-            TyForm::Record(form) => {
-                self.data(FamilyOf::Record(form.of), Some(&form.args), Some(ty))?
-            }
-            TyForm::Enum(form) => self.enumerated(form.of, Some(&form.args), Some(ty))?,
+            TyForm::Record(form) => self.data(FamilyOf::Record(form.of), Some(&form.args))?,
+            TyForm::Enum(form) => self.enumerated(form.of, Some(&form.args))?,
             TyForm::Arm(kinds::ArmOf(variant)) => {
                 let variant = *variant;
                 match model.signed().names().symbols().enum_of(variant) {
-                    Some(of) => self.enumerated(of, None, None)?,
-                    None => self.data(FamilyOf::Variant(variant), Some(&[]), None)?,
+                    Some(of) => self.enumerated(of, None)?,
+                    None => self.data(FamilyOf::Variant(variant), Some(&[]))?,
                 }
             }
-            TyForm::Optional(form) => self.data(FamilyOf::Optional, Some(&[form.0]), None)?,
+            TyForm::Optional(form) => self.data(FamilyOf::Optional, Some(&[form.0]))?,
             TyForm::None(_) => Shape::Opaque(OpaqueOf::None),
             TyForm::Listed(form) => {
                 if form.kind.is_set() {
@@ -217,11 +214,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
             }
             TyForm::Map(form) => Shape::Map(form.key, form.value),
-            TyForm::Sum(kinds::Sum(arms)) => {
-                self.data(FamilyOf::Sum(arms.len()), Some(arms), None)?
-            }
+            TyForm::Sum(kinds::Sum(arms)) => self.data(FamilyOf::Sum(arms.len()), Some(arms))?,
             TyForm::Tuple(kinds::Tuple(elems)) => {
-                self.data(FamilyOf::Tuple(elems.len()), Some(elems), None)?
+                self.data(FamilyOf::Tuple(elems.len()), Some(elems))?
             }
             TyForm::Param(kinds::Param { param, .. }) => Shape::Opaque(OpaqueOf::Param(*param)),
             // A path and a template are text, char for char, and any other reference's value is opaque.
@@ -240,14 +235,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
-    /// The enum `of` at `args`, as the type `holder` where it is one: a
-    /// finite shape where no variant carries fields, data where some does.
-    fn enumerated(
-        &self,
-        of: EnumId,
-        args: Option<&[TyId]>,
-        holder: Option<TyId>,
-    ) -> Result<Shape, Why> {
+    /// The enum `of` at `args`: a finite shape where no variant carries fields, data where
+    /// some does.
+    fn enumerated(&self, of: EnumId, args: Option<&[TyId]>) -> Result<Shape, Why> {
         let symbols = self.model.signed().names().symbols();
         if symbols.variants(of).is_empty() {
             return Ok(Shape::Opaque(OpaqueOf::Empty(of)));
@@ -261,27 +251,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             return Ok(Shape::Finite(of));
         }
-        self.data(FamilyOf::Enum(of), args, holder)
+        self.data(FamilyOf::Enum(of), args)
     }
 
     /// The variants of the family `of` and their parts at its own parameters.
     fn layout(&self, of: FamilyOf) -> Result<Layout, Why> {
         let model = self.model;
-        let payload = |variant: VariantId| -> Result<Vec<LaidPart>, Why> {
-            let fields = model.signed().sigs().payload(variant);
+        let laid = |fields: Result<Vec<(FieldId, TyId)>, &Reported>| -> Result<Vec<LaidPart>, Why> {
             let fields = fields.map_err(|why| Why::Error(why.clone()))?;
             Ok(fields
                 .into_iter()
-                .map(|(field, ty)| LaidPart::Carried(field, ty))
+                .map(|(field, ty)| LaidPart::Field(field, ty))
                 .collect())
         };
+        let payload = |variant: VariantId| laid(model.signed().sigs().payload(variant));
         Ok(match of {
             FamilyOf::Record(record) => {
-                let fields = match model.signed().names().layouts().fields_of(record) {
-                    Some(Ok(fields)) => fields,
-                    Some(Err(why)) => return Err(Why::Error(why.clone())),
-                    None => return Err(Why::Fault(fair_value::CheckerFault::FiniteDomain)),
-                };
+                let fields = model.signed().fields(record);
+                let fields = fields.ok_or(Why::Fault(fair_value::CheckerFault::FiniteDomain))?;
                 let generic = Generic::Record(record);
                 Layout {
                     generic: Some(generic),
@@ -291,7 +278,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         .symbols()
                         .under::<TypeParamId>(generic)
                         .len(),
-                    arms: vec![(ArmOf::Record(record), fields.map(LaidPart::Field).collect())],
+                    arms: vec![(ArmOf::Record(record), laid(fields)?)],
                 }
             }
             FamilyOf::Variant(variant) => Layout {
@@ -341,17 +328,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
-    /// The family `of` at the type arguments `args`, the type `holder`
-    /// where it is one: each part's type is the argument of its parameter,
-    /// or the type a field of `holder` is read at, else the type its
-    /// field's line states with the arguments in place of its declaration's
-    /// parameters.
-    fn data(
-        &self,
-        of: FamilyOf,
-        args: Option<&[TyId]>,
-        holder: Option<TyId>,
-    ) -> Result<Shape, Why> {
+    /// The family `of` at the type arguments `args`: each part's type is the argument of its
+    /// parameter, or its field's with the arguments in place of the family's own parameters.
+    fn data(&self, of: FamilyOf, args: Option<&[TyId]>) -> Result<Shape, Why> {
         let model = self.model;
         let layout = self.layout(of)?;
         let params = layout.generic.map_or(&[][..], |generic| {
@@ -376,11 +355,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let ty = given.ok_or(Why::Fault(fair_value::CheckerFault::FiniteDomain))?;
                         (PartOf::TupleSlot(nth), ty)
                     }
-                    LaidPart::Field(field) => (
-                        PartOf::Field(field),
-                        field_at(self, field, params, args, holder)?,
-                    ),
-                    LaidPart::Carried(field, ty) => {
+                    LaidPart::Field(field, ty) => {
                         (PartOf::Field(field), at_args(self, ty, params, args))
                     }
                 });
@@ -678,12 +653,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .into_iter()
             .flat_map(|(_, parts)| parts)
         {
-            let stated = match part {
-                LaidPart::Field(field) => signed.sigs().of(field).ok().copied(),
-                LaidPart::Carried(_, stated) => Some(stated),
-                LaidPart::Param(_) | LaidPart::Slot(_) => None,
-            };
-            if stated.is_some_and(|stated| self.is_folded(stated, (params, args), reached)) {
+            if let LaidPart::Field(_, stated) = part
+                && self.is_folded(stated, (params, args), reached)
+            {
                 return Ok(true);
             }
         }
@@ -848,13 +820,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                                     sort.ok_or(Why::Fault(fair_value::CheckerFault::FiniteDomain)),
                                 )
                             }
-                            LaidPart::Field(field) => {
-                                let declared = session.model.signed().sigs().of(*field);
-                                let declared = declared.map_err(|why| Why::Error(why.clone()));
-                                let sort = declared.and_then(|ty| session.sort_of(*ty, w));
-                                (PartOf::Field(*field), sort)
-                            }
-                            LaidPart::Carried(field, ty) => {
+                            LaidPart::Field(field, ty) => {
                                 (PartOf::Field(*field), session.sort_of(*ty, w))
                             }
                         };
@@ -1010,28 +976,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         Ok(w.map(&sort, each))
     }
-}
-
-/// The type of the field `field` of a value laid out at `args`: the type
-/// a field of `holder` is read at, else its line's with the arguments in
-/// place of the declaration's `params`.
-fn field_at<'m, W: World<'m>>(
-    session: &Session<'m, W>,
-    field: FieldId,
-    params: &[TypeParamId],
-    args: Option<&[TyId]>,
-    holder: Option<TyId>,
-) -> Result<TyId, Why> {
-    let model = session.model;
-    if let Some(read) = holder.and_then(|holder| model.signed().field_ty(holder, field)) {
-        return Ok(read);
-    }
-    let declared = *model
-        .signed()
-        .sigs()
-        .of(field)
-        .map_err(|why| Why::Error(why.clone()))?;
-    Ok(at_args(session, declared, params, args))
 }
 
 /// `ty`, written at a family's parameters `params`, with the arguments

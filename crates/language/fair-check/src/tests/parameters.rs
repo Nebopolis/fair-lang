@@ -77,21 +77,24 @@ fn a_call_that_gives_an_optional_owes_what_its_result_type_asks() {
 }
 
 /// The type of a part may fold at the arguments: `T?` where `T` is an optional is no optional
-/// of one, and `T ∪ int` where `T` is an int is no sum. A step writes and reads it all the same.
+/// of one, and `T ∪ int` where `T` is an int is no sum. A part taken through a spread is of the
+/// type that the spread's arguments give. A step writes and reads it all the same.
 #[test]
-fn a_part_whose_type_folds_at_the_arguments_is_written_and_read_there() {
+fn a_part_is_written_and_read_at_the_type_the_arguments_give_it() {
     let rows = [
-        ("T?", "int?", "int?"),
-        ("list[T?]", "int?", "list[int?]"),
-        ("inner[T]", "int?", "inner[int?]"),
-        ("T ∪ int", "int", "int"),
-        ("T ∪ int", "text ∪ bool", "int ∪ text ∪ bool"),
-        ("T ∪ int", "text?", "(int ∪ text)?"),
+        ("v: T?", "int?", "int?"),
+        ("v: list[T?]", "int?", "list[int?]"),
+        ("v: inner[T]", "int?", "inner[int?]"),
+        ("v: T ∪ int", "int", "int"),
+        ("v: T ∪ int", "text ∪ bool", "int ∪ text ∪ bool"),
+        ("v: T ∪ int", "text?", "(int ∪ text)?"),
+        ("...lent[T]", "int", "int"),
+        ("...lent[T?]", "int?", "int?"),
     ];
     for (stated, given, is) in rows {
         let text = format!(
             "enum state = idle | busy\nenum event = go\nrecord inner[T] {{ of: T? }}\n\
-            record box[T] {{ v: {stated} }}\n\
+            record lent[U] {{ v: U }}\nrecord box[T] {{ {stated} }}\n\
             record task {{ state: state, held: box[{given}], x: {is} }}\n\
             machine m over task.state on event initial idle terminal busy otherwise stay\n\
             \x20 idle on go → busy do put(held, x)\n\
