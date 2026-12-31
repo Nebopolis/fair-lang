@@ -92,6 +92,30 @@ fn recursive_calls(made: set[MadeCall], offers: set[Provided], least: set[Least]
   )
     via holds_by { rules = { recursion_ends.a_call_on_itself_makes_something_less } }
 
+record Condition { member: Member, is_of_a_part: bool }
+fn made_by_a_test(from: Member, asked: set[Condition], value: map[(NonNeg, NonNeg), Handed]) → set[
+  MadeCall
+] = (
+  each one ∈ asked
+  · MadeCall {
+    from = from,
+    called = Called.definition { member = one.member },
+    hands_on = match one.is_of_a_part | true → parts_of(value) | false → value
+  }
+)
+  rule a_condition_that_tests_its_whole_value_for_its_own_type_never_ends must when (
+    Condition { member = from, is_of_a_part = false } ∈ asked ∧ value = { (0, 0): Handed.whole }
+  ) then ¬ recursion_ends(recursive_calls(result, {}, {}))
+    via holds_by { rules = { recursion_ends.a_call_on_itself_makes_something_less } }
+fn parts_of(value: map[(NonNeg, NonNeg), Handed]) → map[(NonNeg, NonNeg), Handed] = (
+  each at ∈ sets.keys(value) · (at, Handed.part)
+)
+fn made_by_a_binder(from: Member, asked: set[Condition]) → set[MadeCall] = made_by_a_test(
+  from,
+  asked,
+  {}
+)
+
 section walks_flows
 
 type Part

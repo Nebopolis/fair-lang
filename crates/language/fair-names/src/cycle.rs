@@ -9,12 +9,12 @@ use std::collections::BTreeSet;
 use fair_base::{Cited, CitedText};
 use fair_lang_base::{ErrorCode, Reported, Span};
 
-use crate::symbols::{Group, Symbols};
+use crate::symbols::{Sym, Symbols};
 
-/// A graph over the ids of one kind.
+/// A graph over the nodes of one kind.
 pub trait Graph {
-    /// The kind of id it is over.
-    type Node: Group;
+    /// The kind of node it is over, each cited by the symbol it is read as.
+    type Node: Copy + Ord + Into<Sym>;
 
     /// What `node` names, in order, each with where it is written.
     fn next(&self, node: Self::Node) -> impl Iterator<Item = (Self::Node, Span)>;
@@ -111,7 +111,7 @@ struct CyclePath<N> {
     dead: BTreeSet<N>,
 }
 
-impl<N: Group> CyclePath<N> {
+impl<N: Copy + Ord + Into<Sym>> CyclePath<N> {
     /// Extends the path to a cycle back to `start`, and gives where its
     /// last node names `start`.
     fn back<G: Graph<Node = N> + ?Sized>(&mut self, graph: &G, start: N) -> Option<Span> {
@@ -138,13 +138,13 @@ impl<N: Group> CyclePath<N> {
 
 /// A cycle shown as each node in turn, back to the first, each cited by its path.
 #[must_use]
-pub fn said<N: Group>(cycle: &[N], symbols: &Symbols) -> CitedText<Cited> {
+pub fn said<N: Copy + Into<Sym>>(cycle: &[N], symbols: &Symbols) -> CitedText<Cited> {
     let mut out = CitedText::new();
     for (at, node) in cycle.iter().chain(cycle.first()).enumerate() {
         if at > 0 {
             out = out.text(" → ");
         }
-        out = out.cite(symbols.path(node.symbol()));
+        out = out.cite(symbols.path((*node).into()));
     }
     out
 }

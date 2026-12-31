@@ -27,7 +27,7 @@ use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Opa
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
-use super::laws::Defined;
+use super::laws::{Defined, said_at};
 pub use super::precondition::CallCheck;
 
 /// What an arm of a data or finite sort is of the design.
@@ -1455,11 +1455,15 @@ impl<'m> Calling<'m> {
                 ReadBy::Method(op) => of.map(|_| Callable::Method(op)),
                 ReadBy::Answer(_) | ReadBy::Op(_) => return None,
             },
+            CallingOf::Typed(ty) => {
+                let (at, value) = (said_at(ty, self.model)?, args.first()?.clone());
+                let holds = Eval::over(within).tests(value, at, ty).ok()?;
+                return Some(EvalValue::Truth(holds));
+            }
             CallingOf::ReadsAt(..)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_)
-            | CallingOf::Typed(_) => return None,
+            | CallingOf::Picked(_) => return None,
         };
         let at = self.model.signed().names().symbols().node(of.of.symbol())?;
         Eval::over(within).apply_at(of, args, at).ok()
