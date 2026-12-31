@@ -1050,10 +1050,21 @@ impl<'m> MachineRef<'m> {
     /// The state rules that hold before each of its steps, skipping rules graded
     /// `may`: those it is held to, and those over what no step changes.
     pub fn state_rules(&self) -> impl Iterator<Item = RuleId> + use<'m> {
+        let at_rest = self.model.rules_at_rest(self.of.machine);
+        self.held_state_rules().chain(at_rest.iter().copied())
+    }
+
+    /// Those of [`Self::state_rules`] that may rule out a run of it: a rule over what
+    /// no step changes says nothing of one where only a rule across a step reads that.
+    pub fn run_rules(&self) -> impl Iterator<Item = RuleId> + use<'m> {
+        let at_rest = self.model.rules_at_rest_in_runs(self.of.machine);
+        self.held_state_rules().chain(at_rest.iter().copied())
+    }
+
+    fn held_state_rules(&self) -> impl Iterator<Item = RuleId> + use<'m> {
         let model = self.model;
         let rules = &self.of.rules;
-        let at_rest = model.rules_at_rest(self.of.machine).iter().copied();
-        let held = rules.iter().filter_map(move |held| {
+        rules.iter().filter_map(move |held| {
             if !held.over.is_state() {
                 return None;
             }
@@ -1067,8 +1078,7 @@ impl<'m> MachineRef<'m> {
                 return None;
             }
             Some(held.rule)
-        });
-        held.chain(at_rest)
+        })
     }
 
     /// The state rules it is held to that are its own or of no machine, which

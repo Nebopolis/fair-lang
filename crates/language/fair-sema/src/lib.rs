@@ -17,6 +17,7 @@ pub mod elaborated;
 pub mod flow;
 pub mod form;
 pub mod model;
+mod names;
 pub mod route;
 pub mod std_items;
 pub mod term;

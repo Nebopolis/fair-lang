@@ -12,7 +12,8 @@ use fair_lang_base::{Arena, Diagnosed, Diags, Leaf, MapAll as _, MapVar, Rationa
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::forms::{FormLocal, StatePlace};
 use fair_names::symbols::{
-    Callable, ConstId, FieldId, FnId, Group as _, Holder, ParamId, Sym, Symbols, ValueId, VariantId,
+    Callable, ConstId, FieldId, FnId, Group as _, Holder, ParamId, RecordId, Sym, Symbols, ValueId,
+    VariantId,
 };
 use fair_syntax::NodeRef;
 use fair_types::SignedFiles;
@@ -169,6 +170,8 @@ pub enum BodyRead {
     Tested(TyId),
     /// The type that a call of this gives one of its type parameters.
     Filled(Callee, TyId),
+    /// The declared value that a name names, read as this record.
+    ByName(RecordId),
 }
 
 impl BodyRead {
@@ -194,6 +197,9 @@ impl BodyRead {
                 of: MemberIn::Type(ty, _),
                 ..
             }) => vec![BodyRead::Tested(*ty)],
+            Form::Op(Operation::Coerce(how, _)) => {
+                how.names_read().into_iter().map(BodyRead::ByName).collect()
+            }
             Form::Binder(
                 Binder::Value {
                     over: Domain::Type(ty),
@@ -241,7 +247,10 @@ impl PureBodyDeps {
                 BodyRead::Call(callee) => self.fns.push(callee.fn_id()?),
                 BodyRead::Named(atom) => self.atoms.push(atom),
                 BodyRead::Default(field) => self.defaults.push(field),
-                BodyRead::Each(_) | BodyRead::Tested(_) | BodyRead::Filled(..) => {}
+                BodyRead::Each(_)
+                | BodyRead::Tested(_)
+                | BodyRead::Filled(..)
+                | BodyRead::ByName(_) => {}
             }
         }
         Some(())
@@ -379,7 +388,8 @@ impl Terms {
             | BodyRead::Default(_)
             | BodyRead::Each(_)
             | BodyRead::Tested(_)
-            | BodyRead::Filled(..) => None,
+            | BodyRead::Filled(..)
+            | BodyRead::ByName(_) => None,
         })
     }
 
@@ -2008,13 +2018,12 @@ impl<'b> TermRef<'b> {
 
     /// Everything under `self` that another body gives (none when `self`'s root is a free
     /// choice) paired with structural subterm and equality flows from `params` into the
-    /// arguments of a call and into a value tested for a type, where `lists` says what each
-    /// function called lists.
+    /// arguments of a call and into a value tested for a type.
     #[must_use]
     pub fn recursion_calls(
         self,
         params: &[LocalRef<'b>],
-        lists: &dyn Fn(CallRef<'b>) -> Lists,
+        walks: Walks<'_, 'b>,
     ) -> Vec<RecursionCall> {
         if matches!(
             self.raw_kind(),
@@ -2022,7 +2031,7 @@ impl<'b> TermRef<'b> {
         ) {
             return Vec::new();
         }
-        let takes = Takes::under(self, lists);
+        let takes = Takes::under(self, walks);
         let mut calls = Vec::new();
         let mut add = |read, at, passed: &mut dyn Iterator<Item = Stands>| {
             let mut hands_on = HandsOn::new();
@@ -2055,11 +2064,10 @@ impl<'b> TermRef<'b> {
         calls
     }
 
-    /// How each member of the list or set that `self` gives stands to `params`, where
-    /// `lists` says the same of each function called.
+    /// How each member of the list or set that `self` gives stands to `params`.
     #[must_use]
-    pub fn lists(self, params: &[LocalRef<'b>], lists: &dyn Fn(CallRef<'b>) -> Lists) -> Lists {
-        let takes = Takes::under(self, lists);
+    pub fn lists(self, params: &[LocalRef<'b>], walks: Walks<'_, 'b>) -> Lists {
+        let takes = Takes::under(self, walks);
         let members = takes.members(self, 1).unwrap_or_default();
         by_place(params, &members)
     }
@@ -2581,19 +2589,47 @@ pub struct RecursionCall {
 /// that it does not name may be none that a member is a part of.
 pub type Lists = BTreeMap<usize, ArgRelation>;
 
+/// What a body itself does not say of the parts that its calls hand on.
+#[derive(Clone, Copy)]
+pub struct Walks<'t, 'b> {
+    /// What each function called lists.
+    pub lists: &'t dyn Fn(CallRef<'b>) -> Lists,
+    /// Whether every way from a name to the value it names, and on to a name in that value,
+    /// ends. The value then counts as one with its name, and what it holds as a part.
+    pub names_end: &'t dyn Fn() -> bool,
+}
+
 /// How a value stands to each local that it takes of.
 type Stands = BTreeMap<LocalId, ArgRelation>;
 
-/// The local that `term` is, is a part of or is below, and which of these.
-fn local_of(body: &Terms, mut term: TermId) -> Option<(LocalId, ArgRelation)> {
-    let mut held = ArgRelation::Equal;
+/// The term whose value `term` is, read as other types: none where that reads a value by a
+/// name, and the names may not end.
+fn value_of(body: &Terms, mut term: TermId, names_end: &dyn Fn() -> bool) -> Option<TermId> {
     loop {
         let kind = &body.arena.get(term.0).kind;
-        if let Some(inner) = kind.same_value() {
-            term = inner;
-            continue;
+        let Some(of) = kind.same_value() else {
+            return Some(term);
+        };
+        if let Form::Op(Operation::Coerce(how, _)) = kind
+            && !how.names_read().is_empty()
+            && !names_end()
+        {
+            return None;
         }
-        let (of, how) = match kind {
+        term = of;
+    }
+}
+
+/// The local that `term` is, is a part of or is below, and which of these.
+fn local_of(
+    body: &Terms,
+    mut term: TermId,
+    names_end: &dyn Fn() -> bool,
+) -> Option<(LocalId, ArgRelation)> {
+    let mut held = ArgRelation::Equal;
+    loop {
+        term = value_of(body, term, names_end)?;
+        let (of, how) = match &body.arena.get(term.0).kind {
             Form::Local(local) => return Some((*local, held)),
             Form::Op(
                 Operation::Field(_, of) | Operation::ArmField(_, of) | Operation::TupleIndex(_, of),
@@ -2620,19 +2656,18 @@ struct Takes<'t, 'b> {
     tests: BTreeMap<PatId, Vec<(LocalId, ArgRelation)>>,
     /// The list or set of which it is any member, by the binder that binds it.
     over: BTreeMap<LocalId, TermId>,
-    /// What each function called lists.
-    lists: &'t dyn Fn(CallRef<'b>) -> Lists,
+    walks: Walks<'t, 'b>,
 }
 
 impl<'t, 'b> Takes<'t, 'b> {
     /// What each local bound under `root` takes.
-    fn under(root: TermRef<'b>, lists: &'t dyn Fn(CallRef<'b>) -> Lists) -> Takes<'t, 'b> {
+    fn under(root: TermRef<'b>, walks: Walks<'t, 'b>) -> Takes<'t, 'b> {
         let mut takes = Takes {
             body: root.body,
             by_pattern: BTreeMap::new(),
             tests: BTreeMap::new(),
             over: BTreeMap::new(),
-            lists,
+            walks,
         };
         for t in root.descendants() {
             let mut pats: Vec<PatId> = t.raw_kind().all_parts();
@@ -2679,8 +2714,10 @@ impl<'t, 'b> Takes<'t, 'b> {
     /// that the match itself puts together by itself.
     fn matched(&mut self, subject: TermId, pat: PatId) {
         let body = self.body;
-        let made = body.term(subject).same_value();
-        if let Form::Op(Operation::Tuple(made)) = made.raw_kind() {
+        let Some(made) = value_of(body, subject, self.walks.names_end) else {
+            return;
+        };
+        if let Form::Op(Operation::Tuple(made)) = body.term(made).raw_kind() {
             match &body.pats.get(pat.0).kind {
                 Pat::Test(Test::Tuple(parts), _) => {
                     for (made, part) in made.iter().zip(parts) {
@@ -2694,7 +2731,7 @@ impl<'t, 'b> Takes<'t, 'b> {
                 }
                 Pat::Wild | Pat::Bind(_) | Pat::Error(_) | Pat::Test(..) => {}
             }
-        } else if let Some((root, held)) = local_of(body, subject) {
+        } else if let Some((root, held)) = local_of(body, subject, self.walks.names_end) {
             self.taken(pat, root, held);
         }
     }
@@ -2735,7 +2772,8 @@ impl<'t, 'b> Takes<'t, 'b> {
 
     /// How `term` stands to each local that it takes of.
     fn stands(&self, term: TermRef<'b>) -> Stands {
-        self.followed(local_of(self.body, term.id).into_iter().collect())
+        let start = local_of(self.body, term.id, self.walks.names_end);
+        self.followed(start.into_iter().collect())
     }
 
     /// How a value that stands to some locals as `open` says stands to each local that it
@@ -2765,7 +2803,10 @@ impl<'t, 'b> Takes<'t, 'b> {
     /// How every value that is `depth` lists or sets down in `term` stands to each local.
     /// None where there is no such value.
     fn members(&self, term: TermRef<'b>, depth: usize) -> Option<Stands> {
-        let term = term.same_value();
+        let Some(term) = value_of(self.body, term.id, self.walks.names_end) else {
+            return Some(Stands::new());
+        };
+        let term = self.body.term(term);
         let Some(within) = depth.checked_sub(1) else {
             return Some(self.stands(term));
         };
@@ -2810,7 +2851,7 @@ impl<'t, 'b> Takes<'t, 'b> {
 
     /// How each member of what `call` gives stands to each local.
     fn listed(&self, call: CallRef<'b>) -> Stands {
-        let lists = (self.lists)(call);
+        let lists = (self.walks.lists)(call);
         let mut listed = Stands::new();
         for (at, arg) in call.args().enumerate() {
             let Some(how) = lists.get(&at) else {

@@ -103,6 +103,24 @@ fn of_any[T](xs: list[T], ys: list[T]) → bool = make(xs) = make(ys)
     assert_eq!(found(text), breaking(&breaks));
 }
 
+/// `fresh` is computed at `int`. At `high` and at `bool`, what it states says what it gives.
+#[test]
+fn a_value_that_a_set_lacks_is_of_the_type_it_is_asked_at() {
+    let text = "\
+use std.sets
+type high = int where self ≥ 20
+fn whole(n: int) → int = sets.fresh[int]({ 0, 1 })
+  rule r_first must then result = 2
+fn narrowed(n: int) → int = sets.fresh[high]({})
+  rule r_high must then result ≥ 20
+  rule r_zero must then result = 0
+fn other(b: bool) → bool = sets.fresh[bool]({ b })
+  rule r_other must then result ≠ b
+  rule r_same must then result = b
+";
+    assert_eq!(found(text), breaking(&["r_zero", "r_same"]));
+}
+
 /// A list shows no type for `U`, and a text none for `T` either.
 #[test]
 fn a_type_that_no_call_shows_is_the_same_at_each() {

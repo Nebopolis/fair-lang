@@ -628,13 +628,13 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
         let (takes, gives) = stated_types(layer, by)?;
         let terms = || said.iter().map(|(_, term)| *term);
         let mut of = layer.given_reads(terms(), false);
-        let is_of_itself = of.remove(&by.symbol());
+        let mut is_of_itself = of.remove(&by.symbol());
         let mut beside = ReadBeside::default();
         if !is_given {
             // It promises nothing of a call that takes what is not of the type it asks.
             let but = takes.iter().copied().collect();
             beside = ReadBeside::of(layer, terms(), gives, but);
-            beside.of.remove(&by.symbol());
+            is_of_itself |= beside.of.remove(&by.symbol());
         }
         let binds = said.first().map_or(takes.len(), |(params, _)| params.len());
         let generic = symbols.under::<TypeParamId>(Generic::from(by));
@@ -1172,7 +1172,7 @@ impl LawTable {
             while let Some(one) = todo.pop() {
                 for promise in self.promises.iter().filter(|by| by.by.symbol() == one) {
                     let own = promise.is_of_itself.then_some(one);
-                    let next = promise.of.iter().copied().chain(own);
+                    let next = promise.reads.named().chain(own);
                     todo.extend(next.filter(|next| met.insert(*next)));
                 }
             }
@@ -1907,7 +1907,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let by = self.calling_of(ReadBy::from(call.of), None);
+        let by = self.calling_of(ReadBy::from(call.of), None, call.gives);
         let func = self.func(by, &call.takes, call.gives, w)?;
         let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
         Meant::answer(applied, call.gives, w)
@@ -2308,7 +2308,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Course(_)
             | Defined::Typed(_) => Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
             Defined::Call(of, _) => {
-                let by = self.calling_of(ReadBy::from(of.of), None);
+                let by = self.calling_of(ReadBy::from(of.of), None, root_ty);
                 let func = self.func(by, tys, root_ty, w)?;
                 let call = CallAt::new(Calling::new(by, self.model), at);
                 Ok(w.apply(&func, call, vars))

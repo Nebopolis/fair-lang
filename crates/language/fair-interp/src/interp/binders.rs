@@ -3,7 +3,7 @@
 //! a value read as another type, the fields and arms of data, and what a
 //! type asks of a value.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use fair_base::Decimal;
@@ -11,9 +11,7 @@ use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::env::Binds;
-use fair_names::symbols::{
-    ConstId, FieldId, Group as _, Holder, OfHolder as _, Sym, UnitId, ValueId, VariantId,
-};
+use fair_names::symbols::{FieldId, Group as _, Holder, OfHolder as _, Sym, UnitId, VariantId};
 use fair_terms::{
     Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain,
     LocalRef, Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
@@ -2363,48 +2361,30 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(written.retyped(self.resolved(t.ty())));
         }
         let value = self.meant(of, w)?;
-        match how {
-            Coercion::Named(_) => self.name_read(t, (of, value), w),
-            Coercion::Same(_)
-            | Coercion::WrittenTextAsPath(_)
-            | Coercion::IntToRatio(_)
-            | Coercion::Provides(_)
-            | Coercion::Absent(_)
-            | Coercion::Wrap(_)
-            | Coercion::Arms(_)
-            | Coercion::Upcast(_)
-            | Coercion::Args(_)
-            | Coercion::Element(_)
-            | Coercion::Pair(_)
-            | Coercion::Tuple(_)
-            | Coercion::Variant(_) => self.coerced(how, value, (of.ty(), t.ty()), t.at(), w),
-        }
+        self.coerced(how, value, (of.ty(), t.ty()), t.at(), w)
     }
 
-    /// The name of a record's declared value read as that value: the value
-    /// it declares, or the one value of its type the name stands for.
+    /// `named`, the name of a record's declared value of the type `from`,
+    /// read at `to` as that value: the value it declares as `to` reads it,
+    /// or the one value of `to` the name stands for.
     fn name_read(
         &mut self,
-        t: TermRef<'m>,
-        (of, named): (TermRef<'m>, Meant<'m, W>),
+        named: Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
         let sym = match named.whole() {
             Some(Value::Node(holder)) => Sym::of_holder(*holder),
             _ => None,
         };
-        let declared = match sym.map(|sym| (ValueId::of(sym), ConstId::of(sym))) {
-            Some((Some(value), _)) => Some(self.declared_value(value, t.ty(), t.at(), w)),
-            Some((None, Some(constant))) => Some(self.constant_value(constant, t.ty(), t.at(), w)),
-            Some((None, None)) | None => None,
-        };
-        if let Some(Ok(meant)) = declared {
-            return Ok(meant.retyped(self.resolved(t.ty())));
+        if let Some(Ok(declared)) = sym.map(|sym| self.declared_at(sym, at, w)) {
+            return self.read_into(declared, to, at, w);
         }
-        let read = self.func(CallingOf::Reflect, &[of.ty()], t.ty(), w)?;
+        let read = self.func(CallingOf::Reflect, &[from], to, w)?;
         let node = self.value(named, w)?;
-        let call = CallAt::new(Calling::new(CallingOf::Reflect, self.model), t.at());
-        Meant::answer(w.apply(&read, call, &[node]), t.ty(), w)
+        let call = CallAt::new(Calling::new(CallingOf::Reflect, self.model), at);
+        Meant::answer(w.apply(&read, call, &[node]), to, w)
     }
 
     /// `value`, of the type `from`, read as `how` says at the type `to`.
@@ -2472,7 +2452,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Coercion::Tuple(coercion::Tuple(steps)) => {
                 self.coerced_tuple(steps, &value, (from, to), at, w)
             }
-            Coercion::Named(_) => Err(Why::Fault(CheckerFault::MalformedTerm)),
+            Coercion::Named(_) => self.name_read(value, (from, to), at, w),
             Coercion::Variant(_) => self.coerced_variant(value, (from, to), w),
         }
     }
@@ -2497,7 +2477,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for field in self.fields_of(to)? {
                 let read = self.read_field(value.clone(), field, from, w)?;
                 let held_at = self.field_ty(field, to)?;
-                fields.push((field, self.part_widened(read, held_at, at, w)?));
+                fields.push((field, self.read_into(read, held_at, at, w)?));
             }
             return self.record_made(to, fields, w);
         };
@@ -2519,7 +2499,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             };
                             let of = (variant, field);
                             let read = s.read_variant_field(value.clone(), from, of, w)?;
-                            fields.push((field, s.part_widened(read, *held_at, at, w)?));
+                            fields.push((field, s.read_into(read, *held_at, at, w)?));
                         }
                         s.variant_made(variant, to, fields, w)
                     },
@@ -2530,18 +2510,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.first_holding(to, true, next, w)
     }
 
-    /// `part`, one value a record or a variant carries, fitted to the type `to`.
-    fn part_widened(
+    /// `value` fitted to the type `to`, as the types let its own be read.
+    fn read_into(
         &mut self,
-        part: Meant<'m, W>,
+        value: Meant<'m, W>,
         to: TyId,
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let (from, to) = (self.resolved(part.ty), self.resolved(to));
+        let (from, to) = (self.resolved(value.ty), self.resolved(to));
         match self.model.signed().read_as(from, to) {
-            Some(how) => self.coerced(&how, part, (from, to), at, w),
-            None => self.fitted_to(part, to, w),
+            Some(how) => self.coerced(&how, value, (from, to), at, w),
+            None => self.fitted_to(value, to, w),
         }
     }
 
@@ -2717,7 +2697,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The map of `to` of the keys of `value`, each as `key` reads it, and
     /// what it holds at each, as `held` reads it: a map made of the same
-    /// keys, each holding its value so read.
+    /// keys, each holding its value so read. Where two keys are read as one
+    /// and hold different values, what it holds there is not known.
     pub(super) fn pairs_read(
         &mut self,
         value: Meant<'m, W>,
@@ -2739,7 +2720,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let Value::Map(pairs) = known else {
                 return Err(Why::Fault(CheckerFault::UnexpectedForm));
             };
-            let mut each = Vec::with_capacity(pairs.len());
+            let mut each = BTreeMap::new();
             let mut whole = true;
             for (k, v) in pairs {
                 let k = Meant::known(Interim::from(k.clone()), self.resolved(*from_key));
@@ -2750,10 +2731,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     whole = false;
                     break;
                 };
-                each.push((k.clone(), v.clone()));
+                let other = each.insert(k.clone(), v.clone());
+                if other.is_some_and(|other| other != *v) {
+                    whole = false;
+                    break;
+                }
             }
             if whole {
-                fold = Fold::Known(known_of(Value::Map(each.into_iter().collect()), to));
+                fold = Fold::Known(known_of(Value::Map(each), to));
             }
         }
         fold.or_ask(|| {
