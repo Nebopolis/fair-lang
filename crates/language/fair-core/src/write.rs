@@ -10,7 +10,7 @@ use std::rc::Rc;
 use fair_base::{Digest, Plainly, Word as _};
 use fair_interp::interp::handles::{
     ArmAt, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Footing, Given,
-    OpaqueSort, PartAt, ReadOpen, Token, Unmeant, UnmeantKind,
+    OpaqueSort, PartAt, ProvidedAt, ReadOpen, Token, Unmeant, UnmeantKind,
 };
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::theory::{CoreNatives, Readout, Sorts, Theory, World};
@@ -1727,15 +1727,24 @@ impl<'m> Theory<'m> for Writer<'m> {
         Ok(self.node(Node::Is(arm, v)))
     }
 
-    /// An int is the ratio it is. A provider's value read as its interface's
-    /// is the value of a function of its own.
-    fn inject(&mut self, v: Written, from: &Rc<SortOf>, to: &Rc<SortOf>) -> Written {
+    /// An int is the ratio it is.
+    fn inject(&mut self, v: Written, _: &Rc<SortOf>, _: &Rc<SortOf>) -> Written {
+        v
+    }
+
+    /// The value of a function of its own, one for each type it is read at.
+    fn provide(
+        &mut self,
+        v: Written,
+        from: &Rc<SortOf>,
+        to: &Rc<SortOf>,
+        at: ProvidedAt,
+    ) -> Written {
         let v = v?;
-        if matches!((&**from, &**to), (SortOf::Int, SortOf::Ratio)) {
-            return Ok(v);
-        }
+        let read_at = at.written(self.within.model());
+        let read_at = read_at.unwrap_or_else(|| said_sort(from));
         let func = Rc::new(FuncAt {
-            name: format!("{} as {}", said_sort(from), said_sort(to)).into(),
+            name: format!("{read_at} as {}", said_sort(to)).into(),
             takes: vec![Rc::clone(from)],
             gives: Rc::clone(to),
             own: false,
