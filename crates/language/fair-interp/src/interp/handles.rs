@@ -1403,14 +1403,14 @@ impl<'m> Calling<'m> {
         let symbols = self.model.signed().names().symbols();
         let read_by = |of: ReadBy| match of {
             // The definitions of one op share its path, and are told apart by
-            // what provides them.
+            // what provides them, and as which interface.
             ReadBy::Answer(of) => {
-                let provider = symbols.owner(symbols.owner(of));
-                format!(
-                    "{} of {}",
-                    symbols.show(of),
-                    symbols.show(provider.symbol())
-                )
+                let provision = symbols.owner(of);
+                let provider = symbols.show(symbols.owner(provision).symbol());
+                let stated = self.model.signed().sigs().of(provision).ok();
+                let interface = stated.map(|sig| named_apart(sig.interface, self.model));
+                let interface = interface.unwrap_or_default();
+                format!("{} of {provider} as {interface}", symbols.show(of))
             }
             ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Op(_) => symbols.show(of.symbol()),
         };

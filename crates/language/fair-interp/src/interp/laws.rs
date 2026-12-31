@@ -2401,7 +2401,7 @@ fn provided_by(layer: &Modelled, of: Callable) -> impl Iterator<Item = (TyId, Ca
     let symbols = layer.signed().names().symbols();
     let said = layer.bodies().sound(of).map(|body| body.root().body());
     (said.into_iter().flat_map(Terms::coerced)).flat_map(move |(ty, how)| {
-        let answers = (how.provided().into_iter()).flat_map(|by| by.answers(symbols));
+        let answers = how.provided().flat_map(|by| by.answers(symbols));
         answers.map(move |answer| (ty, Callable::Answer(answer)))
     })
 }
