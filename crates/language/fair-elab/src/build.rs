@@ -668,7 +668,7 @@ impl<'a> Elab<'_, 'a> {
         at: NodeRef,
         holder: Sym,
         asked: &[FieldAsked],
-        items: impl Iterator<Item = InStore<'a, Item>> + Clone,
+        items: impl Iterator<Item = InStore<'a, Item>>,
         base: Option<DraftTerm>,
     ) -> ItemsGiven {
         let slot = |name: &Name| asked.iter().find(|slot| slot.name == *name);
@@ -697,14 +697,15 @@ impl<'a> Elab<'_, 'a> {
                 Err(fault) => with.faults.push(fault),
             }
         }
-        let of_member = |elab: &Self, item: InStore<'a, Item>| {
-            let slot = item.given().and_then(|name| slot(name).map(|slot| slot.ty));
-            slot.is_some_and(|ty| elab.asks_member(ty).is_some())
-        };
-        let ordered: Vec<InStore<'a, Item>> = (items.clone())
-            .filter(|item| !of_member(&*with.elab, *item))
-            .chain(items.filter(|item| of_member(&*with.elab, *item)))
-            .collect();
+        let mut ordered: Vec<InStore<'a, Item>> = items.collect();
+        ordered.sort_by_cached_key(|item| {
+            let ty = item.given().and_then(|name| slot(name).map(|slot| slot.ty));
+            let of_member = ty.is_some_and(|ty| with.elab.asks_member(ty).is_some());
+            (
+                of_member,
+                item.needs(&mut |path| with.elab.path_needs(path)),
+            )
+        });
         let outer = std::mem::take(&mut with.elab.draft.members);
         for item in ordered {
             item.fold(&mut with);

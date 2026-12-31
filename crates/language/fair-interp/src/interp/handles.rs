@@ -1183,6 +1183,13 @@ impl<T> AtTypes<T> {
     }
 }
 
+impl<T: PartialEq> AtTypes<T> {
+    /// Whether what is said of it is said of `one` too.
+    pub(super) fn covers(&self, one: &AtTypes<T>) -> bool {
+        self.of == one.of && (self.types.is_none() || self.types == one.types)
+    }
+}
+
 impl AtTypes<Sym> {
     /// It, as a message names it: `tells`, `tells[int]`. Types of which none is shown are
     /// left out.
