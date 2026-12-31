@@ -324,7 +324,7 @@ impl Effects {
                             return false;
                         }
                         let under = self.try_signature(callee).into_iter();
-                        let rules = under.flat_map(|of| of.rules());
+                        let rules = under.flat_map(Footprint::rules);
                         for rule in rules.filter_map(|rule| layer.bodies().sound(*rule)) {
                             terms.extend(rule.when().into_iter().chain([rule.then()]));
                         }
