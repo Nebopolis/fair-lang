@@ -858,9 +858,11 @@ impl LawTable {
         for law in &mut stated {
             law.reads.keep_fresh(layer, &free);
         }
-        let recursive = recursive(layer);
+        let through = read_through(layer);
+        let back = coming_back(layer, &through);
+        let recursive = recursive(layer, &back);
         let called_again = (recursive.iter().copied())
-            .filter(|of| !layer.comes_back(*of))
+            .filter(|of| !back.contains(of))
             .collect();
         let reading = reading(layer);
         let declarative = declarative(layer, &reading, &observed);
@@ -872,7 +874,7 @@ impl LawTable {
             steps,
             recursive,
             called_again,
-            unending: unending(layer),
+            unending: unending(layer, &through, &back),
             reading,
             growing: growing(layer, &typed),
             typed,
@@ -2357,23 +2359,51 @@ impl<'m, W: World<'m>> Session<'m, W> {
 /// reading in place ends, and one with a rule about its other calls, which
 /// needs them to stay calls. One that a contract alone states is none,
 /// whatever the contract calls.
-fn recursive(layer: &Modelled) -> Vec<Callable> {
-    let bodies = layer.bodies();
-    let functions = (layer.every::<kind::Fn>())
-        .map(|of| of.id())
-        .filter(|of| bodies.defines(*of))
-        .map(Callable::Fn);
-    let methods = (layer.every::<kind::Method>())
-        .map(|of| of.id())
-        .map(Callable::Method)
-        .filter(|of| bodies.sound(*of).is_some());
-    let answers = (layer.signed().names().symbols().ids())
-        .filter_map(AnswerId::of)
-        .map(Callable::Answer)
-        .filter(|of| bodies.sound(*of).is_some());
-    (functions.chain(methods).chain(answers))
-        .filter(|of| gives_value(bodies, *of) && layer.calls_itself(*of))
+fn recursive(layer: &Modelled, back: &BTreeSet<Callable>) -> Vec<Callable> {
+    let again = |of: &Callable| back.contains(of) || layer.calls_itself(*of);
+    (bodied(layer).into_iter())
+        .filter(|of| gives_value(layer.bodies(), *of) && again(of))
         .collect()
+}
+
+/// Of each definition of `layer`, those by which its body, or one that reading it leads to,
+/// reads a value as an interface's.
+fn read_through(layer: &Modelled) -> BTreeMap<Callable, BTreeSet<Callable>> {
+    let through = |of: Callable| {
+        let (mut read, mut left, mut through) = (BTreeSet::new(), vec![of], BTreeSet::new());
+        while let Some(from) = left.pop() {
+            for one in layer.bodies_reached(from).filter(|one| read.insert(*one)) {
+                let by = provided_by(layer, one).map(|(_, by)| by);
+                left.extend(by.filter(|by| through.insert(*by)));
+            }
+        }
+        through
+    };
+    let answers = (bodied(layer).into_iter()).filter(|of| matches!(of, Callable::Answer(_)));
+    answers.map(|of| (of, through(of))).collect()
+}
+
+/// Each callable of `layer` whose body comes back to it through the bodies it calls, or
+/// `through` a definition of an op of an interface.
+fn coming_back(
+    layer: &Modelled,
+    through: &BTreeMap<Callable, BTreeSet<Callable>>,
+) -> BTreeSet<Callable> {
+    let is_through = |of: &Callable| through.get(of).is_some_and(|by| by.contains(of));
+    (bodied(layer).into_iter())
+        .filter(|of| layer.comes_back(*of) || is_through(of))
+        .collect()
+}
+
+/// The definitions by which the body of `of` reads a value as an interface's, each with the
+/// type of the value.
+fn provided_by(layer: &Modelled, of: Callable) -> impl Iterator<Item = (TyId, Callable)> + '_ {
+    let symbols = layer.signed().names().symbols();
+    let said = layer.bodies().sound(of).map(|body| body.root().body());
+    (said.into_iter().flat_map(Terms::coerced)).flat_map(move |(ty, how)| {
+        let answers = (how.provided().into_iter()).flat_map(|by| by.answers(symbols));
+        answers.map(move |answer| (ty, Callable::Answer(answer)))
+    })
 }
 
 /// Each op of an interface that a definition of `layer` gives.
@@ -2428,12 +2458,8 @@ fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     };
     // The definitions by which a body reads a value of such a type as an interface's.
     let reads_by = |of: Callable| {
-        let said = bodies.sound(of).map(|body| body.root().body());
-        let coerced = said.into_iter().flat_map(Terms::coerced);
-        (coerced.filter(|(ty, _)| types.ty(*ty).reads_param()))
-            .flat_map(|(_, how)| how.provided())
-            .flat_map(|by| by.answers(symbols))
-            .map(Callable::Answer)
+        let by = provided_by(layer, of).filter(|(ty, _)| types.ty(*ty).reads_param());
+        by.map(|(_, by)| by)
     };
     let rests = |of: &Callable| {
         let (mut read, mut left) = (BTreeSet::new(), vec![*of]);
@@ -2522,14 +2548,20 @@ pub(super) fn said_at(ty: TyId, model: &Modelled) -> Option<NodeRef> {
     }
 }
 
-/// Each callable of `layer` with a body that leads to one that comes back to itself.
-fn unending(layer: &Modelled) -> BTreeSet<Callable> {
-    let bodied = bodied(layer);
-    let back: BTreeSet<Callable> = (bodied.iter().copied())
-        .filter(|of| layer.comes_back(*of))
-        .collect();
-    (bodied.into_iter())
-        .filter(|of| layer.bodies_reached(*of).any(|one| back.contains(&one)))
+/// Each callable of `layer` with a body that leads, itself or `through` a definition of an op
+/// of an interface, to one of `back`, which come back to themselves.
+fn unending(
+    layer: &Modelled,
+    through: &BTreeMap<Callable, BTreeSet<Callable>>,
+    back: &BTreeSet<Callable>,
+) -> BTreeSet<Callable> {
+    let leads = |of: Callable| layer.bodies_reached(of).any(|one| back.contains(&one));
+    let is_through = |of: &Callable| {
+        let mut by = through.get(of).into_iter().flatten();
+        by.any(|by| leads(*by))
+    };
+    (bodied(layer).into_iter())
+        .filter(|of| leads(*of) || is_through(of))
         .collect()
 }
 

@@ -1207,8 +1207,8 @@ pub(super) enum CallingOf {
     /// A function whose value rests on a place it or a function it calls
     /// reads, called at these moments.
     ReadsAt(AtTypes<ReadBy>, Moment, Option<Moment>),
-    /// A function the checker computes.
-    Computed(AtTypes<FnId>),
+    /// A function the checker computes, or a callable whose body it evaluates.
+    Computed(AtTypes<Callable>),
     /// A call a step makes of an effect.
     Step(Callee),
     /// A node's or a type's name read as a value of its type.
@@ -1376,7 +1376,7 @@ impl<'m> Calling<'m> {
             CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => {
                 of.map(Sym::from).cited(self.model.signed())
             }
-            CallingOf::Computed(of) => of.map(FnId::symbol).cited(self.model.signed()),
+            CallingOf::Computed(of) => of.map(Callable::symbol).cited(self.model.signed()),
             CallingOf::Picked(field) => CitedText::new().cite(symbols.path(field.symbol())),
             CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
@@ -1411,7 +1411,7 @@ impl<'m> Calling<'m> {
                 let next = next.map_or_else(String::new, |next| format!(" to{next}"));
                 format!("{} read at{now}{next}", read_by(of.of))
             }
-            CallingOf::Computed(of) => symbols.show(of.of),
+            CallingOf::Computed(of) => read_by(ReadBy::from(of.of)),
             CallingOf::Step(callee) => symbols.show(callee.symbol()),
             CallingOf::Reflect => "reflected".to_owned(),
             CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
@@ -1468,7 +1468,7 @@ impl<'m> Calling<'m> {
             return None;
         }
         let of = match self.of {
-            CallingOf::Computed(of) => of.map(Callable::Fn),
+            CallingOf::Computed(of) => of,
             CallingOf::By(of) => match of.of {
                 ReadBy::Fn(function) => of.map(|_| Callable::Fn(function)),
                 ReadBy::Method(op) => of.map(|_| Callable::Method(op)),
