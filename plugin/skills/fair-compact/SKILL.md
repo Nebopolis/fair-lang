@@ -140,7 +140,7 @@ Use the form that lets the checker rule out the design that breaks each guarante
 
 - A hole, `?`, where intent and code disagree or nobody has decided. Over a finite set, give it an `interim` that names what the code does today, or the safest value for a new design. The checks run every world the hole opens.
 - A plain rule that speaks directly of a function with no body is part of what that function is: it is never asked for a proof. Every other plain rule is a claim, and the check proves it. A relation among the design's own consts, such as a timeout that must stay shorter than a deadline, is a claim.
-- A rule `via observed.fact { of = COMPONENT, source = "..." }` is a fact about the outside world, assumed before every step. It is external, so it is no open item, and neither is the contract of a function `via observed`. The check never asks for a proof of it, so a false one gives no finding: a probe whose `rule` names it observes it. On a rule that says only what the design defines it is an error.
+- A rule `via observed.fact { of = COMPONENT, source = "..." }` is a fact about the outside world. Every goal that reads what it speaks of is given it, and so is every step where it reads a state. It is external, so it is no open item, and neither is the contract of a function `via observed`. The check never asks for a proof of it, so a false one gives no finding: a probe whose `rule` names it observes it. On a rule that says only what the design defines it is an error.
 - Both kinds of fact are checked for conflicts with each other, with contracts and with bodies. A conflict is an error, and so is a fact for which the check cannot tell: say it in a contract, or say less. To tell which kind to write, ask whether you would fix the code or the design if it turned out false. For the code, write a plain rule. For the design, write `via observed.fact`.
 
 Fill a hole by replacing `?` with the chosen value in the `.fair` file and running `fair check design`.
@@ -171,7 +171,7 @@ State the named rules so that each follows from the one before it:
 - Take the members of one form by asking for it, `each one ∈ S where one is at · one.place`, and not as the union of a set for each member.
 - Give the edges of a graph a function of their own, with a rule that says from what to what each one goes, and name that rule beside those of `graph.reach`.
 
-A function with no body is right only where some value meets all that is stated of it. `fair check --unanswered` lists each one for which the check finds none. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
+A function with no body is right only where some value meets all that is stated of it. Where the check finds none, it reports the function as `steps.undecided`. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
 
 Answer every finding by changing the design.
 

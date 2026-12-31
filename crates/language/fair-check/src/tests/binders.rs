@@ -2,7 +2,7 @@
 //! grow and as its bodies settle it or fail to compute.
 
 use super::Design;
-use crate::codes::{ShapesCode, StepsCode};
+use crate::codes::{FlowsCode, ShapesCode, StepsCode};
 use fair_base::{DeclaredCode, Plainly};
 
 /// Each finding on the design of `text`, with the node on the line it
@@ -775,5 +775,42 @@ fn a_binder_over_a_range_of_no_ints_never_reads_its_whole_numbers_alone() {
             .collect();
         let expected = ["r_missed", "r_some", "r_least"].map(|rule| (undecided, rule.to_owned()));
         assert_eq!(decided, expected, "{low} .. {high}");
+    }
+}
+
+/// A rule that no step can change is asked by itself, and is given to the steps that read what it
+/// speaks of alone.
+#[test]
+fn a_rule_that_reads_no_state_is_asked_by_itself_beside_any_machine() {
+    let part = "rule r must then ∀ s ∈ set[int] · kept(s) ⊆ s\n";
+    let all = "rule r must then ∀ s ∈ set[int] · s ⊆ kept(s)\n";
+    let apart = "rule low must then ∀ n ∈ int · size_of(n) < 1\n\
+        rule high must then ∀ n ∈ int · size_of(n) > 5\n";
+    let sized = "rule low must then ∀ n ∈ int · size_of(n) > 0\n\
+        rule pos for m must when state = idle then seen' > 0\n\
+        rule more for m must when state = idle then seen' > 1\n";
+    let by_place = "fn fits(n: int) → bool = good(n) ⇒ top > 0\n\
+        rule r must then ∀ n ∈ {1, 2} · fits(n)\n";
+    let rows: [(_, _, &[&str]); 6] = [
+        (part, "seen' = n + 1", &[]),
+        (all, "seen' = n + 1", &["r"]),
+        // The step is on the line whose second word is `on`.
+        (part, "seen' = n + 1 ∧ seen' = n - 1", &["on"]),
+        (apart, "seen' = n + 1", &["low", "high"]),
+        (sized, "seen' = size_of(n)", &["more"]),
+        (by_place, "top' = 0", &["r"]),
+    ];
+    for (rules, then, breaks) in rows {
+        let mut found = found(&format!(
+            "use std.observed {{ observed }}\nenum state = idle | busy\nenum event = go\n\
+            record task {{ state: state, seen: int }}\nvar top: int\n\
+            machine m over task.state on event initial idle terminal busy otherwise stay\n\
+            \x20 idle on go → busy do up(seen)\n\
+            fn good(n: int) → bool\n  via observed\nfn size_of(n: int) → int\n  via observed\n\
+            fn kept(s: set[int]) → set[int] = each n ∈ s where good(n) · n\n{rules}\
+            effect up(n: int) writes seen, top\n  rule r_up must then {then}\n"
+        ));
+        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
+        assert_eq!(found, breaking(breaks), "{rules}{then}");
     }
 }

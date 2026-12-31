@@ -56,6 +56,7 @@ fn counts[T, U](xs: list[(T ∪ U)]) → int
   | [] → 0
   | [@x, ...@rest] → (match x | ∈ T → 1 | _ → 0) + counts[T, U](rest)
 fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
+  via met_by { answer = false }
 rule r_order must then ∀ xs ∈ list[either] · counts[int, text](xs) = counts[text, int](xs)
 rule r_narrower must then ∀ xs ∈ list[int] · counts[small, int](xs) = counts[int, small](xs)
 rule r_number must then ∀ n ∈ int · counts[int, text]([n]) = 1 ∧ counts[text, int]([n]) = 0

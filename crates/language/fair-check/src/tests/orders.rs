@@ -101,6 +101,7 @@ fn a_rule_that_a_promise_rules_out_past_the_size_it_is_checked_to_breaks() {
     let text = "enum lamp = lit | dark\n\
         fn lamp_at(n: int) → lamp ∈ lamp where \
         match n < 20 | true → self = lamp_at(n + 1) | false → self = dark\n\
+        \x20 via met_by { answer = dark }\n\
         fn other(n: int) → lamp ∈ lamp\n\
         rule r must then ∀ n ∈ int · other(n) ≠ lamp_at(n) ∧ (n = 1 ⇒ lamp_at(n) = lit)\n\
         \x20 via upto { size = 2 }\n";
