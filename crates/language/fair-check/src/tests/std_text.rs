@@ -49,8 +49,6 @@ const UNSETTLED: &[&str] = &[
     "std.strings.decimal",
     "std.strings.hex_of",
     "std.strings.split",
-    "std.strings.split_last",
-    "std.strings.without_end",
     "std.tables.escaped",
     "std.uris.percent_encoded",
 ];
