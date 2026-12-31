@@ -380,21 +380,16 @@ impl Callee {
         }))
     }
 
-    /// What a call gives its callee, in order: an op called on a value its
-    /// value and its inputs, a served op nothing, any other call each parameter.
+    /// What a call gives its callee, in order: the value an op is called on,
+    /// where it is called on one, then each of the op's inputs, or any other
+    /// callee's parameters.
     ///
     /// # Errors
     /// The error of the callee's own line, which did not read.
     pub fn passes(self, sigs: Signatures<'_>) -> Result<Box<[Passed]>, &Reported> {
         let sig = self.sig(sigs)?;
-        Ok(if self.on_value().is_some() {
-            let mut passed = Vec::with_capacity(1 + sig.arity());
-            passed.push(Passed::Answering);
-            passed.extend((0..sig.arity()).map(Passed::Input));
-            passed.into()
-        } else {
-            sig.params().iter().copied().map(Passed::Param).collect()
-        })
+        let value = self.on_value().map(|_| Passed::Answering);
+        Ok(value.into_iter().chain(sig.passes()).collect())
     }
 }
 
@@ -578,16 +573,16 @@ enum SigOf<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CalleeSig<'a>(SigOf<'a>);
 
-impl<'a> CalleeSig<'a> {
-    /// A function's, effect's, or inherent op's parameters; none of an interface
-    /// op's, whose input no parameter names.
-    #[must_use]
-    fn params(self) -> &'a [ParamId] {
-        match self.0 {
+impl CalleeSig<'_> {
+    /// What each argument written in a call's parentheses gives, in order: a
+    /// function's, effect's or inherent op's parameters, or an op's inputs.
+    fn passes(self) -> Vec<Passed> {
+        let params = match self.0 {
             SigOf::Fn(sig) => &sig.params,
             SigOf::Method(sig) => &sig.params,
-            SigOf::Op(_) => &[],
-        }
+            SigOf::Op(sig) => return (0..sig.inputs.len()).map(Passed::Input).collect(),
+        };
+        params.iter().copied().map(Passed::Param).collect()
     }
 
     /// How many arguments a call gives: a parameter's each, or an op's inputs.
