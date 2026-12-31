@@ -162,8 +162,6 @@ pub struct Vocab {
     /// The mark of a function whose body holds for every value of its
     /// parameters.
     pub(crate) law: RecordId,
-    /// The mark of a field no two elements of a collection share.
-    pub(crate) unique: RecordId,
     /// The mark of a rule or a law checked at each value up to a size.
     pub(crate) upto: RecordId,
     /// That size.
@@ -269,7 +267,6 @@ impl Vocab {
             latest: ModelRole::latest(&model),
             wire,
             law: InterpRole::law(&interp),
-            unique: InterpRole::unique(&interp),
             upto: InterpRole::upto(&interp),
             upto_size: InterpRole::upto_size(&interp),
             holds_by: InterpRole::holds_by(&interp),

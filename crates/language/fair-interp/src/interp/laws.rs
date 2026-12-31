@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{
-    AnswerId, Callable, FieldId, FnId, Generic, Group as _, OpId, RuleId, Sym, TypeParamId,
+    AnswerId, Callable, FnId, Generic, Group as _, OpId, RuleId, Sym, TypeParamId,
 };
 use fair_sema::elaborated::Bodies;
 use fair_sema::form::Valued;
@@ -36,9 +36,7 @@ use super::calls::{by_theory, called_bounds};
 use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
-use super::handles::{
-    AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, ProvidedAt, Why,
-};
+use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
@@ -684,13 +682,12 @@ impl Linked<'_> {
 }
 
 /// How a provider's values are put in the one sort of every interface
-/// value: of the provider's type `from`, read at `at` as the interface type
-/// `to`. One injection's values answer each op by one definition.
+/// value: of the provider's type `from`, as the interface type `to`. One
+/// injection's values answer each op by one definition.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Injection {
     pub(super) from: TyId,
     pub(super) to: TyId,
-    pub(super) at: ProvidedAt,
 }
 
 /// The moment a frame's reads read, and the one its primed reads read.
@@ -805,16 +802,12 @@ pub(crate) struct LawTable {
     provided: BTreeSet<OpId>,
     /// Each function and op a rule outside it states something of.
     stated_outside: BTreeSet<Sym>,
-    /// Each field no two elements of a collection of its record share:
-    /// `via unique`.
-    unique: Vec<FieldId>,
 }
 
 impl LawTable {
     /// The laws of `layer` and of std under it.
     pub(super) fn of(layer: &Modelled) -> LawTable {
         let observed: Vec<Callable> = layer.observed_callables().collect();
-        let unique = layer.unique_fields().collect();
         let bodies = layer.bodies();
         let mut laws = Vec::new();
         let mut steps = Vec::new();
@@ -864,7 +857,7 @@ impl LawTable {
         let called_again = (recursive.iter().copied())
             .filter(|of| !back.contains(of))
             .collect();
-        let reading = layer.resting_on_a_place();
+        let reading = layer.resting_on_a_place().clone();
         let declarative = declarative(layer, &reading, &observed);
         let typed = typed(layer);
         LawTable {
@@ -882,7 +875,6 @@ impl LawTable {
             observed,
             provided: provided(layer),
             stated_outside: layer.stated_outside(),
-            unique,
         }
     }
 
@@ -943,17 +935,6 @@ impl LawTable {
     /// or an op with a body, whose value turns on nothing but what it takes.
     pub(super) fn typed_by_body(&self, of: Callable) -> bool {
         !matches!(of, Callable::Answer(_)) && !self.reads_state(of) && !self.observed(of)
-    }
-
-    /// Whether some field is `via unique`.
-    pub(super) fn asks_unique(&self) -> bool {
-        !self.unique.is_empty()
-    }
-
-    /// Whether no two elements of a collection of `field`'s record share
-    /// its value: it is `via unique`.
-    pub(super) fn unique(&self, field: FieldId) -> bool {
-        self.unique.contains(&field)
     }
 
     /// Whether `of` reaches itself through calls, so its calls are read by
@@ -1810,7 +1791,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The frame the law `defined`, of `of`, is read in, at the moments and the
     /// types it is of. Each type parameter it holds at every type of is an opaque
-    /// sort unlike every other, which it gives too.
+    /// sort unlike every other, which it gives too. It says nothing of a type that
+    /// may share a value with one that the parameter's own are told apart from.
     pub(super) fn law_frame(
         &mut self,
         defined: Defined,
@@ -1842,10 +1824,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return (head, params);
         }
         let symbols = self.model.signed().names().symbols();
-        for (nth, param) in (symbols.type_params_of(of.into()).into_iter()).enumerate() {
-            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, param), w);
+        let own = symbols.type_params_of(of.into());
+        for (nth, param) in own.iter().enumerate() {
+            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, *param), w);
             params.push(sort.clone());
-            head.types.push((param, TypeIs::Sort(sort)));
+            head.types.push((*param, TypeIs::Sort(sort)));
+        }
+        let types = self.model.signed().types();
+        for (param, sort) in own.iter().zip(&params) {
+            // The sort of a law's type parameter tells `none` apart by itself.
+            let told = self.model.told_apart(*param);
+            for told in told.filter(|told| *told != types.none_alone()) {
+                // A type parameter of another declaration may stand for any type.
+                let read = types.ty(told).params();
+                let is_own = read.iter().all(|read| own.contains(read));
+                let told = is_own
+                    .then(|| self.framed(head.clone(), Vec::new(), |s| s.sort_of(told, w).ok()));
+                w.tell_apart(sort, told.flatten().as_ref());
+            }
         }
         (head, params)
     }
@@ -2371,7 +2367,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
         };
         let this_sort = self.sort_of(*this_ty, w)?;
-        let injected = w.provide(this.clone(), &this_sort, &interface, through.at);
+        let provisions = (self.model.signed().provided(through.from, through.to))
+            .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+        let read_at = self.provider_at(through.from, &provisions)?;
+        let injected = w.provide(this.clone(), &this_sort, &interface, read_at);
         let mut takes = vec![through.to];
         takes.extend(rest_tys);
         let by = self.calling_of(ReadBy::Op(op), None, result);

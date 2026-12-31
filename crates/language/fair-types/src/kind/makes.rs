@@ -276,19 +276,24 @@ impl<V: TyVar> Types<V> {
                 }
                 continue;
             }
-            let (one, other) = (self.bare(written), self.bare(read));
-            let is_one_form = match (one, other) {
-                (TyForm::Enum(one), TyForm::Enum(other)) => one.of == other.of,
-                (TyForm::Sum(_), _) => false,
-                _ => one.map_parts(&mut Blank(read)) == other.map_parts(&mut Blank(read)),
-            };
-            if is_one_form {
-                let (one, other): (Vec<TyId<V>>, Vec<TyId<V>>) =
-                    (one.all_parts(), other.all_parts());
-                open.extend(one.into_iter().zip(other));
-            }
+            open.extend(self.parts_beside(written, read).into_iter().flatten());
         }
         given
+    }
+
+    /// Each part of `a` with that of `b` in its place, where the two are of one form under their
+    /// refinements, whatever their parts are: two lists, or one record at two types. A sum is of
+    /// no form of its own.
+    #[must_use]
+    pub fn parts_beside(&self, a: TyId<V>, b: TyId<V>) -> Option<Vec<(TyId<V>, TyId<V>)>> {
+        let (one, other) = (self.bare(a), self.bare(b));
+        let is_one_form = match (one, other) {
+            (TyForm::Enum(one), TyForm::Enum(other)) => one.of == other.of,
+            (TyForm::Sum(_), _) => false,
+            _ => one.map_parts(&mut Blank(b)) == other.map_parts(&mut Blank(b)),
+        };
+        let (one, other): (Vec<_>, Vec<_>) = (one.all_parts(), other.all_parts());
+        is_one_form.then(|| one.into_iter().zip(other).collect())
     }
 
     /// The order of two runs of types, by the first that differ.

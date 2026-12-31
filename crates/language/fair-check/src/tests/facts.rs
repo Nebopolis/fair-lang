@@ -1,6 +1,7 @@
 //! What is given and never shown: a plain rule that speaks of a function with no
-//! body is part of what that function is, and a rule `via observed.fact` is so
-//! outside the design. A rule that says neither is a claim, whatever it carries.
+//! body, and that no step can change, is part of what that function is, and a rule
+//! `via observed.fact` is so outside the design. A rule that says neither is a claim,
+//! whatever it carries.
 
 use super::{Design, Row};
 use fair_base::Plainly;
@@ -223,4 +224,105 @@ fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
     let beside = "fn good(n: int) → int\n  rule r_good must then result ≥ n";
     let stays = "rule r for m must when task.state = busy then good(3) ≥ 3";
     assert_eq!(after(beside, stays), Vec::<String>::new());
+}
+
+/// Each reads `top` through `least`. Where no step writes `top`, such a rule says what `top`
+/// starts at, as `top > 0` written out does.
+#[test]
+fn a_rule_that_reads_a_place_through_a_function_is_a_claim_where_a_step_writes_it() {
+    let rows: [(_, _, &[&str]); 3] = [
+        ("top", "top' = top - 1", &["steps.breaks"]),
+        ("top", "top' = top + 1", &[]),
+        ("low", "low' = low - 1", &[]),
+    ];
+    for (written, then, expected) in rows {
+        let mut codes = codes(&format!(
+            "enum state = idle | busy\nenum event = go\nrecord task {{ state: state }}\n\
+             var top: int\nvar low: int\n\
+             effect move writes {written}\n  rule r_move must then {then}\n\
+             machine m over task.state on event initial idle terminal busy otherwise stay\n  \
+             idle on go → busy do move\n\
+             fn least(n: int) → int\n  rule r_least must then result = top\n\
+             rule r must then ∀ n ∈ {{ 1, 2 }} · least(n) > 0\n"
+        ));
+        codes.retain(|code| code != "flows.unbrought");
+        assert_eq!(codes, expected, "{then}");
+    }
+}
+
+/// A value of an interface is the provisions it was read through too, so what a `leaf` gives
+/// as a `tag[int]` says nothing of what it gives as a `tag[text]`.
+#[test]
+fn a_value_read_through_two_provisions_is_two_values() {
+    let of = |provided: &str, stated: &str| codes(&format!("{provided}\n{stated}\n"));
+    let plain = "interface tag[T]\n  op own() → bool\nrecord leaf { v: int }\n  \
+        provides tag[int]\n    op own = this.v > 0\n  \
+        provides tag[text]\n    op own = this.v > 5\n\
+        fn asks[T](k: tag[T]) → bool = k.own()\n\
+        fn by_int(k: tag[int]) → bool = asks(k)\nfn by_text(k: tag[text]) → bool = asks(k)";
+    let alike = "fn alike(t: leaf) → bool = by_int(t) = by_text(t)\n  \
+        rule r_alike must then result";
+    let weaker = "fn weaker(t: leaf) → bool = by_text(t) ⇒ by_int(t)\n  \
+        rule r_weaker must then result";
+    assert_eq!(of(plain, alike), ["steps.breaks"]);
+    assert_eq!(of(plain, weaker), Vec::<String>::new());
+    let through_itself = "interface tag[T]\n  op own(l: list[int]) → bool\n\
+        record leaf { v: int }\n  \
+        provides tag[int]\n    \
+        op own = (match l | [] → this.v > 0 | [_, ...@rest] → by_int(this, rest))\n  \
+        provides tag[text]\n    \
+        op own = (match l | [] → this.v > 5 | [_, ...@rest] → by_text(this, rest))\n\
+        fn by_int(k: tag[int], l: list[int]) → bool = k.own(l)\n\
+        fn by_text(k: tag[text], l: list[int]) → bool = k.own(l)";
+    let alike = "fn alike(t: leaf, l: list[int]) → bool = by_int(t, l) = by_text(t, l)\n  \
+        rule r_alike must then result";
+    assert_eq!(of(through_itself, alike), ["steps.breaks"]);
+    // One is read as a `source` alone, the other as a `sink` first.
+    let included = "interface source\n  op get() → int\n\
+        interface sink\n  ...source\n  op size() → int\n\
+        record mem { v: int }\n  provides source\n    op get = this.v\n  \
+        provides sink\n    op size = this.v + 1\n\
+        record wrap { k: source }\nfn as_source(m: sink) → source = m\n\
+        fn read(w: wrap) → int = w.k.get()";
+    let same = "fn same(m: mem) → bool = wrap { k = m } = wrap { k = as_source(m) }\n  \
+        rule r_same must then result";
+    let one_op = "fn one_op(m: mem) → bool = \
+        read(wrap { k = m }) = read(wrap { k = as_source(m) })\n  \
+        rule r_one_op must then result";
+    assert_eq!(of(included, same), ["steps.breaks"]);
+    assert_eq!(of(included, one_op), Vec::<String>::new());
+}
+
+/// Each design is clean with the rule `a` graded `must`, and rests on it.
+#[test]
+fn a_rule_graded_may_promises_nothing_wherever_it_stands() {
+    let step = "enum state = idle | busy\nenum event = go\nrecord task { state: state }\n\
+        var top: int\nvar low: int\n\
+        machine m over task.state on event initial idle terminal busy\n  \
+        idle on go → busy do move\neffect move writes low\n";
+    let rows = [
+        "fn f(n: int) → int\n  rule a GRADE then result = 5\n\
+         fn g(n: int) → int = f(n)\n  rule b must then result = 5"
+            .to_owned(),
+        "fn f(n: int) → int\nrule a GRADE then ∀ n ∈ int · f(n) = 5\n\
+         fn g(n: int) → int = f(n)\n  rule b must then result = 5"
+            .to_owned(),
+        "interface source\n  op get(int) → int\nrule a GRADE when source.get then answer = 5\n\
+         fn g(s: source, n: int) → int = s.get(n)\n  rule b must then result = 5"
+            .to_owned(),
+        format!("{step}  rule a GRADE then low' = 5\nrule b for m must when go then low' = 5"),
+        format!(
+            "{step}  rule r_move must then low' = top\n\
+             rule a GRADE then top = 5\nrule b for m must when go then low' = 5"
+        ),
+    ];
+    for row in rows {
+        let found = |grade: &str| {
+            let mut codes = codes(&format!("{}\n", row.replace("GRADE", grade)));
+            codes.retain(|code| code != "flows.unbrought");
+            codes
+        };
+        assert_eq!(found("must"), Vec::<String>::new(), "{row}");
+        assert_ne!(found("may"), Vec::<String>::new(), "{row}");
+    }
 }

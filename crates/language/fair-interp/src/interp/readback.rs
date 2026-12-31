@@ -642,9 +642,9 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     }
 
     /// Whether a skolemized pure rule holds under the candidate model's values
-    /// for its peeled variables, verifying each variable's type refinements,
-    /// uniqueness invariants, and peeled guards (short-circuiting on any
-    /// violation) before evaluating the body.
+    /// for its peeled variables, verifying each variable's type refinements
+    /// and peeled guards (short-circuiting on any violation) before
+    /// evaluating the body.
     ///
     /// # Errors
     /// Why it does not compute.
@@ -663,15 +663,6 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
                 .map_err(|why| ModelNoValue::new(model, why))?
             {
                 return Ok(true);
-            }
-            if let Some(unique) = eval.unique_in(value.clone(), resolved, at, &mut w) {
-                let unique = eval.truth_or_failed(unique, &mut w);
-                if !eval
-                    .truth_read(unique, &w)
-                    .map_err(|why| ModelNoValue::new(model, why))?
-                {
-                    return Ok(true);
-                }
             }
             bound.push((var, LocalBound::Value(value)));
         }
@@ -1274,9 +1265,10 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
     fn meant(&mut self, meant: &Meant<'m, W>) -> Option<EvalValue> {
         match &meant.held {
             Repr::Known(value) => value.clone().into_whole().and_then(Value::leave).ok(),
-            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => {
-                self.model.value(value)
-            }
+            Repr::Value(value)
+            | Repr::Made(value, _)
+            | Repr::Listed(value, _)
+            | Repr::Placed(value, _) => self.model.value(value),
             Repr::Truth(truth) => self.model.truth(truth).map(EvalValue::Truth),
         }
     }
@@ -1331,7 +1323,11 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
     /// or log, its declared record where the session evaluated it. None
     /// where the model gives the term no value.
     fn is_value(&mut self, meant: &Meant<'m, W>, arg: &EvalValue) -> Option<bool> {
-        if let Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) = &meant.held {
+        if let Repr::Value(value)
+        | Repr::Made(value, _)
+        | Repr::Listed(value, _)
+        | Repr::Placed(value, _) = &meant.held
+        {
             let model = self.session.model;
             let atoms = self.session.layers().flat_map(|layer| layer.atoms.iter());
             let stored = atoms

@@ -411,19 +411,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let through = Injection {
             from,
             to: self.resolved(to),
-            at: self.provider_at(from, provisions)?,
         };
+        let read_at = self.provider_at(from, provisions)?;
         if let Some(known) = value.whole() {
             let provided = Value::Provided(ProvidedValue {
                 through: provisions.clone(),
-                at: through.at.0,
+                at: read_at.ty,
                 value: Box::new(known.clone()),
             });
             return Ok(Meant::known(Interim::Whole(provided), through.to));
         }
         let (from_sort, to_sort) = (self.sort_of(through.from, w)?, self.sort_of(through.to, w)?);
         let inner = self.value(value.clone(), w)?;
-        let injected = w.provide(inner, &from_sort, &to_sort, through.at);
+        let injected = w.provide(inner, &from_sort, &to_sort, read_at);
         let model = self.model;
         let symbols = model.signed().names().symbols();
         for answer in provisions.answers(symbols) {
@@ -480,23 +480,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// The type that a provider's value of `from` is read at through `provisions`.
+    /// How a provider's value of `from` is read through `provisions`.
     ///
     /// # Errors
     /// A definition rests on a type parameter that a law holds at every sort of, so no type
     /// says what it gives.
-    fn provider_at(&self, from: TyId, provisions: &Provisions) -> Result<ProvidedAt, Why> {
+    pub(super) fn provider_at(
+        &self,
+        from: TyId,
+        provisions: &Provisions,
+    ) -> Result<ProvidedAt, Why> {
         let signed = self.model.signed();
         let mut answers = provisions.answers(signed.names().symbols());
         let laws = self.within.laws();
-        if !answers.any(|answer| laws.reads_its_types(Callable::Answer(answer))) {
-            return Ok(ProvidedAt(None));
-        }
+        let rests = answers.any(|answer| laws.reads_its_types(Callable::Answer(answer)));
         let params = signed.types().ty(from).own_params();
-        if params.iter().any(|param| self.sort_is(*param).is_some()) {
+        if rests && params.iter().any(|param| self.sort_is(*param).is_some()) {
             return Err(Why::from(NoValue::Unread(from)));
         }
-        Ok(ProvidedAt(Some(from)))
+        Ok(ProvidedAt {
+            through: provisions.clone(),
+            ty: rests.then_some(from),
+        })
     }
 
     /// The function of the domain `of` is, at the types `takes` giving
@@ -553,11 +558,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallingOf::Computed(_) => true,
             // What it gives of a known value may lead through more tests than its law states.
             CallingOf::Typed(ty) => self.model.tests_itself(ty),
-            CallingOf::By(_)
-            | CallingOf::ReadsAt(..)
-            | CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Picked(_) => false,
+            CallingOf::By(_) | CallingOf::ReadsAt(..) | CallingOf::Step(_) | CallingOf::Reflect => {
+                false
+            }
         };
         let callee = if is_computed {
             w.computed_callee(calling)
@@ -1425,26 +1428,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// That no two members of an input of `of` at `args` share what their record says each
-    /// has alone, which no goal of a call shows: none where no input asks that.
-    fn has_unique_members(
-        &mut self,
-        (of, t): (ReadBy, TermRef<'m>),
-        args: &Passed<'m, W>,
-        w: &mut W,
-    ) -> Option<Truthful<'m, W>> {
-        if !self.within.laws().asks_unique() {
-            return None;
-        }
-        let (generic, inputs) = self.inputs_of(of, args)?;
-        let each: Vec<_> = self.call_frame((generic, t), None, Vec::new(), |s| {
-            let each = inputs.into_iter();
-            each.filter_map(|(ty, arg)| s.unique_in(arg.clone(), s.resolved(ty), t.at(), w))
-                .collect()
-        });
-        (!each.is_empty()).then(|| truths::all_truthful(each, w))
-    }
-
     /// `holds`, which is so of the call `t` of `of` at values its line takes, where the goal
     /// itself shows of `args` what it may not take as shown, with the number of each truth
     /// that shows the rest: none where that cannot be stated here.
@@ -1454,10 +1437,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         holds: Truthful<'m, W>,
         w: &mut W,
     ) -> Option<(Truthful<'m, W>, Vec<usize>)> {
-        let holds = match self.has_unique_members((of, t), args, w) {
-            Some(unique) => unique.and_then(|unique| holds.map(|holds| w.implies(unique, holds))),
-            None => holds,
-        };
         let rests = self.rests_of(t);
         if rests.on_nothing() || self.is_told_to_take((of, t), args, w) {
             return Some((holds, Vec::new()));
@@ -1730,14 +1709,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(body) = by_body else {
             return Some(w.truth_of(true));
         };
-        if !self.model.shows_type_at_optional(body) {
+        if !self.model.shows_type_where_shared(body) {
             self.is_stated_of(Generic::from(body), t).ok()?;
         }
-        let taken = self.is_taken((of, t), args, w)?;
-        match self.has_unique_members((of, t), args, w) {
-            Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),
-            None => Some(taken),
-        }
+        self.is_taken((of, t), args, w)
     }
 
     /// A recursive call in the domain: unfolds one structural step when called on a
@@ -1805,6 +1780,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     m.held,
                     super::session::Repr::Made(..)
                         | super::session::Repr::Listed(..)
+                        | super::session::Repr::Placed(..)
                         | super::session::Repr::Known(_)
                 )
                 .then(|| m.clone())

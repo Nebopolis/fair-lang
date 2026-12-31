@@ -11,7 +11,9 @@ use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::env::Binds;
-use fair_names::symbols::{FieldId, Group as _, Holder, OfHolder as _, Sym, UnitId, VariantId};
+use fair_names::symbols::{
+    FieldId, Generic, Group as _, Holder, OfHolder as _, Sym, UnitId, VariantId,
+};
 use fair_terms::{
     Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain,
     LocalRef, Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
@@ -41,7 +43,7 @@ use super::session::{
     BoundLocals, CallReading, Framing, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
     Opens, ReadAt, Repr, Session, Truthful, TypeIs,
 };
-use super::sorts::{FamilyOf, Shape};
+use super::sorts::{FamilyOf, LaidArm, Shape};
 use super::theory::World;
 use super::truths::{self, Reach, join_truths};
 use super::tuples::{By, Narrow, Tuples};
@@ -1280,7 +1282,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for one in meant_out {
             let value = self.fit_value(one.clone(), element, w)?;
             let item_meant = match one.held {
-                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) => one.retyped(element),
+                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Placed(..) => {
+                    one.retyped(element)
+                }
                 Repr::Value(_) | Repr::Truth(_) => Meant::answer(value.clone(), element, w)?,
             };
             out_parts.push(ReadAt {
@@ -2310,6 +2314,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 held: Repr::Listed(w.after(&evaluated, value), parts),
                 ..result
             }),
+            Repr::Placed(value, was) => Ok(Meant {
+                held: Repr::Placed(w.after(&evaluated, value), was),
+                ..result
+            }),
             Repr::Truth(truth) => {
                 Meant::answer_truth(w.after_truth(&evaluated, truth), result_ty, w)
             }
@@ -2570,20 +2578,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let Some(arms) = shape.arms().map(<[TyId]>::to_vec) else {
                     return Ok(value);
                 };
-                let unrefined = self.model.signed().types().unrefined(arm);
-                let raw_unrefined = self.model.signed().types().unrefined(raw_arm);
-                let nth = arms.iter().position(|&one| {
-                    let resolved_one = self.resolved(one);
-                    let types = self.model.signed().types();
-                    one == raw_arm
-                        || one == arm
-                        || resolved_one == arm
-                        || types.unrefined(one) == unrefined
-                        || types.unrefined(one) == raw_unrefined
-                        || types.unrefined(resolved_one) == unrefined
-                });
-                let nth = nth.ok_or(Why::Fault(CheckerFault::UnexpectedForm))?;
-                self.sum_made(nth, to, value, w)
+                // Where the arm asks more of the value, another may be the one that has it.
+                let known = arms
+                    .iter()
+                    .position(|one| *one == raw_arm || self.resolved(*one) == arm)
+                    .filter(|_| !then.owes());
+                self.at_first_arm(&value, (to, &arms), known, at, w)
             }
         }
     }
@@ -2619,7 +2619,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             cases.push(case);
         }
         let mut cases = cases.into_iter();
-        self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)
+        let read = self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)?;
+        let is_another = each.iter().any(|(_, how)| how.changes_value());
+        Ok(match value.placed() {
+            Some(was) if !is_another => read.placed_from(was.clone()),
+            _ => read,
+        })
     }
 
     /// The collection of `to` of each element of `value` as `one` reads it.
@@ -2878,8 +2883,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// data, which either both or neither has a sort of its own for, as
     /// [`Self::folds`] says.
     pub(super) fn one_sort(&mut self, a: TyId, b: TyId) -> Result<bool, Why> {
+        self.one_sort_in(a, b, &mut Vec::new())
+    }
+
+    /// The same, where each pair of types in `seen` is compared already.
+    fn one_sort_in(&mut self, a: TyId, b: TyId, seen: &mut Vec<(TyId, TyId)>) -> Result<bool, Why> {
         let (a, b) = (self.resolved(a), self.resolved(b));
-        if a == b {
+        if a == b || seen.contains(&(a, b)) {
             return Ok(true);
         }
         let (left, right) = (self.shape(a)?, self.shape(b)?);
@@ -2889,7 +2899,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Shape::Ratio => matches!(&*right, Shape::Ratio),
             Shape::Text => matches!(&*right, Shape::Text),
             Shape::List(x) => match &*right {
-                Shape::List(y) => self.one_sort(*x, *y)?,
+                Shape::List(y) => self.one_sort_in(*x, *y, seen)?,
                 Shape::Truth
                 | Shape::Int
                 | Shape::Ratio
@@ -2901,7 +2911,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Shape::Data { .. } => false,
             },
             Shape::Set(x) => match &*right {
-                Shape::Set(y) => self.one_sort(*x, *y)?,
+                Shape::Set(y) => self.one_sort_in(*x, *y, seen)?,
                 Shape::Truth
                 | Shape::Int
                 | Shape::Ratio
@@ -2913,7 +2923,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Shape::Data { .. } => false,
             },
             Shape::Map(k1, v1) => match &*right {
-                Shape::Map(k2, v2) => self.one_sort(*k1, *k2)? && self.one_sort(*v1, *v2)?,
+                Shape::Map(k2, v2) => {
+                    self.one_sort_in(*k1, *k2, seen)? && self.one_sort_in(*v1, *v2, seen)?
+                }
                 Shape::Truth
                 | Shape::Int
                 | Shape::Ratio
@@ -2948,55 +2960,99 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Shape::Finite(_)
                 | Shape::Data { .. } => false,
             },
-            Shape::Data {
-                of: f1, args: a1, ..
-            } => match &*right {
-                Shape::Data {
-                    of: f2, args: a2, ..
-                } => {
-                    f1 == f2
-                        && self.folds(a)? == self.folds(b)?
-                        && self.same_data_args(a1.as_deref(), a2.as_deref())?
-                        && (left.arms().zip(right.arms()))
-                            .is_none_or(|(a, b)| self.arms_alike(a, b))
-                }
-                Shape::Truth
-                | Shape::Int
-                | Shape::Ratio
-                | Shape::Text
-                | Shape::List(_)
-                | Shape::Set(_)
-                | Shape::Map(..)
-                | Shape::Finite(_)
-                | Shape::Opaque(_) => false,
-            },
+            Shape::Data { .. } => self.data_alike((a, &left), (b, &right), seen)?,
         })
+    }
+
+    /// Whether values of two types of these shapes, the first of data, are of one sort.
+    fn data_alike(
+        &mut self,
+        (a, left): (TyId, &Shape),
+        (b, right): (TyId, &Shape),
+        seen: &mut Vec<(TyId, TyId)>,
+    ) -> Result<bool, Why> {
+        let (
+            Shape::Data { of, args, arms },
+            Shape::Data {
+                of: of_other,
+                args: args_other,
+                arms: arms_other,
+            },
+        ) = (left, right)
+        else {
+            return Ok(false);
+        };
+        seen.push((a, b));
+        Ok(of == of_other
+            && self.folds(a)? == self.folds(b)?
+            && self.same_data_args(args.as_deref(), args_other.as_deref(), seen)?
+            && (left.arms().zip(right.arms())).is_none_or(|(a, b)| self.arms_alike(a, b))
+            && self.parts_alike(*of, (arms, arms_other), seen)?)
     }
 
     /// Whether each arm of a sum of `a` stands where the arm of one sort
     /// with it stands in a sum of `b`: two arms of one sort, as a text and a
-    /// path are, are told apart by their place alone.
+    /// path are, are told apart by their place alone. A value that two arms
+    /// of either have may be at another in the other, by what refines them.
     fn arms_alike(&self, a: &[TyId], b: &[TyId]) -> bool {
-        let types = self.model.signed().types();
+        let signed = self.model.signed();
+        let types = signed.types();
         let place =
             |of: TyId| (b.iter()).position(|one| types.unrefined(*one) == types.unrefined(of));
         (a.iter().enumerate()).all(|(nth, one)| place(*one).is_none_or(|at| at == nth))
+            && !signed.arms_share(a)
+            && !signed.arms_share(b)
     }
 
     /// Whether two data shapes' type-argument lists are of one sort
     /// pairwise. A variant's own type gives none, as an enum that takes none does.
-    fn same_data_args(&mut self, a1: Option<&[TyId]>, a2: Option<&[TyId]>) -> Result<bool, Why> {
+    fn same_data_args(
+        &mut self,
+        a1: Option<&[TyId]>,
+        a2: Option<&[TyId]>,
+        seen: &mut Vec<(TyId, TyId)>,
+    ) -> Result<bool, Why> {
         match (a1, a2) {
             (None, None | Some([])) | (Some([]), None) => Ok(true),
             (Some(x), Some(y)) if x.len() == y.len() => {
                 let mut same = true;
                 for (one, other) in x.iter().zip(y) {
-                    same &= self.one_sort(*one, *other)?;
+                    same &= self.one_sort_in(*one, *other, seen)?;
                 }
                 Ok(same)
             }
             (Some(_) | None, Some(_)) | (Some(_), None) => Ok(false),
         }
+    }
+
+    /// Whether each part that the record or enum `of` is laid out with in the first of `laid`
+    /// is of one sort with that in the second: a sum with a type parameter as an arm may stand
+    /// in another order at other arguments.
+    fn parts_alike(
+        &mut self,
+        of: FamilyOf,
+        laid: (&[LaidArm], &[LaidArm]),
+        seen: &mut Vec<(TyId, TyId)>,
+    ) -> Result<bool, Why> {
+        let generic = match of {
+            FamilyOf::Record(of) => Generic::Record(of),
+            FamilyOf::Enum(of) => Generic::Enum(of),
+            FamilyOf::Variant(_) | FamilyOf::Optional | FamilyOf::Sum(_) | FamilyOf::Tuple(_) => {
+                return Ok(true);
+            }
+        };
+        // One that grows has no end of parts to compare, and the domain has no sort for it.
+        if self.model.signed().grows(generic) {
+            return Ok(true);
+        }
+        for ((_, one), (_, other)) in laid.0.iter().zip(laid.1) {
+            for ((_, part), (_, part_other)) in one.iter().zip(other) {
+                if !self.one_sort_in(*part, *part_other, seen)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// The negation of a truth `value`, preserving a known boolean across domains.
@@ -3628,7 +3684,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The element of the list `list` at `place`, where the list has one.
-    fn list_element(
+    pub(super) fn list_element(
         &mut self,
         list: W::Value,
         place: W::Value,
@@ -3808,8 +3864,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         value: Meant<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
+        if let Some(are_apart) = self.are_apart(refine, &value) {
+            return Ok(w.truth_of(are_apart));
+        }
         let meant = self.in_refinement(refine, value, |s, says| s.meant(says, w))?;
         meant?.into_truth(w)
+    }
+
+    /// Whether no two members of `value`, a collection a case holds, share the value of a field
+    /// by which `refine` tells them apart, reading that field alone: none where `refine` says
+    /// something else, or where a member is not known.
+    fn are_apart(&self, refine: RefineId, value: &Meant<'m, W>) -> Option<bool> {
+        let fields = self.model.signed().shapes().apart_by(refine);
+        let case = self.case.as_ref().filter(|_| !fields.is_empty())?;
+        let members = value.known_members()?;
+        Some(fields.iter().all(|field| {
+            case.read_field(*field);
+            let values: BTreeSet<_> = members.iter().map(|one| one.field(*field)).collect();
+            values.len() == members.len()
+        }))
     }
 
     /// What the refinement `refine` says of `value`, which is asked whether it is of the
@@ -3887,98 +3960,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             any.push(is.into_truth(w)?);
         }
         Ok(truths::any(any, w))
-    }
-
-    /// That no two members of the collection `value`, of `ty`, share the
-    /// value of a field their record marks `via unique`: none where its
-    /// members are of no such record.
-    pub(super) fn unique_in(
-        &mut self,
-        value: Meant<'m, W>,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Option<Truthful<'m, W>> {
-        let element = self.shape(ty).ok()?.element()?;
-        let fields = self.unique_fields(element)?;
-        // A case holds the members, and has none that a value picks beside them.
-        if self.case.is_some()
-            && let Some(members) = value.known_members()
-        {
-            let is_unique = (members.iter().enumerate()).all(|(nth, one)| {
-                (members[..nth].iter()).all(|other| {
-                    let shares = |field: &FieldId| one.field(*field) == other.field(*field);
-                    one == other || !fields.iter().any(shares)
-                })
-            });
-            return Some(Ok(w.truth_of(is_unique)));
-        }
-        Some(self.each_unique(value, (ty, element), &fields, at, w))
-    }
-
-    /// That each member of the collection `value` is the one member with
-    /// its value of each of `fields`.
-    fn each_unique(
-        &mut self,
-        value: Meant<'m, W>,
-        (ty, element): (TyId, TyId),
-        fields: &[FieldId],
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let over = self.over_whole(&value.retyped(self.resolved(ty)), w)?;
-        let scope = self.plain_scope(at);
-        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
-            self.in_member_truth(&scope, &[], w, |s, w| {
-                s.unique_member(members, element, fields, at, w)
-            })
-        };
-        Ok(w.every(over, 1, &mut each))
-    }
-
-    /// That the member `members` of a set is the member its value of each
-    /// of `fields` picks.
-    fn unique_member(
-        &mut self,
-        members: &[W::Value],
-        element: TyId,
-        fields: &[FieldId],
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let member = members
-            .first()
-            .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
-        let member = Meant::answer(member.clone(), self.resolved(element), w)?;
-        let mut all = Vec::with_capacity(fields.len());
-        for field in fields {
-            let read = self.read_field(member.clone(), *field, element, w)?;
-            let field_ty = self.field_ty(*field, element)?;
-            let picks = self.func(CallingOf::Picked(*field), &[field_ty], element, w)?;
-            let read = self.value(read, w)?;
-            let call = CallAt::new(Calling::new(CallingOf::Picked(*field), self.model), at);
-            let picked = w.apply(&picks, call, &[read]);
-            let picked = Meant::answer(picked, self.resolved(element), w)?;
-            all.push(self.equal(picked, member.clone(), at, w)?);
-        }
-        Ok(truths::all(all, w))
-    }
-
-    /// Whether no two members of a collection share the value of `field`.
-    pub(crate) fn is_unique(&self, field: FieldId) -> bool {
-        self.within.laws().unique(field)
-    }
-
-    /// The fields of the record `element` marks `via unique`, where it is
-    /// a record with some.
-    pub(super) fn unique_fields(&mut self, element: TyId) -> Option<Vec<FieldId>> {
-        let fields = self.fields_of(element).ok()?;
-        let laws = self.within.laws();
-        let fields: Vec<FieldId> = fields
-            .into_iter()
-            .filter(|field| laws.unique(*field))
-            .collect();
-        (!fields.is_empty()).then_some(fields)
     }
 
     /// That two values are one: of one type, an int and a ratio as one

@@ -377,7 +377,8 @@ impl Effects {
         let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
         for (_, viewed) in layer.bodies().each::<RuleId>() {
             let rule = viewed.parts();
-            if let Some(stands) = rule.parts.callee() {
+            // One graded `may` allows a value and promises none.
+            if let Some(stands) = rule.parts.callee().filter(|_| rule.parts.binds().is_some()) {
                 rules.entry(stands).or_default().push(rule.parts.rule);
             }
         }

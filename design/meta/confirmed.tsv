@@ -11218,7 +11218,7 @@ cfedkcwa	ym64b9sr:src/scope.rs	keep	c9c48626
 
 cfp6f61k	fpyqczw9:src/record.rs	Tables::question	fe6547a3
 
-cfqje23r	s8an18b8:src/model/mod.rs	Modelled::given_optional	de12c1e1
+cfqje23r	s8an18b8:src/model/mod.rs	Modelled::given_shared	c252fb23
 
 cgk1bn46	s8an18b8:src/model/place.rs	Place::holds	ed6c9dc3
 
@@ -20224,9 +20224,9 @@ n5a25hmz	s8an18b8:src/model/view.rs	<OutputMisfit as fmt::Display>::fmt	93136d41
 
 n5a25hmz	s8an18b8:src/model/view.rs	OutputMisfit	55e272b8
 
-n5gqzfc9	s8an18b8:src/model/declared.rs	Modelled::obligations	4b406b3c
+n5gqzfc9	s8an18b8:src/model/declared.rs	Modelled::obligations	9d5ecef7
 
-n5gqzfc9	s8an18b8:src/model/none.rs	NoneTold::read_at_optional	afb87b67
+n5gqzfc9	s8an18b8:src/model/told.rs	Told::read_where_shared	da3f695a
 
 n5sb5kzx	tg5w6s9t:src/same.rs	owner_of	2853cf6e
 
@@ -26086,7 +26086,7 @@ w8grxbew	brwbsx4t:src/routines.rs	SccEdge	cfd4ea1e
 
 w8j5nvp1	qg8jwzjv:src/changes.rs	File::lettering	4a7d0135
 
-w8meajfq	s8an18b8:src/model/none.rs	NoneTold	2cb291e0
+w8meajfq	s8an18b8:src/model/told.rs	Told	dc171eb7
 
 w93bh4rb	tyxavpnq:src/codes.rs	expand_codes::CODE	93714fda
 
@@ -29594,6 +29594,8 @@ zsqx2yq4	brwbsx4t:src/surface.rs	header_clashes	cfe2b494
 
 zsyp5xef	46e774mr:src/design.rs	NodePath::last	c6b63e77
 
+ztpexq5d	s8an18b8:src/model/told.rs	Told::read_where_shared	da3f695a
+
 zts0221r	tyxavpnq:src/numbered.rs	expand_numbered::PREFIX	7b8d8e9a
 
 zts0221r	tyxavpnq:src/numbered.rs	expand_numbered::number	a0feee30
@@ -31820,7 +31822,7 @@ cfedkcwa	70783d6d
 
 cfp6f61k	0a14c3ba
 
-cfqje23r	c14bd2d1
+cfqje23r	8430a834
 
 chhch51f	919011fb
 
@@ -33116,7 +33118,7 @@ m6ekmpw5	405bf106
 
 m6tgdcwm	22aeafdc
 
-m7az9d6m	6ea7d444
+m7az9d6m	6b60d425
 
 m7h4tnzx	76e693b4
 
@@ -33284,7 +33286,7 @@ n3rqbb59	a4dc7c93
 
 n4pyqtf2	d48e4435
 
-n5gqzfc9	1bd144c6
+n5gqzfc9	c3bf19c2
 
 n5sb5kzx	7f3b5d78
 
@@ -34522,7 +34524,7 @@ w8grxbew	632d3241
 
 w8j5nvp1	eff549e2
 
-w8meajfq	430dfc32
+w8meajfq	9048e854
 
 w93bh4rb	4d4b4d3d
 
@@ -35097,6 +35099,8 @@ zsk0jx6c	291198c3
 zsqx2yq4	97cf37d4
 
 zsyp5xef	458c2901
+
+ztpexq5d	706172d8
 
 zts0221r	7ad2f805
 

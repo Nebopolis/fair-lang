@@ -761,6 +761,7 @@ impl SignedFiles {
     ) -> SignedFiles {
         let ToSign {
             answers,
+            on_fields,
             paths,
             states,
             machines,
@@ -774,7 +775,7 @@ impl SignedFiles {
                 base: base.clone(),
                 lifted: Lifted::default(),
             };
-            signed.reading::<Signing>(files).sign_all(&answers);
+            (signed.reading::<Signing>(files)).sign_all(&answers, &on_fields);
             signed
         };
         let mut names = declared.on();
@@ -839,6 +840,26 @@ impl SignedFiles {
         (relation.apart(had, asked).disjoint() == Ok(true)).then_some(false)
     }
 
+    /// Whether some value of `a`, no sum or optional, may be one of `b`, which is none either.
+    /// Two types of one form are taken to share one, as every list has `[]`.
+    #[must_use]
+    pub fn share_a_value(&self, a: TyId, b: TyId) -> bool {
+        self.records().share_a_value(self.types(), a, b)
+    }
+
+    /// Whether some value of `a` may be one of `b` as it is, of two types that
+    /// [`SignedFiles::share_a_value`] takes.
+    #[must_use]
+    pub fn share_as_is(&self, a: TyId, b: TyId) -> bool {
+        self.records().share_as_is(self.types(), a, b)
+    }
+
+    /// Whether some value of the sum of `arms` may be one of two of them.
+    #[must_use]
+    pub fn arms_share(&self, arms: &[TyId]) -> bool {
+        !self.records().arms_before(self.types(), arms).is_empty()
+    }
+
     /// How a value of `had` is read as one of `asked`, where the types let
     /// it be, with or without a refinement left to ask.
     #[must_use]
@@ -852,7 +873,7 @@ impl SignedFiles {
     /// Every refinement `ty` asks of a value, each once.
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {
-        self.said_of(ty).refines
+        asks::Asking::asks(self.records(), self.types(), ty)
     }
 
     /// Each refinement that says which values a binder over `ty` ranges over: those `ty`
@@ -870,7 +891,8 @@ impl SignedFiles {
     }
 
     /// What `ty` says of each value of it that the value's form does not:
-    /// the refinements it asks and the variants its parts are among.
+    /// the refinements it asks, the variants its parts are among, and the
+    /// arms that a part at a later one is none of. Asked of a finished design.
     #[must_use]
     pub fn said_of(&self, ty: TyId) -> asks::Said {
         asks::Asking::said(self.records(), self.types(), ty)

@@ -13,7 +13,6 @@ pub mod impact;
 mod instance_of;
 pub mod lines;
 pub mod machine;
-mod none;
 pub mod place;
 mod reach;
 pub mod recursion;
@@ -21,6 +20,7 @@ pub mod rests;
 pub mod roles;
 pub mod start;
 pub mod surface;
+pub mod told;
 pub mod value;
 pub mod view;
 
@@ -42,6 +42,7 @@ use handles::MachineRef;
 use lines::LineRef;
 use machine::{MachineModels, Within};
 use place::{Place, Reach, ReachesAll};
+use told::Shared;
 
 use crate::HasTypes;
 use crate::calls::Caller;
@@ -53,7 +54,7 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
+    AnswerId, Callable, Doer, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId, Walks};
@@ -172,13 +173,17 @@ pub struct Modelled {
     beside_steps: OnceLock<place::Reach>,
     /// What is named of the state by each callee that a rule names a call of.
     named_reads: OnceLock<BTreeMap<Callee, Reach>>,
-    /// What is said of `none` and type parameters, built on the first ask.
-    none_told: OnceLock<none::NoneTold>,
+    /// What the values of type parameters are told apart from, built on the first ask.
+    told: OnceLock<told::Told>,
     /// The callables that run the conditions of the types they are given, built on the first
     /// ask.
     running_given: OnceLock<BTreeSet<Callable>>,
     /// The conditions that lead back to themselves, built on the first ask.
     circular_conditions: OnceLock<BTreeSet<RefineId>>,
+    /// What has a value that rests on a place, built on the first ask.
+    resting_on_a_place: OnceLock<BTreeSet<ReadBy>>,
+    /// The rules that some machine is held to, built on the first ask.
+    held: OnceLock<BTreeSet<RuleId>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, AtRest>>,
@@ -261,9 +266,11 @@ impl Modelled {
             reflecting_syms: OnceLock::new(),
             beside_steps: OnceLock::new(),
             named_reads: OnceLock::new(),
-            none_told: OnceLock::new(),
+            told: OnceLock::new(),
             running_given: OnceLock::new(),
             circular_conditions: OnceLock::new(),
+            resting_on_a_place: OnceLock::new(),
+            held: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
@@ -604,6 +611,16 @@ impl Modelled {
         reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
     }
 
+    /// Whether some machine is held to `rule` across its steps.
+    pub(crate) fn is_held(&self, rule: RuleId) -> bool {
+        let held = self.held.get_or_init(|| {
+            (self.model.machines.modelled(Within::Every))
+                .flat_map(|(_, model)| model.rules.iter().map(|held| held.rule))
+                .collect()
+        });
+        held.contains(&rule)
+    }
+
     /// Each machine of the design and of std that has a model.
     pub fn modelled_machines(&self) -> impl Iterator<Item = MachineRef<'_>> {
         (self.model.machines.modelled(Within::Every)).map(|(_, of)| MachineRef::of(self, of))
@@ -649,15 +666,6 @@ impl Modelled {
             .flat_map(move |record| applied.carrying(record))
             .filter_map(Sym::of_holder)
             .filter_map(Callable::of)
-    }
-
-    /// Fields marked with the `unique` attribute.
-    pub fn unique_fields(&self) -> impl Iterator<Item = FieldId> + '_ {
-        self.model
-            .attrs
-            .carrying(self.vocab().unique)
-            .filter_map(Sym::of_holder)
-            .filter_map(FieldId::of)
     }
 
     /// Each function a `via law` attribute marks, read once of the model.
@@ -1142,7 +1150,24 @@ impl Modelled {
     /// it gives reads one, by the condition of a type it names too, or calls one that does. An op
     /// of an interface gives what some definition of it does.
     #[must_use]
-    pub fn resting_on_a_place(&self) -> BTreeSet<ReadBy> {
+    pub fn resting_on_a_place(&self) -> &BTreeSet<ReadBy> {
+        (self.resting_on_a_place).get_or_init(|| self.every_resting_on_a_place())
+    }
+
+    /// Whether `terms` read a place: they name one, by the condition of a type they name too, or
+    /// call what has a value that rests on one.
+    pub(crate) fn rest_on_a_place<'m>(
+        &'m self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'m>>,
+    ) -> bool {
+        let sigs = self.signed().sigs();
+        let resting = self.resting_on_a_place();
+        let rests = |callee: Callee| callee.read_by(sigs).is_some_and(|by| resting.contains(&by));
+        (self.with_conditions(terms).iter())
+            .any(|term| term.reads_state() || term.calls().any(|call| rests(call.callee)))
+    }
+
+    fn every_resting_on_a_place(&self) -> BTreeSet<ReadBy> {
         let sigs = self.signed().sigs();
         let every = self.signed().names().symbols().every_id();
         let every = every.filter_map(|of| {
@@ -1353,34 +1378,37 @@ impl Modelled {
         table.get(&callee)
     }
 
-    /// Whether what is shown of `param`, where each value of it is something, may be false
-    /// where `none` is one.
+    /// Whether the values of `param` are told apart from `none`, so that what is shown of it
+    /// may be false of an optional.
     #[must_use]
     pub fn tells_none(&self, param: TypeParamId) -> bool {
-        self.none_told().tells(param)
+        let none = self.signed().types().none_alone();
+        self.told().apart(param).any(|told| told == none)
     }
 
-    /// The type parameter of a type that provides `interface` which tells `none` apart, is
-    /// somewhere given a type it is a value of, and is none that the interface's own type
-    /// parameters say. The type may not keep there what is shown of its definitions, and no
-    /// call through the interface tells whether it is of that type.
+    /// Each type that the values of `param` are told apart from, `none` among them.
+    pub fn told_apart(&self, param: TypeParamId) -> impl Iterator<Item = TyId> + '_ {
+        self.told().apart(param)
+    }
+
+    /// The type parameter of a type that provides `interface` which is somewhere given a type
+    /// that shares a value with one its own are told apart from, and is none that the
+    /// interface's own type parameters say. The type may not keep there what is shown of its
+    /// definitions, and no call through the interface tells whether it is of that type.
     #[must_use]
-    pub fn unkept(&self, interface: InterfaceId) -> Option<TypeParamId> {
-        self.none_told().unkept(interface)
+    pub fn unkept(&self, interface: InterfaceId) -> Option<Shared> {
+        self.told().unkept(interface)
     }
 
     /// The type parameter by which what is shown of a text may be false where its type
-    /// parameters are `types`. It is shown where each value of a type parameter is something,
-    /// and may be false of an optional where the parameter tells `none` apart.
+    /// parameters are `types`. It is shown where each is a type of its own, and may be false of
+    /// a type that shares a value with one that the parameter's own are told apart from.
     pub fn unshown_at(
         &self,
         types: impl IntoIterator<Item = (TypeParamId, TyId)>,
-    ) -> Option<TypeParamId> {
-        let signed = self.signed().types();
-        let mut given = types.into_iter();
-        let told =
-            given.find(|(param, ty)| signed.ty(*ty).may_be_none() && self.tells_none(*param));
-        told.map(|(param, _)| param)
+    ) -> Option<Shared> {
+        let given = Vec::from_iter(types);
+        self.told().sharing(&given, self.signed())
     }
 
     /// The type parameter by which what is stated of `of` may be false where its own type
@@ -1390,24 +1418,24 @@ impl Modelled {
         &self,
         of: Generic,
         types: impl IntoIterator<Item = (TypeParamId, TyId)>,
-    ) -> Option<TypeParamId> {
+    ) -> Option<Shared> {
         self.unshown_at(types).or_else(|| match of {
             Generic::Interface(of) => self.unkept(of),
             _ => None,
         })
     }
 
-    /// Those type parameters of `of` that tell `none` apart and that one call or type gives a
-    /// type it is a value of, with the optional of any one type beside each: one run for each
-    /// such set. What a text of `of` owes is asked again where they stand for those.
-    #[must_use]
-    pub fn given_optional(&self, of: Generic) -> &[Vec<(TypeParamId, TyId)>] {
+    /// Those type parameters of `of` that one call or type gives a type that shares a value with
+    /// one that its own are told apart from, with the sum of these and any one type beside each:
+    /// one run for each such call. What a text of `of` owes is asked again where they stand for
+    /// those.
+    pub fn given_shared(&self, of: Generic) -> impl Iterator<Item = &[(TypeParamId, TyId)]> {
         let symbols = self.signed().names().symbols();
-        self.none_told().optional(of, symbols)
+        self.told().shared(of, symbols)
     }
 
-    fn none_told(&self) -> &none::NoneTold {
-        self.none_told.get_or_init(|| none::NoneTold::of(self))
+    fn told(&self) -> &told::Told {
+        self.told.get_or_init(|| told::Told::of(self))
     }
 
     /// What [`Modelled::named_reads`] says of each callee that a rule names a call of.
