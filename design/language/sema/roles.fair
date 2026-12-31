@@ -26,6 +26,7 @@ pub enum ModelRole =
   | limit
   | detached
   | blocking
+  | kept
   | graph_edge
   | cli
   | http

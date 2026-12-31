@@ -1625,7 +1625,7 @@ impl<'m, W: World<'m>, H: Stepping<'m>> Interpreting<'m, W, Across<'m, H>> {
             step.machine().doer(),
             Some(laws),
             |model| {
-                let plan = Rc::new(StepPlan::of(model, step));
+                let plan = Rc::new(StepPlan::of(model, step, of.sets()));
                 Across { of, plan }
             },
         )

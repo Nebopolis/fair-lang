@@ -43,6 +43,7 @@ record log {
 record reads_entry {}
   via attr { on = { `fn` } }
 record kept { in: NAME[file] }
+  given kept
   via attr { on = { `var`, field, `const` } }
 record added_in { version: int }
   via attr { on = { field } }

@@ -252,7 +252,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<W::Value, Why> {
         let sort = self.sort_of(ty, w)?;
         let now = self.model.vocab().now();
-        let written = atom.held_at().filter(|_| atom.is_written());
+        let written = atom.held_at().filter(|_| self.is_left(atom));
         let unstated = written
             .and_then(|(_, moment)| self.writer(moment).or_else(|| self.plan()?.first_callee()))
             .map(|by| {
@@ -266,13 +266,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(w.fresh(&sort, entity))
     }
 
+    /// Whether `atom` is what a place holds as the step's calls leave it, and
+    /// not any value of its type.
+    fn is_left(&self, atom: &Atom) -> bool {
+        let is_set = |(root, moment)| {
+            let place = Place::at(root, &atom.fields);
+            self.plan().is_some_and(|plan| plan.sets(moment, &place))
+        };
+        atom.is_written() && !atom.held_at().is_some_and(is_set)
+    }
+
     /// A new value for `atom`, of the type `ty`, with what its type asks
     /// given. What a step writes is not given to meet a refinement: that
     /// is asked of it, and is open where no rule gives the value written.
     fn variable(&mut self, atom: &Atom, ty: TyId, at: NodeRef, w: &mut W) -> Result<W::Value, Why> {
         let value = self.fresh(atom, ty, at, w)?;
         self.keep(atom, value.clone(), ty, at, w);
-        if !atom.is_written() {
+        if !self.is_left(atom) {
             let typed = (value.clone(), self.resolved(ty), at);
             self.innermost_mut().typed.push(typed);
         }
@@ -296,13 +306,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         // All its type says of a value a step does not write is one condition
         // in a domain that reads by law.
-        let whole = w.reads_by_law() && !atom.is_written();
+        let is_left = self.is_left(atom);
+        let whole = w.reads_by_law() && !is_left;
         if !whole {
             for says in &form {
                 give(self, says, w);
             }
         }
-        if atom.is_written() {
+        if is_left {
             return;
         }
         if whole {
