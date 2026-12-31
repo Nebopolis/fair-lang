@@ -670,8 +670,8 @@ pub(super) enum GivenOf {
     Asks(RefineId, bool),
     /// What bounds an undecided value: its `∈` and its `where`.
     Bound,
-    /// That a value, or a part of it, is one of the variants its type holds
-    /// (`true` where it is said of each member of a collection).
+    /// That a value, or a part of it, is one of the variants its type holds, or of no
+    /// arm before its own (`true` where it is said of each member of a collection).
     Held(bool),
     /// That a value is of its type, each part of it too.
     Typed,
