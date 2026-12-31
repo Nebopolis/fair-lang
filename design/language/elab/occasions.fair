@@ -131,7 +131,7 @@ fn binder_stands(binding: Binding, names: (int where self > 0)) → bool = (
 fn folds(binding: Binding, member: OpenTy) → bool = (
   binding ∈ { Binding.sum, Binding.least, Binding.greatest } ⇒ a_number(member)
 )
-fn a_number(ty: OpenTy) → bool ∈ bool
+fn a_number(ty: OpenTy) = ∀ v ∈ ty · v is number
 fn orders_members(names: (int where self > 0), over_a_list: bool) → bool = names = 1 ∧ ¬ over_a_list
 enum GatherAsked = a_list | a_map | neither
 fn is_keyed(binding: Binding, asked: GatherAsked, pairs_its_name: bool) → bool = (

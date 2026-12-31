@@ -7,9 +7,44 @@ section whether_a_value_stands_where_a_type_is_asked
 pub enum Fit = fits | owed | no | open | error { why: Reported }
   subset stands = fits | owed
 
-pub record Relation { layouts: Layouts, carrying_enums: set[Sym], variants_of: map[Sym, set[Sym]] }
+enum Head =
+  | of_base { base: Base }
+  | of_quantity { root: Sym }
+  | of_hidden { alias: Sym }
+  | of_holder { of_sym: Sym }
+  | of_enum { of_sym: Sym }
+  | a_list
+  | a_set
+  | a_map
+fn head_of(ty: Ty) → Head?
+  | Ty.base { @base } → Head.of_base { base }
+  | Ty.quantity { @root } → Head.of_quantity { root }
+  | Ty.hidden { @alias } → Head.of_hidden { alias }
+  | Ty.holder { @of_sym } → Head.of_holder { of_sym }
+  | Ty.variants { @of_sym } → Head.of_enum { of_sym }
+  | Ty.list_of → Head.a_list
+  | Ty.set_of → Head.a_set
+  | Ty.map_of → Head.a_map
+  | _ → none
+
+pub record Relation {
+  layouts: Layouts,
+  provisions: list[Provision],
+  carrying_enums: set[Sym],
+  variants_of: map[Sym, set[Sym]]
+}
   op takes(self, had: Sym, asked: Sym) → bool = self.layouts.takes(had, asked)
-  op provisions_for(self, had: Ty) → list[Ty] ∈ list[Ty]
+  op provisions_for(self, had: Ty) → list[Ty]
+    rule each_is_stated_of_a_type_with_the_same_head must then (
+      ∀ found ∈ result
+      · (
+        head_of(had) ≠ none
+        ∧ (
+          ∃ one ∈ self.provisions
+          · head_of(one.provider) = head_of(had) ∧ one_interface(one.interface_ty, found)
+        )
+      )
+    )
   op includes(self, wider: Ty, interface_ty: Ty) → Fit ∈ Fit where (
     (wider = interface_ty ⇒ self = Fit.fits) ∧ self ≠ Fit.owed
   )
