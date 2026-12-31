@@ -633,6 +633,7 @@
 0t8wzd6j	n7ntmxj9:src/cost.rs	Work::plus	carries	worker	fae8b03f.5ba4fbb8	each measure summed apart
 0taqkq41	s8an18b8:src/model/applied.rs	AttrType::misuse	carries	worker	9464a4b0.10b9cc8d
 0taqkq41	s8an18b8:src/model/lines.rs	AttrRef::misuse	carries	worker	9464a4b0.3cc8363b
+0v01ywfn	n7ntmxj9:src/interp/step.rs	Session::hold_where_given	carries	worker
 0v5y4qbt	fpyqczw9:src/record.rs	hold	carries	worker	06d3c33a.e3c19f32
 0vaa21h3	har4b06b:src/prover.rs	ProverLimits::with_timeline_points	carries	worker	2dc76a7d.f4b0ff80
 0vyww5wv	46e774mr:src/branch.rs	HEADS	carries	worker	9c8a0d5e.ef1a7f8b
@@ -4913,6 +4914,7 @@
 8e62hjfz	pp3wztrb:src/settled.rs	Settles::twice	carries	worker	4494488d.6f71f2a0
 8e70rjnz	brwbsx4t:src/oblige.rs	Entry	carries	worker	efdef739.ec8337d4
 8e70rjnz	brwbsx4t:src/oblige.rs	GoalMeta	carries	worker	efdef739.36dfec4c
+8ea1v7f4	s8an18b8:src/model/start.rs	ObligationRef::written_since	carries	worker
 8eg3ztqd	s8an18b8:src/model/machine.rs	CaseAsks	carries	worker	73dda7d1.74f1d4b0
 8ehj4q1d	46e774mr:src/repo/write.rs	Unwritten::file	carries	worker	73422205.511cdaa2
 8er94e82	s8an18b8:src/model/view.rs	Lines::write	carries	worker	3453cece.36a203ba
@@ -6329,6 +6331,7 @@ bjw2pytx	s8an18b8:src/model/effects.rs	Effects::of	carries	worker	4f99aea7.b2306
 bjzv7y5f	tg5w6s9t:src/sorted.rs	<Class as fmt::Display>::fmt	carries	worker	e10fe824.408fab57
 bjzv7y5f	tg5w6s9t:src/sorted.rs	Class	carries	worker	e10fe824.873fc264
 bjzv7y5f	tg5w6s9t:src/sorted.rs	Class::sorted	carries	worker	e10fe824.194e7457
+bk71p051	s8an18b8:src/model/start.rs	ObligationRef::written_since	carries	worker
 bkdqes9g	ym64b9sr:src/scope.rs	Deliverable::rank	carries	worker	a24295e9.f692c48a
 bkgysb3q	brwbsx4t:src/asking.rs	Asking::decide	carries	worker	de4ca20e.e57b9fd2
 bkjjs31s	har4b06b:src/small.rs	up_to	carries	worker	927b2eac.d594ee36
@@ -6910,6 +6913,7 @@ cskr8jdx	har4b06b:src/small.rs	stated_size	carries	worker	63a7407b.fd7b1e0c
 csm319xa	46e774mr:src/words.rs	CLOSE	carries	worker	d4165f33.5135cc23
 csmd98wy	z0ys07xq:src/disk.rs	Disk::real	carries	worker	db0630e6.6afc8013
 csmd98wy	z0ys07xq:src/disk.rs	Disk::resolved	carries	worker	db0630e6.10d9d810
+csttfec7	s8an18b8:src/model/start.rs	ObligationRef::given_in	carries	worker
 ct0htkpt	46e774mr:src/words.rs	Render::reference	carries	worker	fb5f1aa4.ff2b2b33
 ct358c3d	4wycjk5d:src/keyed.rs	Keyed::unminted	carries	worker	f2e135d6.a33bd50b
 ct40shr1	46e774mr:src/words.rs	OwnWords	carries	worker	b7974fe4.214093c3
@@ -7412,6 +7416,7 @@ ds8ya1x5	brwbsx4t:src/layer.rs	Cx::roles	carries	worker	f0ec2f06.b23d9b71
 ds8ya1x5	brwbsx4t:src/layer.rs	Cx::within	carries	worker	f0ec2f06.45cbef7d
 dsm8sn20	nx80506c:src/called.rs	Callee::doer	carries	worker	142fdc87.e496170f
 dsp8vw7w	46e774mr:src/digest.rs	Digest::of_saved	carries	worker	bd3bf8bb.e39f5fa1
+dt8as1h4	s8an18b8:src/model/start.rs	ObligationRef::given_in	carries	worker
 dtjqcs81	46e774mr:src/repo.rs	Steps::parent	carries	worker	b5b134d0.3e26e9a5
 dtp6m2pb	s8an18b8:src/model/start.rs	Modelled::start_of	carries	worker	626586b8.e7c6d85a
 dtpjstav	46e774mr:src/repo.rs	RepoDir::resolve	carries	worker	7d0ef480.429207a4
@@ -8265,6 +8270,7 @@ fmysv8wj	nx80506c:src/anti_theatre.rs	match_is_constant_output	carries	worker	91
 fmysv8wj	nx80506c:src/handles.rs	TermRef::has_constant_output_match	carries	worker	9198d12e.27a6f18b
 fmz2gz3x	szc3skfa:src/member.rs	Records::carried	carries	worker	bfbeda3c.340e1b5c
 fmz2gz3x	szc3skfa:src/member.rs	Records::fields_named	carries	worker	bfbeda3c.75f98051
+fnd879y6	s8an18b8:src/model/start.rs	GivenIn	carries	worker
 fnj7bak3	fyszkwej:src/diag.rs	<Diags as IntoIterator>::IntoIter	carries	worker	238d20b8.5e3bf0e0
 fnj7bak3	fyszkwej:src/diag.rs	<Diags as IntoIterator>::Item	carries	worker	238d20b8.4a4ae644
 fnj7bak3	fyszkwej:src/diag.rs	<Diags as IntoIterator>::into_iter	carries	worker	238d20b8.27dd57fe
@@ -9447,6 +9453,7 @@ h6zf30r6	nx80506c:src/forms.rs	Constructed	carries	worker	f43dddd8.4f395205
 h6zf30r6	nx80506c:src/forms.rs	Constructed::symbol	carries	worker	f43dddd8.26d74996
 h7acktmf	s8an18b8:src/model/start.rs	Modelled::tied	carries	worker	89c92c47.cb815931
 h7e29va4	qg8jwzjv:src/lex.rs	OpenLine	carries	worker	0f4d7fc0.694c70d0
+h7f7e9g5	s8an18b8:src/model/start.rs	ObligationRef::written_since	carries	worker
 h7gcnj0d	3w7e0emq:src/difference.rs	Gap::holds	carries	worker	98f2ab2e.054a4e13
 h7rv7839	m18fgyva:src/trace.rs	uncovered_reachable	carries	worker	7fee92b1.9bf21232
 h7rv7839	m18fgyva:tests/traces.rs	two_cases_between_the_same_states_are_covered_one_by_one	tests	worker
@@ -9672,6 +9679,7 @@ hmechykp	nx80506c:src/handles.rs	LocalRef::ty	carries	worker	ddbf2d84.adbf95b0
 hmnxmjaf	qg8jwzjv:src/parsed.rs	<Parsed as std::ops::Index<FileId>>::Output	carries	worker	fefd1eb2.a2a102f6
 hmnxmjaf	qg8jwzjv:src/parsed.rs	<Parsed as std::ops::Index<FileId>>::index	carries	worker	fefd1eb2.d06f9f4d
 hmnxmjaf	qg8jwzjv:src/parsed.rs	Parsed::file	carries	worker	fefd1eb2.cb8af46c
+hmr45v96	s8an18b8:src/model/start.rs	ObligationRef::machine	carries	worker
 hms0kedx	har4b06b:src/small.rs	fits	carries	worker	84f11fa8.5fefe493
 hmxah0v0	s8an18b8:src/model/machine.rs	Build::stopped	carries	worker	c47b9dd0.c83150f5
 hn5v2mzk	tg5w6s9t:src/ask.rs	<ReadAnswer as fmt::Display>::fmt	carries	worker	b0ea45d9.c6b85491
@@ -16469,6 +16477,7 @@ yrt09jg7	tg5w6s9t:src/topics.rs	Topics	carries	worker	f76e82f5.cc479617
 yrzj2yhx	46e774mr:src/design.rs	DesignPath::of	carries	worker	d166f363.2b6fe8a0
 ys3np95k	har4b06b:src/timeline.rs	Walk::run	carries	worker	541bae8d.bc01bfd7
 yv5ncqxr	vmsscg2n:src/lib.rs	Value::as_template	carries	worker	d775937a.ef8893d7
+yv9amz57	n7ntmxj9:src/interp/handles.rs	HeldRule::of_each	carries	worker
 yvgkjfgd	k9fnwmfc:src/bind.rs	BinderGives::number	carries	worker	79700c66.8b089bfd
 yvwswfry	n7ntmxj9:src/interp/readback.rs	ReadBack<W, Across<'m, H>>::breaks_call_precondition	carries	worker	066303fd.1314a811	the parts of a taking under a model
 yvwswfry	n7ntmxj9:src/interp/readback.rs	ReadBack<W, Across<'m, H>>::taken	carries	worker	066303fd.263e93b5	the parts of a taking under a model
@@ -16967,6 +16976,7 @@ z6e60sy6	z0ys07xq:src/run.rs	Runner::detach	carries	worker	0448b429.4c17aaa1
 z6kw4knk	3w7e0emq:src/engine.rs	Lower::hold	carries	worker	f8b14fc1.56ccf37d
 z74yve8t	4wycjk5d:src/ids.rs	Fate	carries	worker	a56999d9.ce2ef571
 z74yve8t	4wycjk5d:src/ids.rs	Fate::id	carries	worker	a56999d9.14180d1e
+z7gq4k93	s8an18b8:src/model/start.rs	ObligationRef::given_in	carries	worker
 z7m14pmk	fpyqczw9:src/question.rs	Machine	carries	worker	2ae18091.5788acd6
 z7np49zx	brwbsx4t:src/run.rs	collect_entry_nodes	carries	worker	a7fad5da.76ffcc3f
 z7r48k3s	3w7e0emq:tests/solve_invariants.rs	incremental_question_preserves_unsat_core_and_shared_budget	tests	worker	709e29ce.8caecdea	work comes off the one budget the session shares

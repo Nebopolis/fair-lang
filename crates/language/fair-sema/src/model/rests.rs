@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use fair_names::symbols::{Callable, Group as _, OfHolder as _, OpId, Sym};
+use fair_names::symbols::{Callable, Group as _, OfHolder as _, OpId, RuleId, Sym};
 use fair_terms::{
     Atom, Callee, FieldSource, Form, LawHead, LocalRef, Operation, ReadBy, TermRef, Terms,
 };
@@ -113,16 +113,29 @@ impl Circles {
 
     fn resting_on(&self, on: usize) -> &BTreeSet<usize> {
         static NONE: BTreeSet<usize> = BTreeSet::new();
-        let found = || {
-            let mut found = BTreeSet::from([on]);
-            for (place, next) in self.next.iter().enumerate().take(on).rev() {
-                if !next.is_disjoint(&found) {
-                    found.insert(place);
-                }
-            }
-            found
-        };
+        let found = || self.resting_on_any(BTreeSet::from([on]));
         (self.resting.get(on)).map_or(&NONE, |known| known.get_or_init(found))
+    }
+
+    /// Each of `found` and each circle that rests on one of them.
+    fn resting_on_any(&self, mut found: BTreeSet<usize>) -> BTreeSet<usize> {
+        let last = found.last().copied().unwrap_or_default();
+        for (place, next) in self.next.iter().enumerate().take(last).rev() {
+            if !next.is_disjoint(&found) {
+                found.insert(place);
+            }
+        }
+        found
+    }
+
+    /// Whether what a rule says rests on that each value of a text in `of` is of its type.
+    pub(super) fn says_by_types(&self, of: &BTreeSet<Sym>) -> impl Fn(RuleId) -> bool + use<'_> {
+        let of = of.iter().filter_map(|of| self.places.get(&On::Types(*of)));
+        let resting = self.resting_on_any(of.copied().collect());
+        move |rule| {
+            let says = self.places.get(&On::Says(rule.symbol()));
+            says.is_none_or(|says| resting.contains(says))
+        }
     }
 
     /// Whether that each value of the text of `of` is of its type comes back to itself, where
@@ -238,10 +251,7 @@ impl Edges {
         let texts = model.bodies().every::<BodyKey>();
         let texts = texts.filter_map(|(key, body)| {
             let terms = body.built();
-            let owner = match key {
-                BodyKey::Attribute(site) => Sym::of_holder(site.on)?,
-                _ => terms.owner(),
-            };
+            let owner = owner_of(key, terms)?;
             // An answer stated of a function is read by the goal that asks it alone.
             let is_an_answer = matches!(key, BodyKey::Attribute(_)) && is_open(model, owner);
             // What it leaves in each place is asked too.
@@ -386,6 +396,14 @@ impl Edges {
                 on.extend(&always);
             }
         }
+    }
+}
+
+/// The declaration that `terms`, the body `key`, is part of the text of.
+pub(super) fn owner_of(key: BodyKey, terms: &Terms) -> Option<Sym> {
+    match key {
+        BodyKey::Attribute(site) => Sym::of_holder(site.on),
+        _ => Some(terms.owner()),
     }
 }
 
