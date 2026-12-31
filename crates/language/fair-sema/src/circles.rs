@@ -5,25 +5,38 @@ use std::collections::BTreeMap;
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::{ErrorCode, Reported, Span, error_code};
-use fair_lang_derive::Group;
 use fair_names::cycle::{Cycles, Graph, said};
-use fair_names::symbols::{AnswerId, Callable, Group, OpId};
+use fair_names::symbols::{AnswerId, Callable, Group, OpId, Sym};
 use fair_syntax::NodeRef;
 use fair_terms::{Atom, BodyRead, Form};
 use fair_types::SignedFiles;
 use fair_types::codes::TypesCode;
 
+use crate::calls::Calls;
+use crate::conditions::{Condition, running_given};
 use crate::elaborated::{Bodies, calls_reading_design, declared_type};
 use crate::form::Valued;
 use crate::std_items::Vocab;
 
 /// What one body gives.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Group)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Given {
     /// What a call of this gives.
     Called(Callable),
     /// This value, read with nothing bound.
     Value(Valued),
+    /// Whether this condition holds of a value.
+    Asked(Condition),
+}
+
+impl From<Given> for Sym {
+    fn from(given: Given) -> Sym {
+        match given {
+            Given::Called(of) => of.symbol(),
+            Given::Value(of) => of.symbol(),
+            Given::Asked(of) => of.into(),
+        }
+    }
 }
 
 /// The bodies that give some values, and those that give what they read, each
@@ -37,10 +50,12 @@ impl GivenBy<'_> {
     fn of<'s>(
         starts: &[Valued],
         bodies: &Bodies,
+        calls: &Calls,
         signed: &'s SignedFiles,
         vocab: &Vocab,
     ) -> GivenBy<'s> {
         let provided = provided(signed);
+        let running_given = running_given(bodies, calls, signed, vocab);
         let given = |read: BodyRead| -> Vec<Given> {
             match read {
                 BodyRead::Call(callee) => match callee.of_any_provider() {
@@ -55,7 +70,12 @@ impl GivenBy<'_> {
                 BodyRead::Named(Atom::Const(of)) => vec![Given::Value(Valued::Const(of))],
                 BodyRead::Named(Atom::Value(of)) => vec![Given::Value(Valued::Line(of))],
                 BodyRead::Default(field) => vec![Given::Value(Valued::Default(field))],
+                BodyRead::Each(_) | BodyRead::Tested(_) | BodyRead::Filled(..) => Vec::new(),
             }
+        };
+        let asked = |read: BodyRead| {
+            let run = Condition::run_by(read, &running_given, signed).into_iter();
+            run.map(|(of, _)| Given::Asked(of))
         };
         let mut reads = BTreeMap::new();
         let mut open: Vec<Given> = starts.iter().copied().map(Given::Value).collect();
@@ -66,15 +86,16 @@ impl GivenBy<'_> {
             let root = match of {
                 Given::Called(of) => bodies.sound(of).map(|body| body.root()),
                 Given::Value(of) => bodies.sound(of).map(|body| body.root()),
+                Given::Asked(of) => bodies.sound(of.of).map(|body| body.root()),
             };
             // What the design leaves undecided is given by no body, only bounded.
             let root = root.filter(|root| !matches!(root.form(), Form::Undecided(_)));
             let mut read = Vec::new();
             for body in root.into_iter().map(fair_terms::TermRef::body) {
-                read.extend(
-                    (body.bodies_read())
-                        .flat_map(|(read, at)| given(read).into_iter().map(move |to| (to, at))),
-                );
+                read.extend(body.bodies_read().flat_map(|(read, at)| {
+                    let given = given(read).into_iter().chain(asked(read));
+                    given.map(move |to| (to, at))
+                }));
                 for call in calls_reading_design(body, vocab) {
                     // Of a type parameter, which values are read is known at a call alone.
                     let told = declared_type(call, vocab).filter(|ty| signed.tells_declared(*ty));
@@ -115,15 +136,16 @@ impl Cycles for GivenBy<'_> {
 pub(crate) fn circles(
     values: &[Valued],
     bodies: &Bodies,
+    calls: &Calls,
     signed: &SignedFiles,
     vocab: &Vocab,
 ) -> Vec<(Valued, Reported)> {
-    let circles =
-        GivenBy::of(values, bodies, signed, vocab).cycles(values.iter().copied().map(Given::Value));
+    let given = GivenBy::of(values, bodies, calls, signed, vocab);
+    let circles = given.cycles(values.iter().copied().map(Given::Value));
     let on = circles.into_iter().flat_map(|(circle, why)| {
         circle.into_iter().filter_map(move |given| match given {
             Given::Value(of) => Some((of, why.clone())),
-            Given::Called(_) => None,
+            Given::Called(_) | Given::Asked(_) => None,
         })
     });
     on.collect()

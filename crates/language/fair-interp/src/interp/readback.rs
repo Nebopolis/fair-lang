@@ -243,8 +243,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             let reads_state = |of| within.laws().reads_state(of);
             // An op may give one value before a step and another after it.
             let gave_another = |other: &Gave| {
-                (other.of, other.gives_at) == (one.of, one.gives_at)
-                    && other.args == one.args
+                (other.gives_at, &other.args) == (one.gives_at, &one.args)
                     && other.value != one.value
             };
             one.of.of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
@@ -393,7 +392,7 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
         let mut rows = Vec::new();
         let mut read_collection: Vec<(&Atom, &W::Value)> = Vec::new();
         let atoms = session.layers().flat_map(|layer| layer.atoms.iter());
-        for ((atom, value, _), fielded) in atoms.zip(shown) {
+        for ((atom, value, ty), fielded) in atoms.zip(shown) {
             if fielded || !seen.insert(atom) {
                 continue;
             }
@@ -411,7 +410,8 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
                 continue;
             }
             if let Some(value) = self.model.value(value) {
-                rows.push((atom.shown(symbols), ModelValue::new(model, value)));
+                let value = ModelValue::new(model, value).of_type(*ty);
+                rows.push((atom.shown(symbols), value));
             }
         }
         // Emit one row per bound member that settled a falsified `∀`.
@@ -612,14 +612,14 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             inputs.push(self.model.value(value)?);
         }
         let (mut eval, mut w) = self.second();
-        let of_type = inputs.iter().zip(takes).all(|(value, ty)| {
+        let of_type = inputs.iter().zip(&takes).all(|(value, &ty)| {
             let value = Meant::known(Interim::from(value.clone()), ty);
             matches!(eval.said_of_type(&value, (ty, at), &mut w), Ok(true))
         });
         let symbols = model.signed().names().symbols();
-        let named = params.iter().zip(inputs).map(|(param, value)| {
+        let named = (params.iter().zip(takes).zip(inputs)).map(|((param, ty), value)| {
             let named = CitedText::new().cite(symbols.path(*param));
-            (named, ModelValue::new(model, value))
+            (named, ModelValue::new(model, value).of_type(ty))
         });
         Some((named.collect(), of_type))
     }
@@ -716,7 +716,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let session = self.session;
         let model = session.model;
         let mut given = Vec::new();
-        for (param, _) in trial.params() {
+        for (param, ty) in trial.params() {
             // A parameter neither body reads takes no value.
             let Some(value) = session.memo.fresh.get(&input_atom(param)) else {
                 continue;
@@ -724,7 +724,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             let value = self.model.value(value).map(Partial::Whole);
             let value =
                 value.ok_or_else(|| ModelNoValue::new(model, NoValue::Undecided(trial.at())))?;
-            given.push((param, ModelPartial::new(model, value)));
+            given.push((param, ModelPartial::new(model, value).of_type(ty)));
         }
         let (mut eval, mut w) = self.second();
         let (truth, result) = eval.trial_outcome(trial, None, &mut w);
@@ -743,7 +743,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             .collect();
         Ok(Some(BreakingInputs {
             given,
-            result: ModelValue::new(model, result),
+            result: ModelValue::new(model, result).of_type(trial.gives_ty()),
         }))
     }
 }

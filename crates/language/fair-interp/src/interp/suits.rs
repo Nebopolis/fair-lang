@@ -13,7 +13,7 @@ use fair_value::{EvalValue, Interim};
 
 use super::calls::called_bounds;
 use super::forms::{law_plan, undecided_limits};
-use super::handles::{ArmOf, AtTypes, Why};
+use super::handles::{ArmOf, Why};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
@@ -453,7 +453,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         gives: Giving<W::Value>,
         w: &mut W,
     ) -> W::Truth {
-        self.may_give_at(AtTypes::any(of.id()), gives, w)
+        self.may_give_at(self.at_types(of.id(), None), gives, w)
     }
 
     /// The same, of a call at the types of `at_types`.
@@ -463,7 +463,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         gives: Giving<W::Value>,
         w: &mut W,
     ) -> W::Truth {
-        self.at_any_input(at_types, w, |s, (call, args, at), w| {
+        self.at_any_input_of(at_types, w, |s, (call, args, at), w| {
             let is_any = matches!(gives, Giving::Any);
             let gives = match gives {
                 Giving::Any => s.any_given(call, at, w)?,
@@ -520,7 +520,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let stated = |one| (AtTypes::any(ReadBy::from(one)), Pin::Stated);
         self.pins = answered.into_iter().map(stated).collect();
-        self.at_any_input(AtTypes::any(of.id()), w, |s, (call, args, _), w| {
+        self.at_any_input(of.id(), w, |s, (call, args, _), w| {
             let gives = s.answer_at((by, Vec::new()), args, w)?.ok_or(UNREAD)?;
             let typed = w.truth_of(true);
             s.promises(call, (args, &gives), (typed, alone), w)
@@ -529,7 +529,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// That what a call of `of` gives at any input meets what `of` promises.
     pub fn call_meets(&mut self, of: Declared<'m, kind::CallableDecl>, w: &mut W) -> W::Truth {
-        self.at_any_input(AtTypes::any(of.id()), w, |s, (call, args, at), w| {
+        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             let args_of = args.iter().cloned();
             let values: Result<Vec<_>, Why> = args_of.map(|arg| s.value(arg, w)).collect();
             let gives = s.applied_at(call, &values?, at, w)?;
@@ -570,7 +570,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         takes: &[EvalValue],
         w: &mut W,
     ) -> W::Truth {
-        self.at_any_input(AtTypes::any(of.id()), w, |s, (call, args, at), w| {
+        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             let mut each = Vec::with_capacity(args.len());
             for ((own, ty), known) in args.iter().zip(&call.takes).zip(takes) {
                 let known = s.write(known, *ty, w)?;
@@ -589,15 +589,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Option<W::Value> {
         let gives = self.promised_call(of.id())?.gives;
-        let (head, _) = self.law_frame(Defined::Promised(AtTypes::any(of.id())), of.id(), w);
+        let at_types = self.at_types(of.id(), None);
+        let (head, _) = self.law_frame(Defined::Promised(at_types), of.id(), w);
         self.framed(head, Vec::new(), |s| {
             let least = s.least(gives, DEPTH, w).into_iter().next()?;
             s.value(least, w).ok()
         })
     }
 
-    /// What `ask` says of a call of `at_types` at any values of what it takes.
+    /// What `ask` says of a call of `of` at any values of what it takes, each type parameter
+    /// of it a type of its own where its value rests on them.
     pub(super) fn at_any_input(
+        &mut self,
+        of: Callable,
+        w: &mut W,
+        ask: impl FnOnce(&mut Self, AtInput<'_, 'm, W>, &mut W) -> Truthful<'m, W>,
+    ) -> W::Truth {
+        self.at_any_input_of(self.at_types(of, None), w, ask)
+    }
+
+    /// The same, of a call at the types of `at_types`.
+    fn at_any_input_of(
         &mut self,
         at_types: AtTypes<Callable>,
         w: &mut W,

@@ -51,7 +51,7 @@ impl ProviderHead {
             | TyForm::Optional(kinds::Optional(_))
             | TyForm::Tuple(_)
             | TyForm::Sum(kinds::Sum(_))
-            | TyForm::Param(kinds::Param { .. })
+            | TyForm::Param(_)
             | TyForm::Refined(_)
             | TyForm::Ref(_)
             | TyForm::Met(_)
