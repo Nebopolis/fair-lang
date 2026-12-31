@@ -1261,10 +1261,11 @@ impl ProvidedAt {
 /// say, so each is named by its place.
 fn named_apart(ty: TyId, model: &Modelled) -> String {
     let (types, symbols) = (model.signed().types(), model.signed().names().symbols());
-    let refines = types.ty(ty).refines().into_iter();
-    let refines: Vec<String> = refines.map(|by| by.index().to_string()).collect();
-    let said = types.said(ty, symbols);
-    format!("{} {}", fair_base::Plainly(&said), refines.join(" "))
+    let mut said = fair_base::Plainly(&types.said(ty, symbols)).to_string();
+    for by in types.ty(ty).refines() {
+        said = format!("{said} {}", by.index());
+    }
+    said
 }
 
 /// A callable as one call reads it: a function, an op on a value, a step's
