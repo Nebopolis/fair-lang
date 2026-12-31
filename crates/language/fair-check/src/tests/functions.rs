@@ -2241,8 +2241,10 @@ fn a_name_written_beside_a_name_is_the_name_and_not_its_value() {
          fn asked(m: map[NAME[row], int], s: set[NAME[row]], x: NAME[row]) → int = 0\n  \
          rule r_is must when one = x then x = one\n  \
          rule r_at_the_name must when x = one ∧ lookup(m, x) = 3 then lookup(m, one) = 3\n  \
-         rule r_at_another must when lookup(m, one) = 3 then lookup(m, two) = 3\n  \
-         rule r_in_the_set must when x = one ∧ x ∈ s then one ∈ s\n  \
+         rule r_in_the_set must when x = one ∧ x ∈ s then one ∈ s\n\
+         fn any_map(m: map[NAME[row], int]) → int = 0\n  \
+         rule r_at_another must when lookup(m, one) = 3 then lookup(m, two) = 3\n\
+         fn any_set(s: set[NAME[row]]) → int = 0\n  \
          rule r_another_in must when one ∈ s then two ∈ s\n",
     );
     let breaks = ["r_not_two", "r_not_in", "r_at_another", "r_another_in"];
