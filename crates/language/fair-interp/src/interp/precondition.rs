@@ -23,7 +23,6 @@ use fair_terms::{
     Arm, Binder, Binding, Callee, Domain, FieldSource, Form, HoleLimit, LocalRef, Logic, MemberIn,
     Operation, Ordered, PlaceRoot, TermRef, Undecided, Viewed, Written,
 };
-use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
 use fair_value::{EvalValue, Interim, Value};
@@ -394,6 +393,7 @@ fn count_post_constraint(
 fn synth_post_key(t: TermRef<'_>, post: &Post<'_>) -> Option<SynthPostKey> {
     match t.form() {
         Form::Narrowed(inner) => synth_post_key(inner, post),
+        Form::Op(Operation::Coerce(how, inner)) if how.keeps_form() => synth_post_key(inner, post),
         Form::Primed(place) => post.is_left(&place).then(|| SynthPostKey::of(&place)),
         Form::Local(local) if post.is_given(local) => {
             Some(SynthPostKey::Local(local.at(), Vec::new()))
@@ -810,8 +810,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     fn resolve_post_var(&self, t: TermRef<'m>, post: &Post<'m>) -> Option<(PostVar, TyId)> {
         match t.form() {
-            // One read as it is at a type that asks less is the same place.
-            Form::Narrowed(inner) | Form::Op(Operation::Coerce(Coercion::Same(_), inner)) => {
+            Form::Narrowed(inner) => self.resolve_post_var(inner, post),
+            // One read at a type that asks less, or more, is the same place.
+            Form::Op(Operation::Coerce(how, inner)) if how.keeps_form() => {
                 self.resolve_post_var(inner, post)
             }
             Form::Primed(place) if post.is_left(&place) => {
