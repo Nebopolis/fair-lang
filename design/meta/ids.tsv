@@ -3071,7 +3071,7 @@ anh1v1hj	record	language/solve		Unknown	525859cb
 anjtg1q2	transition	language/solve	wxqxffbf		4086cd4e
 antm7kdw	fn	language/types		where_they_meet	5b7049c9
 antraz0g	case	language/solve	xvf3yzjb		987faf87
-ap5kfs42	record	language/sema		OpenReads	aae7a9e3
+ap5kfs42	record	language/sema		OpenReads	a87a1272
 apcnreya	section	language		what_a_design_holds	a2facb69
 apkkjez6	op	language/interp	3p8fw29h	group_of	1bf6bbdf
 apqhm6sd	rule	language/base	9vf92649	it_counts_one_and_stops_at_the_most	61c2add4
@@ -9135,7 +9135,7 @@ zr3t9e5a	rule	language/names		r_a_spread_stands_where_it_is_written	a89aad37
 zr4x41x7	rule	language/prove	vmj5y4qh	a_start_on_the_occasion_has_passed_it	63a5dda8
 zr5njqrw	fn	language/terms		refers	ab5b3005
 zr6y7994	fn	language/check		stands_as_before	d10c75aa
-zr7dawb2	op	language/sema	ap5kfs42	stated_law	2f5088c6
+zr7dawb2	op	language/sema	ap5kfs42	stated_law	a5e87742
 zr9b42w0	op	language/lang_base	ek0hsj9m	checked_neg	cb7b1148
 zrbe61yd	fn	language/compare		read_with	f0a2e08c
 zrbe6749	record	language/interp		Growth	2dab3f80
