@@ -2129,8 +2129,8 @@ fn what_the_letters_of_a_text_decide_is_shown_and_a_break_names_texts_of_the_typ
     }
 }
 
-/// A function that takes names hands them on as the values another takes. Evaluation answers
-/// `r_true` and `r_false`, and the solver `r_any`.
+/// A function that takes names hands them on as the values another takes. Evaluation answers the
+/// rules about `n = 1`, and the solver those about every `n`.
 #[test]
 fn a_name_is_read_as_its_value_wherever_a_type_holds_it() {
     for (names, of, given, body, sum) in [
@@ -2152,7 +2152,7 @@ fn a_name_is_read_as_its_value_wherever_a_type_holds_it() {
             "(NAME[row], int)",
             "(row, int)",
             "(one, 2)",
-            "match x | (@r, @n) → r.at + n",
+            "match x | (@r, @more) → r.at + more",
             6,
         ),
         (
@@ -2177,18 +2177,103 @@ fn a_name_is_read_as_its_value_wherever_a_type_holds_it() {
             4,
         ),
     ] {
-        let found = told(&format!(
+        let more = sum + 1;
+        let found = super::binders::found(&format!(
             "record row {{ at: int }}\nrow one {{ at = 4 }}\nrow two {{ at = 5 }}\n\
              const chosen: NAME[row] = one\nrecord box[T] {{ held: T }}\n\
-             fn total(x: {of}) → int = {body}\nfn through(x: {names}) → int = total(x)\n  \
-             rule r_any must then result = ({body})\n\
-             fn stated(n: int) → int = through({given})\n  \
-             rule r_true must then result = {sum}\n  rule r_false must then result = n\n"
+             fn total(x: {of}, n: int) → int = ({body}) + n\n\
+             fn through(x: {names}, n: int) → int = total(x, n)\n\
+             fn stated(n: int) → int = through({given}, n)\n  \
+             rule r_at_one must then through({given}, 1) = {more}\n  \
+             rule r_not_at_one must then through({given}, 1) = {sum}\n  \
+             rule r_at_each must then result = {sum} + n\n  \
+             rule r_not_at_each must then result = {sum}\n"
         ));
-        let [(code, words)] = &found[..] else {
-            panic!("only r_false breaks for {names}: {found:?}");
-        };
-        assert_eq!(code, "steps.breaks", "{words}");
+        let breaks = super::binders::breaking(&["r_not_at_one", "r_not_at_each"]);
+        assert_eq!(found, breaks, "{names}");
+    }
+}
+
+/// Two names of equal values are two members of a set of names and one member of the set of their
+/// values, by its length and by a count. Evaluation answers this of the names that are written,
+/// and the solver of any two.
+#[test]
+fn names_of_equal_values_are_one_member_of_the_set_of_values() {
+    let found = super::binders::found(
+        "record row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         fn rows_of(x: set[NAME[row]]) → set[row] = x\n\
+         fn names_in(x: set[NAME[row]]) → int = length(x)\n\
+         fn rows_in(x: set[NAME[row]]) → int = length(rows_of(x))\n\
+         fn fours_in(x: set[NAME[row]]) → int = count r ∈ rows_of(x) · r.at = 4\n\
+         fn known(n: int) → int = 0\n  \
+         rule r_two_names must then names_in({ one, two }) = 2\n  \
+         rule r_one_row must then rows_in({ one, two }) = 1\n  \
+         rule r_one_four must then fours_in({ one, two }) = 1\n  \
+         rule r_two_rows must then rows_in({ one, two }) = 2\n  \
+         rule r_two_fours must then fours_in({ one, two }) = 2\n\
+         fn asked(x: NAME[row], y: NAME[row]) → int = 0\n  \
+         rule r_any_two_names must when x ≠ y then names_in({ x, y }) = 2\n  \
+         rule r_any_one_row must when x.at = y.at then rows_in({ x, y }) = 1\n  \
+         rule r_any_one_four must when x.at = 4 ∧ y.at = 4 then fours_in({ x, y }) = 1\n  \
+         rule r_any_two_rows must when x ≠ y then rows_in({ x, y }) = 2\n  \
+         rule r_any_two_fours must when x ≠ y ∧ x.at = 4 ∧ y.at = 4 then fours_in({ x, y }) = 2\n",
+    );
+    let mut not_shown = super::binders::breaking(&["r_two_rows", "r_two_fours"]);
+    let undecided = StepsCode::Undecided.declared();
+    not_shown.extend(["r_any_two_rows", "r_any_two_fours"].map(|rule| (undecided, rule.into())));
+    assert_eq!(found, not_shown);
+}
+
+/// The name of a declared value that is written beside a name is that name, so a map by names is
+/// read at the name that is written, and not at its value.
+#[test]
+fn a_name_written_beside_a_name_is_the_name_and_not_its_value() {
+    let found = super::binders::found(
+        "record row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         const held: map[NAME[row], int] = { one: 1, two: 2 }\n\
+         const only: set[NAME[row]] = { one }\n\
+         fn known(n: int) → int = 0\n  \
+         rule r_one must then lookup(held, one) = 1\n  \
+         rule r_two must then lookup(held, two) = 2\n  \
+         rule r_not_two must then lookup(held, one) = 2\n  \
+         rule r_out must then two ∉ only\n  \
+         rule r_not_in must then two ∈ only\n\
+         fn asked(m: map[NAME[row], int], s: set[NAME[row]], x: NAME[row]) → int = 0\n  \
+         rule r_is must when one = x then x = one\n  \
+         rule r_at_the_name must when x = one ∧ lookup(m, x) = 3 then lookup(m, one) = 3\n  \
+         rule r_at_another must when lookup(m, one) = 3 then lookup(m, two) = 3\n  \
+         rule r_in_the_set must when x = one ∧ x ∈ s then one ∈ s\n  \
+         rule r_another_in must when one ∈ s then two ∈ s\n",
+    );
+    let breaks = ["r_not_two", "r_not_in", "r_at_another", "r_another_in"];
+    assert_eq!(found, super::binders::breaking(&breaks));
+}
+
+/// Two keys that are read as one value and hold different things make no map that says what is
+/// held there.
+#[test]
+fn a_map_whose_keys_are_read_as_one_value_does_not_choose_between_them() {
+    let undecided = StepsCode::Undecided.declared();
+    let neither = ["r_first", "r_last"].map(|rule| (undecided, rule.to_owned()));
+    for (keys, one, two) in [
+        ("NAME[row]", "one", "two"),
+        (
+            "wide",
+            "wide { at = 4, more = 1 }",
+            "wide { at = 4, more = 2 }",
+        ),
+    ] {
+        let found = super::binders::found(&format!(
+            "record row {{ at: int }}\nrecord wide {{ ...row, more: int }}\n\
+             row one {{ at = 4 }}\nrow two {{ at = 4 }}\n\
+             fn at_four(m: map[row, int]) → int? = lookup(m, row {{ at = 4 }})\n\
+             fn through(m: map[{keys}, int]) → int? = at_four(m)\n\
+             fn known(n: int) → int = 0\n  \
+             rule r_same must then through({{ {one}: 3, {two}: 3 }}) = 3\n  \
+             rule r_first must then through({{ {one}: 1, {two}: 2 }}) = 1\n  \
+             rule r_last must then through({{ {one}: 1, {two}: 2 }}) = 2\n"
+        ));
+        assert_eq!(found, neither, "{keys}");
     }
 }
 

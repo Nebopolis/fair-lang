@@ -591,7 +591,9 @@ impl<'b> BuiltRef<'b> {
         refers_of::<Building>(self.id, |at| &self.build.terms.get(at.0).kind)
     }
 
-    pub(crate) fn named_atom(self) -> Option<Sym> {
+    /// The `const` or declared value that `bare()` names.
+    #[must_use]
+    pub fn named_atom(self) -> Option<Sym> {
         if let Form::Atom(atom) = self.bare_ref().raw() {
             Some(atom.symbol())
         } else {

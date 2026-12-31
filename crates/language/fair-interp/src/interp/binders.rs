@@ -3,7 +3,7 @@
 //! a value read as another type, the fields and arms of data, and what a
 //! type asks of a value.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use fair_base::Decimal;
@@ -2697,7 +2697,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The map of `to` of the keys of `value`, each as `key` reads it, and
     /// what it holds at each, as `held` reads it: a map made of the same
-    /// keys, each holding its value so read.
+    /// keys, each holding its value so read. Where two keys are read as one
+    /// and hold different values, what it holds there is not known.
     pub(super) fn pairs_read(
         &mut self,
         value: Meant<'m, W>,
@@ -2719,7 +2720,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let Value::Map(pairs) = known else {
                 return Err(Why::Fault(CheckerFault::UnexpectedForm));
             };
-            let mut each = Vec::with_capacity(pairs.len());
+            let mut each = BTreeMap::new();
             let mut whole = true;
             for (k, v) in pairs {
                 let k = Meant::known(Interim::from(k.clone()), self.resolved(*from_key));
@@ -2730,10 +2731,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     whole = false;
                     break;
                 };
-                each.push((k.clone(), v.clone()));
+                let other = each.insert(k.clone(), v.clone());
+                if other.is_some_and(|other| other != *v) {
+                    whole = false;
+                    break;
+                }
             }
             if whole {
-                fold = Fold::Known(known_of(Value::Map(each.into_iter().collect()), to));
+                fold = Fold::Known(known_of(Value::Map(each), to));
             }
         }
         fold.or_ask(|| {
