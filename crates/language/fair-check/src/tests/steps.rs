@@ -8,7 +8,7 @@ use fair_base::{Plainly, Severity};
 use fair_prove::{CanTake, Keeps, Taken};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
-use fair_sema::model::handles::{MachineRef, StepRef};
+use fair_sema::model::handles::{Graded as _, MachineRef, StepRef};
 use fair_syntax::NodeRef;
 use fair_types::codes::TypesCode;
 
@@ -26,15 +26,16 @@ fn steps(modelled: &Modelled) -> Vec<(StepRef<'_>, NodeRef)> {
     found
 }
 
-/// The machine and the verdict on each rule a machine keeps across a
-/// step, for `design`.
+/// The machine and the verdict on each rule of `design` a machine keeps
+/// across a step.
 fn kept(design: &Design) -> Vec<(MachineRef<'_>, Decided<'_>)> {
     let checked = design.checked();
     let modelled = design.modelled();
     let mut found = Vec::new();
     for (step, _) in steps(modelled) {
         let machine = step.machine();
-        for held in step.held_rules() {
+        let held_rules = step.held_rules();
+        for held in held_rules.filter(|held| held.rule().at_design().is_some()) {
             let want = Goal::from(Keeps { held });
             for decided in decided_of(&checked.ledger, &want) {
                 found.push((machine, decided.clone()));
@@ -45,7 +46,8 @@ fn kept(design: &Design) -> Vec<(MachineRef<'_>, Decided<'_>)> {
 }
 
 /// The verdict on each refinement of a place a step writes
-/// in `design`: what is asked at a step's own node but the calls it makes.
+/// in `design`: what is asked at a step's own node but the calls it makes
+/// and the rules it keeps.
 fn still_meets(design: &Design) -> Vec<Decided<'_>> {
     let checked = design.checked();
     let mut found = Vec::new();
@@ -53,12 +55,14 @@ fn still_meets(design: &Design) -> Vec<Decided<'_>> {
         let calls = Goal::from(CanTake {
             step: Taken::Machine(step),
         });
+        let keeps = step.held_rules().map(|held| Goal::from(Keeps { held }));
+        let others: Vec<_> = keeps.chain([calls]).collect();
         for row in checked.ledger.rows() {
             match row.outcome() {
                 Outcome::Asked { decided, .. }
                     if row.asked_under() == StepsCode::Undecided.declared()
                         && row.about().node == at
-                        && *decided.goal() != calls =>
+                        && !others.contains(decided.goal()) =>
                 {
                     found.push(decided.clone());
                 }
@@ -1626,4 +1630,36 @@ fn a_recursive_function_that_reads_the_instance_is_a_value_of_its_own_at_each_mo
             "{label}: no step keeps the rule: {decisions:?}"
         );
     }
+}
+
+#[test]
+fn a_step_that_breaks_a_rule_of_std_is_told_of_at_the_step() {
+    let text = "\
+use std.store
+store.dir kept_dir { path = \"~/kept\" }
+store.dir swept_dir { path = \"~/swept\", removed = swept }
+enum phase = idle | busy
+enum tick = go | wipe | sweep
+record task { state: phase }
+machine m over task.state on tick initial idle otherwise stay
+  idle on go → busy
+  busy on wipe → idle do store.remove(kept_dir)
+  busy on sweep → idle do store.remove(swept_dir)
+";
+    let design = Design::load(text);
+    let source = format!("# fair\n{text}");
+    let checked = design.checked();
+    let broken: Vec<_> = (checked.findings())
+        .filter(|shown| shown.severity() == Severity::Error)
+        .map(|shown| {
+            let start = usize::try_from(shown.span().start()).expect("a small file");
+            let line = source[start..].lines().next().unwrap_or_default();
+            (line, Plainly(&shown.message()).to_string())
+        })
+        .collect();
+    assert!(
+        matches!(&broken[..], [(line, said)]
+            if line.contains("store.remove(kept_dir)") && said.contains("std.store.s_never_removed")),
+        "{broken:#?}"
+    );
 }

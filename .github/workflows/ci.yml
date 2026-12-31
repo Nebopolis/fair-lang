@@ -51,7 +51,11 @@ jobs:
       - name: Verify bundled plugin LANGUAGE.md matches spec
         run: diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md
 
+  # Each job runs its slice of the tests. The number of slices is the number of jobs, so a job more or less leaves no test out.
   tests:
+    strategy:
+      matrix:
+        slice: [1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -66,14 +70,18 @@ jobs:
       - name: Compile the tests
         run: cargo nextest run --workspace --no-run
       - name: Keep the build for pull requests
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && strategy.job-index == 0
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.build.outputs.path }}
           key: ${{ steps.build.outputs.key }}
       - name: Unit and integration tests
-        run: cargo nextest run --workspace
+        env:
+          AT: ${{ strategy.job-index }}
+          OF: ${{ strategy.job-total }}
+        run: cargo nextest run --workspace --partition "slice:$((AT + 1))/$OF"
       - name: Doc tests
+        if: strategy.job-index == 0
         run: cargo test --workspace --doc
 
   z3-lean:

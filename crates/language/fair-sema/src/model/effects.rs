@@ -697,28 +697,62 @@ impl Place {
     }
 }
 
+/// How a walk reads a term whose value may turn on more than the places it names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reading {
+    /// It may read every place.
+    Whole,
+    /// A call that a step makes reads what its callee names of what it is given.
+    Named,
+    /// It reads the places it says something of, and never every place: with those it names,
+    /// each value that a call is given and what the type of each value in it reads.
+    Said,
+}
+
+/// The places that the terms `terms` of `body`, whose declaration is `owner` and whose
+/// instance is `doer`, say something of, and each call in them. A body that holds an error
+/// says nothing of any place.
+pub(crate) fn said<L: HasTerms + ?Sized, P: ?Sized>(
+    layer: &L,
+    body: Viewed<'_, P>,
+    (owner, doer): (Sym, &Place),
+    terms: impl Iterator<Item = TermId>,
+) -> (Reach, Vec<Site>) {
+    let Viewing::Sound(opened) = body.0 else {
+        return (Reach::NOTHING, Vec::new());
+    };
+    let mut walker = Walker::new(layer, owner, doer);
+    walker.reading = Reading::Said;
+    for term in terms {
+        walker.value(opened.terms.term(term));
+    }
+    (walker.out.reads, walker.out.sites)
+}
+
 /// The places that a call of `callee`, of which `rules` say what it does,
-/// names, and each call it makes or reads. A function that nothing describes
-/// is a value of what it is given, and what an op of another component reads
-/// is no place of the caller's.
+/// names, or says something of, as `reading` has it, and each call it makes or
+/// reads. A function that nothing describes is a value of what it is given, and
+/// what an op of another component reads is no place of the caller's.
 pub(crate) fn named<L: HasTerms + ?Sized>(
     layer: &L,
-    callee: Callee,
+    (callee, reading): (Callee, Reading),
     rules: impl Iterator<Item = RuleId>,
 ) -> (Reach, Vec<Site>) {
     let symbol = callee.symbol();
     let mut walker = Walker::new(layer, symbol, &Place::doer());
-    walker.by_name = true;
+    walker.reading = reading;
     if matches!(callee, Callee::Made(StepMade::Op(_))) {
         return (Reach::NOTHING, Vec::new());
     }
-    if callee.makes_step() {
+    if callee.makes_step() || reading == Reading::Said {
         for viewed in rules.filter_map(|rule| layer.bodies().view(rule)) {
             let parts = &viewed.parts().parts;
             for term in parts.when.into_iter().chain([parts.then]) {
                 walker.value(viewed.built().term(term));
             }
         }
+    }
+    if callee.makes_step() {
         if let Some(Ok(Some(opened))) = callee.doer().map(|doer| layer.bodies().open(doer)) {
             for term in opened.parts.does.iter().filter_map(Does::call) {
                 walker.value(opened.terms.term(term));
@@ -728,12 +762,12 @@ pub(crate) fn named<L: HasTerms + ?Sized>(
     }
     match callee.callable().map(|of| layer.bodies().open(of)) {
         Some(Ok(Some(body))) => walker.value(body.root()),
-        Some(Err(_)) => return (Reach::all(ReachesAll::failed(symbol)), Vec::new()),
+        Some(Err(_)) => walker.may_read_all(ReachesAll::failed(symbol)),
         Some(Ok(None)) | None => {
             let history =
                 |of| matches!(layer.vocab().gives.function(of), Some(GivenFn::History(_)));
             if let Some(of) = callee.fn_id().filter(|of| history(*of)) {
-                return (Reach::all(ReachesAll::history(of)), Vec::new());
+                walker.may_read_all(ReachesAll::history(of));
             }
             let is_computed = (callee.fn_id()).is_some_and(|of| layer.vocab().computes(of));
             for passed in callee.passes(layer.signed().sigs()).unwrap_or_default() {
@@ -794,9 +828,7 @@ struct Walker<'l, L: ?Sized> {
     owner: Sym,
     /// The instance the body reads.
     doer: Place,
-    /// Whether a call that a step makes is read as one that names what it is
-    /// given, and not as one that may read every place.
-    by_name: bool,
+    reading: Reading,
     /// Each type whose conditions it read.
     types: BTreeSet<TyId>,
     out: Drafted,
@@ -808,9 +840,16 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             layer,
             owner,
             doer: doer.clone(),
-            by_name: false,
+            reading: Reading::Whole,
             types: BTreeSet::new(),
             out: Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
+        }
+    }
+
+    /// What is read may be every place, for `why`.
+    fn may_read_all(&mut self, why: ReachesAll) {
+        if self.reading != Reading::Said {
+            self.out.reads.everything(why);
         }
     }
 
@@ -891,8 +930,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         let args = call.args();
         let Ok(given) = callee.passes(self.layer.signed().sigs()) else {
             if callee.makes_step() {
-                let failed = ReachesAll::failed(callee.symbol());
-                self.out.reads.everything(failed);
+                self.may_read_all(ReachesAll::failed(callee.symbol()));
             }
             for arg in args {
                 self.value(arg);
@@ -902,7 +940,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         let mut paired = Vec::with_capacity(args.len());
         for (nth, arg) in args.enumerate() {
             let place = self.named(arg);
-            if place.is_none() {
+            if place.is_none() || self.reading == Reading::Said {
                 self.value(arg);
             }
             if let Some(one) = given.get(nth) {
@@ -917,10 +955,15 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         });
     }
 
-    /// Reads a term that gives a value, and the conditions of each type it names.
+    /// Reads a term that gives a value, and the conditions of each type it names. The type of
+    /// each value in it says something of that value too.
     fn value(&mut self, term: TermRef<'_>) {
         let layer = self.layer;
-        for condition in layer.conditions_named(term, &mut self.types) {
+        let mut types = term.types_named();
+        if self.reading == Reading::Said {
+            types.extend(term.descendants().into_iter().map(TermRef::ty));
+        }
+        for condition in layer.conditions_of(types, &mut self.types) {
             self.value(condition);
         }
         let reads = term.reads();
@@ -939,15 +982,13 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             self.call(call);
         }
         match reads.all {
-            Some(ReadsAll::Made(_)) if self.by_name => {
+            Some(ReadsAll::Made(_)) if self.reading != Reading::Whole => {
                 let calls = term.calls_made(self.layer.signed()).into_iter();
                 for (call, ..) in calls.filter(|(call, ..)| call.callee.makes_step()) {
                     self.call(call);
                 }
             }
-            Some(all) => {
-                self.out.reads.everything(ReachesAll::term(all, self.owner));
-            }
+            Some(all) => self.may_read_all(ReachesAll::term(all, self.owner)),
             None => {}
         }
     }
