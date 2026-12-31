@@ -12,8 +12,8 @@ use fair_names::symbols::{
     EnumId, FieldId, FieldOwner, Group as _, RecordId, SubsetId, Sym, VariantId,
 };
 use fair_syntax::{
-    Case, CollectionKind, Each, Expr, FieldPatFold, FieldPats, InStore, InlineParts, Node, NodeRef,
-    NumPat, Pat as SyntaxPat, PatFold, Path, Rest, Signed,
+    Case, CollectionKind, Each, Expr, FieldPatFold, FieldPats, InStore, InlineParts, Needs, Node,
+    NodeRef, NumPat, Pat as SyntaxPat, PatFold, Path, Rest, Signed,
 };
 use fair_terms::{
     Arm, Building, BuiltLocal, BuiltPat, Constructed, Fact, Pat, PatNum, Test, Written,
@@ -918,13 +918,11 @@ impl<'a> Elab<'_, 'a> {
             .map(|subject| self.ty_of(self.bare(*subject)))
             .collect();
         let truth = self.types.open_mut().base(Base::Bool);
-        let (mut arms, mut nodes) = (Vec::new(), Vec::new());
+        let (mut read, mut nodes) = (Vec::new(), Vec::new());
         let mut faults: Vec<DraftTerm> = Vec::new();
         let mut parts = subjects.clone();
         let mut left: Option<OpenTy> = None;
         let mut passed: Vec<InferFact> = Vec::new();
-        let mut gives: Option<OpenTy> = if checked { want } else { None };
-        let mut gives_erred = false;
         for case in cases {
             let case = match case {
                 Ok(case) => *case,
@@ -978,88 +976,55 @@ impl<'a> Elab<'_, 'a> {
                 };
                 facts.extend(ty.and_then(|ty| self.fact(*subject, ty)));
             }
-            let binds: Vec<PatternBinding> =
+            let mut names: Vec<PatternBinding> =
                 matched.iter().flat_map(|one| one.binds.clone()).collect();
-            let want_now = want.map(|ty| self.types.settle(ty));
-            let is_known = |ty: &OpenTy| {
-                let types = self.types.tables().1;
-                types.find_var(*ty, &|_| true).is_none()
-            };
-            let hint = want_now.filter(is_known).or(gives).or(want_now);
-            let (when, value) = self.scoped(binds, facts, |elab| {
-                let when = case
-                    .when()
-                    .map(|when| elab.tested(|elab| elab.check(when, truth)));
-                let (names, facts) = match &when {
-                    Some((when, bound)) => (bound.clone(), elab.learn(*when, true)),
-                    None => (Vec::new(), Vec::new()),
-                };
-                let value = elab.scoped(names, facts, |elab| match (checked, want) {
-                    (true, Some(want)) => elab.check(case.then(), want),
-                    (true, None) | (false, _) => elab.infer(case.then(), hint),
+            let when = case.when().map(|when| {
+                let (when, bound) = self.scoped(names.clone(), facts.clone(), |elab| {
+                    elab.tested(|elab| elab.check(when, truth))
                 });
-                (when.map(|(when, _)| when), value)
+                names.extend(bound);
+                facts.extend(self.learn(when, true));
+                when
             });
             parts.extend(when);
-            parts.push(value);
             passed.push(Fact::Passed(paired, when));
-            if gives.is_none() || !checked {
-                let had = self.ty_of(value);
-                let value_erred = self.cause(&[value]).is_some();
-                gives = match (gives, value_erred) {
-                    (None, erred) => {
-                        gives_erred = erred;
-                        Some(had)
-                    }
-                    (Some(gives), true) => Some(gives),
-                    (Some(_), false) if gives_erred => {
-                        gives_erred = false;
-                        Some(had)
-                    }
-                    (Some(gives), false) => match self.joined(gives, had) {
-                        Ok(Some(both)) => Some(both),
-                        Ok(None) if want.is_some() => want,
-                        Ok(None) => {
-                            let (one, other) = (self.types.said(gives), self.types.said(had));
-                            let what = fair_base::CitedText::new()
-                                .text("the cases give values of one type, and these give a ")
-                                .then(&one)
-                                .text(" and a ")
-                                .then(&other);
-                            faults.push(self.fail(
-                                error_code!(TypesCode::Mismatch),
-                                node,
-                                what,
-                                Vec::new(),
-                            ));
-                            Some(gives)
-                        }
-                        Err(why) => {
-                            faults.push(self.broken(why, node, Vec::new()));
-                            Some(gives)
-                        }
-                    },
-                };
-            }
             if let ([one], None) = (&matched[..], &when)
                 && let Some(rest) = one.leaves.rest()
             {
                 left = Some(left.map_or(rest, |left| self.left_in_both(left, rest)));
             }
             nodes.push(node);
-            arms.push(Arm {
+            read.push(CaseRead {
+                then: case.then(),
                 pats: case_pats,
                 when,
-                value,
-                unreached: None,
-                undecided: None,
+                names,
+                facts,
             });
         }
-        let Some(gives) = gives else {
+        let CaseValues {
+            values,
+            gives: Some(gives),
+            faults: unlike,
+        } = self.case_values(&read, want, checked)
+        else {
             let what = "a match has a case for each value, and this one has none";
             parts.extend(faults);
             return self.fail(error_code!(TypesCode::Form), at, what, parts);
         };
+        faults.extend(unlike);
+        parts.extend(&values);
+        let mut arms: Vec<Arm<Building>> = read
+            .into_iter()
+            .zip(values)
+            .map(|(case, value)| Arm {
+                pats: case.pats,
+                when: case.when,
+                value,
+                unreached: None,
+                undecided: None,
+            })
+            .collect();
         if faults.is_empty() && self.cause(&parts).is_none() {
             let stated = self.draft.build.uncovered(&tys, &arms, &mut self.types);
             let covered = self
@@ -1120,6 +1085,106 @@ impl<'a> Elab<'_, 'a> {
         let gives = self.types.settle(gives);
         self.lower_match(&parts, subjects.into(), arms.into(), gives, at)
     }
+
+    /// The value of each case and the one type of them all. Where no type is asked,
+    /// a value that needs to be told is read by those that need less.
+    fn case_values(
+        &mut self,
+        cases: &[CaseRead<'a>],
+        want: Option<OpenTy>,
+        checked: bool,
+    ) -> CaseValues {
+        let mut order: Vec<(Needs, usize)> = Vec::new();
+        for (place, case) in cases.iter().enumerate() {
+            let needs = self.scoped(case.names.clone(), Vec::new(), |elab| elab.needs(case.then));
+            order.push((needs, place));
+        }
+        order.sort_unstable();
+        let mut values: Vec<Option<DraftTerm>> = vec![None; cases.len()];
+        let mut faults = Vec::new();
+        let mut gives: Option<OpenTy> = if checked { want } else { None };
+        let mut gives_erred = false;
+        for (_, place) in order {
+            let (Some(case), Some(slot)) = (cases.get(place), values.get_mut(place)) else {
+                continue;
+            };
+            let want_now = want.map(|ty| self.types.settle(ty));
+            let is_known = |ty: &OpenTy| {
+                let types = self.types.tables().1;
+                types.find_var(*ty, &|_| true).is_none()
+            };
+            let hint = want_now.filter(is_known).or(gives).or(want_now);
+            let value = self.scoped(case.names.clone(), case.facts.clone(), |elab| {
+                match (checked, want) {
+                    (true, Some(want)) => elab.check(case.then, want),
+                    (true, None) | (false, _) => elab.infer(case.then, hint),
+                }
+            });
+            *slot = Some(value);
+            if gives.is_some() && checked {
+                continue;
+            }
+            let had = self.ty_of(value);
+            let value_erred = self.cause(&[value]).is_some();
+            gives = match (gives, value_erred) {
+                (None, erred) => {
+                    gives_erred = erred;
+                    Some(had)
+                }
+                (Some(gives), true) => Some(gives),
+                (Some(_), false) if gives_erred => {
+                    gives_erred = false;
+                    Some(had)
+                }
+                (Some(gives), false) => match self.joined(gives, had) {
+                    Ok(Some(both)) => Some(both),
+                    Ok(None) if want.is_some() => want,
+                    Ok(None) => {
+                        let (one, other) = (self.types.said(gives), self.types.said(had));
+                        let what = fair_base::CitedText::new()
+                            .text("the cases give values of one type, and these give a ")
+                            .then(&one)
+                            .text(" and a ")
+                            .then(&other);
+                        faults.push(self.fail(
+                            error_code!(TypesCode::Mismatch),
+                            case.then.at(),
+                            what,
+                            Vec::new(),
+                        ));
+                        Some(gives)
+                    }
+                    Err(why) => {
+                        faults.push(self.broken(why, case.then.at(), Vec::new()));
+                        Some(gives)
+                    }
+                },
+            };
+        }
+        CaseValues {
+            values: values.into_iter().flatten().collect(),
+            gives,
+            faults,
+        }
+    }
+}
+
+/// A case once its patterns and its condition are read.
+struct CaseRead<'a> {
+    then: Node<'a, Expr>,
+    pats: Box<[BuiltPat]>,
+    when: Option<DraftTerm>,
+    /// What the patterns and the condition bind and say, for the case's value.
+    names: Vec<PatternBinding>,
+    facts: Vec<InferFact>,
+}
+
+struct CaseValues {
+    values: Vec<DraftTerm>,
+    /// No type where there is no case.
+    gives: Option<OpenTy>,
+    /// Each case whose value is of no one type with those read before it.
+    faults: Vec<DraftTerm>,
 }
 
 struct Matching<'f, 'e, 'a> {

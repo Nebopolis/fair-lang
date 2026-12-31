@@ -460,17 +460,6 @@ impl DeclaredFiles {
         self.alone_names(scope, name)
     }
 
-    /// Whether the name `name` written alone in `scope` rests on a variant,
-    /// or misses: a later stage reads it beside what stands next to it.
-    #[must_use]
-    pub fn beside(&self, scope: ScopeId, name: &Name) -> bool {
-        match self.resolve(scope, name, &[], Wants::Any) {
-            Resolution::Is(found) => VariantId::of(found).is_some(),
-            Resolution::Missed(_) => true,
-            Resolution::Later => false,
-        }
-    }
-
     /// Whether the name at `node` is still left for a later stage: left in
     /// a scope, or read of a value.
     #[must_use]

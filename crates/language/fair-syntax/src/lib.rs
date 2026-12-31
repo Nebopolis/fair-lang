@@ -61,8 +61,8 @@ pub use expression::{
 };
 pub use fold::{
     BodyFold, ComponentFold, DeclFold, DefFold, EnumChildFold, ExprFold, ExprForm, FieldPatFold,
-    GoalFold, HoleBoundFold, InterfaceFold, ItemFold, MachineFold, OwnedFold, PartFold, PatFold,
-    ProvidesFold, SlotFold, StepFold, TopFold, TypeChildFold, TypeFold, TypeInValue,
+    GoalFold, HoleBoundFold, InterfaceFold, ItemFold, MachineFold, Needs, OwnedFold, PartFold,
+    PatFold, ProvidesFold, SlotFold, StepFold, TopFold, TypeChildFold, TypeFold, TypeInValue,
 };
 pub use handle::{Each, InStore, InlineParts, Node, ReadLines, Steps};
 pub use kind::{PartKind, part_kind};
