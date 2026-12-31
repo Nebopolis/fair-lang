@@ -12,6 +12,7 @@ extern crate self as fair_sema;
 pub mod calls;
 mod circles;
 pub mod codes;
+mod conditions;
 pub mod elaborated;
 pub mod flow;
 pub mod form;

@@ -516,11 +516,15 @@ fn run_check(
     // Before the goals are asked, so what cannot be compared is refused at once.
     let compared = Compared::of(&design, &resolved, &args.outside)?;
     let limits = prover_limits(args.work_limit, args.timeline_limit);
-    let kept = designs.kept.as_ref();
-    if let Some(kept) = kept.filter(|_| limits.is_default() && !args.fresh) {
-        check_from(kept, &design, err)?;
-    }
-    let checked = design.check_with_limits(Vec::new(), limits);
+    let checked = if let Some(part) = args.part {
+        design.check_part(Vec::new(), limits, part)
+    } else {
+        let kept = designs.kept.as_ref();
+        if let Some(kept) = kept.filter(|_| limits.is_default() && !args.fresh) {
+            check_from(kept, &design, err)?;
+        }
+        design.check_with_limits(Vec::new(), limits)
+    };
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match args.scope.as_deref() {
         None | Some(".") => checked.findings(),
@@ -533,21 +537,17 @@ fn run_check(
         }
     };
 
-    let errors = findings
-        .iter()
-        .filter(|f| f.severity() == Severity::Error)
-        .count();
-    let warnings = findings
-        .iter()
-        .filter(|f| f.severity() == Severity::Warning)
-        .count();
-    let notes = findings
-        .iter()
-        .filter(|f| f.severity() == Severity::Note)
-        .count();
+    let count = |severity| {
+        let of_it = findings.iter().filter(|f| f.severity() == severity);
+        of_it.count()
+    };
+    let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
+    let notes = count(Severity::Note);
     let ok = errors == 0 && warnings == 0;
     // A check of a part, or with limits of its own, says nothing of the whole design's.
-    let is_whole = limits.is_default() && args.scope.as_deref().is_none_or(|scope| scope == ".");
+    let is_whole = limits.is_default()
+        && args.part.is_none()
+        && args.scope.as_deref().is_none_or(|scope| scope == ".");
     let unanswered: Vec<_> = if is_whole {
         design.ledger().unanswered().collect()
     } else {

@@ -25,6 +25,7 @@ use fair_names::symbols::{
 
 use fair_types::SignedFiles;
 use fair_types::kind::{Base, NoVar, RefValue, TyForm, TyId, Types, kinds};
+use fair_types::num::NumBase;
 use fair_types::provide::Provisions;
 use fair_types::ways::Plain;
 
@@ -803,21 +804,49 @@ impl EvalValue {
     /// The value as a message says it, each design name cited.
     #[must_use]
     pub fn said(&self, signed: &SignedFiles) -> CitedText<Cited> {
-        self.said_but(signed, &BTreeSet::new())
+        self.said_of(signed, None)
+    }
+
+    /// The value as a message says it, one of the type `ty` where that is known, which
+    /// says that a number is a duration.
+    #[must_use]
+    pub fn said_of(&self, signed: &SignedFiles, ty: Option<TyId>) -> CitedText<Cited> {
+        self.said_in(signed, ty, &BTreeSet::new())
     }
 
     /// The value as a message says it, with `...` in place of the fields `left`
     /// of each record and variant.
     #[must_use]
     pub fn said_but(&self, signed: &SignedFiles, left: &BTreeSet<FieldId>) -> CitedText<Cited> {
+        self.said_in(signed, None, left)
+    }
+
+    fn said_in(
+        &self,
+        signed: &SignedFiles,
+        ty: Option<TyId>,
+        left: &BTreeSet<FieldId>,
+    ) -> CitedText<Cited> {
         let (symbols, types) = (signed.names().symbols(), signed.types());
-        let one = |value: &EvalValue| value.said_but(signed, left);
+        let form = ty.map(|ty| types.kind(types.ty(ty).peel().id()));
+        let of = |value: &EvalValue, ty: Option<TyId>| value.said_in(signed, ty, left);
+        let member = match form {
+            Some(TyForm::Listed(listed)) => Some(listed.of),
+            _ => None,
+        };
+        let one = |value: &EvalValue| of(value, member);
         let field = |(field, value): &(FieldId, EvalValue)| {
-            (*field, (!left.contains(field)).then(|| one(value)))
+            let said = || of(value, signed.sigs().of(*field).ok().copied());
+            (*field, (!left.contains(field)).then(said))
         };
         match self {
             ValueOf::Truth(truth) => CitedText::new().text(if *truth { "true" } else { "false" }),
-            ValueOf::Num(n) => CitedText::new().text(&n.to_string()),
+            ValueOf::Num(n) => CitedText::new().text(&match (form, n.as_int()) {
+                (Some(TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Duration)))), Some(ms)) => {
+                    duration(ms)
+                }
+                _ => n.to_string(),
+            }),
             ValueOf::Text(text) => CitedText::new().text(&format!("{text:?}")),
             ValueOf::None => CitedText::new().text("none"),
             ValueOf::Record(given) => {
@@ -829,10 +858,22 @@ impl EvalValue {
             ValueOf::List(items) => said_each("[", items.iter().map(one), "]"),
             ValueOf::Set(items) => said_each("{", items.iter().map(one), "}"),
             ValueOf::Map(pairs) => {
-                let pair = |(k, v): (&EvalValue, &EvalValue)| one(k).text(": ").then(&one(v));
+                let (key, held) = match form {
+                    Some(TyForm::Map(map)) => (Some(map.key), Some(map.value)),
+                    _ => (None, None),
+                };
+                let pair =
+                    |(k, v): (&EvalValue, &EvalValue)| of(k, key).text(": ").then(&of(v, held));
                 said_each("{", pairs.iter().map(pair), "}")
             }
-            ValueOf::Tuple(items) => said_each("(", items.iter().map(one), ")"),
+            ValueOf::Tuple(items) => {
+                let tys = match form {
+                    Some(TyForm::Tuple(kinds::Tuple(tys))) => &tys[..],
+                    _ => &[],
+                };
+                let nth = |(at, item)| of(item, tys.get(at).copied());
+                said_each("(", items.iter().enumerate().map(nth), ")")
+            }
             ValueOf::Node(node) => node.as_value(symbols),
             ValueOf::Member(path) => path.said(symbols),
             ValueOf::Type(ty) => types.said(*ty, symbols),
@@ -847,6 +888,21 @@ impl EvalValue {
             ValueOf::Provided(provided) => one(&provided.value),
         }
     }
+}
+
+/// A duration of `ms` milliseconds, in the largest unit it is a whole number of.
+#[must_use]
+pub fn duration(ms: i128) -> String {
+    let units = [
+        (86_400_000, "d"),
+        (3_600_000, "h"),
+        (60_000, "m"),
+        (1000, "s"),
+    ];
+    let (size, unit) = (units.into_iter())
+        .find(|(size, _)| ms != 0 && ms % size == 0)
+        .unwrap_or((1, "ms"));
+    format!("{}{unit}", ms / size)
 }
 
 /// `of`, cited, with each of `fields` and the words of its value, or `of`
@@ -2429,14 +2485,22 @@ impl Partial {
     /// name cited: a field with no value says `?`.
     #[must_use]
     pub fn said(&self, signed: &SignedFiles) -> CitedText<Cited> {
+        self.said_of(signed, None)
+    }
+
+    /// The value as [`Partial::said`] says it, one of the type `ty` where that is known.
+    #[must_use]
+    pub fn said_of(&self, signed: &SignedFiles, ty: Option<TyId>) -> CitedText<Cited> {
         let symbols = signed.names().symbols();
         match self {
-            PartialOf::Whole(value) => value.said(signed),
+            PartialOf::Whole(value) => value.said_of(signed, ty),
             PartialOf::Record(given) => {
                 let fields = given.fields.iter().map(|(field, value)| {
-                    let said = value
-                        .as_ref()
-                        .map_or_else(|_| CitedText::new().text("?"), |value| value.said(signed));
+                    let ty = signed.sigs().of(*field).ok().copied();
+                    let said = value.as_ref().map_or_else(
+                        |_| CitedText::new().text("?"),
+                        |value| value.said_of(signed, ty),
+                    );
                     (*field, Some(said))
                 });
                 said_fields(given.of.symbol(), fields, symbols)

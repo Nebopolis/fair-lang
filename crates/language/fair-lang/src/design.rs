@@ -47,18 +47,7 @@ impl fmt::Display for ConstLiteral {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConstLiteral::Word(word) => f.write_str(word),
-            ConstLiteral::Millis(ms) => {
-                let units = [
-                    (86_400_000, "d"),
-                    (3_600_000, "h"),
-                    (60_000, "m"),
-                    (1000, "s"),
-                ];
-                let (size, unit) = (units.into_iter())
-                    .find(|(size, _)| *ms != 0 && ms % size == 0)
-                    .unwrap_or((1, "ms"));
-                write!(f, "{}{unit}", ms / size)
-            }
+            ConstLiteral::Millis(ms) => f.write_str(&fair_value::duration(*ms)),
         }
     }
 }
@@ -768,6 +757,22 @@ impl Design {
         } else {
             self.compute_found(limits).0
         };
+        self.checked(found, stated)
+    }
+
+    /// The part `part` of the design's check, each goal of it asked under
+    /// `limits`. It says nothing of what the design leaves open. The design's
+    /// check finds an error or a warning where one of its parts does, and
+    /// nowhere else.
+    #[must_use]
+    pub fn check_part(
+        &self,
+        stated: Vec<StatedFinding<FindingCites>>,
+        limits: crate::ProverLimits,
+        part: crate::CheckPart,
+    ) -> Checked {
+        let each = self.std().each();
+        let (found, _) = self.found_of(fair_check::check_part(self, limits, each, part));
         self.checked(found, stated)
     }
 
