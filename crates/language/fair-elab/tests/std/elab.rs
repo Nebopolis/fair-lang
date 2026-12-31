@@ -191,6 +191,35 @@ fn a_call_solves_a_type_parameter_by_the_join_of_all_that_mention_it() {
 }
 
 #[test]
+fn the_type_asked_of_a_call_gives_a_type_parameter_one_only_where_its_arguments_do_not() {
+    for (line, called) in [
+        ("f(x: int) → int ∪ text = tagged(x)", "tagged[int]"),
+        ("f(x: int) → list[int ∪ text] = both(x, x)", "both[int]"),
+        (
+            "f(x: int) → (int ∪ text, int ∪ bool) = twice(x)",
+            "twice[int]",
+        ),
+        ("f(x: int) → list[text] = listed(x)", "listed[text]"),
+        (
+            "f(x: int, y: text) → list[int ∪ text] = both(x, y)",
+            "both[int ∪ text]",
+        ),
+        (
+            "f(x: low, y: high) → list[low ∪ high] = both(x, y)",
+            "both[(int where …) ∪ (int where …)]",
+        ),
+    ] {
+        let text = format!(
+            "type low = int where self ≤ 10\ntype high = int where self ≥ 5\n\
+             fn tagged[T](x: T) → T ∪ text\nfn listed[T](x: int) → list[T]\n\
+             fn both[T](x: T, y: T) → list[T]\nfn twice[T](x: T) → (T, T)\nfn {line}\n"
+        );
+        let shown = root_of_f(&text, |design, root| root.shown(design.signed()));
+        assert!(shown.contains(called), "{shown}");
+    }
+}
+
+#[test]
 fn a_name_two_events_of_a_transition_bind_has_the_type_that_holds_both_where_it_is_read() {
     let text = "enum st = open | shut\n\
                 enum tick = set { v: int, w: int } | add { v: int?, w: text }\n\
