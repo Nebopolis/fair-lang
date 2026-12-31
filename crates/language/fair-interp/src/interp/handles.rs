@@ -1180,7 +1180,7 @@ impl AtTypes<Sym> {
     pub(super) fn cited(self, signed: &SignedFiles) -> CitedText<Cited> {
         let symbols = signed.names().symbols();
         let mut said = CitedText::new().cite(symbols.path(self.of));
-        let unshown = signed.types().unshown();
+        let unshown = signed.types().unshown_param();
         let types = self
             .types
             .and_then(|types| signed.types().ty(types).as_tuple())
