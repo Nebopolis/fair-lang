@@ -223,6 +223,7 @@ dependencies = [
  "fair-compare",
  "fair-core",
  "fair-deliver",
+ "fair-form",
  "fair-interp",
  "fair-lang-base",
  "fair-lang-derive",

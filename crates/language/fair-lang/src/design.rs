@@ -512,7 +512,9 @@ impl Design {
         crate::samples::questions(self.bare_interpreted(), with_std, each)
     }
 
-    /// The laws of std a question may be given, as the facts of one question.
+    /// The laws of std a question may be given, as the facts of one question, and what else
+    /// `lean/` proves of std: what is stated of functions with no body, as the facts of
+    /// another, and the question of each rule.
     #[must_use]
     pub fn std_law_questions(&self) -> fair_core::question::Questions {
         let mut recorder = fair_core::Recorder::over(self.bare_interpreted());
