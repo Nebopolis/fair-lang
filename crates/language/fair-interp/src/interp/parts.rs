@@ -873,6 +873,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// Whether `says` is that no two members of a collection share a value by
+    /// which they are told apart.
+    pub(super) fn tells_apart(&self, says: &Says) -> bool {
+        match says {
+            Says::Asks(ask) => !(self.model.signed().shapes())
+                .apart_by(ask.refine)
+                .is_empty(),
+            Says::Among(_) | Says::Again(_) => false,
+        }
+    }
+
     /// Whether `refine` is what a type asks of a text, which its letters alone
     /// decide, and not what a call promises.
     fn asks_of_text(&mut self, refine: RefineId) -> bool {

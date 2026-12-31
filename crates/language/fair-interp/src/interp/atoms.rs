@@ -299,8 +299,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.assume(holds, given, w);
             return;
         }
+        // A case makes the members of a collection apart, and each step is asked
+        // whether they still are where it leaves them.
+        let is_made = |s: &Self, says: &Says| s.case.is_some() && s.tells_apart(says);
         for says in self.says_by_name(ty).iter().chain(&asks) {
-            give(self, says, w);
+            if !is_made(self, says) {
+                give(self, says, w);
+            }
         }
     }
 
