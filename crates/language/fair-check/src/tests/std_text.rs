@@ -20,24 +20,11 @@ use std::sync::LazyLock;
 /// `lean/`, that some value meets all that is stated. A design takes what they
 /// state as settled. One of which each statement is a fact of the outside world
 /// is not among them.
-const UNSETTLED: &[&str] = &[
-    "std.formats.read_stored",
-    "std.formats.stored",
-    "std.num.denominator",
-    "std.sets.dedupe",
-    "std.sets.entries",
-    "std.sets.ordered_union",
-    "std.sets.rank",
-    "std.strings.chars",
-    "std.strings.decimal",
-    "std.strings.hex_of",
-    "std.strings.split",
-];
+const UNSETTLED: &[&str] = &["std.strings.hex_of"];
 
 /// The rules of std that are not shown yet, here or in `lean/`. A design takes them as
 /// settled, and so does the proof of each other rule of std that names one of them.
 const UNSHOWN: &[&str] = &[
-    "std.strings.decimal.is_written_in_digits steps.undecided",
     "std.strings.folder_of.is_plain_too steps.undecided",
     "std.strings.in_folder.lies_right_in_it steps.undecided",
     "std.strings.lengthened.lies_in_the_same_folder steps.undecided",

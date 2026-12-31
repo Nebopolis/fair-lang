@@ -339,4 +339,29 @@ def prim (p : Prim) (args : List Value) : Value :=
   | .joinPath, [a, b] => textOp2 (fun p q => ofChars (joinPathC p q)) a b
   | _, _ => .bad
 
+/-! ### What the checker computes of a graph -/
+
+/-- What the edges `es`, each from the first to the second, lead to from `s`: an edge
+from what is held is followed once. -/
+def reachL : Nat → List (Value × Value) → List Value → List Value
+  | 0, _, s => s
+  | n + 1, es, s => match es.find? (fun e => e.1 ∈ s) with
+    | none => s
+    | some e => reachL n (es.erase e) (e.2 :: s)
+
+/-- The ends of an edge. -/
+def edge? : Value → Option (Value × Value)
+  | .make _ _ [a, b] => some (a, b)
+  | _ => none
+
+/-- What the edges `es` lead to from the members of `s`, those with them. -/
+def reachV : Value → Value → Value
+  | .set es, .set s => .set (canon (reachL es.length (es.filterMap edge?) s))
+  | _, _ => .bad
+
+/-- What the checker computes of a function no body gives and no operation stands for. -/
+def computed : String → List Value → Value
+  | "std.graph.reach", [es, s] => reachV es s
+  | _, _ => .bad
+
 end FairCore

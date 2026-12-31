@@ -22,8 +22,21 @@ use crate::write::{Writer, Written};
 /// What `lean/` proves of std: of each function with no body, that some answer meets all
 /// that is stated of it, and each rule under a function.
 const SHOWN_IN_LEAN: &[&str] = &[
+    "std.formats.read_stored",
+    "std.formats.stored",
+    "std.graph.reach",
+    "std.num.denominator",
+    "std.num.floor",
+    "std.sets.dedupe",
+    "std.sets.entries",
+    "std.sets.ordered_union",
+    "std.sets.rank",
     "std.sets.values",
+    "std.strings.chars",
+    "std.strings.decimal",
+    "std.strings.decimal.is_written_in_digits",
     "std.strings.opens_with.is_so_where_it_starts_with_it",
+    "std.strings.split",
 ];
 
 /// Where a goal stands in its design, in a reader's words.
