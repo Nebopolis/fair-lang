@@ -22,6 +22,7 @@ use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
 use super::forms::law_plan;
+use super::handles::AtTypes;
 use super::laws::{Apart, Beside, LawTable, Linked};
 use super::picks::{Picks, PicksOf};
 use fair_types::kind::TyForm;
@@ -95,9 +96,9 @@ pub(super) enum Once {
 }
 
 /// What a computation found in an evaluation of its own: its value, where
-/// it knows one whole, the bodies of binders its own terms read, and each
-/// const and declared value it read at any depth, with the bodies of
-/// binders that one's own terms read.
+/// it knows one whole, the bodies of binders and of calls its own terms
+/// read, and each const and declared value it read at any depth, with the
+/// bodies that one's own terms read.
 #[derive(Clone, Debug)]
 pub(super) struct Computed {
     pub(super) known: Option<KnownAs>,
@@ -294,7 +295,7 @@ impl Interpreted {
         let tried = (0..most).map(|nth| {
             let mut each = defined.clone();
             each.0
-                .extend(of.iter().map(|(by, _)| (*by, Pin::Tried(nth))));
+                .extend((of.iter()).map(|(by, _)| (AtTypes::any(*by), Pin::Tried(nth))));
             each
         });
         tried.collect()
@@ -312,9 +313,10 @@ impl Interpreted {
             let contract = self.model.handle::<kind::Rule>(by).given_law();
             let defines = contract.map(|law| law_plan(law).defines(&self.model));
             let defines = defines.unwrap_or_default().into_iter().enumerate();
-            defines.map(move |(nth, one)| (one.of, Pin::Law(by, nth)))
+            defines.map(move |(nth, one)| (AtTypes::any(one.of), Pin::Law(by, nth)))
         });
-        let equations: Vec<_> = (equations.filter(|(by, _)| of.contains(&by.symbol()))).collect();
+        let equations = equations.filter(|(by, _)| of.contains(&by.of.symbol()));
+        let equations: Vec<_> = equations.collect();
         (!equations.is_empty()).then_some(OpenValues(equations))
     }
 
@@ -350,7 +352,7 @@ impl Interpreted {
         unsaid: &BTreeSet<Sym>,
         told: &Told,
     ) -> Option<Vec<Declared<'_, kind::Rule>>> {
-        let of: Vec<Sym> = gave.0.iter().map(|(by, _)| Sym::from(*by)).collect();
+        let of: Vec<Sym> = gave.0.iter().map(|(by, _)| by.of.symbol()).collect();
         let is_apart = |by| told.is_apart(by);
         let beside = Beside {
             but: None,
@@ -383,7 +385,7 @@ impl Interpreted {
         let signed = self.model.signed();
         let (types, sigs) = (signed.types(), signed.sigs());
         let mut truths: Vec<(ReadBy, bool)> = Vec::new();
-        let mut empty: Vec<(ReadBy, Pin)> = Vec::new();
+        let mut empty: Vec<(AtTypes<ReadBy>, Pin)> = Vec::new();
         for of in facts.iter().flat_map(|fact| laws.stated_of(fact.id())) {
             let Some(callable) = Callable::of(*of) else {
                 continue;
@@ -402,7 +404,7 @@ impl Interpreted {
                 )
             }) {
                 let least = first_least(&self.model, by, laws.stating(std::slice::from_ref(of)));
-                empty.push((by, Pin::Tried(least)));
+                empty.push((AtTypes::any(by), Pin::Tried(least)));
             }
         }
         let starts = [
@@ -424,7 +426,9 @@ impl Interpreted {
                 }
             };
             let answers = answer.into_iter().flat_map(|answer| {
-                (truths.iter()).map(move |(by, is_in_a_round)| (*by, held(answer, *is_in_a_round)))
+                (truths.iter()).map(move |(by, is_in_a_round)| {
+                    (AtTypes::any(*by), held(answer, *is_in_a_round))
+                })
             });
             each.complete(OpenValues(answers.collect()));
             if is_empty {

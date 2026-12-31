@@ -25,6 +25,7 @@ use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
+use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, CalleeSig, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
@@ -850,7 +851,10 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
 impl<'m, W: Theory<'m>> MadeAt<'m, W> {
     /// Whether what a read of `read` gave may be what this call gave, by what is called.
     pub(super) fn may_give(&self, read: AtTypes<Callee>) -> bool {
-        self.callee == read.of && (read.types.is_none() || self.gives_at == read.types)
+        read.covers(&AtTypes {
+            of: self.callee,
+            types: self.gives_at,
+        })
     }
 }
 
@@ -1034,8 +1038,8 @@ pub(super) struct Memo<'m, W: World<'m>> {
     /// What each declared value the goal read means, by its line.
     pub(super) declared: HashMap<ValueId, Meant<'m, W>>,
     /// Each const and declared value the session was charged as its
-    /// interpretation computed it, with the bodies of binders that one's
-    /// own terms read.
+    /// interpretation computed it, with the bodies of binders and of calls
+    /// that one's own terms read.
     pub(super) charged: BTreeMap<Kept, usize>,
     /// The values declared of each record a goal ranged over or read the
     /// declared fields of, each with its value or why it has none.
@@ -1086,7 +1090,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
     }
 }
 
-/// The bodies of binders a goal may still read, which
+/// The bodies of binders and of calls a goal may still read, which
 /// [`fair_value::Bound::WORK`] bounds, and the picks it has read.
 pub(super) struct Work {
     left: usize,
@@ -1210,7 +1214,7 @@ pub struct Session<'m, W: World<'m>> {
     /// The scopes a binder or a law opened inside it, the outermost first.
     pub(super) inner: Vec<Layer<'m, W>>,
     pub(super) memo: Memo<'m, W>,
-    /// The bodies of binders the goal may still read.
+    /// The bodies of binders and of calls the goal may still read.
     pub(super) work: Work,
     /// The function, rule, and SCC whose rules hold at recursive calls within
     /// the SCC while a trial reads its body.
@@ -1264,7 +1268,7 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
     /// What each call of what is known by its contract alone is held to, by
     /// what is called.
-    pub(super) pins: Vec<(ReadBy, Pin)>,
+    pub(super) pins: Vec<(AtTypes<ReadBy>, Pin)>,
     /// The place of the one thing asked, of those the refinement of the goal says.
     pub(super) alone: Option<usize>,
     /// The rules that bodies and contracts show, so that one the goal is not
@@ -1434,9 +1438,25 @@ impl<'m, W: World<'m>> Interpreting<'m, W> {
         Self::open_checked(within, Place::doer(), Some(laws), OverDesign(()))
     }
 
+    /// The same, for what a type asks of a value given in `given`: the names
+    /// there read the instance of its machine.
+    #[must_use]
+    pub fn where_given(
+        within: &'m Interpreted,
+        given: &GivenIn<'m>,
+        laws: Trusted,
+    ) -> Interpreting<'m, W> {
+        Self::open_checked(within, given.instance(), Some(laws), OverDesign(()))
+    }
+
     /// A session over the design that gives no law: an evaluation's.
     pub(crate) fn evaluating(within: &'m Interpreted) -> Interpreting<'m, W> {
         Self::open_checked(within, Place::doer(), None, OverDesign(()))
+    }
+
+    /// The same, over the instance `instance`.
+    pub(crate) fn evaluating_over(within: &'m Interpreted, instance: Place) -> Self {
+        Self::open_checked(within, instance, None, OverDesign(()))
     }
 }
 
@@ -1710,7 +1730,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// is a doubt of the goal, which the domain is handed failed.
     pub(super) fn assume(&mut self, holds: Truthful<'m, W>, from: Given<'m>, w: &mut W) {
         let holds = self.truth_or_failed(holds, w);
-        let pinned = (from.stated_of()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
+        let pinned = (from.stated_of()).is_some_and(|of| self.is_held(of));
         if pinned && let Some(diverted) = &mut self.diverted {
             diverted.push(w.where_taken(holds));
             return;
@@ -1923,6 +1943,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         head
     }
 
+    /// What each type parameter of `of` stands for at the call `t` of it.
+    pub(super) fn types_read_at(&self, of: ReadBy, t: TermRef<'_>) -> TypesAre<'m, W> {
+        let generic = of.callee().generic(self.model.signed().names().symbols());
+        let types = generic.map(|generic| self.types_of_call(generic, t));
+        types.unwrap_or_default()
+    }
+
     /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
     /// that it answers.
     fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
@@ -2033,7 +2060,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// The functions each call of which the session reads as the answer stated of it.
     pub(super) fn answers_asked(&self) -> BTreeSet<Sym> {
         let stated = self.pins.iter().filter(|(_, pin)| *pin == Pin::Stated);
-        stated.map(|(by, _)| Sym::from(*by)).collect()
+        stated.map(|(by, _)| by.of.symbol()).collect()
     }
 
     /// Whether what `callee` promises is what the session asks of a stated answer, or is
@@ -2439,10 +2466,16 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
 
     /// That the refinement `owed` asks holds of its value, with each of its
     /// facts given, a primed place read after a step: all it says, or the thing at `alone`
-    /// of those.
-    pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
+    /// of those. The rules that hold where it is given are held back.
+    pub fn meets(
+        &mut self,
+        owed: ObligationRef<'m>,
+        (given, alone): (&GivenIn<'m>, Option<usize>),
+        w: &mut W,
+    ) -> W::Truth {
         self.alone = alone;
         self.shows = Some(GoalOf::Types(owed.owner().sym()));
+        self.hold_where_given(given, w);
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }

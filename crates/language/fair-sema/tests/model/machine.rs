@@ -1,7 +1,7 @@
 //! Machine state ordering and component placement.
 
 use crate::common::design as read;
-use fair_names::symbols::{ComponentId, Sym};
+use fair_names::symbols::{ComponentId, RuleId, Sym};
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::State;
 use fair_sema::model::machine::Event;
@@ -453,17 +453,18 @@ flow server → disk { Disk.Fetch }
 
 #[test]
 fn a_rule_over_what_nothing_changes_is_given_to_a_machine_that_says_something_of_it() {
-    // What the step does, a rule of the design, and the rules of a state given before the step.
-    let cases: [(&str, &str, &[&str]); 7] = [
-        ("set_to(0)", "true", &[]),
-        ("set_to(capped(0))", "true", &["r_spare"]),
-        ("set_to(0)", "¬ note(0)", &[]),
-        ("set_to(liked(0))", "level_of(0) = liked(0)", &[]),
-        ("note(0)", "¬ note(draft)", &["r_draft"]),
-        ("pass_on", "¬ note(0)", &["r_draft"]),
-        ("set_to(least(0))", "true", &["r_spare"]),
+    // What the step does, a rule of the design, the rules of a state given before the step, and
+    // whether they may rule out a run too.
+    let cases: [(&str, &str, &[&str], bool); 7] = [
+        ("set_to(0)", "true", &[], true),
+        ("set_to(capped(0))", "true", &["r_spare"], true),
+        ("set_to(0)", "¬ note(0)", &[], true),
+        ("set_to(liked(0))", "level_of(0) = liked(0)", &[], true),
+        ("note(0)", "¬ note(draft)", &["r_draft"], false),
+        ("pass_on", "¬ note(0)", &["r_draft"], true),
+        ("set_to(least(0))", "true", &["r_spare"], true),
     ];
-    for (does, then, given) in cases {
+    for (does, then, given, in_runs) in cases {
         let text = format!(
             "\
 # fair
@@ -496,11 +497,18 @@ machine m over l.phase on event initial off otherwise stay
         let machine = (model.declared_by_design::<kind::Machine>())
             .find_map(|machine| machine.model()?.ok())
             .expect("machine has a model");
-        let rests: Vec<_> = (machine.state_rules())
-            .map(|rule| symbols.get(Sym::from(rule)).name().to_string())
-            .filter(|name| name != "r_said")
-            .collect();
+        let named = |rules: Vec<RuleId>| -> Vec<String> {
+            let names = rules
+                .into_iter()
+                .map(|rule| symbols.get(Sym::from(rule)).name());
+            let names = names.map(ToString::to_string);
+            names.filter(|name| name != "r_said").collect()
+        };
+        let rests = named(machine.state_rules().collect());
         assert_eq!(rests, given, "{does}, {then}");
+        let rests = named(machine.run_rules().collect());
+        let given = if in_runs { given } else { &[] };
+        assert_eq!(rests, given, "in a run: {does}, {then}");
     }
 }
 

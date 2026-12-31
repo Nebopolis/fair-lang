@@ -23,7 +23,8 @@ use fair_types::read::Reader;
 
 use crate::HasTypes;
 use crate::calls::{Caller, Calls, CallsMade, PreCalls};
-use crate::circles::circles;
+use crate::circles::{Source, circles};
+use crate::conditions::running_given;
 use crate::flow::FlowLines;
 use crate::form::reads::RuleReads;
 use crate::form::shaped::Form;
@@ -182,7 +183,13 @@ impl Bodies {
     fn fail_circles(&mut self, calls: &Calls, signed: &SignedFiles, vocab: &Vocab) {
         let keys = self.0.own().keyed.keys();
         let values: Vec<Valued> = keys.filter_map(|key| key.as_value()).collect();
-        for (of, why) in circles(&values, self, calls, signed, vocab) {
+        let source = Source {
+            bodies: self,
+            signed,
+            vocab,
+            running_given: &running_given(self, calls, signed, vocab),
+        };
+        for (of, why) in circles(&values, source) {
             let own = self.0.own_mut();
             if let Some(&id) = own.keyed.get(&of.key()) {
                 own.list.get_mut(id).terms.fails(why);
