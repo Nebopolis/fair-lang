@@ -754,18 +754,18 @@ impl Design {
         stated: Vec<StatedFinding<FindingCites>>,
         limits: crate::ProverLimits,
     ) -> Checked {
-        let found = if limits.is_default() {
-            self.unjoined().clone()
+        if limits.is_default() {
+            let (found, ledger) = self.found();
+            self.checked(found.clone(), stated, Some(ledger))
         } else {
-            self.compute_found(limits).0
-        };
-        self.checked(found, stated)
+            self.checked(self.compute_found(limits).0, stated, None)
+        }
     }
 
     /// The part `part` of the design's check, each goal of it asked under
-    /// `limits`. It says nothing of what the design leaves open. The design's
-    /// check finds an error or a warning where one of its parts does, and
-    /// nowhere else.
+    /// `limits`. Of what the design leaves open it says only how many of its
+    /// goals are unanswered. The design's check finds an error or a warning
+    /// where one of its parts does, and nowhere else.
     #[must_use]
     pub fn check_part(
         &self,
@@ -774,8 +774,8 @@ impl Design {
         part: crate::CheckPart,
     ) -> Checked {
         let each = self.std().each();
-        let (found, _) = self.found_of(fair_check::check_part(self, limits, each, part));
-        self.checked(found, stated)
+        let (found, ledger) = self.found_of(fair_check::check_part(self, limits, each, part));
+        self.checked(found, stated, limits.is_default().then_some(&ledger))
     }
 
     /// Makes the design's check from what `last`, an earlier check, showed: it
@@ -813,7 +813,7 @@ impl Design {
     pub fn check_on(&self, path: &NodePath, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
         let Ok(region) = self.region_of(path) else {
             let nothing = LanguageFindings::of(self, Vec::new());
-            return Unjoined::new(nothing, Vec::new()).joined(self, Vec::new());
+            return Unjoined::new(nothing, Vec::new()).joined(self, Vec::new(), None);
         };
         let lines = self.lines_of(&region);
         let checked = if self.has_found() || lines.is_empty() {
@@ -821,14 +821,21 @@ impl Design {
         } else {
             let selection = fair_check::GoalSelection::PlacesOnly(lines);
             let [found] = Design::findings_selected([(self, &selection)]);
-            self.checked(Unjoined::new(found, Vec::new()), stated)
+            self.checked(Unjoined::new(found, Vec::new()), stated, None)
         };
         checked.on(&region)
     }
 
-    /// The check that `found` makes with what `stated` adds to it.
-    fn checked(&self, found: Unjoined, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
-        found.joined(self, self.placed(stated))
+    /// The check that `found` makes with what `stated` adds to it and what
+    /// `ledger` counts.
+    fn checked(
+        &self,
+        found: Unjoined,
+        stated: Vec<StatedFinding<FindingCites>>,
+        ledger: Option<&Ledger>,
+    ) -> Checked {
+        let unanswered = ledger.map(|ledger| ledger.unanswered().count());
+        found.joined(self, self.placed(stated), unanswered)
     }
 
     /// Each error of what the design says that is found with no goal asked of the prover: what does
