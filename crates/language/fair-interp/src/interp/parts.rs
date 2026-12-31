@@ -807,7 +807,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether what `ty` says is told of a part of a type that holds itself by a test.
     /// The sorts of a law's own type parameters are not those a test is of.
-    fn tests_types(&self, ty: TyId) -> bool {
+    pub(super) fn tests_types(&self, ty: TyId) -> bool {
         W::TESTS_TYPES && !(self.generic(ty) && self.sorts_by().is_some())
     }
 

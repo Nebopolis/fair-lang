@@ -11,6 +11,7 @@ use fair_lang_base::Rational;
 use fair_names::symbols::{Callable, FieldId, Group as _};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
+use fair_syntax::NodeRef;
 use fair_terms::ReadBy;
 use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
@@ -22,6 +23,9 @@ const KEPT: usize = 24;
 
 /// How deep a value is built before each part is its least.
 const DEEP: usize = 5;
+
+/// How many values are tried for one that is all that its type says.
+const TRIED: usize = 8;
 
 /// The texts a value is made of: marks the language and the texts of designs
 /// read, so a function that reads a text takes more than one of its cases.
@@ -47,6 +51,9 @@ impl Choices {
 
 struct Making<'m> {
     model: &'m Modelled,
+    eval: Eval<'m>,
+    /// The function that the values made are given to.
+    at: Option<NodeRef>,
     choices: Choices,
     kept: BTreeMap<TyId, Vec<EvalValue>>,
 }
@@ -63,9 +70,21 @@ impl Making<'_> {
         }
     }
 
-    /// A value of `ty`, whatever its refinements ask; none of a type whose
-    /// values only a run makes.
+    /// A value of `ty`; none of a type whose values only a run makes, or
+    /// where what the type says holds of none that was tried.
     fn value(&mut self, ty: TyId, depth: usize) -> Option<EvalValue> {
+        let at = self.at?;
+        for _ in 0..TRIED {
+            let made = self.unasked(ty, depth)?;
+            if self.eval.is_of(made.clone(), at, ty) == Ok(true) {
+                return Some(made);
+            }
+        }
+        None
+    }
+
+    /// A value of the type under the refinements of `ty`, each part one of its type.
+    fn unasked(&mut self, ty: TyId, depth: usize) -> Option<EvalValue> {
         let bare = self.model.signed().types().unrefined(ty);
         let had = self.kept.get(&bare).map_or(0, Vec::len);
         if had > 0 && self.choices.of(2) == 0 {
@@ -195,6 +214,8 @@ pub(crate) fn questions(within: &Interpreted, with_std: bool, each: usize) -> Qu
     let sigs = model.signed().sigs();
     let mut making = Making {
         model,
+        eval: Eval::over(within),
+        at: None,
         choices: Choices(7),
         kept: BTreeMap::new(),
     };
@@ -230,10 +251,11 @@ pub(crate) fn questions(within: &Interpreted, with_std: bool, each: usize) -> Qu
             let Some(at) = at else {
                 continue;
             };
+            making.at = Some(at);
             for _ in 0..each {
                 let args = takes.iter().map(|ty| making.value(*ty, 0));
                 let Some(args) = args.collect::<Option<Vec<EvalValue>>>() else {
-                    break;
+                    continue;
                 };
                 let mut eval = Eval::over(within);
                 let Ok(gave) = eval.call_callable(*of, &args, at) else {

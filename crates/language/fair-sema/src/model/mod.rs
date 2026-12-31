@@ -16,6 +16,7 @@ pub mod machine;
 mod none;
 pub mod place;
 mod reach;
+pub mod recursion;
 pub mod rests;
 pub mod roles;
 pub mod start;
@@ -57,6 +58,7 @@ use fair_names::symbols::{
 };
 use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::SignedFiles;
+use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 
 /// Each function a `via law` attribute marks, in the order of the sites,
@@ -172,6 +174,11 @@ pub struct Modelled {
     named_reads: OnceLock<BTreeMap<Callee, Reach>>,
     /// What is said of `none` and type parameters, built on the first ask.
     none_told: OnceLock<none::NoneTold>,
+    /// The callables that run the conditions of the types they are given, built on the first
+    /// ask.
+    running_given: OnceLock<BTreeSet<Callable>>,
+    /// The conditions that lead back to themselves, built on the first ask.
+    circular_conditions: OnceLock<BTreeSet<RefineId>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
@@ -243,6 +250,8 @@ impl Modelled {
             beside_steps: OnceLock::new(),
             named_reads: OnceLock::new(),
             none_told: OnceLock::new(),
+            running_given: OnceLock::new(),
+            circular_conditions: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
