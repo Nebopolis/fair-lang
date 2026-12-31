@@ -319,9 +319,10 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             }
             GoalForms::Meets(goal) => {
                 let mut w = (self.fresh)();
-                let mut s = Interpreting::over(self.within, Trusted::All);
+                let given = goal.obligation.given_in();
+                let mut s = Interpreting::where_given(self.within, &given, Trusted::All);
                 s.read_by(self.bodies);
-                let claim = s.meets(goal.obligation, None, &mut w);
+                let claim = s.meets(goal.obligation, (&given, None), &mut w);
                 question(WHOLE, (s, w), claim)
             }
             GoalForms::ForInputs(goal) => self.for_inputs(goal)?,

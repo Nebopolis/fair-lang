@@ -846,12 +846,13 @@ impl<'m> Cases<'_, 'm> {
         let along = self.along.get().and_then(Option::as_ref);
         // Where a run cannot end as it is to, each rule of a state it meets
         // may be why.
-        if along.is_some_and(Along::waits) {
-            given.extend(
-                machines
-                    .iter()
-                    .flat_map(|(_, machine)| machine.state_rules()),
-            );
+        if let Some(along) = along.filter(|along| along.waits()) {
+            for (_, machine) in machines {
+                match along.contract {
+                    Some(_) => given.extend(machine.state_rules()),
+                    None => given.extend(machine.run_rules()),
+                }
+            }
         }
         self.running(|run| run.stage = Stage::Giving);
         for rule in &given {
@@ -1299,7 +1300,8 @@ impl<'m> Cases<'_, 'm> {
         all: &[Runs<'m>],
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<Said, Said> {
-        if let Some(rule) = self.rule_against(None, machines) {
+        let rules = machines.iter().flat_map(|(_, one)| one.run_rules());
+        if let Some(rule) = self.rule_against(None, rules) {
             self.values.borrow_mut().gives(rule);
             return Err(Said::Refused);
         }
@@ -1552,7 +1554,8 @@ impl<'m> Cases<'_, 'm> {
         machines: &[(usize, MachineRef<'m>)],
         read: Vec<(Atom, EvalValue)>,
     ) -> Said {
-        if let Some(rule) = self.rule_against(own, machines) {
+        let rules = machines.iter().flat_map(|(_, one)| one.state_rules());
+        if let Some(rule) = self.rule_against(own, rules) {
             self.values.borrow_mut().gives(rule);
             return Said::Refused;
         }
@@ -1569,19 +1572,16 @@ impl<'m> Cases<'_, 'm> {
         Said::Broke
     }
 
-    /// A rule of a state of `machines`, not given yet, that is false, or has
+    /// One of `rules`, each of a state, not given yet, that is false, or has
     /// no truth, in a state the run stood in: none where each holds in each.
     /// The rule asked, `own`, is given before the step it is asked across.
     fn rule_against(
         &self,
         own: Option<RuleId>,
-        machines: &[(usize, MachineRef<'m>)],
+        rules: impl Iterator<Item = RuleId>,
     ) -> Option<RuleId> {
         let (_, given) = self.values.borrow().needed();
-        let rules: BTreeSet<RuleId> = (machines.iter())
-            .flat_map(|(_, machine)| machine.state_rules())
-            .filter(|rule| !given.contains(rule))
-            .collect();
+        let rules: BTreeSet<RuleId> = rules.filter(|rule| !given.contains(rule)).collect();
         let (before, now) = self.running(|run| {
             run.stage = Stage::Looking;
             let now = (Rc::new(run.held.clone()), run.kept.gone.clone());
