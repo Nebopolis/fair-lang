@@ -2,7 +2,7 @@
 use std.observed
 use std.sets
 use language.names { MachineId, RuleId, Sym }
-use language.sema { Start, StartRule }
+use language.sema { Start, StartRule, WhereAsked }
 
 section rules_held_back
 
@@ -53,10 +53,10 @@ fn given_at_start(start: Start) → list[Initially] = (
     ∀ one ∈ result · one is one_instance
   )
 
-fn held_of(start: Start, one: StartRule) → list[HeldRule] = (
+fn held_of(there: set[MachineId], one: StartRule) → list[HeldRule] = (
   (match one.of_each | none → [] | @many → [HeldRule { of = one.rule, of_every = many }])
   ++ (
-    match one.of_each = none ∨ (∃ there ∈ start.there · there.id = one.of_each)
+    match one.of_each = none ∨ one.of_each ∈ there
     | true → [HeldRule { of = one.rule, of_every = none }]
     | false → []
   )
@@ -66,12 +66,22 @@ fn held_of(start: Start, one: StartRule) → list[HeldRule] = (
   )
   rule a_rule_is_held_somewhere must then result ≠ []
 
-fn held_at_start(start: Start) → list[HeldRule] = flatten(
-  each one ∈ start.rules · held_of(start, one)
+fn held_of_each(there: set[MachineId], rules: list[StartRule]) → list[HeldRule] = flatten(
+  each one ∈ rules · held_of(there, one)
 )
-  rule each_rule_the_start_gives_is_held must then (
-    ∀ one ∈ start.rules · ∀ held ∈ held_of(start, one) · held ∈ result
+  rule each_rule_given_is_held must then (
+    ∀ one ∈ rules · ∀ held ∈ held_of(there, one) · held ∈ result
   )
+
+fn held_at_start(start: Start) → list[HeldRule] = held_of_each(
+  sets.set_of(each one ∈ start.there · one.id),
+  start.rules
+)
+
+fn held_where_asked(at: WhereAsked, known: list[StartRule]) → list[HeldRule] = held_of_each(
+  match at.of | none → {} | @one → { one },
+  known
+)
 
 enum Computed = `true` | `false` | nothing { why: text }
 

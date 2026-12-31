@@ -15,6 +15,8 @@ use std::rc::Rc;
 use fair_base::{Cited, CitedText};
 use fair_names::symbols::{Callable, FieldId, RuleId, Sym};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::place::Place;
+use fair_sema::model::start::GivenIn;
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_terms::{Op, ReadBy};
@@ -614,8 +616,9 @@ impl Cut {
 /// A question the values of a case answer.
 #[derive(Clone, Copy, Debug)]
 pub enum Asked<'q, 'm> {
-    /// Whether what a type asks holds of a value given where it is asked.
-    Meets(ObligationRef<'m>),
+    /// Whether what a type asks holds of a value given where it is asked, by what is
+    /// known of the state there.
+    Meets(ObligationRef<'m>, &'q GivenIn<'m>),
     /// Whether the rule of a trial holds at its inputs, by what it is given.
     Inputs(&'q Trial<'m>, Trusted),
     /// Whether a rule no step is held to holds, by what it is given.
@@ -735,7 +738,7 @@ fn values_of<'m>(within: &'m Interpreted, size: usize, left: &Rc<Cell<u64>>) -> 
         values: None,
         calls: Rc::default(),
     };
-    let typed = (Eval::at_case(within, typed), type_reads);
+    let typed = (Eval::at_case(within, Place::doer(), typed), type_reads);
     let at = model.every::<kind::Fn>().find_map(|one| one.at());
     Values::of(model, typed, at, size, Rc::clone(left))
 }
@@ -771,7 +774,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         values.seeks = match asked {
             Asked::Table(..) | Asked::TableBesides(..) | Asked::Calls(..) => Seeks::Table,
             Asked::Run(OfRuns::Takes(..), _) => Seeks::Holding,
-            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
+            Asked::Meets(..) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
         };
         let values = Rc::new(RefCell::new(values));
         let case = Case {
@@ -837,16 +840,23 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut w = Evaluator::new(DesignStated);
         let trusted = match self.asked {
             Asked::Inputs(_, trusted) | Asked::Rule(_, trusted) => trusted,
-            Asked::Meets(_)
+            Asked::Meets(..)
             | Asked::Table(..)
             | Asked::TableBesides(..)
             | Asked::Calls(..)
             | Asked::Run(..) => Trusted::All,
         };
-        let mut s: Interpreting<'m, Evaluator<'m, DesignStated>> =
-            Interpreting::over(self.within, trusted).at_case(Some(self.case.clone()));
+        let s: Interpreting<'m, Evaluator<'m, DesignStated>> = match self.asked {
+            Asked::Meets(_, given) => Interpreting::where_given(self.within, given, trusted),
+            _ => Interpreting::over(self.within, trusted),
+        };
+        let mut s = s.at_case(Some(self.case.clone()));
         let holds = match self.asked {
-            Asked::Meets(owed) => s.meets(owed, None, &mut w),
+            Asked::Meets(owed, given) => {
+                let holds = s.meets(owed, (given, None), &mut w);
+                s.give_deferred(&mut w);
+                holds
+            }
             Asked::Inputs(trial, _) => s.inputs(trial, None, &mut w),
             // Each variable the rule leads with is an input of it.
             Asked::Rule(rule, _) => match skolem_plan(rule) {
@@ -1074,7 +1084,7 @@ impl<'q, 'm> Cases<'q, 'm> {
                     Asked::Calls(.., told_of)
                     | Asked::Table(_, told_of)
                     | Asked::TableBesides(_, told_of) => told_of.of(of),
-                    Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => None,
+                    Asked::Meets(..) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => None,
                 };
                 let Some(each) = self.within.laws().values_read(*one, &calls, &apart, MOST) else {
                     return Said::Unread;
@@ -1133,7 +1143,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             Asked::Table(..) | Asked::TableBesides(..) | Asked::Calls(..) => {
                 !values.leaves_some && values.stood().is_none()
             }
-            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => {
+            Asked::Meets(..) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => {
                 values.cut.is_empty()
             }
         }
@@ -1276,7 +1286,11 @@ impl<'q, 'm> Cases<'q, 'm> {
     /// What the refinement `owed` asks says of its value at the case asked last.
     #[must_use]
     pub fn met(&self, owed: ObligationRef<'m>) -> Met<'m> {
-        Eval::at_case(self.within, self.case.clone()).meets(owed)
+        let instance = match self.asked {
+            Asked::Meets(_, given) => given.instance(),
+            _ => Place::doer(),
+        };
+        Eval::at_case(self.within, instance, self.case.clone()).meets(owed)
     }
 
     /// The inputs of the case asked last and what the function of `trial`

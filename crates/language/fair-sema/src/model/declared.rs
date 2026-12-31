@@ -2132,7 +2132,9 @@ impl CallWait {
 /// of it. Equal by the obligation it is.
 #[derive(Clone, Copy)]
 pub struct ObligationRef<'m> {
-    model: &'m Modelled,
+    pub(super) model: &'m Modelled,
+    /// The body it stands in.
+    pub(super) of: BodyKey,
     pub(crate) owed: Owed<'m>,
 }
 
@@ -2157,21 +2159,22 @@ impl std::fmt::Debug for ObligationRef<'_> {
 }
 
 impl<'m> ObligationRef<'m> {
-    /// The obligation `owed` of a body of `model`, none where the check of the callee whose
-    /// call gives the value shows it.
-    fn asked(model: &'m Modelled, owed: Owed<'m>) -> Option<ObligationRef<'m>> {
+    /// The obligation `owed` of the body `of` of `model`, none where the check of the callee
+    /// whose call gives the value shows it.
+    fn asked(model: &'m Modelled, of: BodyKey, owed: Owed<'m>) -> Option<ObligationRef<'m>> {
         if let Arose::Again(callee) = owed.arose
             && let Form::Call(_, types, _) = owed.value.form()
         {
             let symbols = model.signed().names().symbols();
-            let of = callee.generic(symbols)?;
-            let given = symbols.type_params_of(of).into_iter().zip(types.iter());
+            let callee = callee.generic(symbols)?;
+            let params = symbols.type_params_of(callee).into_iter();
+            let given = params.zip(types.iter());
             model.unshown(
-                of,
+                callee,
                 given.filter_map(|(param, arg)| Some((param, arg.ty()?))),
             )?;
         }
-        Some(ObligationRef { model, owed })
+        Some(ObligationRef { model, of, owed })
     }
 
     /// The underlying elaborated obligation.
@@ -2249,10 +2252,10 @@ impl<'m> ObligationRef<'m> {
 impl Modelled {
     /// Each obligation of each body of the own layer.
     pub fn obligations(&self) -> impl Iterator<Item = ObligationRef<'_>> {
-        self.bodies().each::<BodyKey>().flat_map(move |(_, body)| {
+        self.bodies().each::<BodyKey>().flat_map(move |(of, body)| {
             body.built()
                 .owed()
-                .filter_map(move |owed| ObligationRef::asked(self, owed))
+                .filter_map(move |owed| ObligationRef::asked(self, of, owed))
         })
     }
 

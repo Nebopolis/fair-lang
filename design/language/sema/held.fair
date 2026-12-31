@@ -34,7 +34,13 @@ rule r_a_rule_of_a_component_is_near_no_other_components_machine must then (
   )
 )
 
-record StatedRule { route: Route, reads: Reach, primes: Reach, place: RulePlace }
+record StatedRule {
+  route: Route,
+  reads: Reach,
+  primes: Reach,
+  place: RulePlace,
+  gives_where_asked: bool
+}
   op is_over_one_state(self) → bool = (
     self.route.held_depth() = ReadDepth.state ∧ self.route.rule.on = []
   )
