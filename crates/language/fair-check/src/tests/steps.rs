@@ -1700,6 +1700,32 @@ fn a_step_of_one_member_is_asked_what_its_collection_says() {
 }
 
 #[test]
+fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
+    for (held, says) in [
+        ("list[two]", "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)"),
+        (
+            "list[(pos, pos)]",
+            "x' ≠ [] ∧ (∀ p ∈ x' · p.0 = A ∧ p.1 = B)",
+        ),
+        ("map[pos, pos]", "sets.keys(x') = { A } ∧ lookup(x', A) = B"),
+    ] {
+        let of = |first: &str, second: &str| {
+            let says = says.replace('A', first).replace('B', second);
+            error_codes(&format!(
+                "use std.sets\ntype pos = int where self > 0\nrecord two {{ a: pos, b: pos }}\n\
+                 enum state = idle | ended\nenum tick = go\nvar at: state\nvar x: {held}\n\
+                 machine m over at on tick initial idle terminal ended\n  \
+                   idle on go → ended do one\n\
+                 effect one writes x\n  rule r_one must then {says}\n"
+            ))
+        };
+        assert_eq!(of("1", "2"), Vec::<String>::new(), "{held}");
+        assert_eq!(of("0", "2"), ["steps.breaks"], "{held}");
+        assert_eq!(of("1", "0"), ["steps.breaks"], "{held}");
+    }
+}
+
+#[test]
 fn a_unique_field_is_a_condition_of_one_collection_that_each_value_is_asked() {
     let row = "record row { key: int via unique, n: int }\n";
     let of = |text: &str| error_codes(&format!("{row}{text}"));
