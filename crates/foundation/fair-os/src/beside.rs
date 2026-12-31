@@ -13,8 +13,27 @@ const STACK: usize = 8 << 20;
 /// second slows the first.
 #[must_use]
 pub fn cores() -> NonZeroUsize {
-    let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
+    let at_once = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+    cores_of(threads().unwrap_or(at_once), at_once)
+}
+
+/// The cores behind `threads` of the machine, or `at_once` where a limit on
+/// this process lets fewer run.
+fn cores_of(threads: NonZeroUsize, at_once: NonZeroUsize) -> NonZeroUsize {
+    (NonZeroUsize::new(threads.get().div_ceil(2)).unwrap_or(NonZeroUsize::MIN)).min(at_once)
+}
+
+/// The threads of the machine that this process may run on, whatever limit is
+/// set on its time.
+#[cfg(target_os = "linux")]
+fn threads() -> Option<NonZeroUsize> {
+    let on = rustix::thread::sched_getaffinity(None).ok()?;
+    NonZeroUsize::new(usize::try_from(on.count()).ok()?)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn threads() -> Option<NonZeroUsize> {
+    None
 }
 
 /// The most pieces [`on_each_core`] works on at once, which bounds the memory
@@ -67,7 +86,18 @@ pub fn side_by_side<T: Sync, R: Send>(
 mod tests {
     use std::num::NonZeroUsize;
 
-    use super::side_by_side;
+    use super::{cores_of, side_by_side};
+
+    #[test]
+    fn a_limit_on_the_time_of_a_process_is_in_cores_and_not_in_threads() {
+        let cores = |threads, at_once| {
+            let [threads, at_once] = [threads, at_once].map(|n| NonZeroUsize::new(n).unwrap());
+            cores_of(threads, at_once).get()
+        };
+        assert_eq!(cores(32, 32), 16);
+        assert_eq!(cores(32, 8), 8);
+        assert_eq!(cores(1, 1), 1);
+    }
 
     #[test]
     fn each_piece_is_given_in_the_order_of_its_item() {
