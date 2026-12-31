@@ -71,7 +71,8 @@ fn alike(xs: set[(bool where self)]) → bool = has_all[(bool where self)](xs) �
     assert_eq!(found(text), breaking(&breaks));
 }
 
-/// Of nothing, `make` and `least` promise no more than a value of `T`. `first` is computed.
+/// Of nothing, `make` and `least` promise no more than a value of `T`, and `count_of` never
+/// says what its count rests on. `first` is computed.
 #[test]
 fn a_function_that_no_body_gives_may_give_another_value_at_each_type() {
     let text = "\
@@ -87,13 +88,18 @@ fn wraps[T](xs: set[T]) → T = least(xs)
 fn alike(xs: set[low]) → bool = wraps[low](xs) = wraps[int](xs)
   rule r_one_member must when length(xs) = 1 then result
   rule r_no_member must when xs = {} then result
+fn count_of[T](xs: set[T]) → int ∈ int where self ≥ 0
+fn counts(xs: set[low]) → bool = count_of[low](xs) = count_of[int](xs)
+  rule r_one_count must then result
+fn counted(xs: set[low]) → int = count_of[low](xs) + count_of[int](xs)
+  rule r_counted must then result ≥ 0
 fn firsts(xs: list[low]) → bool = first[low](xs) = first[int](xs)
   rule r_computed must then result
 fn of_any[T](xs: list[T], ys: list[T]) → bool = make(xs) = make(ys)
   rule r_same_list must when xs = ys then result
   rule r_any_list must then result
 ";
-    let breaks = ["r_not_lower", "r_no_member", "r_any_list"];
+    let breaks = ["r_not_lower", "r_no_member", "r_one_count", "r_any_list"];
     assert_eq!(found(text), breaking(&breaks));
 }
 
