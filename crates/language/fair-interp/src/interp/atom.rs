@@ -93,6 +93,10 @@ pub(super) enum AtomOf {
     Answer(OpId),
     /// Which of its events a step that takes several takes.
     Taken,
+    /// Where the call at the second site stands among those made with the same
+    /// arguments, by which a read of what one gave is of the first: the goal's
+    /// reads, or those of the arguments of the call at the first site.
+    Rank(Option<Site>, Site),
 }
 
 /// One value, read of its root through its fields.
@@ -156,7 +160,8 @@ impl Atom {
             | AtomOf::Made(..)
             | AtomOf::Result(..)
             | AtomOf::Answer(_)
-            | AtomOf::Taken => None,
+            | AtomOf::Taken
+            | AtomOf::Rank(..) => None,
         }
     }
 
@@ -233,7 +238,8 @@ impl Atom {
             | AtomOf::OpArg(..)
             | AtomOf::Undecided(_)
             | AtomOf::Temporal(..)
-            | AtomOf::Taken => true,
+            | AtomOf::Taken
+            | AtomOf::Rank(..) => true,
             AtomOf::Made(..) | AtomOf::Result(..) | AtomOf::Answer(_) => false,
         }
     }
@@ -263,6 +269,7 @@ impl Atom {
             AtomOf::Result(..) => of.text(FormLocal::Result.into()),
             AtomOf::Answer(_) => of.text(FormLocal::Answer.into()),
             AtomOf::Taken => of.text("the event taken"),
+            AtomOf::Rank(..) => of.text("which call is read"),
         };
         let fields = self.fields.iter().map(|field| field.symbol());
         said_through(root, fields, symbols)
