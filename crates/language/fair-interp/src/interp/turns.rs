@@ -488,14 +488,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         head.types.clone_from(&one.types);
         self.framed(head, bound, |session| {
             let argued = session.made_args(call, moments, w)?;
+            let types = session.call_types(call.callee, call.term);
             let made = MadeAt {
                 callee: call.callee,
                 taken: Some(one.holds.clone()),
                 args: argued.iter().map(|one| one.value.clone()).collect(),
                 types: call.args().map(TermRef::ty).collect(),
+                gives_at: session.gives_at(call.callee, &types).types,
                 site: session.head().site(call.term.at()),
             };
-            let types = session.call_types(call.callee, call.term);
             let places = argued.into_iter().map(|one| one.place).collect();
             let mut call = session.named_call(made, (one.holds.clone(), types), places, moments);
             call.by_do = true;
