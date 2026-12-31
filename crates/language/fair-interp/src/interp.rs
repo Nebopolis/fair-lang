@@ -17,6 +17,7 @@ pub(crate) mod ends;
 pub(crate) mod evaluate;
 mod fold;
 mod forms;
+mod gave;
 mod given;
 pub mod handles;
 pub mod interpreted;

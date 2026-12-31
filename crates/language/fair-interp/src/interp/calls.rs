@@ -1,8 +1,7 @@
 //! Calls: a function read by its body or by its contract, a native the
 //! domain has a theory of, a definition or an op on a provider's value,
-//! the calls a step makes and what they gave. The session's call memo
-//! holds every call's value, read by its body or by its contract, so a
-//! readback reads it.
+//! and the calls a step makes. The session's call memo holds every call's
+//! value, read by its body or by its contract, so a readback reads it.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,6 +27,7 @@ use fair_types::provide::Provisions;
 use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
 use super::forms::{UndecidedBounds, undecided_limits};
+use super::gave::OfCall;
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
@@ -36,11 +36,11 @@ use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
 use super::session::{
-    BoundLocals, GaveRead, Inlined, Inlining, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc,
-    MadeRead, Meaning, Meant, Opens, Provider, ReadAt, Session, StatedOf, StepGiven, Truthful,
+    BoundLocals, Inlined, Inlining, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
+    Meaning, Meant, Opens, Provider, ReadAt, Session, StatedOf, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
-use super::truths::{self, Reach, is_known, then};
+use super::truths::{self, Reach, is_known};
 
 /// Bound parameter/argument bundle passed into `call_body_or_contract`.
 struct CallBinding<'a, 'm, W: World<'m>> {
@@ -100,7 +100,7 @@ pub(super) fn interface_of(model: &Modelled, op: OpId) -> Generic {
 
 /// The call of `callee` as the domain names it: a function, a
 /// definition or an op by what reads it, and a step's call by what it calls.
-fn calling_of(model: &Modelled, callee: AtTypes<Callee>) -> Calling<'_> {
+pub(super) fn calling_of(model: &Modelled, callee: AtTypes<Callee>) -> Calling<'_> {
     let of = (callee.of)
         .read_by(model.signed().sigs())
         .map_or(CallingOf::Step(callee), |of| {
@@ -224,106 +224,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         evaluated_meaning(value, ty)
     }
 
-    /// What the call `call_t` gave, read at `t`.
-    pub(super) fn gave(
-        &mut self,
-        t: TermRef<'m>,
-        call_t: TermRef<'m>,
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let Form::Call(callee, _, args) = call_t.form() else {
-            return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-        };
-        let at = t.at();
-        let written = self.call_args(&args, w)?;
-        let sort = self.sort_of(t.ty(), w)?;
-        let values = self.sorted_values(&written, w)?;
-        let written: Vec<Meant<'m, W>> = written.into_iter().map(|(_, one)| one).collect();
-        let callee = self.gives_at(callee, &self.call_types(callee, call_t));
-        let calling = CallAt::new(calling_of(self.model, callee), at);
-        let value = w.gave(calling, values, &sort);
-        let gave = Meant::answer(value, self.resolved(t.ty()), w)?;
-        // Outside a binder, the read is tied to each call the step makes
-        // once the step's calls are all known.
-        if !self.inside() {
-            let read = GaveRead {
-                callee,
-                args: written,
-                value: gave.clone(),
-                at,
-            };
-            {
-                let layer = self.innermost_mut();
-                layer.gaves.push(read);
-            }
-            self.tie_gaves(w);
-            return Ok(gave);
-        }
-        let made: Vec<MadeAt<'m, W>> = (self.layers())
-            .flat_map(|layer| layer.made.iter())
-            .filter(|made| made.may_give(callee))
-            .cloned()
-            .collect();
-        let mut all = Vec::with_capacity(made.len());
-        for one in made {
-            let those = self.made_with(&one, &written, at, w)?;
-            let result = self.atom(&one.site.result(), t.ty(), at, w)?;
-            let same = self.equal(gave.clone(), result, at, w)?;
-            all.push(then(those, &same, w));
-        }
-        let holds = truths::all(all, w);
-        let given = Given::new(GivenOf::Built, None, self.model);
-        self.assume(Ok(holds), given, w);
-        Ok(gave)
-    }
-
-    /// Ties each read of what a call the step makes gave to each call the
-    /// step makes with those arguments, once.
-    pub(super) fn tie_gaves(&mut self, w: &mut W) {
-        let mut nth = 0;
-        loop {
-            let read = self.innermost().gaves.get(nth).map(|read| GaveRead {
-                callee: read.callee,
-                args: read.args.clone(),
-                value: read.value.clone(),
-                at: read.at,
-            });
-            let Some(read) = read else {
-                return;
-            };
-            let layer = self.innermost();
-            let calls: Vec<(usize, MadeAt<'m, W>)> = (layer.made.iter().enumerate())
-                .filter(|(made, call)| {
-                    call.may_give(read.callee) && !layer.tied.contains(&(nth, *made))
-                })
-                .map(|(made, call)| (made, call.clone()))
-                .collect();
-            for (made, call) in calls {
-                self.innermost_mut().tied.push((nth, made));
-                let tie = self.gave_tied(&read, &call, w);
-                let given = Given::new(GivenOf::Built, None, self.model);
-                self.assume(tie, given, w);
-            }
-            nth += 1;
-        }
-    }
-
-    /// That where the step makes `call` with the arguments `read` was
-    /// made with, `read` is what the call gave.
-    fn gave_tied(
-        &mut self,
-        read: &GaveRead<'m, W>,
-        call: &MadeAt<'m, W>,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        // The call's node is where it is said.
-        let at = call.site.at;
-        let those = self.made_with(call, &read.args, at, w)?;
-        let result = self.atom(&call.site.result(), read.value.ty, at, w)?;
-        let same = self.equal(read.value.clone(), result, at, w)?;
-        Ok(then(those, &same, w))
-    }
-
     /// Gives the domain that `read`'s answer holds exactly where some call
     /// the step makes, of all it records now, has `read`'s arguments.
     pub(super) fn tie_made_read(&mut self, read: &MadeRead<'m, W>, w: &mut W) {
@@ -375,7 +275,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// That the step makes `call` with `args`: it is taken, and each
     /// argument is the one it is made with. Of two values of types that do
     /// not meet, one is never the other.
-    fn made_with(
+    pub(super) fn made_with(
         &mut self,
         call: &MadeAt<'m, W>,
         args: &[Meant<'m, W>],
@@ -611,7 +511,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The meaning of each argument of a call, with its term.
-    fn call_args(&mut self, args: &[TermRef<'m>], w: &mut W) -> Result<Passed<'m, W>, Why> {
+    pub(super) fn call_args(
+        &mut self,
+        args: &[TermRef<'m>],
+        w: &mut W,
+    ) -> Result<Passed<'m, W>, Why> {
         let mut passed = Vec::with_capacity(args.len());
         for arg in args {
             passed.push((*arg, self.meant(*arg, w)?));
@@ -629,7 +533,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The domain's value of each argument, with its sort.
-    fn sorted_values(
+    pub(super) fn sorted_values(
         &mut self,
         args: &Passed<'m, W>,
         w: &mut W,
@@ -2584,7 +2488,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let at = t.at();
         self.call_reads += 1;
-        let written = self.call_args(args, w)?;
+        // A rule of a call the step makes says what more the call makes. A
+        // law's body is closed, so it makes no call.
+        let stated = (self.env.heads().map(|head| head.opens)).find(|opens| opens.is_body());
+        let reading = (stated == Some(Opens::Callee)).then(|| self.head().reading);
+        let is_named = matches!(
+            reading,
+            Some(super::session::CallReading::Make | super::session::CallReading::Chosen)
+        );
+        let written = if is_named {
+            let mut head = self.head().clone();
+            head.gave_of = OfCall::Named(head.site(at));
+            self.reheaded(head, |s| s.call_args(args, w))?
+        } else {
+            self.call_args(args, w)?
+        };
         let calling = CallAt::new(calling_of(self.model, AtTypes::any(callee)), at);
         let values = self.sorted_values(&written, w)?;
         // Read of no step, a call made is any truth.
@@ -2597,11 +2515,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let recorded = (self.layers())
             .flat_map(|layer| layer.made.iter())
             .any(|made| made.callee == callee);
-        // A rule of a call the step makes says what more the call makes. A
-        // law's body is closed, so it makes no call.
-        let stated = (self.env.heads().map(|head| head.opens)).find(|opens| opens.is_body());
-        if stated == Some(Opens::Callee) {
-            match self.head().reading {
+        if let Some(reading) = reading {
+            match reading {
                 super::session::CallReading::Make | super::session::CallReading::Chosen => {
                     let site = self.head().site(at);
                     let own = Atom::of(AtomOf::Made(site.clone()));

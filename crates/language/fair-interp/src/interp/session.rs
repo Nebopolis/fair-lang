@@ -38,6 +38,7 @@ use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 use super::atom::{Atom, Run, Site};
 use super::courses::Course;
 pub use super::forms::SkolemPlan;
+use super::gave::OfCall;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
@@ -45,7 +46,7 @@ use super::outcome::Telling;
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
-use super::step::Taking;
+use super::step::{Called, Taking};
 pub use super::suits::{Condition, Giving};
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
@@ -306,6 +307,8 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     /// Whether the frame interprets what a term that reads its calls
     /// stands over, so a call a rule names here is read, and not made.
     pub(super) reading: CallReading<'m>,
+    /// Which call a read of what one gave is of.
+    pub(super) gave_of: OfCall,
     /// The function, definition or op whose contract the frame gives.
     pub(super) gives: Option<ReadBy>,
     /// The definition that a value which knows its provider's type, this one, answers the
@@ -349,6 +352,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             instance: self.instance.clone(),
             run: self.run.clone(),
             reading: self.reading,
+            gave_of: self.gave_of.clone(),
             gives: self.gives,
             answers: self.answers,
             sorts_by: self.sorts_by,
@@ -370,6 +374,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             instance: instance.into(),
             run: Run::Step,
             reading: CallReading::Make,
+            gave_of: OfCall::Any,
             gives: None,
             answers: None,
             sorts_by: None,
@@ -390,6 +395,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             instance: self.instance.clone(),
             run: self.run.clone(),
             reading: self.reading,
+            gave_of: self.gave_of.clone(),
             gives: None,
             answers: None,
             sorts_by: None,
@@ -991,20 +997,37 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
     }
 }
 
-/// A read of what a call of `callee` with `args` gave, at `at`, which is
-/// the result of each call the step makes with those arguments, at the same
-/// types where what it gives is of one.
+/// A read in `body`, at `at`, of what a call of `callee` with `args` gave:
+/// the result of the one of those calls that `of` says, at the same types
+/// where what it gives is of one.
 pub(super) struct GaveRead<'m, W: Theory<'m>> {
     pub(super) callee: AtTypes<Callee>,
     pub(super) args: Vec<Meant<'m, W>>,
     pub(super) value: Meant<'m, W>,
     pub(super) at: NodeRef,
+    pub(super) of: OfCall,
+    pub(super) body: Run,
+    /// Whether `value` was tied to what each call gave.
+    pub(super) is_tied: bool,
+}
+
+impl<'m, W: Theory<'m>> Clone for GaveRead<'m, W> {
+    fn clone(&self) -> Self {
+        GaveRead {
+            callee: self.callee,
+            args: self.args.clone(),
+            value: self.value.clone(),
+            at: self.at,
+            of: self.of.clone(),
+            body: self.body.clone(),
+            is_tied: self.is_tied,
+        }
+    }
 }
 
 /// A read at `at` of whether the step makes a call of `callee` with
 /// `args`, whose `answer` the domain gave: it holds exactly where some
-/// call the step makes has those arguments. Unlike a [`GaveRead`], tied
-/// to each call as it comes, its tie needs every call at once.
+/// call the step makes has those arguments.
 pub(super) struct MadeRead<'m, W: Theory<'m>> {
     pub(super) callee: Callee,
     pub(super) args: Vec<Meant<'m, W>>,
@@ -1050,8 +1073,6 @@ pub(super) struct Layer<'m, W: Theory<'m>> {
     pub(super) named: Vec<NamedCall<'m, W>>,
     /// Each read of what a call the step makes gave, outside a binder.
     pub(super) gaves: Vec<GaveRead<'m, W>>,
-    /// Each read of `gaves` and call of `made` it was tied to, by place.
-    pub(super) tied: Vec<(usize, usize)>,
     /// The terms of the forms some law has a trigger of.
     pub(super) seen: Vec<Triggered<'m, W>>,
     /// Whether it is a body's inside a binder or a law.
@@ -1068,7 +1089,6 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
             made: Vec::new(),
             named: Vec::new(),
             gaves: Vec::new(),
-            tied: Vec::new(),
             seen: Vec::new(),
             inside,
         }
@@ -1079,7 +1099,6 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
     pub(super) fn forget_calls(&mut self, (made, named): (usize, usize)) {
         self.made.truncate(made);
         self.named.truncate(named);
-        self.tied.retain(|(_, call)| *call < made);
     }
 }
 
@@ -1349,6 +1368,10 @@ pub struct Session<'m, W: World<'m>> {
     /// Each two calls that the rules of one body name, whose order is said by
     /// no `do` list and changes what the body leaves.
     pub(super) unordered: Vec<Unordered<'m, W>>,
+    /// How many reads of what a call of the step gave were read.
+    pub(super) gave_reads: usize,
+    /// Each rule read so far of a call that a rule names, with where that call is made.
+    pub(super) named_rules: Vec<(Called<'m, W>, W::Truth)>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
     /// that leaves the other unsettled. A call is made only where reached. Each
@@ -1468,6 +1491,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             turns: Vec::new(),
             telling: None,
             unordered: Vec::new(),
+            gave_reads: 0,
+            named_rules: Vec::new(),
             reach: Vec::new(),
             reaches: 0,
             pending_held: Vec::new(),

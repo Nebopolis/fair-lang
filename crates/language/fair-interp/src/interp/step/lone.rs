@@ -13,6 +13,7 @@ use fair_sema::term::Contract;
 use fair_terms::{Callee, LocalRef, Logic, Passed};
 
 use super::super::atom::{Atom, AtomOf};
+use super::super::gave::OfCall;
 use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::machine::opened_rule;
 use super::super::outcome::{Outcome, Typing};
@@ -78,7 +79,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some(Ok(Some(opened))) => opened.params(),
             Some(Ok(None) | Err(_)) | None => Box::new([]),
         };
-        let goal = (self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)));
+        let goal = Opening {
+            gave_of: OfCall::first(),
+            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+        };
         let mut parts: Parts<'m, W> = Vec::new();
         let mut calls = Vec::new();
         self.framed(goal, passed_locals(lone, &params), |session| {
@@ -143,26 +147,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallStop::All => {
                 let named = self.named_len();
                 for rule in lone.says() {
+                    let given = match lone.doer() {
+                        Some(_) => GivenOf::Rule(*rule, None),
+                        None => GivenOf::Serves(*rule),
+                    };
                     let holds = opened_rule(self.model, *rule).and_then(|contract| {
                         let bound = self.lone_locals(lone, contract);
                         calls.push(Called {
                             rule: *rule,
+                            given,
                             run: self.head().run.clone(),
                             types: Vec::new(),
                             bound: bound.clone(),
                             moments,
+                            gave_of: OfCall::first(),
                         });
                         let frame = (self.head()).over(Opens::Callee, (moments.0, Some(moments.1)));
                         self.rule_in(contract, (frame, bound), w)
                     });
-                    let of = match lone.doer() {
-                        Some(_) => GivenOf::Rule(*rule, None),
-                        None => GivenOf::Serves(*rule),
-                    };
-                    parts.push((of, holds));
+                    parts.push((given, holds));
                 }
                 self.named_calls(named, parts, w);
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
             }
             CallStop::At {
                 target,
@@ -171,7 +177,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 later: following,
                 ..
             } => {
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
                 let nth = match target {
                     CallIndex::Before | CallIndex::Direct(_) => {
                         self.met_by_caller(lone, parts, w);

@@ -15,7 +15,7 @@ use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking};
-use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source};
+use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source, Truth};
 use crate::goal::KeepsLimit;
 use crate::verdict::{Concluded, Evidence, UnmetCall, Witness};
 
@@ -143,15 +143,32 @@ pub(crate) fn of_calls<'m, 'e, 's, H: Clone>(
     }
 }
 
-/// Asks the solver whether the rules of the step can all hold together. Where the step is
-/// never taken, they do.
+/// Asks the solver whether the rules of the step can all hold together, on each event it
+/// takes. Where the step is never taken, they do.
 fn together<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
     cannot: fn(&[Source<'m>]) -> Witness<'m>,
 ) -> Concluding<'m> {
-    let always = w.domain().truth_of(true);
-    let kept = w.satisfy(s, always.clone(), KeepsCalls::Kept, |read, _| {
+    let (mut by, mut open) = (Vec::new(), None);
+    for taken in s.taken_on_each(w.domain()) {
+        match together_where(w, s, taken, cannot) {
+            Ok(Concluded::Holds(evidence)) => by.push(evidence),
+            Ok(broken) => return Ok(broken),
+            Err(why) => open = open.or(Some(why)),
+        }
+    }
+    open.map_or_else(|| Ok(Concluded::Holds(Evidence::all(&by))), Err)
+}
+
+/// Asks the solver whether the rules of the step can all hold together where `taken` does.
+fn together_where<'m, 'e, 's, H: Clone>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, H>,
+    taken: Truth<'m, 's>,
+    cannot: fn(&[Source<'m>]) -> Witness<'m>,
+) -> Concluding<'m> {
+    let kept = w.satisfy(s, taken.clone(), KeepsCalls::Kept, |read, _| {
         confirmed_taking(read.can_be_taken(true)).map(drop)
     })?;
     let Satisfied::Cannot(used) = kept else {
@@ -159,7 +176,7 @@ fn together<'m, 'e, 's, H: Clone>(
     };
     let contradicts = cannot(&used);
     // Where they cannot, the step is never taken or its calls' rules contradict.
-    let left = w.satisfy(s, always, KeepsCalls::Left, |read, _| {
+    let left = w.satisfy(s, taken, KeepsCalls::Left, |read, _| {
         confirmed_taking(read.taken(false)).map(drop)
     })?;
     Ok(match left {

@@ -1148,14 +1148,6 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.vars_read(terms).map(|(_, key)| key).collect()
     }
 
-    /// The variables the terms read whose key `picks` holds of, each once.
-    pub(crate) fn vars(&self, terms: &[TermId], picks: &dyn Fn(&K) -> bool) -> Vec<TermId> {
-        (self.vars_read(terms))
-            .filter(|(_, key)| picks(key))
-            .map(|(var, _)| var)
-            .collect()
-    }
-
     /// Whether a count or a filter in `root` reads one of the variables `vars` by what
     /// it asks of each member.
     pub(crate) fn counts_by(&self, root: TermId, vars: &[TermId]) -> bool {
