@@ -839,6 +839,19 @@ impl SignedFiles {
         (relation.apart(had, asked).disjoint() == Ok(true)).then_some(false)
     }
 
+    /// Whether some value of `a`, no sum or optional, may be one of `b`, which is none either.
+    /// Two types of one form are taken to share one, as every list has `[]`.
+    #[must_use]
+    pub fn share_a_value(&self, a: TyId, b: TyId) -> bool {
+        let none = self.types().none_alone();
+        if a == none || b == none {
+            return a == b;
+        }
+        let relation = fit::Relation::new(self.types(), self.records());
+        let is_one_form = self.types().parts_beside(a, b).is_some();
+        is_one_form || relation.apart(a, b).disjoint() != Ok(true)
+    }
+
     /// How a value of `had` is read as one of `asked`, where the types let
     /// it be, with or without a refinement left to ask.
     #[must_use]

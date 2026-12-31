@@ -325,8 +325,8 @@ pub(super) struct Rests {
     /// The number of each truth that reaches them and shows it.
     pub(super) reach: Vec<usize>,
     /// Whether the goal asked may not take it as shown elsewhere: a goal that shows it may rest
-    /// on what this one shows, or it is read where a type parameter that tells `none` apart
-    /// stands for an optional.
+    /// on what this one shows, or it is read where a type parameter stands for a type that
+    /// shares a value with one its own are told apart from.
     pub(super) is_unshown: bool,
 }
 
@@ -1914,7 +1914,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// What `with` gives in a frame of a rule that says something of the call `t`, as
     /// [`Self::call_frame`] opens one of a body. The rule says nothing of a call that
-    /// gives a type parameter a type `none` is a value of.
+    /// gives a type parameter a type that shares a value with one its own are told apart from.
     pub(super) fn said_frame<T>(
         &mut self,
         (of, t): (Generic, TermRef<'_>),
@@ -1940,7 +1940,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// The type parameter by which it may be false.
     pub(super) fn is_stated_at(&self, of: Generic, types: &TypesAre<'m, W>) -> Result<(), Why> {
         let unshown = self.model.unshown(of, types_given(types));
-        unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
+        unshown.map_or(Ok(()), |shared| Err(Why::Shares(shared)))
     }
 
     /// What shows that the arguments of the call `t` are of their types: what shows it of the
@@ -1956,8 +1956,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         rests
     }
 
-    /// Whether no type parameter that tells `none` apart stands for an optional here, in the
-    /// text read now or in one around it that reads it.
+    /// Whether no type parameter stands here for a type that shares a value with one its own
+    /// are told apart from, in the text read now or in one around it that reads it.
     pub(super) fn is_read_as_shown(&self) -> bool {
         (self.env.heads()).all(|head| self.model.unshown_at(types_given(&head.types)).is_none())
     }

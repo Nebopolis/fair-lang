@@ -423,6 +423,18 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         self.store.keep_apart(param.held());
     }
 
+    /// Marks the family whose sort at its parameters is `family` as one whose sorts hold each
+    /// value of each sort they are at, as an optional and a sum do.
+    pub fn set_union(&mut self, family: AnySort<'s>) {
+        self.store.set_union(family.held());
+    }
+
+    /// Has the parameter `param` of a law stand for no sort that may share a value with `sort`,
+    /// or for no sort where there is none: what the law says of it may be false there.
+    pub fn tell_apart(&mut self, param: AnySort<'s>, sort: Option<Sort<'s>>) {
+        self.store.tell_apart(param.held(), sort.map(Sort::held));
+    }
+
     /// The sort of the family whose sort at its parameters is `family`, at
     /// `parts` put for them, declared as the family is at those sorts.
     ///
