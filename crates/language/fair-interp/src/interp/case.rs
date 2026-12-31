@@ -636,8 +636,15 @@ pub enum Asked<'q, 'm> {
     Run(OfRuns<'q, 'm>, Far),
 }
 
-/// A call no body gives at these arguments, and what it gave.
-pub(super) type Gave = (AtTypes<ReadBy>, Vec<EvalValue>, EvalValue);
+/// A call no body gives at the arguments `args`, and the value it gave.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Gave {
+    pub(super) of: AtTypes<ReadBy>,
+    pub(super) args: Vec<EvalValue>,
+    pub(super) value: EvalValue,
+    /// At which types a call may give the value.
+    pub(super) gives_at: AtTypes<ReadBy>,
+}
 
 /// Whether functions the design allows are found that give the calls `gave` what they gave,
 /// and that anything else is stated of what the functions `of_state` give, whose results at
@@ -658,7 +665,7 @@ pub(super) fn are_allowed(
         unsaid,
         is_apart: &is_apart,
     };
-    let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| of.of.symbol()).collect();
+    let mut of: Vec<Sym> = gave.iter().map(|one| one.of.of.symbol()).collect();
     of.extend(of_state);
     if let Some(by) = within.laws().waits_on(&of, beside, told) {
         return Err(by);
@@ -861,11 +868,11 @@ impl<'q, 'm> Cases<'q, 'm> {
             }
             Asked::Calls(gave, but, unsaid, told) => {
                 let mut values = self.values.borrow_mut();
-                for (of, args, value) in gave {
-                    values.give(Input::Call(*of, args.as_slice().into()), value);
+                for one in gave {
+                    values.give(Input::Call(one.of, one.args.as_slice().into()), &one.value);
                 }
                 drop(values);
-                let of: Vec<Sym> = gave.iter().map(|(of, ..)| of.of.symbol()).collect();
+                let of: Vec<Sym> = gave.iter().map(|one| one.of.of.symbol()).collect();
                 let is_apart = |by| told.is_apart(by);
                 let beside = Beside {
                     but,

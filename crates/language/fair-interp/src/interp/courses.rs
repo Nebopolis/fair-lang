@@ -7,7 +7,7 @@ use fair_syntax::NodeRef;
 use fair_terms::{LawHead as Head, ReadBy};
 use fair_types::kind::TyId;
 
-use super::handles::{Given, GivenOf, Why};
+use super::handles::{AtTypes, Given, GivenOf, Why};
 use super::laws::{Defined, LawRead, PromisedCall, gives_value};
 use super::session::{Keeps, Meaning, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
@@ -99,7 +99,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// That each step goes as `course` says: from any input to the next one up, where one
     /// further up is an input too, which the next one is then as well.
     pub fn steps_go(&mut self, course: Course, w: &mut W) -> W::Truth {
-        self.at_any_input(course.of, w, |s, (call, args, at), w| {
+        self.at_any_input(AtTypes::any(course.of), w, |s, (call, args, at), w| {
             let ty = *call.takes.get(course.nth).ok_or(UNREAD)?;
             let mut values = Vec::with_capacity(args.len());
             for arg in args {
