@@ -439,6 +439,10 @@ impl<'m> Building<'m> {
             let of = parts.machine();
             let doer = of.map_or_else(Place::doer, |of| Place::instance(model, of));
             let reads = kept_reads(model, &model.model().effects, viewed, &doer);
+            // One that reads no place is a law, which no step can break.
+            if reads.places().is_some_and(BTreeSet::is_empty) {
+                continue;
+            }
             let reads_one = reads.touches(|read| read.meets(&doer));
             let many = of.filter(|_| reads_one).and_then(|of| {
                 let each = model.machine(of)?.ok()?.collection()?.clone();

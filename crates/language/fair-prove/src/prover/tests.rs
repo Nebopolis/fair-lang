@@ -1354,7 +1354,7 @@ component node
   var stage: cmd_state
 
   effect enqueue writes queue
-    rule r_enq must then queue' = appended(queue, open_command(cur_req, now, role_now = role.mastering))
+    rule r_enq must when stage = ready then queue' = appended(queue, open_command(cur_req, now, role_now = role.mastering))
 
   machine m over stage on ev initial ready terminal done otherwise stay
     ready on open_cmd → stay do enqueue

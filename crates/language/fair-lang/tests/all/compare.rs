@@ -830,18 +830,15 @@ flow store → disk { Disk.Fetch }
 fn can_take_answer_peer_collision_matches_full() {
     let shared_src = "\
 # fair
-pub record ticket { fee: int }
-pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
-pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
-pub fn long(xs: list[int]) → int
-  | [] → 0
-  | [_, ...@rest] → 1 + long(rest)
-pub effect set_zero(t: ticket) writes t.fee
-  rule r_zero must then t'.fee = 0
-pub effect need_zero(t: ticket) reads t.fee
-  rule r_need must then t.fee = 0
+pub type amount = int where self ≥ 0
+pub record ticket { fee: amount }
+pub fn long(n: amount) → amount
+  | 0 → 0
+  | _ → 1 + long(n - 1)
+pub effect set_many(t: ticket) writes t.fee
+  rule r_many must then t'.fee = 100_000
 pub effect inner(t: ticket) writes t.fee
-  rule r_inner must then t'.fee = long(many ++ [t.fee])
+  rule r_inner must then t'.fee = long(t.fee)
 pub effect outer(t: ticket) writes t.fee do inner(t)
 pub interface Desk
   op Take(ticket) writes input.fee
@@ -850,10 +847,10 @@ pub interface Desk
         format!(
             "\
 # fair
-use shared {{ Desk, need_zero, outer, set_zero }}
+use shared {{ Desk, outer, set_many }}
 record {name} {{}}
   provides Desk
-    op Take writes input.fee do set_zero(input), outer(input), need_zero(input)
+    op Take writes input.fee do set_many(input), outer(input)
 "
         )
     };
@@ -861,10 +858,10 @@ record {name} {{}}
         format!(
             "\
 # fair
-use shared {{ Desk, need_zero, set_zero }}
+use shared {{ Desk, set_many }}
 record {name} {{}}
   provides Desk
-    op Take writes input.fee do set_zero(input), need_zero(input)
+    op Take writes input.fee do set_many(input)
 "
         )
     };

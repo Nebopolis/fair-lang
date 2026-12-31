@@ -435,10 +435,21 @@ impl Two {
 }
 
 /// The effects that set the bits `bits` of `place`, of the machine whose states
-/// are `state`, under `inset`, and those that set two, one by a call of another.
-/// `takes` is what each takes first.
-fn effects(state: &str, place: &str, bits: &[&str], takes: &str, inset: &str) -> String {
-    let each = bits.iter().map(|bit| {
+/// are `state`, under `inset`, and those that set two, one by a call of another:
+/// each that `rows`, its rows as written, call. `takes` is what each takes first.
+fn effects(
+    state: &str,
+    place: &str,
+    bits: &[&str],
+    takes: &str,
+    (inset, rows): (&str, &str),
+) -> String {
+    let is_called = |bits: &str| rows.contains(&format!("set_{state}_{bits}("));
+    let sets = |one: &str| {
+        let mut both = bits.iter().map(|other| format!("{one}{other}"));
+        is_called(one) || both.any(|both| is_called(&both))
+    };
+    let each = bits.iter().filter(|bit| sets(bit)).map(|bit| {
         format!(
             "{inset}effect set_{state}_{bit}({takes}v: bool) writes {place}.{bit}\n\
              {inset}  rule r_{state}_{bit} must then {place}.{bit}' = v\n"
@@ -449,7 +460,8 @@ fn effects(state: &str, place: &str, bits: &[&str], takes: &str, inset: &str) ->
     let two = bits
         .iter()
         .flat_map(|one| bits.iter().map(move |other| (one, other)));
-    let two = two.filter(|(one, other)| one != other).map(|(one, other)| {
+    let two = two.filter(|(one, other)| one != other && is_called(&format!("{one}{other}")));
+    let two = two.map(|(one, other)| {
         format!(
             "{inset}effect set_{state}_{one}{other}({takes}v: bool, w: bool) \
              writes {place}.{one}, {place}.{other} do set_{state}_{one}({first}v)\n\
@@ -467,8 +479,6 @@ impl Drawing for Two {
              enum pt = pt0 | pt1\nenum pv = pv0 | pv1\nrecord one { s: st, x: bool, y: bool }\n\
              record two { p: pt, x: bool }\ncomponent left\n  var a: one\n"
             .to_owned();
-        text += &effects("st", "a", &BITS, "", "  ");
-        text += "  machine lm over a.s on ev initial st0\n";
         let names = Two::names("", "");
         let words = |state, event, sent| Words {
             state,
@@ -478,16 +488,22 @@ impl Drawing for Two {
             on: "",
             sent,
         };
+        let mut rows = String::new();
         for row in &self.left {
             let (state, event, sent) = ("st", "ev", "pv");
-            row.write(&mut text, "    ", &words(state, event, sent));
+            row.write(&mut rows, "    ", &words(state, event, sent));
         }
+        text += &effects("st", "a", &BITS, "", ("  ", &rows));
+        text += "  machine lm over a.s on ev initial st0\n";
+        text += &rows;
         text += "component right\n  var b: two\n";
-        text += &effects("pt", "b", &["x"], "", "  ");
-        text += "  machine rm over b.p on pv initial pt0\n";
+        rows.clear();
         for row in &self.right {
-            row.write(&mut text, "    ", &words("pt", "pv", ""));
+            row.write(&mut rows, "    ", &words("pt", "pv", ""));
         }
+        text += &effects("pt", "b", &["x"], "", ("  ", &rows));
+        text += "  machine rm over b.p on pv initial pt0\n";
+        text += &rows;
         text += "component outer\n  via observed.outside\nflow outer → left { ev0, ev1 }\n\
              flow left → right { pv0, pv1 }\n";
         let names = Two::names("left.", "right.");
@@ -619,9 +635,8 @@ impl Drawing for Many {
         let mut text = "# fair\nenum st = st0 | st1\nenum ev = ev0 | ev1\nenum id = one | two\n\
              record job { key: id via unique, s: st, x: bool, y: bool }\nvar jobs: set[job]\n"
             .to_owned();
-        text += &effects("st", "j", &BITS, "j: job, ", "");
-        text += "machine m over job.s on ev initial st0 for t ∈ jobs\n";
         let names = Many::names("t.");
+        let mut rows = String::new();
         for row in &self.rows {
             let words = Words {
                 state: "st",
@@ -631,8 +646,11 @@ impl Drawing for Many {
                 on: "t, ",
                 sent: "",
             };
-            row.write(&mut text, "  ", &words);
+            row.write(&mut rows, "  ", &words);
         }
+        text += &effects("st", "j", &BITS, "j: job, ", ("", &rows));
+        text += "machine m over job.s on ev initial st0 for t ∈ jobs\n";
+        text += &rows;
         let (one, other) = (Many::names("a."), Many::names("b."));
         let own = Many::names("");
         let rules = self.rules.iter().map(|rule| match rule {
@@ -857,10 +875,7 @@ impl Drawing for Mixed {
              \x20 op Put(put) → done | refused { why: why }\ncomponent server\n  var g: lone\n\
              \x20 var b: bits\n  var jobs: set[job]\n"
             .to_owned();
-        text += &effects("gs", "b", &["x"], "", "  ");
-        text += &effects("js", "b", &["x"], "", "  ");
         let names = Mixed::names("", "v");
-        text += "  machine gm over g.s on gv initial gs0\n";
         let words = |state, event| Words {
             state,
             event,
@@ -869,13 +884,19 @@ impl Drawing for Mixed {
             on: "",
             sent: "",
         };
+        let (mut lone, mut jobs) = (String::new(), String::new());
         for row in &self.lone {
-            row.write(&mut text, "    ", &words("gs", "gv"));
+            row.write(&mut lone, "    ", &words("gs", "gv"));
         }
-        text += "  machine cm over job.s on jv initial js0 for t ∈ jobs\n";
         for row in &self.jobs {
-            row.write(&mut text, "    ", &words("js", "jv"));
+            row.write(&mut jobs, "    ", &words("js", "jv"));
         }
+        text += &effects("gs", "b", &["x"], "", ("  ", &lone));
+        text += &effects("js", "b", &["x"], "", ("  ", &jobs));
+        text += "  machine gm over g.s on gv initial gs0\n";
+        text += &lone;
+        text += "  machine cm over job.s on jv initial js0 for t ∈ jobs\n";
+        text += &jobs;
         text += "component outer\n  via observed.outside\n\
              flow outer → server { gv0, gv1, jv0, jv1, Srv.Put }\n";
         let (place, value) = match self.does {

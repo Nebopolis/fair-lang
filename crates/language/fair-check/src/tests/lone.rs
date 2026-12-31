@@ -27,7 +27,7 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
     const SERVED: &str = "interface Srv\n  op Put(int) → int\ncomponent shop\n  var top: int\n  ";
     let up_or_down = ["top' = top + 1", "top' = top - 1"];
     let field_up_or_down = ["r.n' = r.n + 1", "r.n' = r.n - 1"];
-    let rows: [(String, [&str; 2]); 14] = [
+    let rows: [(String, [&str; 2]); 15] = [
         // A rule of a state, one of every step, and one that names the call.
         (
             "var top: int\neffect one writes top\n  rule a must then SAYS\nrule b must then top > 5"
@@ -93,6 +93,16 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
              effect one(r: row, x: int) writes r.held\n  rule a must then SAYS"
                 .into(),
             ["r.held' = r.without(x).held", "r.held' = r.without(x).held ++ [x + 1]"],
+        ),
+        // What an op it calls answers.
+        (
+            "interface Srv\n  op Get(int) → int\nvar top: int\neffect one writes top do Srv.Get(1)\n  \
+             rule a must then SAYS"
+                .into(),
+            [
+                "top' = Srv.Get(1).answer",
+                "top' = Srv.Get(1).answer ∧ top' > Srv.Get(1).answer",
+            ],
         ),
         // An op of a type, a provider's definition, and an op that rules serve.
         (

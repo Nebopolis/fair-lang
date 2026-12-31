@@ -70,6 +70,7 @@ kind	out-of-reach	Right in the new core: a step breaks the rule only from a stat
 kind	machine-end	The new core asks of each machine whether each run of it can go on to an end, or where it has none out of the state it is in. The old core asks no such thing.
 kind	endless-op	Right in the new core: a definition whose `do` calls its own op on `this` again never ends (LANGUAGE.md section 10, Recursion). The old core followed the calls of functions and of effects alone.
 kind	unshown-answer	Right in the new core: what is stated of a function with no body asks for an answer that meets it, and one that is not shown to have one fails the check (LANGUAGE.md section 14). The old core asked no such thing. A row that counts the same code of another kind counts these too.
+kind	lone-step	Right in the new core: an effect no step calls, an op that rules alone serve and a definition that writes are each asked as a step of their own (LANGUAGE.md section 14, Steps no machine takes): that their rules can all hold, and that they keep the rules and the types of what they write. Where one rests on an error, it is not asked, and that names the error. The old core asked no such thing. A row that counts the same code of a machine's step holds that too.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -163,17 +164,18 @@ interfaces__a_definition_frame_checks_writes_under_input__01	+	error[types.write
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[steps.breaks]	1	definition-calls
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[names.no_row]	11	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[types.writes]	4	new-case
-interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[steps.breaks]	1	new-case
+interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[steps.breaks]	3	lone-step
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	note[open.silent]	1	new-case
 interfaces__a_provisions_type_arguments_read_outside_its_providers_fields__01	+	error[names.no_row]	3	new-case
 interfaces__a_pure_op_in_do_whose_result_a_rule_reads_checks_clean__01	+	error[names.no_row]	6	new-case
 interfaces__a_recursive_definition_and_op_rules_that_reach_their_own_op_finish__01	-	error[steps.undecided]	1	decided-now
 interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	+	error[types.form]	1	flow-item-form
+interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	+	error[steps.undecided]	3	lone-step
 interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	-	error[flows.item]	1	flow-item-form
 interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	-	error[steps.undecided]	1	decided-now
 interfaces__a_type_that_provides_one_interface_twice_reads_the_provision_its_value_was_made_from__01	+	error[names.ambiguous]	1	interface-names
 interfaces__a_step_reads_a_writing_ops_rules_and_each_definition_is_held_to_them__01	+	error[names.no_row]	14	new-case
-interfaces__a_step_reads_a_writing_ops_rules_and_each_definition_is_held_to_them__01	+	error[steps.breaks]	1	new-case
+interfaces__a_step_reads_a_writing_ops_rules_and_each_definition_is_held_to_them__01	+	error[steps.breaks]	2	lone-step
 interfaces__a_step_reads_a_writing_ops_rules_and_each_definition_is_held_to_them__01	+	error[steps.undecided]	1	new-case
 interfaces__a_writing_call_leaves_a_value_of_its_type_and_each_definition_is_held_to_it__01	+	error[names.no_row]	14	new-case
 interfaces__a_writing_call_leaves_a_value_of_its_type_and_each_definition_is_held_to_it__01	+	error[steps.breaks]	1	new-case
@@ -182,11 +184,13 @@ interfaces__an_ops_rules_are_asked_of_a_definition_whatever_its_calls_check_says
 interfaces__an_ops_rules_are_asked_of_a_definition_whatever_its_calls_check_says_and_that_check_is_one_question__01	+	note[open.silent]	1	new-case
 interfaces__a_type_that_provides_one_interface_twice_reads_the_provision_its_value_was_made_from__01	-	error[types.ambiguous]	1	interface-names
 interfaces__a_writing_definition_keeps_its_ops_rules_and_a_call_on_its_providers_value_is_undecided__01	+	error[types.form]	1	flow-item-form
+interfaces__a_writing_definition_keeps_its_ops_rules_and_a_call_on_its_providers_value_is_undecided__01	+	error[steps.undecided]	1	lone-step
 interfaces__a_writing_definition_keeps_its_ops_rules_and_a_call_on_its_providers_value_is_undecided__01	-	error[flows.item]	1	flow-item-form
 interfaces__a_writing_definition_keeps_its_ops_rules_and_a_call_on_its_providers_value_is_undecided__01	-	error[steps.undecided]	2	writing-contract
 interfaces__an_argument_whose_type_is_settled_picks_the_provision_its_op_takes__01	+	error[names.ambiguous]	2	interface-names
 interfaces__an_argument_whose_type_is_settled_picks_the_provision_its_op_takes__01	+	error[shapes.tautology]	1	tautology
 interfaces__an_argument_whose_type_is_settled_picks_the_provision_its_op_takes__01	-	error[types.ambiguous]	2	interface-names
+interfaces__an_op_named_alone_in_a_do_is_made_with_any_input__01	+	error[steps.undecided]	1	lone-step
 interfaces__each_form_a_value_of_an_interface_does_not_take_is_an_error_that_says_what_serves__01	+	error[names.interface]	1	interface-names
 interfaces__each_form_a_value_of_an_interface_does_not_take_is_an_error_that_says_what_serves__01	+	error[steps.undecided]	1	unasked
 interfaces__each_form_a_value_of_an_interface_does_not_take_is_an_error_that_says_what_serves__01	-	error[types.interface]	1	interface-names
@@ -332,7 +336,7 @@ rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[steps.breaks
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[types.refinement]	1	write-ask
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	note[flows.unbrought]	1	baseline
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[machines.undecided]	1	unasked
-rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[steps.undecided]	1	unasked
+rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[steps.undecided]	2	lone-step
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	-	error[names.no_row]	6	converted-lines
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	-	error[steps.breaks]	2	baseline
 rules__a_call_of_itself_passes_the_rest_of_a_list_and_list_cases_cover_every_list__01	+	error[matches.uncovered]	1	baseline
@@ -579,7 +583,7 @@ rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.form]	2	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.refinement]	3	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[flows.unbrought]	1	baseline
-rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	2	unasked
+rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	4	lone-step
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.no_row]	16	converted-lines
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.unresolved]	6	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[steps.breaks]	4	baseline
@@ -611,7 +615,6 @@ rules__a_write_sets_the_content_a_rule_states__01	+	note[flows.unbrought]	1	base
 rules__a_write_sets_the_content_a_rule_states__01	+	error[steps.undecided]	2	unasked
 rules__an_argument_reads_the_const_of_the_folder_it_is_written_in__01	+	note[flows.unbrought]	1	baseline
 rules__an_each_with_a_where_is_asked_on_a_step_whatever_it_calls__01	+	note[flows.unbrought]	1	new-case
-rules__an_effect_over_a_record_spread_keeps_the_wider_records_own_field__01	+	error[steps.breaks]	1	held
 rules__an_effect_over_a_record_spread_keeps_the_wider_records_own_field__01	+	note[flows.unbrought]	1	baseline
 rules__an_effect_over_a_record_spread_keeps_the_wider_records_own_field__01	-	error[steps.breaks]	1	held
 rules__an_effect_writes_the_field_its_call_passes_under_another_name__01	+	note[flows.unbrought]	1	baseline
@@ -640,7 +643,7 @@ rules__an_op_served_makes_its_calls_in_turn__01	+	note[flows.unbrought]	1	baseli
 rules__an_op_served_makes_its_calls_in_turn__01	+	note[flows.unsent]	1	one-weight
 rules__an_op_served_makes_its_calls_in_turn__01	+	warning[composition.unraised]	1	served-step
 rules__an_op_served_makes_its_calls_in_turn__01	+	warning[composition.unreached]	2	unreached
-rules__an_op_served_makes_its_calls_in_turn__01	+	error[steps.undecided]	2	unresolved-gap
+rules__an_op_served_makes_its_calls_in_turn__01	+	error[steps.undecided]	4	lone-step
 rules__an_op_served_makes_its_calls_in_turn__01	-	error[steps.breaks]	1	baseline
 rules__an_op_the_rules_serve_is_a_step_the_rules_are_held_after__01	+	note[flows.unbrought]	1	baseline
 rules__an_op_the_rules_serve_is_a_step_the_rules_are_held_after__01	+	note[flows.unsent]	1	one-weight
