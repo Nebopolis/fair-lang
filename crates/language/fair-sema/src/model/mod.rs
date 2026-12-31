@@ -24,6 +24,7 @@ pub mod surface;
 pub mod told;
 pub mod value;
 pub mod view;
+mod whole;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;

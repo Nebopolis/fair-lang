@@ -100,6 +100,70 @@ fn a_step_that_writes_a_field_no_rule_gives_keeps_its_type() {
     assert_eq!(decisions, [Decision::Holds], "{found:?}");
 }
 
+/// What a value's own type says holds of it wherever it is written, so the step is asked the
+/// rest alone: a place that asks more, a type a parameter stands for, a value read amid the
+/// step or after it, and one a rule states in some states only.
+#[test]
+fn a_step_is_not_asked_what_the_type_of_a_value_it_writes_whole_says() {
+    const HOLDS: Decision = Decision::Holds;
+    const BREAKS: Decision = Decision::Breaks;
+    let rows: [(&str, &str, &[Decision]); 7] = [
+        (
+            "one(q)",
+            "one(v: pos) writes n\n  rule r must then n' = v",
+            &[],
+        ),
+        (
+            "one(q)",
+            "one(v: int) writes n\n  rule r must then n' = v + 1",
+            &[HOLDS],
+        ),
+        (
+            "one(q, b)",
+            "one(v: pos, to: pos) writes to\n  rule r must then to' = v",
+            &[BREAKS],
+        ),
+        (
+            "one(n, 0)",
+            "one[T](to: T, v: T) writes to\n  rule r must then to' = v",
+            &[BREAKS],
+        ),
+        (
+            "one, two, three",
+            "one writes m\n  rule r must then m' = -4\n\
+             effect two writes n\n  rule r must then n' = m\n\
+             effect three writes m\n  rule r must then m' = 1",
+            &[BREAKS, HOLDS],
+        ),
+        (
+            "one",
+            "one writes n, m\n  rule r must then n' = m' ∧ m' = n' ∧ n' < 1",
+            &[BREAKS, BREAKS],
+        ),
+        (
+            "one(q, false)",
+            "one(v: pos, is_v: bool) writes n\n  rule r must when is_v then n' = v\n  \
+             rule s must when ¬ is_v then n' = 0",
+            &[BREAKS],
+        ),
+    ];
+    for (calls, effects, decisions) in rows {
+        let design = Design::load(&format!(
+            "type pos = int where self > 0\ntype big = int where self > 5\n\
+             enum state = idle | busy\nenum event = go {{ q: pos }}\n\
+             record desk {{ state: state, n: pos, m: pos, b: big }}\n\
+             machine d over desk.state on event initial idle otherwise stay\n  \
+             idle on go {{ @q }} → busy do {calls}\neffect {effects}\n"
+        ));
+        let mut found: Vec<Decision> = all_still_meets(&design)
+            .iter()
+            .map(Decided::decision)
+            .collect();
+        found.sort_by_key(|one| *one != BREAKS);
+        assert_eq!(found, decisions, "{calls}\n{effects}");
+    }
+}
+
 /// A lit lamp is wired. `on` is the step that lights one.
 fn lamp(on: &str) -> String {
     format!(
@@ -1258,7 +1322,7 @@ component node
     )
 
   effect push_unguarded writes queue
-    rule r_push_bad must then queue' = cmd_queue { commands = queue.commands ++ [cur] }
+    rule r_push_bad must then queue'.commands = queue.commands ++ [cur]
 
   machine lifecycle over cur.state on ev initial ready terminal done otherwise stay
     ready on take_ok
@@ -1350,7 +1414,7 @@ enum ev = go
 fn bad_pos → Pos = -1
 record box { stage: stage, n: Pos }
 effect set_bad writes n
-  rule r_set must then n' = bad_pos
+  rule r_set must then n' = bad_pos + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_bad
 ";
@@ -1370,7 +1434,7 @@ enum ev = go
 fn id_pos(x: Pos) → Pos = x
 record box { stage: stage, n: Pos }
 effect set_bad_arg writes n
-  rule r_set must then n' = id_pos(-1)
+  rule r_set must then n' = id_pos(-1) + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_bad_arg
 ";
@@ -1395,7 +1459,7 @@ fn bad → Pos = -1
 fn wrap → Pos = bad
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap
+  rule r_set must then n' = wrap + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1410,7 +1474,7 @@ const bad_c: Pos = -1
 fn wrap → Pos = bad_c
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap
+  rule r_set must then n' = wrap + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1422,10 +1486,10 @@ type Pos = int where self > 0
 enum stage = idle | busy
 enum ev = go
 record inner { x: Pos = -1 }
-fn wrap → inner = inner {}
+fn wrap(k: int) → inner = inner {}
 record box { stage: stage, w: inner }
 effect set_wrap writes w
-  rule r_set must then w' = wrap
+  rule r_set must then w'.x = wrap(0).x + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1440,7 +1504,7 @@ fn bad_rec(k: int) → Pos = (match k ≤ 0 | true → -1 | false → bad_rec(k 
 fn wrap(k: int) → Pos = bad_rec(k)
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap(0)
+  rule r_set must then n' = wrap(0) + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",

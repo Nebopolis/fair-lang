@@ -85,14 +85,14 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
         ),
         // What the type of an op's result says, which its named rules show.
         (
-            "use std.sets\nrecord row { each: list[int] } where sets.distinct(each)\n  \
-             op without(self, x: int) → row = row { each = (each y ∈ self.each where y ≠ x · y) }\n    \
+            "use std.sets\nrecord row { held: list[int] } where sets.distinct(held)\n  \
+             op without(self, x: int) → row = row { held = (each y ∈ self.held where y ≠ x · y) }\n    \
              via holds_by {\n      rules = {\n        \
              sets.distinct.is_so_where_no_two_places_are_alike,\n        \
              sets.distinct.holds_unlike_values_at_two_places\n      }\n    }\n\
-             effect one(r: row, x: int) writes r.each\n  rule a must then SAYS"
+             effect one(r: row, x: int) writes r.held\n  rule a must then SAYS"
                 .into(),
-            ["r.each' = r.without(x).each", "r.each' = r.without(x).each ++ [x + 1]"],
+            ["r.held' = r.without(x).held", "r.held' = r.without(x).held ++ [x + 1]"],
         ),
         // An op of a type, a provider's definition, and an op that rules serve.
         (

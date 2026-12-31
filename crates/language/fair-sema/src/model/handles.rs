@@ -27,6 +27,7 @@ use fair_types::StateSet;
 use fair_types::asks::{Ask, PartStep, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
+use super::effects::Site;
 use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
@@ -2243,13 +2244,29 @@ impl<'m> StepRef<'m> {
         let among = self.machine.collection().filter(|_| of_one);
         let among = among.map(|each| (each, self.machine.instance_ty()));
         let ty = |place: &Place| self.machine.place_ty(place);
-        let asked = asked_of_each(self.machine.model, &written, among, ty);
+        let mut asked = asked_of_each(self.machine.model, &written, among, ty);
+        let left = self.left_by_type();
+        asked.retain(|(place, _, ask)| !left.contains(&asked_at(place, ask)));
         let of_step = |(place, _, ask)| Refinement {
             step: *self,
             place,
             ask,
         };
         asked.into_iter().map(of_step).collect()
+    }
+
+    /// Each refinement its one call leaves true by the type alone of a value
+    /// it writes: none where it makes several, as each may write over what
+    /// another reads.
+    fn left_by_type(&self) -> BTreeSet<AskedAt> {
+        let machine = self.machine;
+        let mut calls = self.planned_calls().into_iter().flatten();
+        let (Some(Ok((_, call))), None) = (calls.next(), calls.next()) else {
+            return BTreeSet::new();
+        };
+        let doer = machine.doer();
+        let site = Site::of(machine.model, (machine.declared().sym(), &doer), call);
+        site.map_or_else(BTreeSet::new, |site| machine.model.left_by_type(&site))
     }
 
     /// Whether its target exits, so the instance holds nothing after.
@@ -2431,11 +2448,11 @@ pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Opti
 
 /// The part of a state that a refinement is asked of: its root, the whole way
 /// from there to it, and the refinement.
-type AskedAt = (Root, Vec<PartStep>, RefineId);
+pub(super) type AskedAt = (Root, Vec<PartStep>, RefineId);
 
 /// Where `ask` is asked, of the place `place` whose type asks it. The type of
 /// a place that holds that one asks the same there.
-fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
+pub(super) fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
     let way = place.path().iter().copied().map(PartStep::Field);
     let way = way.chain(ask.path.iter().copied());
     (place.root(), way.collect(), ask.refine)

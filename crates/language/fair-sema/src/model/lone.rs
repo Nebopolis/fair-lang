@@ -20,7 +20,7 @@ use super::Modelled;
 use super::declared::{Any, Declared, kind};
 use super::effects::Site;
 use super::flow::{Served, served_by};
-use super::handles::{MachineRef, WrittenRefinement, asked_of_each, field_ty};
+use super::handles::{MachineRef, WrittenRefinement, asked_at, asked_of_each, field_ty};
 use super::machine::{Event, HeldWhen, Home, Within, is_near, kept_reads, primed, said_by, stood};
 use super::place::{Place, PlaceAt, Reach, Root};
 use crate::form::BodyKey;
@@ -628,7 +628,8 @@ impl<'m> Building<'m> {
         let model = self.model;
         let footprint = model.model().effects.try_signature(Callee::from(doer))?;
         let at = Declared::<Any>::of(model, doer.symbol()).at()?;
-        let writes = call_given(doer, at, &given).carry(footprint.writes(), true);
+        let site = call_given(doer, at, &given);
+        let writes = site.carry(footprint.writes(), true);
         let of_one = member.and_then(|of| model.machine(of)?.ok());
         let instance = of_one.and_then(|of| of.instance_ty());
         let ty_of = |place: &Place| {
@@ -640,7 +641,9 @@ impl<'m> Building<'m> {
             field_ty(model, ty, place.path())
         };
         let among = of_one.and_then(|of| Some((of.collection()?, instance)));
-        let asks = self.asks(&writes, among, ty_of);
+        let mut asks = self.asks(&writes, among, ty_of);
+        let left = model.left_by_type(&site);
+        asks.retain(|(place, _, ask)| !left.contains(&asked_at(place, ask)));
         Some(LoneStep {
             of: LoneOf::Call(doer),
             at,
