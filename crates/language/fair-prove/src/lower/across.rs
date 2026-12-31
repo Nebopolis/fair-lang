@@ -8,7 +8,6 @@ use fair_interp::interp::handles::CallCheck;
 use fair_interp::interp::readback::ReadBack;
 use fair_interp::interp::recorded::Recorded;
 use fair_interp::interp::session::{Across, Interpreting};
-use fair_interp::interp::theory::Theory as _;
 use fair_sema::model::declared::Promised;
 use fair_sema::model::handles::{Kept, Refinement, StepRef};
 use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
