@@ -2213,8 +2213,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// `callee` at `types`, what its type parameters stand for at a call of it, where the type
-    /// of what it gives names one: what one call gives is no value of a call at other types.
+    /// `callee` at `types`, what its type parameters stand for at a call of it, where what one
+    /// call gives is no value of a call at other types: its value rests on them, or the type of
+    /// what it gives names one.
     pub(super) fn gives_at(
         &self,
         callee: Callee,
@@ -2222,9 +2223,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> AtTypes<Callee> {
         let signed = self.model.signed();
         let symbols = signed.names().symbols();
+        let rests = |of| self.within.laws().reads_its_types(of);
         let gives = (callee.sig(signed.sigs()).ok()).and_then(CalleeSig::gives);
-        let generic = callee.generic(symbols);
-        let Some(generic) = generic.filter(|_| gives.is_some_and(|ty| self.generic(ty))) else {
+        let is_of_types =
+            callee.callable().is_some_and(rests) || gives.is_some_and(|ty| self.generic(ty));
+        let Some(generic) = callee.generic(symbols).filter(|_| is_of_types) else {
             return AtTypes::any(callee);
         };
         let own = |param| signed.types().own_param(param);
