@@ -792,28 +792,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// type is told of each part that is of one, and where the goal is asked with the
     /// rules it names, of each part of any type the design names.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
-        let signed = self.model.signed();
-        let (said, tested) = if self.tests_types(ty) {
-            let is_by_named = self.is_by_named();
-            let tested = if is_by_named {
+        let tested = self.tests_types(ty).then(|| {
+            if self.is_by_named() {
                 Tested::Named
             } else {
                 Tested::Circular
-            };
-            signed.said_up_to(ty, tested)
-        } else {
-            (signed.said_of(ty), Vec::new())
-        };
-        let Said {
-            among,
-            none_of,
-            refines,
-        } = said;
-        let asks = (refines.into_iter()).filter(|ask| !self.refining.contains(&ask.refine));
-        (among.into_iter().map(Says::Among))
-            .chain(none_of.into_iter().map(Says::NoneOf))
-            .chain(asks.map(Says::Asks))
-            .chain(tested.into_iter().map(Says::Again))
+            }
+        });
+        let told = self.within.said_of(ty, tested);
+        let (
+            Said {
+                among,
+                none_of,
+                refines,
+            },
+            again,
+        ) = &*told;
+        let asks = (refines.iter()).filter(|ask| !self.refining.contains(&ask.refine));
+        (among.iter().cloned().map(Says::Among))
+            .chain(none_of.iter().cloned().map(Says::NoneOf))
+            .chain(asks.cloned().map(Says::Asks))
+            .chain(again.iter().cloned().map(Says::Again))
             .collect()
     }
 
@@ -1048,13 +1047,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let truth_ty = self.truth_ty()?;
-        let in_turn = self.model.signed().asks_in_turn(ty);
+        let in_turn = self.within.asks_in_turn(ty);
         let turn = |says: &Says| match says {
             Says::Asks(ask) => in_turn.iter().position(|one| one == ask),
             Says::Among(_) | Says::NoneOf(_) | Says::Again(_) => None,
         };
         let mut turns: Vec<(usize, &Says)> = asks.iter().enumerate().collect();
-        turns.sort_by_key(|(_, says)| turn(says).unwrap_or(in_turn.len()));
+        turns.sort_by_cached_key(|(_, says)| turn(says).unwrap_or(in_turn.len()));
         let mut before: Option<W::Truth> = None;
         let mut each = Vec::with_capacity(asks.len());
         for (nth, says) in turns {

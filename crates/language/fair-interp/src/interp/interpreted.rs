@@ -18,6 +18,7 @@ use fair_sema::model::value::{ModelNoValue, ModelPartial};
 use fair_sema::model::{Modelled, StdModel};
 use fair_sema::std_items::role::CoreNative;
 use fair_terms::{Callee, ReadBy};
+use fair_types::asks::{Again, Ask, Said, Tested};
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
@@ -51,7 +52,18 @@ pub struct Interpreted {
     picks: Mutex<HashMap<PicksOf, Arc<Picks>>>,
     /// The sample values of each type asked for so far.
     samples: Mutex<HashMap<TyId, Arc<[EvalValue]>>>,
+    /// What each type asked about so far says of a value of it, up to each part that is
+    /// tested, with those parts.
+    said: Mutex<SaidOfTypes>,
+    /// The refinements of each such type, each after those its condition rests on.
+    in_turn: Mutex<HashMap<TyId, Arc<[Ask]>>>,
 }
+
+/// What a type says of a value of it, with the parts where that stops.
+pub(super) type SaidUpTo = (Said, Vec<Again>);
+
+/// What each type says of a value of it, up to each part that is tested.
+type SaidOfTypes = HashMap<(TyId, Option<Tested>), Arc<SaidUpTo>>;
 
 /// What one question was told of the functions whose promises may keep it from an answer:
 /// of each, whether it answers for its own contract. No other question adds to it.
@@ -134,6 +146,8 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            said: Mutex::default(),
+            in_turn: Mutex::default(),
         })
     }
 
@@ -150,6 +164,8 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            said: Mutex::default(),
+            in_turn: Mutex::default(),
         }
     }
 
@@ -167,6 +183,8 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            said: Mutex::default(),
+            in_turn: Mutex::default(),
         }
     }
 
@@ -178,6 +196,34 @@ impl Interpreted {
             return Arc::clone(known);
         }
         let made: Arc<[EvalValue]> = super::case::samples(self, ty).into();
+        kept().insert(ty, Arc::clone(&made));
+        made
+    }
+
+    /// What `ty` says of each value of it, worked out once: all of it, or what it says up to
+    /// each part that `tested` takes, with those parts.
+    pub(super) fn said_of(&self, ty: TyId, tested: Option<Tested>) -> Arc<SaidUpTo> {
+        let kept = || (self.said.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = kept().get(&(ty, tested)) {
+            return Arc::clone(known);
+        }
+        let signed = self.model.signed();
+        let made = Arc::new(match tested {
+            Some(tested) => signed.said_up_to(ty, tested),
+            None => (signed.said_of(ty), Vec::new()),
+        });
+        kept().insert((ty, tested), Arc::clone(&made));
+        made
+    }
+
+    /// Every refinement `ty` asks of a value, each after those that its own condition rests
+    /// on, worked out once.
+    pub(super) fn asks_in_turn(&self, ty: TyId) -> Arc<[Ask]> {
+        let kept = || (self.in_turn.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = kept().get(&ty) {
+            return Arc::clone(known);
+        }
+        let made: Arc<[Ask]> = self.model.signed().asks_in_turn(ty).into();
         kept().insert(ty, Arc::clone(&made));
         made
     }
@@ -227,6 +273,8 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            said: Mutex::default(),
+            in_turn: Mutex::default(),
         }
     }
 

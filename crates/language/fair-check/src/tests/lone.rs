@@ -27,6 +27,27 @@ fn keep_with_the_first_and_break_with_the_second(rows: &[(String, [&str; 2])]) {
     }
 }
 
+/// The type of a place is asked where a rule says a value there that may not be of it.
+#[test]
+fn a_step_is_asked_the_type_of_a_place_only_where_its_rules_may_break_it() {
+    let rows = [
+        ("look(top') = 1", 0),
+        ("top' = top", 0),
+        ("(match top.n | 1 → top' = top | _ → look(top') = 1)", 0),
+        ("top.n' = top.n + 1", 1),
+        ("(match top.n | 1 → top' = top | _ → top.n' = 2)", 1),
+    ];
+    for (says, asked) in rows {
+        let design = Design::load(&format!(
+            "record row {{ n: int }} where n > 0\nfn look(r: row) → int = r.n\nvar top: row\n\
+             effect one writes top\n  rule a must then {says}\n"
+        ));
+        let steps = design.modelled().lone_steps();
+        let each: usize = steps.map(|step| step.refinements().count()).sum();
+        assert_eq!(each, asked, "{says}");
+    }
+}
+
 #[test]
 fn an_op_that_no_step_makes_is_asked_what_it_says_and_what_it_leaves() {
     const SINK: &str = "interface Sink\n  op Put(int) → bool writes this\n\

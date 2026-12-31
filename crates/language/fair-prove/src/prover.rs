@@ -1074,27 +1074,13 @@ impl<'a> BySolver<'_, 'a> {
     /// state wherever the step makes it, in an order that is said.
     fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
         let within = self.within;
-        let opened = RefCell::new(None);
-        let allowed = self.solve(|w| match goal.step {
-            goal::Taken::Machine(step) => {
-                let mut s = Interpreting::across(within, step, self.trusted)?;
-                let is_stated = s.states_calls(w.domain());
-                *opened.borrow_mut() = is_stated.then(|| (s.may_be_unordered(), s.call_checks()));
-                Ok(Concluded::Holds(Evidence::Unstated))
-            }
-            goal::Taken::Lone(step) => {
-                let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
-                let is_stated = s.states_calls(w.domain());
-                *opened.borrow_mut() = is_stated.then(|| (s.may_be_unordered(), s.call_checks()));
-                Ok(Concluded::Holds(Evidence::Unstated))
-            }
-        })?;
-        let Some((may_be_unordered, checks)) = opened.into_inner() else {
-            return Ok(allowed);
+        let stated = Concluded::Holds(Evidence::Unstated);
+        let Some((may_be_unordered, checks)) = self.stated_calls(goal)? else {
+            return Ok(stated);
         };
         // Whoever makes a call meets what it asks, which some state has to allow.
         let allowed = match goal.step {
-            goal::Taken::Machine(_) => Ok(allowed),
+            goal::Taken::Machine(_) => Ok(stated),
             goal::Taken::Lone(step) => {
                 let before = CallCheck::before(step.model());
                 self.solve(|w| {
@@ -1120,12 +1106,8 @@ impl<'a> BySolver<'_, 'a> {
         let is_all = checks.is_empty();
         let whole = self.budget.get();
         let share = if is_all { whole } else { whole / FIRST_SHARE };
-        let asks = match goal.step {
-            goal::Taken::Machine(_) => OfCalls::Together,
-            goal::Taken::Lone(_) => OfCalls::Alone,
-        };
         match (
-            self.with_capped_budget(share, |by| by.of_calls(goal, asks)),
+            self.with_capped_budget(share, |by| by.as_a_whole(goal)),
             met,
         ) {
             (whole @ Ok(Concluded::Breaks(_)), _) => whole,
@@ -1135,7 +1117,50 @@ impl<'a> BySolver<'_, 'a> {
         }
     }
 
-    /// What the solver says of what `asks` asks of the rules of the step `goal` is of.
+    /// Whether the rules of the step `goal` is of can all hold together in some state.
+    fn as_a_whole(&self, goal: &CanTake<'a>) -> Concluding<'a> {
+        let asks = match goal.step {
+            goal::Taken::Machine(_) => OfCalls::Together,
+            goal::Taken::Lone(_) => OfCalls::Alone,
+        };
+        self.of_calls(goal, asks)
+    }
+
+    /// Whether the calls of the step `goal` is of may have no order, and each question about
+    /// their rules: none where no call states anything.
+    fn stated_calls(
+        &self,
+        goal: &CanTake<'a>,
+    ) -> Result<Option<(bool, Vec<CallCheck<'a>>)>, NoTerm<'a>> {
+        let within = self.within;
+        self.solve(|w| match goal.step {
+            goal::Taken::Machine(step) => {
+                let mut s = Interpreting::across(within, step, self.trusted)?;
+                let is_stated = s.states_calls(w.domain());
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+            }
+            goal::Taken::Lone(step) => {
+                let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                let is_stated = s.states_calls(w.domain());
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+            }
+        })
+    }
+
+    /// The first place or result that the rules of a call of the step limit and none states,
+    /// as reading them shows: none where they state each.
+    fn unsaid(&self, goal: &CanTake<'a>) -> Option<Blocker<'a>> {
+        let (_, checks) = self.stated_calls(goal).ok().flatten()?;
+        checks.iter().find_map(|check| {
+            match self.of_calls(goal, OfCalls::Said(check)) {
+                Err(NoTerm::Undecided(why @ Blocker::Unsaid(_))) => Some(why),
+                // What else keeps it from being read is told of where it is asked.
+                Ok(_) | Err(_) => None,
+            }
+        })
+    }
+
+    /// What is said of what `asks` asks of the rules of the step `goal` is of.
     fn of_calls(&self, goal: &CanTake<'a>, asks: OfCalls<'_, 'a>) -> Concluding<'a> {
         let within = self.within;
         self.solve(|w| match goal.step {
@@ -2161,6 +2186,18 @@ impl<'a> Prover<'a> {
         }
         if let GoalForms::Ends(asked) = &goal.0 {
             let verdict = self.ends(asked.machine)?;
+            return Ok(Decided::of(goal, verdict));
+        }
+        if let GoalForms::CanTake(asked) = &goal.0
+            && let Some(why) = self.with_solver(1, |by| by.unsaid(asked))
+        {
+            crate::profile::set_tactic("stated");
+            // Rules that contradict each other have no outcome that one could state.
+            let whole = self.with_solver(FIRST_SHARE, |by| by.as_a_whole(asked));
+            let verdict = match whole {
+                Ok(broken @ Concluded::Breaks(_)) => Verdict::Concluded(broken),
+                Ok(Concluded::Holds(_)) | Err(_) => Verdict::Undecided(why),
+            };
             return Ok(Decided::of(goal, verdict));
         }
         let sized = small::stated_size(&goal, self.within)

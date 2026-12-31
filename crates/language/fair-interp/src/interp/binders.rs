@@ -38,7 +38,6 @@ use super::handles::{
 };
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
-use super::precondition::names_calls;
 use super::session::{
     BoundLocals, CallReading, Framing, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
     Opens, ReadAt, Repr, Session, Truthful, TypeIs,
@@ -434,7 +433,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (quant, _, over, filter) = binder_common(binder);
         if let (Binding::Some, Binder::Value { body, .. }) = (quant, binder)
             && self.head().reading == CallReading::Make
-            && names_calls(self.model, t)
+            && self.model.names_calls(t)
             && let Some(frames) = self.listed_frames(t, binder, w)?
         {
             return self.one_of(t, frames, (filter, *body), w);

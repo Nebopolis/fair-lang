@@ -696,7 +696,14 @@ impl<'m> Building<'m> {
         let among = of_one.and_then(|of| Some((of.collection()?, instance)));
         let mut asks = self.asks(&writes, among, ty_of);
         let left = model.left_by_type(&site);
-        asks.retain(|(place, _, ask)| !left.contains(&asked_at(place, ask)));
+        let said = model.said_after(&site);
+        asks.retain(|(place, _, ask)| {
+            // What is said of one member may break what is asked of its collection.
+            let is_of_all = among.is_some_and(|(each, _)| each.meets(place));
+            let may_break =
+                is_of_all || (said.as_ref()).is_none_or(|said| said.may_break(place, ask));
+            may_break && !left.contains(&asked_at(place, ask))
+        });
         Some(LoneStep {
             of: LoneOf::Call(doer),
             at,

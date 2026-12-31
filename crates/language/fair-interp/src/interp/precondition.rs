@@ -2,10 +2,8 @@
 //! as one call's: with what each parameter stands for, and which of what they read the call
 //! leaves or gives. What the question asks of them is said in [`super::outcome`].
 
-use std::collections::HashSet;
-
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::{Callable, Doer, Group as _, RuleId};
+use fair_names::symbols::{Doer, Group as _, RuleId};
 use fair_sema::model::Modelled;
 use fair_sema::term::Contract;
 use fair_terms::{
@@ -89,40 +87,6 @@ pub(super) struct CallRule<'m, W: World<'m>> {
     pub(super) frame: Opening<'m, W>,
     pub(super) bound: BoundLocals<'m, W>,
     pub(super) post: Post<'m>,
-}
-
-/// Whether `t`, as a rule that holds makes it, names a call of the step
-/// through the body of a function it calls.
-pub(super) fn names_calls(model: &Modelled, t: TermRef<'_>) -> bool {
-    let mut seen = HashSet::new();
-    let mut names = |t: TermRef<'_>| {
-        let made = t.calls_made(model.signed()).into_iter();
-        let made = made
-            .filter(|(_, made, _)| *made)
-            .map(|(call, ..)| call.callee);
-        let mut through = Vec::new();
-        for callee in made {
-            match callee {
-                Callee::Made(_) => return Err(()),
-                Callee::Fn(of) if seen.insert(of) => through.push(of),
-                Callee::Fn(_) | Callee::Method(_) | Callee::Provided(_) => {}
-            }
-        }
-        Ok(through)
-    };
-    let Ok(mut open) = names(t) else {
-        return true;
-    };
-    while let Some(of) = open.pop() {
-        let Ok(Some(body)) = model.bodies().open(Callable::Fn(of)) else {
-            continue;
-        };
-        match names(body.root()) {
-            Ok(through) => open.extend(through),
-            Err(()) => return true,
-        }
-    }
-    false
 }
 
 /// What the calls are that a rule of a call names.
@@ -527,7 +491,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Narrowed(inner) => self.register_made_in_term(guard, inner, post, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
                 self.register_made_in_term(guard.clone(), a, post, w);
-                let is_before = !term_touches_post(a, post, true) && !names_calls(self.model, a);
+                let is_before = !term_touches_post(a, post, true) && !self.model.names_calls(a);
                 match is_before.then(|| self.truth_term(a, w).ok()).flatten() {
                     Some(left) => self.reached_by(Reach::Opening(left), w, |s, w| {
                         s.register_made_in_term(guard, b, post, w);

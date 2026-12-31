@@ -123,6 +123,9 @@ type AskedWhere<'m, 'e, 's, H> =
 /// What one question asks of the rules that say what a step does.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OfCalls<'c, 'm> {
+    /// That the rules this is of state each place and result they limit, which no solver
+    /// is asked.
+    Said(&'c CallCheck<'m>),
     /// That a `do` list says the order of each two calls, where it matters.
     Order,
     /// That what this is of holds in every state where the step reaches it.
@@ -133,13 +136,16 @@ pub(crate) enum OfCalls<'c, 'm> {
     Alone,
 }
 
-/// Asks the solver what `asks` says of the step the session was opened across.
+/// What `asks` says of the step the session was opened across.
 pub(crate) fn of_calls<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
     asks: OfCalls<'_, 'm>,
 ) -> Concluding<'m> {
     match asks {
+        OfCalls::Said(check) => {
+            (s.call_precondition(check, w.domain())).map(|_| Concluded::Holds(Evidence::Unstated))
+        }
         OfCalls::Order => in_order(w, s),
         OfCalls::Met(check) => call_precondition(w, s, check),
         OfCalls::Together => on_each_event(w, s, together),

@@ -321,6 +321,7 @@ fn said(why: Unmeant<'_>) -> Lacks {
         }
         UnmeantKind::CheckerFault(words)
         | UnmeantKind::Unlowered(words)
+        | UnmeantKind::Unsaid(words)
         | UnmeantKind::LeftOut(_, words) => Plainly(&words).to_string().into(),
         UnmeantKind::Spent => "it takes more work to read than one goal may".into(),
     }

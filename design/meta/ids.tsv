@@ -339,7 +339,7 @@
 134ehk29	fn	language/syntax		below_the_first_line	3d8263fe
 1390fgnh	record	language/lang_base		Id	130ddd2d
 139nj6vh	rule	language/edits	qsf3y6gf	written_keeps_a_longer_path_whole	12937a66
-13a02dbq	rule	language/base		r_an_id_is_spelled_as_its_prefix_then_its_number	b34a3f03
+13a02dbq	rule	language/base		r_an_id_is_spelled_as_its_prefix_then_its_number	625d6e43
 13a3pn8y	rule	language/core_ids		a_second_settle_in_one_layer_is_a_conflict	cb42eff9
 13cehp96	fn	language/value		upcast	85a243ce
 13m86b1v	fn	language/syntax		write_whole	fa641575

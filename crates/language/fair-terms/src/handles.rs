@@ -1313,7 +1313,9 @@ impl<'b> TermRef<'b> {
         self.body.arena.get(self.id.0).at
     }
 
-    fn children(self) -> Vec<TermRef<'b>> {
+    /// The terms right under it, in the order they are written: none of an error.
+    #[must_use]
+    pub fn children(self) -> Vec<TermRef<'b>> {
         if matches!(self.raw_kind(), Form::Error(..)) {
             return Vec::new();
         }

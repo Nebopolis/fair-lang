@@ -27,8 +27,8 @@ pub interface Numbered
   op prefix() → text
   op number() → NonNeg
 
-pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.word then (
-  answer = id_word(this.prefix(), this.number())
+pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.number then (
+  this.word() = id_word(this.prefix(), answer)
 )
 
 fn id_word(prefix: text, number: NonNeg) → text = strings.numbered(prefix, "", number)

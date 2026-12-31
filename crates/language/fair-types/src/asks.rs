@@ -575,7 +575,7 @@ impl<'a> Records<'a> {
 
 /// The parts of a value where what a type says of it stops, each a value of a record or an
 /// enum that says something.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Tested {
     /// Each that may hold others of its own type.
     Circular,

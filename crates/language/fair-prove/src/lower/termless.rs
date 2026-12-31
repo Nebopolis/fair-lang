@@ -154,6 +154,7 @@ impl<'m> From<Unmeant<'m>> for NoTerm<'m> {
             UnmeantKind::Erred(error) => NoTerm::Failed(error),
             UnmeantKind::CheckerFault(words) => Fault::Unmeant(words).into(),
             UnmeantKind::Unlowered(words) => Blocker::Unmeant(words).into(),
+            UnmeantKind::Unsaid(words) => Blocker::Unsaid(words).into(),
             UnmeantKind::LeftOut(by, words) => Blocker::LeftOut(by, words).into(),
             UnmeantKind::Spent => Unknown::OUT_OF_WORK.into(),
         }

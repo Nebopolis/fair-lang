@@ -26,7 +26,7 @@ use super::atom::{Atom, AtomOf};
 use super::binders::Against;
 use super::calls::CallTarget;
 use super::handles::{Given, GivenOf, Why};
-use super::precondition::{CallRule, Post, domain_touches_post, names_calls, term_touches_post};
+use super::precondition::{CallRule, Post, domain_touches_post, term_touches_post};
 use super::session::{BoundLocals, LocalBound, MadeAt, Meaning, Meant, Session, Truthful};
 use super::theory::{Theory, World};
 use super::truths::{self, Reach, both, either, is_known, then};
@@ -701,7 +701,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Reads::Before => reads_left(t, &walk.post),
                     Reads::Stated => true,
                     // What a call asks is asked where the call is made.
-                    Reads::Asked => names_calls(self.model, t),
+                    Reads::Asked => self.model.names_calls(t),
                 } =>
             {
                 self.parts_of_either(walk, (t, sides), each, w)?;
@@ -736,7 +736,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             Form::Call(callee, _, args) if walk.post.makes_calls() => {
                 let is_made = matches!(callee, Callee::Made(_));
-                if is_made || names_calls(self.model, t) {
+                if is_made || self.model.names_calls(t) {
                     let mut args_of = args.iter();
                     let is_left = args_of.any(|t| reads_left(*t, &walk.post));
                     let Some(walk) = &walk.under(is_left) else {

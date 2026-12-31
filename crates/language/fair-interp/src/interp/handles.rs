@@ -1662,6 +1662,9 @@ pub enum UnmeantKind<'m> {
     CheckerFault(CitedText<Cited>),
     /// A design reason why the term has no meaning, in a reader's words.
     Unlowered(CitedText<Cited>),
+    /// The rules of a call limit a place or its result and none states what that is,
+    /// in a reader's words.
+    Unsaid(CitedText<Cited>),
     /// What another function promises of one the goal reads, which the goal
     /// was not given: the function, and why in a reader's words.
     LeftOut(Declared<'m, kind::CallableDecl>, CitedText<Cited>),
@@ -1697,8 +1700,8 @@ impl<'m> Unmeant<'m> {
             | Why::Owed(_)
             | Why::Grows(_)
             | Why::Unlisted(_)
-            | Why::Unsaid(_)
             | Why::Shares(_) => UnmeantKind::Unlowered(words),
+            Why::Unsaid(_) => UnmeantKind::Unsaid(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
                 Some(under) => UnmeantKind::LeftOut(under, words),
