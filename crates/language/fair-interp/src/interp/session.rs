@@ -25,6 +25,7 @@ use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
+use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
@@ -1441,9 +1442,25 @@ impl<'m, W: World<'m>> Interpreting<'m, W> {
         Self::open_checked(within, Place::doer(), Some(laws), OverDesign(()))
     }
 
+    /// The same, for what a type asks of a value given in `given`: the names
+    /// there read the instance of its machine.
+    #[must_use]
+    pub fn where_given(
+        within: &'m Interpreted,
+        given: &GivenIn<'m>,
+        laws: Trusted,
+    ) -> Interpreting<'m, W> {
+        Self::open_checked(within, given.instance(), Some(laws), OverDesign(()))
+    }
+
     /// A session over the design that gives no law: an evaluation's.
     pub(crate) fn evaluating(within: &'m Interpreted) -> Interpreting<'m, W> {
         Self::open_checked(within, Place::doer(), None, OverDesign(()))
+    }
+
+    /// The same, over the instance `instance`.
+    pub(crate) fn evaluating_over(within: &'m Interpreted, instance: Place) -> Self {
+        Self::open_checked(within, instance, None, OverDesign(()))
     }
 }
 
@@ -2443,10 +2460,16 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
 
     /// That the refinement `owed` asks holds of its value, with each of its
     /// facts given, a primed place read after a step: all it says, or the thing at `alone`
-    /// of those.
-    pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
+    /// of those. The rules that hold where it is given are held back.
+    pub fn meets(
+        &mut self,
+        owed: ObligationRef<'m>,
+        (given, alone): (&GivenIn<'m>, Option<usize>),
+        w: &mut W,
+    ) -> W::Truth {
         self.alone = alone;
         self.shows = Some(GoalOf::Types(owed.owner().sym()));
+        self.hold_where_given(given, w);
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }

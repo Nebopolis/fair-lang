@@ -1,0 +1,9 @@
+name = "git_branch_ref"
+node = "std.git.branch_ref"
+source = "gitdatamodel(7), References"
+metric = "fact"
+unit = "bool"
+command = "python3"
+args = ["verify/probes/git_facts.py", "branch_ref"]
+expect_equals = "holds"
+timeout_secs = 30

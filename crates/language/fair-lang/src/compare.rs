@@ -482,7 +482,7 @@ fn build_impact(
     left.seed_unkeyed_in_changed(changed_fair);
     right.seed_unkeyed_in_changed(changed_fair);
     seed_order_section_use_and_layout_diffs(&mut left, &mut right, changed_fair);
-    seed_rest_diffs(&mut left, &mut right, changed_fair);
+    seed_held_diffs(&mut left, &mut right, changed_fair);
     seed_promise_diffs(&mut left, &mut right, changed_fair);
 
     let (aff_before, aff_after) = symmetric_closure(&left, &right, changed_fair)?;
@@ -609,30 +609,31 @@ fn asked_beside(
     (was, now)
 }
 
-/// Seeds each machine that takes other rules as holding before its steps in
-/// one design than in the other: what a step of any machine writes decides
-/// which rules those are.
-fn seed_rest_diffs(
+/// Seeds each declaration that takes other rules as holding in one design than
+/// in the other, though it names none of them: what a step of any machine
+/// writes decides which rules those are.
+fn seed_held_diffs(
     before: &mut Side<'_>,
     after: &mut Side<'_>,
     changed_fair: &BTreeSet<DesignPath>,
 ) {
     let mut differ = Vec::new();
-    for (machine, was) in before.graph.at_rest() {
-        let Some(other) = counterpart_sym(machine, before, after, changed_fair) else {
+    let none = BTreeSet::new();
+    for (of, was) in before.graph.takes_as_held() {
+        let Some(other) = counterpart_sym(of, before, after, changed_fair) else {
             continue;
         };
-        let now = after.graph.at_rest_of(other);
+        let now = after.graph.held_for(other).unwrap_or(&none);
         let kept = |rule: &Sym| {
             counterpart_sym(*rule, before, after, changed_fair)
                 .is_some_and(|rule| now.contains(&rule))
         };
         if was.len() != now.len() || !was.iter().all(kept) {
-            differ.push((machine, other));
+            differ.push((of, other));
         }
     }
-    for (machine, other) in differ {
-        before.seeds.insert(machine);
+    for (of, other) in differ {
+        before.seeds.insert(of);
         after.seeds.insert(other);
     }
 }

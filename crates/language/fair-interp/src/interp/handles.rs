@@ -18,7 +18,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::MachineRef;
 use fair_sema::model::place::ReachesAll;
-use fair_sema::model::start::Start;
+use fair_sema::model::start::{Start, StartRule};
 use fair_terms::{Callee, ReadBy};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
@@ -1064,10 +1064,19 @@ impl<'m> HeldRule<'m> {
     /// The rules of `start`, each of every instance of the machine it is of,
     /// then of the one that `start` has there. So the rule asked comes last.
     pub(super) fn at_start(start: &Start<'m>) -> Vec<Self> {
-        let each = start.rules.iter().flat_map(|given| {
+        Self::of_each(&start.rules, |of| start.there.contains(&of))
+    }
+
+    /// The rules `rules`, each of every instance of the machine it is of, then
+    /// of the one there is where `is_there` says so of that machine.
+    pub(super) fn of_each(
+        rules: &[StartRule<'m>],
+        is_there: impl Fn(MachineRef<'m>) -> bool,
+    ) -> Vec<Self> {
+        let each = rules.iter().flat_map(|given| {
             let every = given.each.map(|of| Self::of_every(given.rule, of));
-            let is_there = given.each.is_none_or(|of| start.there.contains(&of));
-            let one = is_there.then_some(Self::new(given.rule));
+            let one = given.each.is_none_or(&is_there);
+            let one = one.then_some(Self::new(given.rule));
             every.into_iter().chain(one)
         });
         each.collect()

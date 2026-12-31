@@ -181,7 +181,7 @@ pub struct Modelled {
     circular_conditions: OnceLock<BTreeSet<RefineId>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
-    at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
+    at_rest: OnceLock<BTreeMap<MachineId, AtRest>>,
     /// The rules of a state each state a run starts in meets, by name, built on
     /// the first ask.
     at_start: OnceLock<Vec<start::AtStart>>,
@@ -191,6 +191,18 @@ impl Diagnosed for Modelled {
     fn diags<'a>(&'a self, out: &mut Diags<'a>) {
         self.model.diags(out);
     }
+}
+
+/// The rules of a state over places that nothing in the design changes that hold
+/// before each step of a machine, as no step is asked to keep them.
+#[derive(Debug)]
+struct AtRest {
+    /// Each over a place that a step of the machine or a rule it is held to says
+    /// something of.
+    each: Box<[RuleId]>,
+    /// Those over a place that a step or a rule of a state does, which may rule
+    /// a run out. What a rule across a step alone says something of does not.
+    in_runs: Box<[RuleId]>,
 }
 
 /// The viewed nested calls of an effect's `do` list.
@@ -261,8 +273,17 @@ impl Modelled {
     /// some of which a step or a rule of `machine` says something of: it holds
     /// before each step, as no step is asked to keep it.
     pub(crate) fn rules_at_rest(&self, machine: MachineId) -> &[RuleId] {
+        self.at_rest_of(machine).map_or(&[], |rest| &rest.each)
+    }
+
+    /// Those of [`Self::rules_at_rest`] that may rule out a run of `machine`.
+    pub(crate) fn rules_at_rest_in_runs(&self, machine: MachineId) -> &[RuleId] {
+        self.at_rest_of(machine).map_or(&[], |rest| &rest.in_runs)
+    }
+
+    fn at_rest_of(&self, machine: MachineId) -> Option<&AtRest> {
         let each = self.at_rest.get_or_init(|| self.every_at_rest());
-        each.get(&machine).map_or(&[], AsRef::as_ref)
+        each.get(&machine)
     }
 
     /// Each rule of a state over places that nothing in the design changes,
@@ -309,37 +330,55 @@ impl Modelled {
         rest
     }
 
-    fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
+    fn every_at_rest(&self) -> BTreeMap<MachineId, AtRest> {
         let rest = self.resting();
         let machines = self.model.machines.modelled(machine::Within::Every);
         let said: Vec<_> = machines
-            .map(|(machine, model)| (machine, self.said_by(machine, model)))
+            .map(|(machine, model)| {
+                let is_state = |held: &&machine::MachineRule| held.over.is_state();
+                let (states, across): (Vec<_>, Vec<_>) = model.rules.iter().partition(is_state);
+                let mut in_runs = self.said_by_steps(machine, model);
+                let (reads, calls) = self.said_by_rules(&states);
+                in_runs.0.join(reads);
+                in_runs.1.extend(calls);
+                (machine, [in_runs, self.said_by_rules(&across)])
+            })
             .collect();
-        let calls = said.iter().flat_map(|(_, (_, calls))| calls);
+        let calls = said.iter().flat_map(|(_, each)| each).flat_map(|of| &of.1);
         let through = self.read_through(calls.map(Site::callee).collect(), Reading::Said);
-        let of = |(machine, (mut read, calls)): (MachineId, (Reach, Vec<Site>))| {
+        let found_by = |(mut read, calls): (Reach, Vec<Site>)| {
             for call in &calls {
                 if let Some(callee) = through.get(&call.callee()) {
                     read.join(call.carry(callee, false));
                 }
             }
+            read
+        };
+        let gathered = |read: &mut Reach| {
             let found = read.gather(rest.iter().collect(), |(_, reads)| reads);
             let mut found: Vec<_> = found.into_iter().map(|(rule, _)| *rule).collect();
             found.sort_unstable();
-            (machine, found.into())
+            found.into()
+        };
+        let of = |(machine, [in_runs, across]): (MachineId, [(Reach, Vec<Site>); 2])| {
+            let mut read = found_by(in_runs);
+            let in_runs = gathered(&mut read);
+            read.join(found_by(across));
+            let each = gathered(&mut read);
+            (machine, AtRest { each, in_runs })
         };
         said.into_iter().map(of).collect()
     }
 
-    /// The places that the transitions of `machine` and the rules it is held to
-    /// say something of, and each call in them.
-    fn said_by(&self, machine: MachineId, model: &machine::MachineModel) -> (Reach, Vec<Site>) {
+    /// The places that the transitions of `machine` say something of, and each
+    /// call in them.
+    fn said_by_steps(
+        &self,
+        machine: MachineId,
+        model: &machine::MachineModel,
+    ) -> (Reach, Vec<Site>) {
         let mut reads: Reach = [model.state.clone()].into_iter().collect();
         let mut calls = Vec::new();
-        let mut add = |(read, made): (Reach, Vec<Site>)| {
-            reads.join(read);
-            calls.extend(made);
-        };
         let doer = Place::instance(self, machine);
         let steps = model.steps.ids().map(|id| model.steps.get(id));
         let lines: BTreeSet<_> = steps
@@ -355,23 +394,25 @@ impl Modelled {
                 read.chain(case.does.iter().filter_map(Does::call))
             });
             let terms = parts.when.into_iter().chain(cases);
-            add(effects::said(
-                self,
-                viewed,
-                (machine.symbol(), &doer),
-                terms,
-            ));
+            let (read, made) = effects::said(self, viewed, (machine.symbol(), &doer), terms);
+            reads.join(read);
+            calls.extend(made);
         }
-        for viewed in (model.rules.iter()).filter_map(|held| self.bodies().view(held.rule)) {
+        (reads, calls)
+    }
+
+    /// The places that `rules` say something of, and each call in them.
+    fn said_by_rules(&self, rules: &[&machine::MachineRule]) -> (Reach, Vec<Site>) {
+        let mut reads = Reach::NOTHING;
+        let mut calls = Vec::new();
+        for viewed in (rules.iter()).filter_map(|held| self.bodies().view(held.rule)) {
             let parts = &viewed.parts().parts;
             let doer = (parts.machine()).map_or_else(Place::doer, |of| Place::instance(self, of));
             let terms = parts.when.into_iter().chain([parts.then]);
-            add(effects::said(
-                self,
-                viewed,
-                (viewed.built().owner(), &doer),
-                terms,
-            ));
+            let ours = (viewed.built().owner(), &doer);
+            let (read, made) = effects::said(self, viewed, ours, terms);
+            reads.join(read);
+            calls.extend(made);
         }
         (reads, calls)
     }
