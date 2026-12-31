@@ -1235,10 +1235,8 @@ impl CallingOf {
         match self {
             CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => of.types,
             CallingOf::Computed(of) => of.types,
-            CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Picked(_)
-            | CallingOf::Typed(_) => None,
+            CallingOf::Step(of) => of.types,
+            CallingOf::Reflect | CallingOf::Picked(_) | CallingOf::Typed(_) => None,
         }
     }
 }

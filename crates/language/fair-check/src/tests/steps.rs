@@ -10,6 +10,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{MachineRef, StepRef};
 use fair_syntax::NodeRef;
+use fair_types::codes::TypesCode;
 
 /// Each step of each machine of the design, with the node it is written at.
 fn steps(modelled: &Modelled) -> Vec<(StepRef<'_>, NodeRef)> {
@@ -1138,20 +1139,33 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
             push,
         ),
     ];
-    for (then, is, of, writes, called) in rows {
+    let told = |then: &str, of: &str, rest: &str| {
         let text = format!(
             "enum state = idle | busy\nenum event = go\n\
             record task {{ state: state, seen: int?, x: int, of: {of} }}\n\
             machine m over task.state on event initial idle terminal busy otherwise stay\n\
-            \x20 idle on go → busy do uses(x)\n\
-            effect uses(x: int) writes seen{writes}\n  rule r_seen must then {then}\n\
-            {called}rule is_so for m must when state = idle then seen' = {is}\n\
-            rule is_not_so for m must when state = idle then seen' ≠ {is}\n"
+            \x20 idle on go → busy do uses(x)\n{rest}  rule r_seen must then {then}\n"
         );
         let mut found = found(&text);
-        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
-        assert_eq!(found, breaking(&["is_not_so"]), "{text}");
+        let first = found.remove(0);
+        assert_eq!(first, (FlowsCode::Unbrought.declared(), "m".to_owned()));
+        found
+    };
+    for (then, is, of, writes, called) in rows {
+        let rest = format!(
+            "rule is_so for m must when state = idle then seen' = {is}\n\
+            rule is_not_so for m must when state = idle then seen' ≠ {is}\n\
+            {called}effect uses(x: int) writes seen{writes}\n"
+        );
+        assert_eq!(told(then, of, &rest), breaking(&["is_not_so"]), "{then}");
     }
+    // Neither the arguments nor the line that calls it say what `T` is.
+    let unsaid = told(
+        "make(x) ∧ seen' = none",
+        "int",
+        &format!("{make}effect uses(x: int) writes seen\n"),
+    );
+    assert_eq!(unsaid, [(TypesCode::Form.declared(), "r_seen".to_owned())]);
 }
 
 #[test]
