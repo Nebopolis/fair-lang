@@ -22,7 +22,7 @@ use fair_sema::model::handles::{
 use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::model::rests::GoalOf;
-use fair_sema::model::start::Start;
+use fair_sema::model::start::{GivenIn, Start};
 use fair_sema::term::Contract;
 use fair_terms::{CallRef, Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, TermRef};
 use fair_types::asks::Ask;
@@ -2153,6 +2153,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(asked) = rules.last() {
             self.activate_held(&[*asked], w);
         }
+    }
+
+    /// Holds the rules of `given` back until a model needs one, and states that
+    /// one of its steps leaves the state, since a rule may hold in some states
+    /// alone.
+    pub(super) fn hold_where_given(&mut self, given: &GivenIn<'m>, w: &mut W) {
+        self.pending_held = HeldRule::of_each(&given.rules, |of| given.machine == Some(of));
+        if self.pending_held.is_empty() || given.steps.is_empty() {
+            return;
+        }
+        let mut left = Vec::with_capacity(given.steps.len());
+        for step in &given.steps {
+            match self.state_left(*step, Moment::Before, w) {
+                Ok(is_left) => left.push(is_left),
+                // One whose states did not read is a finding of its own.
+                Err(_) => return,
+            }
+        }
+        let any = Ok(truths::any(left, w));
+        self.assume(any, Given::new(GivenOf::Step, None, self.model), w);
     }
 
     /// That `machine` is in an initial state before any step, as is each

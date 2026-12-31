@@ -2615,6 +2615,27 @@ fn a_step_that_comes_to_change_what_was_at_rest_is_reached_everywhere_and_matche
 }
 
 #[test]
+fn a_value_is_asked_of_again_where_a_rule_that_it_is_given_changes() {
+    let base = |rule: &str| format!("# fair\npub var cap: int\n{rule}");
+    let user = "# fair\nuse base { cap }\nfn half(n: (int where self ≥ 5)) → int = n - 1\n\
+        rule r_half must then half(cap) ≥ 4\n";
+    let before = keyed_of(&[
+        ("base/base.fair", &base("rule r_cap must then cap ≥ 5\n")),
+        ("use/use.fair", user),
+    ]);
+    for rule in ["rule r_cap must then cap ≥ 2\n", ""] {
+        let text = base(rule);
+        let after = apply_written(&before, &[("base/base.fair", &text)]);
+        let refused = assert_scoped(&before, &after).refused;
+        let is_reached = has_file_code(&refused, "use/use.fair", "types.refinement");
+        assert!(is_reached, "{text}: {refused:?}");
+        let cleared = assert_scoped(&after, &before).cleared;
+        let is_reached = has_file_code(&cleared, "use/use.fair", "types.refinement");
+        assert!(is_reached, "{text}: {cleared:?}");
+    }
+}
+
+#[test]
 fn an_optional_that_a_provider_comes_to_be_given_is_reached_through_its_interface() {
     let using = |given: &str| {
         format!(

@@ -1290,9 +1290,24 @@ impl<'m> Declared<'m, kind::CallableDecl> {
         Some((mark, answer))
     }
 
-    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls.
+    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls,
+    /// the answers stated of those among it.
     fn is_read_by(&self, answer: fair_terms::TermRef<'m>) -> bool {
-        self.model.given_reads([answer], true).contains(&self.sym())
+        let mut next = vec![answer];
+        let mut seen = BTreeSet::new();
+        while let Some(answer) = next.pop() {
+            let reads = self.model.given_reads([answer], true);
+            if reads.contains(&self.sym()) {
+                return true;
+            }
+            let new = reads.into_iter().filter(|of| seen.insert(*of));
+            let new = new.filter_map(Callable::of);
+            next.extend(new.filter_map(|of| {
+                let of = self.model.handle::<kind::CallableDecl>(of);
+                of.stated_answer()?.1
+            }));
+        }
+        false
     }
 
     /// The `via met_by` on it that states no answer of it, and why.
@@ -2105,7 +2120,9 @@ impl CallWait {
 /// of it. Equal by the obligation it is and the types it is asked at.
 #[derive(Clone, Copy)]
 pub struct ObligationRef<'m> {
-    model: &'m Modelled,
+    pub(super) model: &'m Modelled,
+    /// The body it stands in.
+    pub(super) of: BodyKey,
     pub(crate) owed: Owed<'m>,
     /// What each type parameter that the body reads as more than itself stands for.
     types: &'m [(TypeParamId, TyId)],
@@ -2132,32 +2149,38 @@ impl std::fmt::Debug for ObligationRef<'_> {
 }
 
 impl<'m> ObligationRef<'m> {
-    /// The obligation `owed` of a body of `model` read where its type parameters are `types`,
-    /// none where the check of the callee whose call gives the value shows it.
+    /// The obligation `owed` of the body `of` of `model` read where its type parameters are
+    /// `types`, none where the check of the callee whose call gives the value shows it.
     fn asked(
         model: &'m Modelled,
+        of: BodyKey,
         owed: Owed<'m>,
         types: &'m [(TypeParamId, TyId)],
     ) -> Option<ObligationRef<'m>> {
         if let Arose::Again(callee) = owed.arose
             && let Form::Call(_, given, _) = owed.value.form()
         {
-            let of = callee.callable();
-            if of.is_some_and(|of| model.shows_type_at_optional(of)) {
+            let called = callee.callable();
+            if called.is_some_and(|called| model.shows_type_at_optional(called)) {
                 return None;
             }
             let signed = model.signed();
             let symbols = signed.names().symbols();
-            let of = callee.generic(symbols)?;
+            let callee = callee.generic(symbols)?;
             let (params, stand): (Vec<_>, Vec<_>) = types.iter().copied().unzip();
-            let given = symbols.type_params_of(of).into_iter().zip(given.iter());
+            let given = symbols.type_params_of(callee).into_iter().zip(given.iter());
             let given = given.filter_map(|(param, given)| {
                 let given = signed.types().filled(given.ty()?, &params, &stand);
                 Some((param, given))
             });
-            model.unshown(of, given)?;
+            model.unshown(callee, given)?;
         }
-        Some(ObligationRef { model, owed, types })
+        Some(ObligationRef {
+            model,
+            of,
+            owed,
+            types,
+        })
     }
 
     /// The underlying elaborated obligation.
@@ -2243,16 +2266,14 @@ impl Modelled {
     /// Each obligation of each body of the own layer, and again at each optional that some call
     /// reads that body at, which may break there what holds of values that are all something.
     pub fn obligations(&self) -> impl Iterator<Item = ObligationRef<'_>> {
-        self.bodies()
-            .each::<BodyKey>()
-            .flat_map(move |(key, body)| {
-                let again = self.read_at_optional(key, body.built());
-                let each = std::iter::once(&[][..]).chain(again);
-                each.flat_map(move |types| {
-                    let owed = body.built().owed();
-                    owed.filter_map(move |owed| ObligationRef::asked(self, owed, types))
-                })
+        self.bodies().each::<BodyKey>().flat_map(move |(of, body)| {
+            let again = self.read_at_optional(of, body.built());
+            let each = std::iter::once(&[][..]).chain(again);
+            each.flat_map(move |types| {
+                let owed = body.built().owed();
+                owed.filter_map(move |owed| ObligationRef::asked(self, of, owed, types))
             })
+        })
     }
 
     /// Whether the obligations of the body of `of` show that what it gives is of its type at an
