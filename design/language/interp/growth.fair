@@ -74,41 +74,11 @@ pub opaque record Growth {
   standing: map[FieldId, Standing],
   numbers: set[Sym]
 }
-  pub op size(self, factor: Factor) → Monomial
-    rule a_factor_that_joins_nothing_is_its_own_size must when (
-      match factor | Factor.field { of = @one } → lookup(self.unions, one) = none | _ → true
-    ) then result = Monomial.of_factor(factor)
-    rule a_union_is_its_owners_fan_out_times_each_members must when graph.acyclic(
-      self.joining()
-    ) then (
-      match factor
-      | Factor.field { of = @one } → (
-        match lookup(self.unions, one)
-        | none → true
-        | @joins → (
-          result
-          = self.size(Factor.field { of = joins.over }).times(
-            self.size(Factor.field { of = joins.of_each })
-          )
-        )
-      )
-      | _ → true
-    )
-  op joining(self) → set[graph.edge[FieldId]] = sets.union_all(
-    each f ∈ sets.keys(self.unions)
-    · each to ∈ fields_joined(lookup(self.unions, f)) · graph.edge { from = f, to }
+  pub op size(self, factor: Factor) → Monomial = (
+    match factor
+    | Factor.field { of = @one } → field_size(self.unions, one)
+    | _ → Monomial.of_factor(factor)
   )
-    rule a_union_leads_to_both_fields_it_joins must then (
-      ∀ from_field, to_field ∈ FieldId
-      · (
-        graph.edge { from = from_field, to = to_field } ∈ result
-        ⇔ (
-          match lookup(self.unions, from_field)
-          | none → false
-          | @joins → to_field = joins.over ∨ to_field = joins.of_each
-        )
-      )
-    )
   op stands(self, factor: Factor) → Standing
     | _, Factor.field { of = @one } → self.field_stands(one)
     | _, Factor.input { of = @one } when one ∈ self.numbers → Standing.limit
@@ -235,10 +205,101 @@ pub opaque record Growth {
       )
     )
 
-record Joins { over: FieldId, of_each: FieldId }
-fn fields_joined(joins: Joins?) → set[FieldId] = (
-  match joins | none → {} | @both → { both.over, both.of_each }
+fn nodes_below[T](among: set[T], edges: set[graph.edge[T]], one: T) → set[T] = (
+  among ∩ graph.reach(edges, { one })
 )
+  rule are_among_them must then result ⊆ among
+  rule is_part_of_what_lies_below_the_one_before must when graph.acyclic(edges) then (
+    ∀ e ∈ edges
+    where e.from ∈ among
+    · sets.is_part_of(nodes_below(among, edges, e.to), nodes_below(among, edges, e.from))
+  )
+    via holds_by { rules = { graph.reach.follows_each_edge, graph.reach.goes_no_further } }
+
+record Joins { over: FieldId, of_each: FieldId }
+fn joining(unions: map[FieldId, Joins]) → set[graph.edge[FieldId]] = (
+  each e ∈ graph.edge[FieldId]
+  where (
+    match lookup(unions, e.from) | none → false | @joins → e.to = joins.over ∨ e.to = joins.of_each
+  )
+  · e
+)
+  rule a_union_leads_to_both_fields_it_joins must then (
+    ∀ from_field, to_field ∈ FieldId
+    · (
+      graph.edge { from = from_field, to = to_field } ∈ result
+      ⇔ (
+        match lookup(unions, from_field)
+        | none → false
+        | @joins → to_field = joins.over ∨ to_field = joins.of_each
+      )
+    )
+  )
+
+fn field_size(unions: map[FieldId, Joins], one: FieldId) → Monomial
+  rule a_field_that_joins_nothing_is_its_own_size must when lookup(unions, one) = none then (
+    result = Monomial.of_factor(Factor.field { of = one })
+  )
+  rule a_union_is_its_owners_fan_out_times_each_members must when graph.acyclic(
+    joining(unions)
+  ) then (
+    match lookup(unions, one)
+    | none → true
+    | @joins → result = field_size(unions, joins.over).times(field_size(unions, joins.of_each))
+  )
+  via met_by { answer = multiplied_out(unions, one, length(sets.keys(unions))) }
+  via holds_by {
+    rules = {
+      multiplied_out.a_union_is_the_product_of_both_its_fields,
+      multiplied_out.a_field_that_joins_nothing_is_itself,
+      nodes_below.are_among_them
+    }
+  }
+fn multiplied_out(unions: map[FieldId, Joins], one: FieldId, steps: Depth) → Monomial = (
+  match lookup(unions, one)
+  | @joins when joins ≠ none ∧ steps > 0 → multiplied_out(unions, joins.over, steps - 1).times(
+    multiplied_out(unions, joins.of_each, steps - 1)
+  )
+  | _ → Monomial.of_factor(Factor.field { of = one })
+)
+  rule more_steps_than_unions_below_it_change_nothing must when (
+    graph.acyclic(joining(unions))
+    ∧ length(nodes_below(sets.keys(unions), joining(unions), one)) ≤ steps
+  ) then ∀ more ∈ Depth · steps ≤ more ⇒ multiplied_out(unions, one, more) = result
+    via holds_by {
+      rules = {
+        joining.a_union_leads_to_both_fields_it_joins,
+        nodes_below.is_part_of_what_lies_below_the_one_before,
+        sets.is_part_of.is_shorter,
+        Monomial.times.powers_add,
+        Monomial.of_factor.a_factor_alone_has_power_one
+      }
+    }
+  rule a_union_is_the_product_of_both_its_fields must when (
+    graph.acyclic(joining(unions))
+    ∧ length(nodes_below(sets.keys(unions), joining(unions), one)) ≤ steps
+  ) then (
+    match lookup(unions, one)
+    | none → true
+    | @joins → (
+      result
+      = multiplied_out(unions, joins.over, steps).times(
+        multiplied_out(unions, joins.of_each, steps)
+      )
+    )
+  )
+    via holds_by {
+      rules = {
+        joining.a_union_leads_to_both_fields_it_joins,
+        nodes_below.is_part_of_what_lies_below_the_one_before,
+        sets.is_part_of.is_shorter,
+        Monomial.times.powers_add,
+        Monomial.of_factor.a_factor_alone_has_power_one
+      }
+    }
+  rule a_field_that_joins_nothing_is_itself must when lookup(unions, one) = none then (
+    result = Monomial.of_factor(Factor.field { of = one })
+  )
 
 pub opaque record Width { class: Class, unowned: bool, depth: Depth }
   op no_wider(self, other: Width) → bool = (
