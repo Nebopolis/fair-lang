@@ -65,6 +65,9 @@ record RunsOver { one: Place, many: Place? }
 
 enum GivenOf = as_it_stands | any_one | each_one
 
+record Touched { in_runs: Reach, across_a_step: Reach }
+  op in_all(self) → Reach = self.in_runs.join(self.across_a_step)
+
 record Holding {
   model: MachineModel,
   others: map[MachineId, RunsOver],
@@ -237,6 +240,15 @@ record Holding {
     stated.is_assumed_before_a_step()
     ∧ (self.holds(stated) ∨ (design.leaves_at_rest(stated) ∧ stated.reads.meets(touched)))
   )
+  op may_rule_out_a_run(
+    self,
+    stated: StatedRule,
+    design: EveryStep,
+    touched: Touched
+  ) → bool = self.starts_by(stated, design, touched.in_runs)
+    rule what_may_rule_out_a_run_is_given_before_a_step_too must then (
+      result ⇒ self.starts_by(stated, design, touched.in_all())
+    )
   op asks_of_two(self, step: Step, stated: StatedRule) → bool = (
     match self.model.collection
     | none → false

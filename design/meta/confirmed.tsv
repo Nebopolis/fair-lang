@@ -11298,6 +11298,8 @@ cmk286th	s8an18b8:src/model/start.rs	Start	9791fa27
 
 cmk286th	s8an18b8:src/model/start.rs	Start::parts	c0a92a60
 
+cn261rhb	s8an18b8:src/model/mod.rs	AtRest	59b0bb48
+
 cnwjrn1x	46e774mr:src/repo.rs	RepoDir::named	afc24143
 
 cp25a0wp	3w7e0emq:src/store/node.rs	Unfolds::keeps	e2658fb2
@@ -18108,6 +18110,8 @@ jqm5j1a5	s8an18b8:src/model/handles.rs	MachineRef::has_end	59b9a343
 
 jqm5j1a5	s8an18b8:src/model/handles.rs	StepRef::tests_its_event_alone	f198d041
 
+jqqpjm8j	s8an18b8:src/model/handles.rs	MachineRef::run_rules	895554a7
+
 jqt2tbcg	4wycjk5d:src/ids.rs	free_texts	5d5a26f0
 
 jqt2tbcg	4wycjk5d:src/ids.rs	text_of	402aee5a
@@ -22961,6 +22965,8 @@ r8b07c76	n7ntmxj9:src/interp/turns.rs	Unordered	e675418b
 r8b07c76	n7ntmxj9:src/interp/turns.rs	Unordered::said	7c27eb09
 
 r8b07c76	n7ntmxj9:src/interp/turns.rs	is_known	546b2878
+
+r8jkaajq	s8an18b8:src/model/mod.rs	Modelled::rules_at_rest	24a23131
 
 r8r0j3nj	s8an18b8:src/model/place.rs	Root	c20f92f5
 

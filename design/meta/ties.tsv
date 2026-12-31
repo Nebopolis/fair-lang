@@ -6874,6 +6874,7 @@ cm8bpk99	s8an18b8:src/model/applied.rs	AttrType::described	carries	worker	d9e6cd
 cm8bpk99	s8an18b8:src/model/applied.rs	AttrType::via	carries	worker	d9e6cdc8.56e8f775
 cmk286th	s8an18b8:src/model/start.rs	Start	carries	worker	e823ef41.6b6eb6e7
 cmk286th	s8an18b8:src/model/start.rs	Start::parts	carries	worker	e823ef41.b226e4fe
+cn261rhb	s8an18b8:src/model/mod.rs	AtRest	carries	worker
 cnwjrn1x	46e774mr:src/repo.rs	RepoDir::named	carries	worker	51d92538.b5f7cd3f
 cp25a0wp	3w7e0emq:src/store/node.rs	Unfolds::keeps	carries	worker	d17e3354.c5603e9a
 cpax89nt	46e774mr:src/parts.rs	Text	carries	worker	e60307b8.2608bae0
@@ -10693,6 +10694,7 @@ jqm5j1a5	har4b06b:src/lower/steps/ends.rs	ways_on	carries	worker
 jqm5j1a5	har4b06b:src/prover.rs	BySolver::ends	carries	worker
 jqm5j1a5	s8an18b8:src/model/handles.rs	MachineRef::has_end	carries	worker
 jqm5j1a5	s8an18b8:src/model/handles.rs	StepRef::tests_its_event_alone	carries	worker
+jqqpjm8j	s8an18b8:src/model/handles.rs	MachineRef::run_rules	carries	worker
 jqt2tbcg	4wycjk5d:src/ids.rs	free_texts	carries	worker	3a2fe5ea.77de7104
 jqt2tbcg	4wycjk5d:src/ids.rs	text_of	carries	worker	3a2fe5ea.d9640d52
 jqtyh3y8	z0ys07xq:src/edge.rs	Disk::read	carries	worker	9c3ad819.db117fc1
@@ -13342,6 +13344,7 @@ r8b07c76	n7ntmxj9:src/interp/turns.rs	Session::unordered	carries	worker	72554aa2
 r8b07c76	n7ntmxj9:src/interp/turns.rs	Unordered	carries	worker	72554aa2.02f93199
 r8b07c76	n7ntmxj9:src/interp/turns.rs	Unordered::said	carries	worker	72554aa2.a912e331
 r8b07c76	n7ntmxj9:src/interp/turns.rs	is_known	carries	worker	72554aa2.d5450bc0
+r8jkaajq	s8an18b8:src/model/mod.rs	Modelled::rules_at_rest	carries	worker
 r8r0j3nj	s8an18b8:src/model/place.rs	Root	carries	worker	c4e936b5.ad5fd4cf
 r8r0j3nj	s8an18b8:src/model/place.rs	Root::ANSWERING	carries	worker	c4e936b5.3444ee5c
 r8r0j3nj	s8an18b8:src/model/place.rs	Root::held	carries	worker	c4e936b5.598e766f

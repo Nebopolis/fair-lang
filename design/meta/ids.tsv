@@ -2993,6 +2993,7 @@ aed6n8c0	fn	language/sema		call_kind	d466a960
 aede8r9z	case	language/base	x1fcvdeh		e177938e
 aekgfyjf	section	language/lang_base		numbers	a2facb69
 aeqeqjwv	case	language/base	64ct1896		90ddda2e
+aet2eww5	rule	language/sema	jqqpjm8j	what_may_rule_out_a_run_is_given_before_a_step_too	7455ed68
 aeybc1dd	fn	language/terms		sides_when	30322292
 af5fgq1n	rule	foundation/form		r_a_torn_input_alone_is_an_unexpected_end	de57dcc6
 af5qxrw2	section	language/edits		the_row_a_node_takes	a2facb69
@@ -3603,6 +3604,7 @@ cmk286th	record	language/sema		Start	e823ef41
 cmm1g537	case	language/types	5ewt9ca4		b47da611
 cmw9ya4v	section	language/prove		prove_verdicts	a2facb69
 cmzpvpb3	case	language/syntax	henwg2bw		d2b16618
+cn261rhb	record	language/sema		Touched	9d915f33
 cn5qnezv	rule	language/derive		a_constant_of_a_newtype_stands_for_a_unit_variant	67d4f692
 cn75175q	rule	cli		r_fair_fmt_check_passes_only_where_fmt_would_write_nothing	c968bfb1
 cnwjrn1x	op	language/base	8wwdkdt2	named	4dd3d75d
@@ -5370,6 +5372,7 @@ jpf5f0fw	fn	language/syntax		in_conflict	38418649
 jpzmmssa	const	foundation/os		trail	d814474a
 jqame3b4	rule	language/sema		r_what_holds_a_place_meets_all_it_meets	0ccb088b
 jqm5j1a5	fn	language/prove		ends_verdict	eef052ff
+jqqpjm8j	op	language/sema	vqr9evmb	may_rule_out_a_run	1886a49b
 jqt2tbcg	fn	language/edits		is_of_one_text	3a2fe5ea
 jqtyh3y8	op	foundation/os	awnet0d1	read	9c3ad819
 jqwd5bsa	const	language/std_lib		deliver_text	8dc93113
@@ -6975,6 +6978,7 @@ r88m9faq	fn	language/names		unit_named	ac2259dc
 r8a1jn04	rule	language/interp	qj5f9964	hold_two_products_each	6437903e
 r8b07c76	op	language/interp	qva8b802	clashes	7738afa6
 r8hnv0yc	fn	language/terms		widened	2b8aaf67
+r8jkaajq	op	language/sema	cn261rhb	in_all	2b1f8e89
 r8mrste3	section	language/elab		what_a_case_leaves_of_the_one_value_matched	a2facb69
 r8pr1h9p	section	language/names		a_design_with_every_name_declared	a2facb69
 r8r0j3nj	enum	language/sema		Root	c4e936b5
