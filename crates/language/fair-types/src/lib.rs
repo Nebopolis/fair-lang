@@ -806,6 +806,28 @@ impl SignedFiles {
         })
     }
 
+    /// The fields of the record `of`, in order, each with the type that a value of `of` at its
+    /// own type parameters holds it at, as [`Signatures::payload`] gives those of a variant.
+    /// None where it has no layout.
+    ///
+    /// # Errors
+    /// The error of the record's layout, or of a field's line, which did not read.
+    #[must_use]
+    pub fn fields(&self, of: RecordId) -> Option<Result<Vec<(FieldId, TyId)>, &Reported>> {
+        let sigs = self.sigs();
+        let mut types = self.types();
+        let laid = RecordId::found(self.names().layouts(), of)?.as_ref();
+        Some(laid.and_then(|laid| {
+            (laid.members().iter())
+                .map(|one| {
+                    let stated = *sigs.of(one.member)?;
+                    let read = types.through_spreads(sigs, (of, &[]), one.through(), stated);
+                    Ok((one.member, read))
+                })
+                .collect()
+        }))
+    }
+
     /// Whether each value of `had` is one of `asked`, as it is, or none of
     /// them is, where the types alone say so.
     #[must_use]
