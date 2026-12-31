@@ -296,6 +296,45 @@ impl Effects {
         self.settle(walker.out).0
     }
 
+    /// Whether `terms`, each of a sound body, name no place that a step may change, at any depth.
+    /// A function of the design with no body names those that the rules under it do.
+    pub(crate) fn name_no_place<'l, L: HasTerms + ?Sized>(
+        &self,
+        layer: &'l L,
+        mut terms: Vec<TermRef<'l>>,
+    ) -> bool {
+        let (vocab, symbols) = (layer.vocab(), layer.signed().names().symbols());
+        let is_fixed =
+            |of: FnId| symbols.is_design(of) || vocab.computes(of) || vocab.reads_model(of);
+        let (mut types, mut seen) = (BTreeSet::new(), BTreeSet::new());
+        while let Some(term) = terms.pop() {
+            if term.reads_state() || !term.extent().one_state() {
+                return false;
+            }
+            terms.extend(layer.conditions_named(term, &mut types));
+            for callee in term.calls().map(|call| call.callee) {
+                if !seen.insert(callee) {
+                    continue;
+                }
+                match callee.callable().map(|of| layer.bodies().open(of)) {
+                    Some(Err(_)) => return false,
+                    Some(Ok(Some(body))) => terms.extend(body.roots()),
+                    Some(Ok(None)) | None => {
+                        if !callee.fn_id().is_none_or(is_fixed) {
+                            return false;
+                        }
+                        let under = self.try_signature(callee).into_iter();
+                        let rules = under.flat_map(Footprint::rules);
+                        for rule in rules.filter_map(|rule| layer.bodies().sound(*rule)) {
+                            terms.extend(rule.when().into_iter().chain([rule.then()]));
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// What the calls of effects and ops the terms `terms` of `body` make
     /// write: a rule on an op served makes each it states.
     pub(crate) fn writes<L: HasTerms + ?Sized, P: ?Sized>(

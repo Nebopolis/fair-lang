@@ -604,7 +604,7 @@ FREE   = ("min" | "max") RANGED KEY {KEY} | RANGE ["where" EXPR]
 |---|---|---|
 | a value the design has not decided | `?`, `? ∈ S` or `? where P`, with an `interim` | one value the solver chooses within S, P and its type: a rule holds where it holds for every such value |
 | a value the code decides under a contract | `∈ S` | settled: any member of S, fixed for a const, one value for each fn and arguments within a run |
-| a fact about the world | a rule `via observed.fact` | assumed before every step, never asked for a proof, external: no open item, and what rests on it carries its label |
+| a fact about the world | a rule `via observed.fact` | given to every goal that reads what it speaks of, and before every step where it reads a state, never asked for a proof, external: no open item, and what rests on it carries its label |
 | a value the world gives | a function or field `via observed` | any value at any step, never asked |
 | silence | nothing, where the design is underdetermined | a question |
 
