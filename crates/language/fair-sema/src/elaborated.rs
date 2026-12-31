@@ -320,8 +320,13 @@ pub(crate) trait HasTerms: HasTypes {
     /// The condition of each type that `said` names, and of each that those name. It passes
     /// over the types in `read`, and adds each it reads to them.
     fn conditions_named(&self, said: TermRef<'_>, read: &mut BTreeSet<TyId>) -> Vec<TermRef<'_>> {
+        self.conditions_of(said.types_named(), read)
+    }
+
+    /// The condition of each of `types`, and of each that those name. It passes over the types
+    /// in `read`, and adds each it reads to them.
+    fn conditions_of(&self, mut types: Vec<TyId>, read: &mut BTreeSet<TyId>) -> Vec<TermRef<'_>> {
         let mut conditions = Vec::new();
-        let mut types = said.types_named();
         while let Some(ty) = types.pop() {
             if !read.insert(ty) {
                 continue;
