@@ -2171,6 +2171,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return meaning;
         }
         self.past_frames(at)?;
+        if !self.work.take(1) {
+            return Err(Why::from(NoValue::Past(fair_value::Bound::Work, at)));
+        }
         match term {
             Some(t) => self.call_frame((Generic::from(of), t), None, bound, |s| s.meant(root, w)),
             None => self.callee(bound, |s| s.meant(root, w)),
