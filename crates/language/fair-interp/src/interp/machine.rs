@@ -118,7 +118,6 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
             let mut all = vec![are_typed];
             for (value, ty) in values.iter().zip(types) {
                 let value = Meant::answer(value.clone(), ty, w)?;
-                all.extend(self.unique_in(value.clone(), ty, at, w).transpose()?);
                 if let Event::Variant(variant) = event {
                     all.push(self.is_variant(value, variant, ty, w)?.into_truth(w)?);
                 }
