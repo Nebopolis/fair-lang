@@ -529,20 +529,30 @@ fn steps_found(text: &str) -> Vec<(&'static DeclaredCode, String)> {
         .collect()
 }
 
+/// Why a rule that reads the answer of a call that its body does not make is not decided.
+const UNMADE: &str =
+    "it reads what a call of `a.Shelf.Get` gave, and the step does not make that call";
+
+/// The one finding of `text` about `r_fetches`, beside those that say of `fetch` and of each
+/// definition that calls it that its rule reads a call that `fetch` does not make.
+fn of_the_step(text: &str) -> (&'static DeclaredCode, String) {
+    let (unmade, mut found): (Vec<_>, Vec<_>) = (steps_found(text).into_iter())
+        .partition(|(_, said)| said.contains(" can all hold where it is called: "));
+    assert_eq!(unmade.len(), 2, "{unmade:#?}");
+    for (code, said) in &unmade {
+        assert_eq!(*code, StepsCode::Undecided.declared(), "{said}");
+        assert!(said.ends_with(UNMADE), "{said}");
+    }
+    assert_eq!(found.len(), 1, "{found:#?}");
+    found.remove(0)
+}
+
 #[test]
 fn a_rule_of_a_call_reads_an_unmade_calls_answer_as_any_value_and_a_break_says_so() {
-    let found = steps_found(SHELF);
-    let [(code, said)] = found.as_slice() else {
-        panic!("one finding, of `r_fetches`, not {found:?}");
-    };
-    assert_eq!(*code, StepsCode::Breaks.declared(), "{said}");
-    assert!(
-        said.ends_with(
-            "the rule `a.fetch.f_by_id` of a call holds for any value: it reads what a call of \
-             `a.Shelf.Get` gave, and the step does not make that call"
-        ),
-        "{said}"
-    );
+    let (code, said) = of_the_step(SHELF);
+    assert_eq!(code, StepsCode::Breaks.declared(), "{said}");
+    let any = format!("the rule `a.fetch.f_by_id` of a call holds for any value: {UNMADE}");
+    assert!(said.ends_with(&any), "{said}");
 }
 
 #[test]
@@ -551,17 +561,9 @@ fn a_rule_over_the_step_that_reads_an_unmade_calls_answer_is_undecided_and_names
         "then (input.id ≠ none ⇒ Shelf.Get)",
         "then (input.id = none ∨ Shelf.Get(ref { id = 7 }).answer is refused)",
     );
-    let found = steps_found(&text);
-    let [(code, said)] = found.as_slice() else {
-        panic!("one finding, of `r_fetches`, not {found:?}");
-    };
-    assert_eq!(*code, StepsCode::Undecided.declared(), "{said}");
-    assert!(
-        said.ends_with(
-            "it reads what a call of `a.Shelf.Get` gave, and the step does not make that call"
-        ),
-        "{said}"
-    );
+    let (code, said) = of_the_step(&text);
+    assert_eq!(code, StepsCode::Undecided.declared(), "{said}");
+    assert!(said.ends_with(UNMADE), "{said}");
 }
 
 #[test]

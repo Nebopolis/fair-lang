@@ -263,7 +263,7 @@ fn op_touches_post(
     }
 }
 
-fn domain_touches_post(domain: &Domain<Viewed<'_>>, post: &Post<'_>) -> bool {
+pub(super) fn domain_touches_post(domain: &Domain<Viewed<'_>>, post: &Post<'_>) -> bool {
     match domain {
         Domain::Collection(c) => term_touches_post(*c, post, false),
         Domain::Range(r) => {
@@ -448,7 +448,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for (rule, _) in self.model.promised(ReadBy::Op(op)) {
                 let contract = opened_rule(self.model, rule)?;
                 let given = (site, argued, types);
-                let (head, bound) = self.op_rule_frame((contract, definition), given, moments, w)?;
+                let (head, bound) =
+                    self.op_rule_frame((contract, definition), given, moments, w)?;
                 out.push(self.rule_of_call((rule, contract), head, bound));
             }
         }
@@ -464,14 +465,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) {
         for rule in rules {
             let (contract, post) = (rule.contract, &rule.post);
-            self.framed(rule.frame.clone(), rule.bound.clone(), |session| {
-                match contract.when() {
+            self.framed(
+                rule.frame.clone(),
+                rule.bound.clone(),
+                |session| match contract.when() {
                     Some(when) => {
                         session.register_made_where(None, (when, contract.then()), post, w);
                     }
                     None => session.register_made_in_term(None, contract.then(), post, w),
-                }
-            });
+                },
+            );
         }
     }
 

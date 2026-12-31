@@ -53,7 +53,7 @@ fn said(code: &'static DeclaredCode) -> Vec<String> {
 #[test]
 fn an_op_whose_rules_cannot_all_hold_breaks_at_its_step() {
     let breaks = said(StepsCode::Breaks.declared());
-    assert_eq!(breaks.len(), 2, "{breaks:#?}");
+    assert_eq!(breaks.len(), 3, "{breaks:#?}");
     let of = |op: &str| breaks.iter().find(|one| one.contains(op));
     let clash = of("Desk.Clash").expect("no total is below and above the input");
     let words = "can be taken, and the rules of its op cannot all hold: ";
@@ -64,6 +64,8 @@ fn an_op_whose_rules_cannot_all_hold_breaks_at_its_step() {
     );
     let twice = of("Desk.Twice").expect("nothing says which of the two calls comes last");
     assert!(twice.contains("list them in a `do`"), "{twice}");
+    let either = of("Desk.Either").expect("no rule says what a page answered holds");
+    assert!(either.contains("breaks `a.post.r_page`"), "{either}");
 }
 
 #[test]

@@ -15,8 +15,8 @@ use fair_terms::{Callee, LocalRef, Logic, Passed};
 use super::super::atom::{Atom, AtomOf};
 use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::machine::opened_rule;
-use super::super::plan::{Planned, StepPlan};
 use super::super::outcome::{Outcome, Typing};
+use super::super::plan::{Planned, StepPlan};
 use super::super::precondition::{CallIndex, CallRule};
 use super::super::session::{
     Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Opening, Opens, Session,
@@ -189,10 +189,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if !lone.asks_its_caller() {
             return;
         }
-        let met = self.lone_rules(lone, lone.says());
-        match met.and_then(|rules| self.asked_before(&rules, w)) {
-            Ok(met) => {
-                parts.extend((met.into_iter()).map(|one| (GivenOf::Step, Ok(one.holds))));
+        match self.lone_rules(lone, lone.says()) {
+            Ok(rules) => {
+                let met = self.asked_before(&rules, w).into_iter();
+                parts.extend(met.map(|one| (GivenOf::Step, one.holds)));
             }
             Err(why) => parts.push((GivenOf::Step, Err(why))),
         }
@@ -223,11 +223,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The rules `rules`, which say what `lone` does, as those of one call.
-    fn lone_rules(
-        &self,
-        lone: Lone<'m>,
-        rules: &[RuleId],
-    ) -> Result<Vec<CallRule<'m, W>>, Why> {
+    fn lone_rules(&self, lone: Lone<'m>, rules: &[RuleId]) -> Result<Vec<CallRule<'m, W>>, Why> {
         let each = rules.iter().map(|rule| {
             let contract = opened_rule(self.model, *rule)?;
             let moments = (Moment::Before, Some(Moment::After));

@@ -509,7 +509,7 @@ component heat
   via observed.outside
   var degrees: int
 component desk
-  rule r_op must when Desk.Take then answer ≥ input.count
+  rule r_op must when Desk.Take then answer = input.count
 effect add(n: int) writes t.count
   rule r_effect must then t'.count = t.count + n
 machine m over t.state on ev initial idle

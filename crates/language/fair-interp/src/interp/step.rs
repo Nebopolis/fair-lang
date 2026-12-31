@@ -574,19 +574,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
             otherwise: self.goes_first(step, w)?,
             typing: Typing::WrittenAgain,
         };
-        let mut beside = |s: &mut Self, w: &mut W| vec![s.step_goes(step, w), s.step_answers(step, w)];
+        let mut beside =
+            |s: &mut Self, w: &mut W| vec![s.step_goes(step, w), s.step_answers(step, w)];
         self.own_asked((must, may), nth, outcome, &mut beside, w)
     }
 
     /// What `step` leaves and answers where no rule says it: the first state it goes to, and
     /// the answer it states.
-    fn goes_first(
-        &mut self,
-        step: StepRef<'m>,
-        w: &mut W,
-    ) -> Result<Vec<(Atom, W::Value)>, Why> {
+    fn goes_first(&mut self, step: StepRef<'m>, w: &mut W) -> Result<Vec<(Atom, W::Value)>, Why> {
         let mut first = Vec::new();
-        let set = step.target_states().map_err(|why| Why::Error(why.clone()))?;
+        let set = step
+            .target_states()
+            .map_err(|why| Why::Error(why.clone()))?;
         let machine = step.machine();
         let to = set.and_then(|set| machine.states().find(|state| set.contains(*state)));
         if let Some(state) = to {
@@ -616,20 +615,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.call_asks((must, &may), outcome, beside, w);
         };
         let stated = may.swap_remove(nth);
-        let mut given: Vec<W::Truth> = (self.asked_before(&must, w)?.into_iter())
+        let mut given: Vec<Truthful<'m, W>> = (self.asked_before(&must, w).into_iter())
             .map(|one| one.holds)
             .collect();
-        given.extend(self.allowed_where(&stated, w)?);
+        given.extend(self.allowed_where(&stated, w).transpose());
         for holds in given {
             let given = Given::new(GivenOf::Step, None, self.model);
-            self.assume(Ok(holds), given, w);
+            self.assume(holds, given, w);
         }
         let rules = std::iter::once(stated).chain(must).collect();
         let outcome = Outcome {
             typing: Typing::Every,
             ..outcome
         };
-        self.outcome_stands(rules, outcome, beside, w)
+        Ok(self.outcome_stands(rules, outcome, beside, w))
     }
 
     fn atom_count(&self) -> usize {

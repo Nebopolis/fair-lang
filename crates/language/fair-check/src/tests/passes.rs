@@ -202,10 +202,10 @@ fn a_write_that_a_definition_alone_rules_out_of_its_type_is_found() {
 #[test]
 fn a_write_no_rule_gives_under_a_condition_keeps_its_type() {
     for rules in [
-        "  rule more must then m' > n\n",
+        "  rule more must when n > 0 then m' = n + 1\n",
         "  rule more must when n = 5 then m' = 1\n",
         "  rule more must when n > 5 then m' = n\n",
-        "  rule more must when low then m' = 3\n  rule most must when n > k then m' ≥ 2\n",
+        "  rule more must when low then m' = 3\n  rule most must when n > k ∧ ¬ low then m' = 2\n",
     ] {
         assert_eq!(found(&put(rules)), [], "{rules}");
     }

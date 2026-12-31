@@ -96,6 +96,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             };
                             fields.push((field, value));
                         }
+                        // A rule that says something of the whole gave each field from it.
+                        if let Some((value, ty)) = self.found_atom(atom) {
+                            return Meant::answer(value, ty, w);
+                        }
                         let made = self.record_made(ty, fields, w)?;
                         let value = self.value(made, w)?;
                         self.keep(atom, value.clone(), ty, at, w);

@@ -962,13 +962,14 @@ machine m over task.stage on signal initial idle otherwise stay
 effect grab writes held
   rule r_grab must then held' = free ∧ held'
 effect sort writes ok
-  rule r_sort must then (k = file ∧ ok') ∨ (k = dir ∧ ¬ ok')
+  rule r_sort must then k ∈ { file, dir } ∧ (ok' ⇔ k = file)
 effect keep writes held, ok
-  rule r_keep must then (k = file ∧ held') ∨ (k ≠ file ∧ ¬ held' ∧ ok' = free)
+  rule r_keep must then (held' ⇔ k = file) ∧ (k ≠ file ⇒ ok' = free)
 effect inc writes n
-  rule r_inc must then n' > n ∧ n' ≤ lim
+  rule r_inc must then n' = n + 1 ∧ n' ≤ lim
 effect span writes lo, hi
   rule r_span must then floor ≤ lo' ∧ lo' < hi' ∧ hi' ≤ cap
+  rule r_widest may when floor < cap then lo' = floor ∧ hi' = cap
 ";
     let breaks = can_take_breaks(text);
     assert_eq!(breaks.len(), 2, "go_a and go_b should break: {breaks:#?}");
@@ -998,7 +999,7 @@ fn a_calls_precondition_is_not_shown_by_what_its_rules_read_under_it() {
     let (breaks, undecided) = ("steps.breaks", "steps.undecided");
     for (rules, code) in [
         ("r_put must then n ≥ 0 ∧ j' = f(n)", breaks),
-        ("r_put must then k' = n ∧ k' ≥ 0 ∧ j' = f(n)", breaks),
+        ("r_put must then k' = n ∧ k' ≥ 0 ∧ j' = f(n)", undecided),
         (
             "r_put must then (n ≥ 0 ⇒ j' = f(n)) ∧ (n < 0 ⇒ k > 0)",
             breaks,
@@ -1134,13 +1135,11 @@ effect need writes ok
 #[test]
 fn each_call_a_rule_names_is_made_and_answers_for_itself() {
     let breaks = can_take_breaks(MARKS);
-    // `spread` puts two values and says no order, and `need` calls where `ready` is false.
+    // `some` does not say which of two calls it makes, `spread` puts two values and says no
+    // order, and `need` calls where `ready` is false.
     let said = |event: &str| breaks.iter().filter(|w| w.contains(event)).count();
-    assert_eq!(
-        (breaks.len(), said("go_spread"), said("go_need")),
-        (2, 1, 1),
-        "{breaks:#?}"
-    );
+    let each = ["go_some", "go_spread", "go_need"].map(said);
+    assert_eq!((breaks.len(), each), (3, [1, 1, 1]), "{breaks:#?}");
 }
 
 #[test]
@@ -1220,7 +1219,9 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
         "int",
         &format!("{make}effect uses(x: int) writes seen\n"),
     );
-    assert_eq!(unsaid, [(TypesCode::Form.declared(), "r_seen".to_owned())]);
+    let not_asked = (StepsCode::Undecided.declared(), "on".to_owned());
+    let form = (TypesCode::Form.declared(), "r_seen".to_owned());
+    assert_eq!(unsaid, [not_asked, form]);
 }
 
 #[test]
@@ -1234,14 +1235,14 @@ record task { stage: stage, flag: bool }
 machine m over task.stage on signal initial idle otherwise stay
   idle on go → busy do e_no, e_maybe
 effect e_no writes fa, flag
-  rule r_no must then ¬ store.write(fa)
+  rule r_no must then ¬ store.write(fa) ∧ ¬ flag'
 effect e_maybe writes fa
   rule r_maybe must when flag then store.write(fa)
 ";
     let breaks = can_take_breaks(text);
     assert!(
         breaks.is_empty(),
-        "e_no writes flag so flag' = false satisfies ¬store.write(fa): {breaks:#?}"
+        "e_no leaves flag false, so e_maybe does not write fa: {breaks:#?}"
     );
 }
 
@@ -1753,16 +1754,24 @@ fn a_step_of_one_member_is_asked_what_its_collection_says() {
 
 #[test]
 fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
-    for (held, says) in [
-        ("list[two]", "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)"),
+    for (held, left, says) in [
+        (
+            "list[two]",
+            "x' = [two { a = 1, b = 2 }]",
+            "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)",
+        ),
         (
             "list[(pos, pos)]",
+            "x' = [(1, 2)]",
             "x' ≠ [] ∧ (∀ p ∈ x' · p.0 = A ∧ p.1 = B)",
         ),
-        ("map[pos, pos]", "sets.keys(x') = { A } ∧ lookup(x', A) = B"),
+        (
+            "map[pos, pos]",
+            "x' = { 1: 2 }",
+            "sets.keys(x') = { A } ∧ lookup(x', A) = B",
+        ),
     ] {
-        let of = |first: &str, second: &str| {
-            let says = says.replace('A', first).replace('B', second);
+        let errors = |says: &str| {
             error_codes(&format!(
                 "use std.sets\ntype pos = int where self > 0\nrecord two {{ a: pos, b: pos }}\n\
                  enum state = idle | ended\nenum tick = go\nvar at: state\nvar x: {held}\n\
@@ -1771,9 +1780,12 @@ fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
                  effect one writes x\n  rule r_one must then {says}\n"
             ))
         };
-        assert_eq!(of("1", "2"), Vec::<String>::new(), "{held}");
-        assert_eq!(of("0", "2"), ["steps.breaks"], "{held}");
-        assert_eq!(of("1", "0"), ["steps.breaks"], "{held}");
+        let of = |first: &str, second: &str| errors(&says.replace('A', first).replace('B', second));
+        assert_eq!(errors(left), Vec::<String>::new(), "{held}");
+        // That no rule says what `x` holds is one finding, and a part past its type another.
+        assert_eq!(of("1", "2"), ["steps.breaks"], "{held}");
+        assert_eq!(of("0", "2"), ["steps.breaks"; 2], "{held}");
+        assert_eq!(of("1", "0"), ["steps.breaks"; 2], "{held}");
     }
 }
 

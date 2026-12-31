@@ -22,7 +22,7 @@ use crate::moment::Moment;
 use super::atom::{Atom, AtomOf};
 use super::calls::CallTarget;
 use super::handles::{Given, GivenOf, Why};
-use super::precondition::{CallRule, Post, names_calls, term_touches_post};
+use super::precondition::{CallRule, Post, domain_touches_post, names_calls, term_touches_post};
 use super::session::{BoundLocals, LocalBound, MadeAt, Meaning, Meant, Session, Truthful};
 use super::theory::{Theory, World};
 use super::truths::{self, Reach, both, either, is_known, then};
@@ -135,6 +135,30 @@ fn sides_of(t: TermRef<'_>) -> Vec<(TermRef<'_>, Stated<'_>)> {
     }
 }
 
+/// `t` at the type it was written of: the same value read at another type is the same
+/// place.
+fn as_written(t: TermRef<'_>) -> TermRef<'_> {
+    match t.form() {
+        Form::Narrowed(inner) => as_written(inner),
+        Form::Op(Operation::Coerce(how, inner)) if !how.changes_value() => as_written(inner),
+        _ => t,
+    }
+}
+
+/// Whether `t` reads what the call of its rule leaves: what that gives or writes, or whether
+/// some call is made, which rests on what this one leaves where that one comes later.
+fn reads_left(t: TermRef<'_>, post: &Post<'_>) -> bool {
+    let names_one = |one: TermRef<'_>| matches!(one.form(), Form::Call(Callee::Made(_), ..));
+    term_touches_post(t, post, false) || t.descendants().into_iter().any(names_one)
+}
+
+/// Whether `t` takes apart what the call of its rule leaves, so that what is beside it
+/// reads that by the names it binds.
+fn takes_left(t: TermRef<'_>, post: &Post<'_>) -> bool {
+    let mut each = t.descendants().into_iter();
+    each.any(|one| matches!(one.form(), Form::Takes(_)) && reads_left(one, post))
+}
+
 /// Reads one condition a rule states. It gives the truth of one that the walk left unread,
 /// where it reads that.
 type EachPart<'x, 'm, W> = &'x mut dyn FnMut(
@@ -153,7 +177,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         beside: Beside<'_, 'm, W>,
         w: &mut W,
     ) -> Result<Vec<Asks<W::Truth>>, Why> {
-        let mut asks = self.asked_before(&must, w)?;
+        let before = self.asked_before(&must, w);
+        let mut asks = self.read_or_failed(before, w);
         let mut allowed = Vec::with_capacity(may.len());
         for rule in may {
             allowed.extend(self.allowed_where(rule, w)?);
@@ -162,7 +187,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if is_known(&allowed, true, w) {
             return Ok(asks);
         }
-        let stands = self.outcome_stands(must, outcome, beside, w)?;
+        let stands = self.outcome_stands(must, outcome, beside, w);
         asks.extend(stands.into_iter().map(|one| Asks {
             holds: either(allowed.clone(), &one.holds, w),
             ..one
@@ -175,21 +200,39 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         rules: &[CallRule<'m, W>],
         w: &mut W,
-    ) -> Result<Vec<Asks<W::Truth>>, Why> {
+    ) -> Vec<Asks<Truthful<'m, W>>> {
         let mut asks = Vec::new();
         for rule in rules {
             let mut each = |_: &mut Self, part: Part<'m, W::Truth>, w: &mut W| {
                 if let Some(truth) = part.truth.filter(|_| !part.is_after) {
                     asks.push(Asks {
                         of: AskedOf::Before(part.rule),
-                        holds: then(part.there, &truth, w),
+                        holds: Ok(then(part.there, &truth, w)),
                     });
                 }
                 Ok(None)
             };
-            self.each_part(rule, &mut each, w)?;
+            if let Err(why) = self.each_part(rule, &mut each, w) {
+                asks.push(Asks {
+                    of: AskedOf::Before(rule.rule),
+                    holds: Err(why),
+                });
+            }
         }
-        Ok(asks)
+        asks
+    }
+
+    /// `asks`, each that does not read as one that nothing decides: the others are asked.
+    fn read_or_failed(
+        &mut self,
+        asks: Vec<Asks<Truthful<'m, W>>>,
+        w: &mut W,
+    ) -> Vec<Asks<W::Truth>> {
+        let each = asks.into_iter().map(|one| Asks {
+            of: one.of,
+            holds: self.truth_or_failed(one.holds, w),
+        });
+        each.collect()
     }
 
     /// Where `rule`, graded `may`, allows its outcome: where its `when` holds, and what it
@@ -201,14 +244,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<Option<W::Truth>, Why> {
         let mut all = Vec::new();
         if let Some(when) = rule.contract.when() {
-            if term_touches_post(when, &rule.post, false) {
+            if reads_left(when, &rule.post) {
                 return Ok(None);
             }
             let (frame, bound) = (rule.frame.clone(), rule.bound.clone());
             all.push(self.framed(frame, bound, |s| s.truth_term(when, w))?);
         }
-        let before = self.asked_before(std::slice::from_ref(rule), w)?;
-        all.extend(before.into_iter().map(|one| one.holds));
+        for one in self.asked_before(std::slice::from_ref(rule), w) {
+            all.push(one.holds?);
+        }
         Ok(Some(truths::all(all, w)))
     }
 
@@ -220,10 +264,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         outcome: Outcome<'m, W>,
         beside: Beside<'_, 'm, W>,
         w: &mut W,
-    ) -> Result<Vec<Asks<W::Truth>>, Why> {
+    ) -> Vec<Asks<W::Truth>> {
         let rules: Rc<[CallRule<'m, W>]> = rules.into();
         let typing = outcome.typing;
-        self.register_deterministic_made_calls(&rules, w);
         self.telling = Some(Telling {
             rules: Rc::clone(&rules),
             outcome: Rc::new(outcome),
@@ -235,32 +278,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
             said: Vec::new(),
         });
         let mut asks = self.rules_hold(&rules, w);
-        if let Ok(asks) = &mut asks {
-            for holds in beside(self, w) {
-                asks.push(Asks {
-                    of: AskedOf::Step,
-                    holds: self.truth_or_failed(holds, w),
-                });
-            }
-        }
-        let typed = asks.and_then(|asks| self.asks_types(asks, typing, w));
+        asks.extend(beside(self, w).into_iter().map(|holds| Asks {
+            of: AskedOf::Step,
+            holds,
+        }));
+        asks.extend(self.typed_left(typing, w).into_iter().map(|holds| Asks {
+            of: AskedOf::Typed,
+            holds,
+        }));
         self.telling = None;
-        typed
+        self.read_or_failed(asks, w)
     }
 
     /// That each of `rules` holds of what they say their call leaves.
-    fn rules_hold(
-        &mut self,
-        rules: &[CallRule<'m, W>],
-        w: &mut W,
-    ) -> Result<Vec<Asks<W::Truth>>, Why> {
+    fn rules_hold(&mut self, rules: &[CallRule<'m, W>], w: &mut W) -> Vec<Asks<Truthful<'m, W>>> {
         // Each place is told outside every binder, so that all reads of it are one value.
+        // What does not read is asked below, and does not there.
         for rule in rules {
             let mut each = |s: &mut Self, part: Part<'m, W::Truth>, w: &mut W| {
-                s.tell(part.term, w)?;
+                let _ = s.tell(part.term, w);
                 Ok(None)
             };
-            self.each_part(rule, &mut each, w)?;
+            let _ = self.each_part(rule, &mut each, w);
         }
         let mut asks = Vec::new();
         for rule in rules {
@@ -269,29 +308,30 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     return Ok(None);
                 }
                 let truth = match part.truth {
-                    Some(truth) => truth,
-                    None => s.truth_term(part.term, w)?,
+                    Some(truth) => Ok(truth),
+                    None => s.truth_term(part.term, w),
                 };
+                let read = truth.as_ref().ok().cloned();
                 asks.push(Asks {
                     of: AskedOf::Rule(part.rule),
-                    holds: then(part.there, &truth, w),
+                    holds: truth.map(|truth| then(part.there, &truth, w)),
                 });
-                Ok(Some(truth))
+                Ok(read)
             };
-            self.each_part(rule, &mut each, w)?;
+            if let Err(why) = self.each_part(rule, &mut each, w) {
+                asks.push(Asks {
+                    of: AskedOf::Rule(rule.rule),
+                    holds: Err(why),
+                });
+            }
         }
-        Ok(asks)
+        asks
     }
 
-    /// `asks`, then the types of what the call gives and leaves.
-    fn asks_types(
-        &mut self,
-        mut asks: Vec<Asks<W::Truth>>,
-        typing: Typing,
-        w: &mut W,
-    ) -> Result<Vec<Asks<W::Truth>>, Why> {
+    /// That what the call gives and leaves is of its types.
+    fn typed_left(&mut self, typing: Typing, w: &mut W) -> Vec<Truthful<'m, W>> {
         let Some(telling) = &self.telling else {
-            return Ok(asks);
+            return Vec::new();
         };
         let to = telling.outcome.to;
         // What the rules say nothing of is any value of its type.
@@ -316,15 +356,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 typed.push((whole.clone(), *ty, *at));
             }
         }
-        for (atom, ty, at) in typed {
+        let each = typed.into_iter().map(|(atom, ty, at)| {
             let value = self.atom(&atom, ty, at, w)?;
-            let holds = self.of_type(&value, ty, at, w)?.into_truth(w)?;
-            asks.push(Asks {
-                of: AskedOf::Typed,
-                holds,
-            });
-        }
-        Ok(asks)
+            self.of_type(&value, ty, at, w)?.into_truth(w)
+        });
+        each.collect()
     }
 
     /// Whether the step writes `place` after `to`.
@@ -334,7 +370,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Reads each thing `t` reads that its call leaves or gives.
     fn tell(&mut self, t: TermRef<'m>, w: &mut W) -> Result<(), Why> {
-        for one in t.descendants() {
+        for one in t.descendants().into_iter().map(as_written) {
             let Some(atom) = self.left_at(one) else {
                 continue;
             };
@@ -431,6 +467,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// `walk` under a condition, which `is_left` says whether it reads what the call
+    /// leaves. None where it does and that is not told yet: a read of it now would stand for
+    /// what the rules say of it.
+    fn walk_under(&self, walk: &Walk<'m>, is_left: bool) -> Option<Walk<'m>> {
+        let is_after = walk.is_after || is_left;
+        (!is_after || self.telling.is_some()).then(|| Walk {
+            is_after,
+            ..walk.clone()
+        })
+    }
+
     /// The parts of `then`, stated where `when` holds.
     fn parts_where(
         &mut self,
@@ -439,6 +486,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         each: EachPart<'_, 'm, W>,
         w: &mut W,
     ) -> Result<(), Why> {
+        let is_left = reads_left(when, &walk.post);
+        let Some(walk) = self.walk_under(walk, is_left) else {
+            return Ok(());
+        };
         let there = match self.truth_term(when, w) {
             Ok(there) => there,
             Err(_) if self.is_circle() => return Ok(()),
@@ -447,10 +498,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if is_known(&there, false, w) {
             return Ok(());
         }
-        let walk = Walk {
-            is_after: walk.is_after || term_touches_post(when, &walk.post, false),
-            ..walk.clone()
-        };
         self.reached_by(Reach::Opening(there), w, |s, w| {
             s.parts_of(&walk, then, each, w).map(drop)
         })
@@ -469,6 +516,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Narrowed(inner) => return self.parts_of(walk, inner, each, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
                 let left = self.parts_of(walk, a, &mut *each, w)?;
+                let Some(walk) = &self.walk_under(walk, takes_left(a, &walk.post)) else {
+                    return Ok(None);
+                };
                 let Some(left) = left else {
                     // A value on the right may be of its type by the left alone, which is asked.
                     let mut head = self.head().clone();
@@ -491,10 +541,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Match(subjects, arms) => {
                 let guards = arms.iter().filter_map(|arm| arm.when);
                 let mut read = subjects.iter().copied().chain(guards);
-                let walk = Walk {
-                    is_after: walk.is_after
-                        || read.any(|t| term_touches_post(t, &walk.post, false)),
-                    ..walk.clone()
+                let is_left = read.any(|t| reads_left(t, &walk.post));
+                let Some(walk) = self.walk_under(walk, is_left) else {
+                    return Ok(None);
                 };
                 let truth_ty = self.truth_ty()?;
                 let read_arm = |s: &mut Self, body: TermRef<'m>, w: &mut W| {
@@ -513,20 +562,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
             }
             Form::Call(callee, _, args) if walk.post.makes_calls() => {
-                if matches!(callee, Callee::Made(_)) {
-                    self.parts_of_call(walk, (t, callee, &args), each, w)?;
-                    return Ok(None);
-                }
-                if names_calls(self.model, t) {
-                    self.parts_of_body(walk, (t, callee, &args), each, w)?;
+                let is_made = matches!(callee, Callee::Made(_));
+                if is_made || names_calls(self.model, t) {
+                    let mut args_of = args.iter();
+                    let is_left = args_of.any(|t| reads_left(*t, &walk.post));
+                    let Some(walk) = &self.walk_under(walk, is_left) else {
+                        return Ok(None);
+                    };
+                    let call = (t, callee, &*args);
+                    if is_made {
+                        self.parts_of_call(walk, call, each, w)?;
+                    } else {
+                        self.parts_of_body(walk, call, each, w)?;
+                    }
                     return Ok(None);
                 }
             }
             _ => {}
         }
-        let is_after = walk.is_after || term_touches_post(t, &walk.post, walk.post.makes_calls());
+        let is_after = walk.is_after || reads_left(t, &walk.post);
         // What a pattern binds is read by the parts beside it.
-        let truth = if !is_after || matches!(t.form(), Form::Takes(_)) {
+        let binds = matches!(t.form(), Form::Takes(_)) && self.telling.is_some();
+        let truth = if !is_after || binds {
             match self.truth_term(t, w) {
                 Ok(truth) => Some(truth),
                 Err(_) if self.is_circle() => return Ok(Some(w.truth_of(false))),
@@ -535,13 +592,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         } else {
             None
         };
-        let reached = self.reach.get(walk.around..).unwrap_or_default();
-        let reached: Vec<W::Truth> = reached.iter().map(|(_, by)| by.truth().clone()).collect();
         let part = Part {
             rule: walk.rule,
             term: t,
             is_after,
-            there: truths::all(reached, w),
+            there: self.reached_after(walk.around, w),
             truth: truth.clone(),
         };
         let read = each(self, part, w)?;
@@ -559,6 +614,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<bool, Why> {
         let Binder::Value {
             quant: Binding::Every,
+            over,
             filter,
             body,
             ..
@@ -569,6 +625,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if t.quantified_collection(self.model.signed()).is_some() {
             return Ok(false);
         }
+        let is_left = domain_touches_post(over, &walk.post);
+        let Some(walk) = &self.walk_under(walk, is_left) else {
+            return Ok(true);
+        };
         let frames = match self.listed_frames(t, binder, w) {
             Ok(Some(frames)) => frames,
             Ok(None) => return Ok(false),
@@ -622,6 +682,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let always = w.truth_of(true);
         let one = self.named_call(made, (always, types), places, (now, next));
+        self.note_made(&one.made, walk.around, w);
         let argued = self.argued(&one);
         let rules = self.model.footprint(callee).rules();
         let call = ((callee, &one.made.site), rules);
@@ -631,6 +692,32 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.parts_in(rule, stands, &mut *each, w)?;
         }
         Ok(())
+    }
+
+    /// Records that the call `made`, which a rule names, is made where the truths after the
+    /// first `around` hold, once each value that this is read by is told.
+    fn note_made(&mut self, made: &MadeAt<'m, W>, around: usize, w: &mut W) {
+        let telling = self.telling.as_ref();
+        let is_told = telling.is_some_and(|telling| telling.turns_on.is_none());
+        let is_noted = (self.layers())
+            .flat_map(|layer| layer.made.iter())
+            .any(|one| one.site == made.site);
+        if !is_told || is_noted {
+            return;
+        }
+        let there = self.reached_after(around, w);
+        self.innermost_mut().made.push(MadeAt {
+            taken: Some(there),
+            ..made.clone()
+        });
+        self.tie_gaves(w);
+    }
+
+    /// Where the truths after the first `around` hold.
+    fn reached_after(&self, around: usize, w: &mut W) -> W::Truth {
+        let reached = self.reach.get(around..).unwrap_or_default();
+        let reached = reached.iter().map(|(_, by)| by.truth().clone()).collect();
+        truths::all(reached, w)
     }
 
     /// The parts of the body of the function that `t` calls, which names a call.
@@ -738,6 +825,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // Where the run's own functions of it are said to give something, each with that.
         let mut reads: Vec<(Callable, W::Truth, W::Truth)> = Vec::new();
         let mut is_in_parts = false;
+        // What `atom` is a part of, where one of those is said to give something of it.
+        let mut whole: Option<(Atom, TyId)> = None;
         for rule in rules.iter() {
             let mut each = |s: &mut Self, part: Part<'m, W::Truth>, w: &mut W| {
                 // What is said wherever the call is made leaves what follows it unread.
@@ -745,9 +834,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     return Ok(None);
                 }
                 for (side, stated) in sides_of(part.term) {
-                    let Some((of, args)) = s.reads_left(side, atom) else {
+                    let Some((of, args)) = s.reads_left(side) else {
                         continue;
                     };
+                    let mut is_read = false;
+                    for arg in &args {
+                        let Some(left) = s.left_at(*arg).filter(|left| left.root == atom.root)
+                        else {
+                            continue;
+                        };
+                        is_read |= left == *atom;
+                        if left.fields.len() > atom.fields.len() {
+                            is_in_parts |= left.fields.starts_with(&atom.fields);
+                        } else if left != *atom && atom.fields.starts_with(&left.fields) {
+                            whole = Some((left, as_written(*arg).ty()));
+                        }
+                    }
+                    if !is_read {
+                        continue;
+                    }
                     match s.left_reads((side, of, &args), stated, (atom, ty), w) {
                         Ok(gives) => reads.push((of, part.there.clone(), gives)),
                         Err(_) if s.is_circle() => {}
@@ -762,7 +867,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         is_in_parts |= of.fields.starts_with(&atom.fields);
                         continue;
                     };
-                    match s.stated_part(stated, path, ty, w) {
+                    match s.stated_part(stated, path, (ty, at), w) {
                         Ok(value) => cases.push((part.there.clone(), value)),
                         // It says what the place is by the place itself.
                         Err(_) if s.is_circle() => {}
@@ -778,6 +883,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         if (cases.last()).is_some_and(|(there, _)| is_known(there, true, w)) {
             return Ok((self.first_of(cases, ty, w)?, true));
+        }
+        if let Some((whole, whole_ty)) = whole {
+            let whole_ty = self.place_ty(&whole).unwrap_or(whole_ty);
+            if let Some(mut value) = self.told_of(&whole, whole_ty, at, w)? {
+                for field in &atom.fields[whole.fields.len()..] {
+                    let holder = value.ty;
+                    value = self.read_field(value, *field, holder, w)?;
+                }
+                return Ok((Some(self.value(value, w)?), true));
+            }
         }
         // What is said by a value that is not told yet may be another once that is.
         let is_settled = (self.telling.as_ref()).is_some_and(|telling| telling.turns_on.is_none());
@@ -861,12 +976,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok((Some(self.value(whole, w)?), true))
     }
 
-    /// What `stated` says the part at `path` of its place is, as a value of the type `ty`.
+    /// What `stated` says the part at `path` of its place is, as a value of the type `ty`. That
+    /// it is one is asked, and one that is none is another value there.
     fn stated_part(
         &mut self,
         stated: Stated<'m>,
         path: &[FieldId],
-        ty: TyId,
+        (ty, at): (TyId, NodeRef),
         w: &mut W,
     ) -> Result<W::Value, Why> {
         let mut value = self.stated_value(stated, w)?;
@@ -874,7 +990,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let holder = value.ty;
             value = self.read_field(value, *field, holder, w)?;
         }
-        self.value(value.retyped(self.resolved(ty)), w)
+        let value = self.narrowed(value, ty, at, w)?;
+        self.value(value, w)
     }
 
     fn stated_value(&mut self, stated: Stated<'m>, w: &mut W) -> Meaning<'m, W> {
@@ -895,16 +1012,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .collect()
     }
 
-    /// The function that the run gives the values of and that `t` calls on `atom`, as one
-    /// that says what a file holds is, with what the call takes.
-    fn reads_left(&self, t: TermRef<'m>, atom: &Atom) -> Option<(Callable, Vec<TermRef<'m>>)> {
+    /// The function that the run gives the values of and that `t` calls, as one that says
+    /// what a file holds is, with what the call takes.
+    fn reads_left(&self, t: TermRef<'m>) -> Option<(Callable, Vec<TermRef<'m>>)> {
         let Form::Call(Callee::Fn(of), _, args) = t.form() else {
             return None;
         };
         let given = self.model.vocab().given_fn(of);
-        let is_given = matches!(given, Some(GivenFn::Arguments));
-        let mut each = args.iter().filter_map(|arg| self.left_at(*arg));
-        (is_given && each.any(|one| one == *atom)).then(|| (Callable::Fn(of), args.to_vec()))
+        matches!(given, Some(GivenFn::Arguments)).then(|| (Callable::Fn(of), args.to_vec()))
     }
 
     /// That `of`, called by `t` on `args`, gives what `stated` says, where `atom`, one of
@@ -920,7 +1035,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut passed = Vec::with_capacity(args.len());
         for arg in args {
             let value = if self.left_at(*arg).as_ref() == Some(atom) {
-                Meant::answer(left.clone(), self.resolved(arg.ty()), w)?
+                let left = Meant::answer(left.clone(), self.resolved(ty), w)?;
+                self.read_at(left, arg.ty())?
             } else {
                 self.meant(*arg, w)?
             };
@@ -933,11 +1049,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// What stands for `t` where that is a primed place or what the call of its rule gives.
     fn left_at(&self, t: TermRef<'m>) -> Option<Atom> {
-        match t.form() {
-            Form::Narrowed(inner) => self.left_at(inner),
-            // One read at a type that asks less, or more, is the same place.
-            Form::Op(Operation::Coerce(how, inner)) if how.keeps_form() => self.left_at(inner),
-            Form::Op(Operation::Field(field, base)) => Some(self.left_at(base)?.with(field)),
+        match as_written(t).form() {
+            Form::Op(Operation::Field(field, base)) => {
+                // What may be of another type, or none, has no field that is a place.
+                let holder = self.resolved(as_written(base).ty());
+                let types = self.model.signed().types();
+                types.ty(holder).laid_out_by()?;
+                Some(self.left_at(base)?.with(field))
+            }
             Form::Primed(place) => {
                 let next = self.moments().1?;
                 let root = match place.root {

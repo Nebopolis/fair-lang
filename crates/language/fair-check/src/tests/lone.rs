@@ -54,7 +54,7 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
         // What the type of a place it writes asks, and of one that holds it.
         (
             "var top: (int where self > 0)\neffect one writes top\n  rule a must then SAYS".into(),
-            ["top' > top", "top' < top"],
+            ["top' = top + 1", "top' < top"],
         ),
         (
             "record row { n: int } where n > 0\neffect one(r: row) writes r.n\n  rule a must then SAYS"
@@ -124,6 +124,81 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
     for (design, [keeps, breaks]) in rows {
         let errors = |says: &str| errors(&format!("{}\n", design.replace("SAYS", says)));
         assert_eq!(errors(keeps), Vec::<String>::new(), "{keeps}\n{design}");
-        assert_eq!(errors(breaks), ["steps.breaks"], "{breaks}\n{design}");
+        // One that states no value breaks for that beside what it leaves.
+        let mut broken = errors(breaks);
+        broken.dedup();
+        assert_eq!(broken, ["steps.breaks"], "{breaks}\n{design}");
+    }
+}
+
+/// The first text in place of `SAYS` states what the call leaves, and the second leaves a
+/// choice that no rule settles.
+#[test]
+fn what_a_call_leaves_is_what_its_rules_say_it_is() {
+    let number = "var x: int\nvar y: int\neffect one writes x, y\n  rule a must then SAYS";
+    let truth = "var x: bool\nvar y: int\neffect one writes x\n  rule a must then SAYS";
+    let pair = "record row { a: int, b: int }\nvar x: row\neffect one writes x\n  \
+        rule a must then SAYS";
+    let within = "type pos = int where self > 0\nvar x: list[(pos, pos?)]\neffect one writes x\n  \
+        rule a must then SAYS";
+    let file = "use std.store\nstore.file f { path = \"a.txt\", holds = text }\n\
+        effect one writes f\n  rule a must then SAYS";
+    let op = "interface source\n  op get(int) → int\nrule a must when source.get then SAYS";
+    let named = "enum side = left | right\nvar x: int\nvar y: bool\n\
+        effect mark(s: side) → bool\n  rule m must then result ⇔ s = left\n\
+        effect one writes y\n  rule a must then SAYS";
+    let rows = [
+        (number, "x' = x + 1", "x' > x"),
+        (
+            number,
+            "(y > 0 ⇒ x' = 1) ∧ (y ≤ 0 ⇒ x' = 2)",
+            "(y > 0 ⇒ x' = 1) ∧ (y ≤ 0 ⇒ x' > 1)",
+        ),
+        (number, "x' = y' ∧ y' = 2", "x' = y' ∧ y' = x' ∧ x' > x"),
+        (number, "x' = 1 ∧ (x' > 0 ⇒ y' = 2)", "x' = 1 ∨ x' = 2"),
+        (truth, "x' ⇔ y > 0", "x' ∨ y > 0"),
+        (truth, "¬ x'", "x' ≠ (y > 0) ∨ ¬ x'"),
+        (pair, "x'.a = 1 ∧ x'.b = x.b", "x'.a = 1 ∧ x'.b > x.b"),
+        (within, "x' = [(1, none), (2, 3)]", "length(x') = 2"),
+        (
+            file,
+            "store.content(f') = \"x\"",
+            "length(store.content(f')) = 1",
+        ),
+        (op, "answer = input", "answer > input"),
+        (
+            named,
+            "(∀ s ∈ side · mark(s)) ∧ y' = mark(right).result",
+            "(∃ s ∈ side · mark(s)) ∧ y' = mark(right).result",
+        ),
+    ];
+    for (design, stated, open) in rows {
+        let errors = |says: &str| errors(&format!("{}\n", design.replace("SAYS", says)));
+        assert_eq!(errors(stated), Vec::<String>::new(), "{stated}\n{design}");
+        let found = errors(open);
+        let is_told = found.iter().any(|code| code.starts_with("steps."));
+        assert!(is_told, "{open}\n{design}\n{found:?}");
+    }
+}
+
+/// Where the rules leave a choice, a rule graded `may` states an outcome that they allow in
+/// each state it speaks of.
+#[test]
+fn a_rule_graded_may_states_one_of_several_outcomes() {
+    let effect = "var x: int\neffect one writes x\n  rule a must then x' > x\n  rule b may SAYS";
+    let op = "interface source\n  op get(int) → int\n\
+        rule a must when source.get then answer > input\nrule b may when source.get SAYS";
+    let rows = [
+        (effect, "then x' = x + 1", true),
+        (effect, "then x' = x - 1", false),
+        (effect, "then x' ≥ x", false),
+        (effect, "when x > 0 then x' = x + 1", false),
+        (op, "then answer = input + 1", true),
+        (op, "then answer = input", false),
+        (op, "∧ input > 0 then answer = input + 1", false),
+    ];
+    for (design, says, is_right) in rows {
+        let found = errors(&format!("{}\n", design.replace("SAYS", says)));
+        assert_eq!(found.is_empty(), is_right, "{says}\n{design}\n{found:?}");
     }
 }

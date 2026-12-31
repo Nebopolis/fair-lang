@@ -848,7 +848,12 @@ impl<'m> Building<'m> {
             }
             // One that reads what a step holds, or is a component's, is of what serves the op.
             let mut terms = parts.when.into_iter().chain([parts.then]);
-            let is_of_contract = model.signed().names().symbols().component_of(rule).is_none()
+            let is_of_contract = model
+                .signed()
+                .names()
+                .symbols()
+                .component_of(rule)
+                .is_none()
                 && !terms.any(|term| viewed.built().term(term).reads_state());
             for op in parts.ops().filter(|_| is_allowed && is_of_contract) {
                 allowed.entry(op).or_default().push(rule);
@@ -872,7 +877,11 @@ impl<'m> Building<'m> {
                     let Some((_, by)) = serving.get_mut(nth) else {
                         continue;
                     };
-                    let by = if is_allowed { &mut by.allows } else { &mut by.says };
+                    let by = if is_allowed {
+                        &mut by.allows
+                    } else {
+                        &mut by.says
+                    };
                     by.push(rule);
                 }
             }
