@@ -1115,11 +1115,21 @@ impl<'a> BySolver<'_, 'a> {
         }
         let met = self.each_met(goal, &checks);
         // What contradicts itself in every state is told of by its names, also where each call
-        // has an outcome and the step's target is what does not go with them.
-        let share = self.budget.get() / FIRST_SHARE;
-        let whole = self.with_capped_budget(share, |by| by.of_calls(goal, OfCalls::Together));
-        match (whole, met) {
+        // has an outcome and the step's target is what does not go with them. Where no call is
+        // asked for an outcome, nothing else is asked of the step.
+        let is_all = checks.is_empty();
+        let whole = self.budget.get();
+        let share = if is_all { whole } else { whole / FIRST_SHARE };
+        let asks = match goal.step {
+            goal::Taken::Machine(_) => OfCalls::Together,
+            goal::Taken::Lone(_) => OfCalls::Alone,
+        };
+        match (
+            self.with_capped_budget(share, |by| by.of_calls(goal, asks)),
+            met,
+        ) {
             (whole @ Ok(Concluded::Breaks(_)), _) => whole,
+            (Err(why), Ok(Concluded::Holds(_))) if is_all => Err(why),
             (_, Ok(Concluded::Holds(_))) => allowed,
             (_, met) => met,
         }
@@ -1131,11 +1141,11 @@ impl<'a> BySolver<'_, 'a> {
         self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
-                lower::across::of_calls(w, &mut s, asks, Witness::contradicts)
+                lower::across::of_calls(w, &mut s, asks)
             }
             goal::Taken::Lone(step) => {
                 let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
-                lower::across::of_calls(w, &mut s, asks, Witness::contradicts_stated)
+                lower::across::of_calls(w, &mut s, asks)
             }
         })
     }

@@ -685,6 +685,9 @@ impl Witness<'_> {
             Witness::Held(state) => (CitedText::new().text(": it comes to "))
                 .cite(state.path())
                 .text(", and no transitions lead from there to a terminal state or an exit"),
+            Witness::Contradicts(rules) if rules.is_empty() => {
+                CitedText::new().text("no value meets the type of a place or an input")
+            }
             Witness::Contradicts(rules) => {
                 cited_list(CitedText::new(), rules.iter().map(Declared::path))
             }
@@ -1428,7 +1431,7 @@ impl<'m> Witness<'m> {
     /// That the givens `used` cannot all hold at once, by the rules of the
     /// calls among them.
     pub(crate) fn contradicts(used: &[Source<'m>]) -> Witness<'m> {
-        Witness::Contradicts(used.iter().filter_map(Source::called_rule).collect())
+        Witness::Contradicts(each_once(used.iter().filter_map(Source::called_rule)))
     }
 
     /// That a law cannot hold with the givens `used`, by the rules and the
@@ -1448,6 +1451,19 @@ impl<'m> Witness<'m> {
     /// That the givens `used` of a definition's call cannot all hold at
     /// once, by the rules among them: its own and those of its calls.
     pub(crate) fn contradicts_stated(used: &[Source<'m>]) -> Witness<'m> {
-        Witness::Contradicts(used.iter().filter_map(Source::stated_rule).collect())
+        Witness::Contradicts(each_once(used.iter().filter_map(Source::stated_rule)))
     }
+}
+
+/// Each of `rules` once, in the order they come.
+fn each_once<'m>(
+    rules: impl Iterator<Item = Declared<'m, kind::Rule>>,
+) -> Vec<Declared<'m, kind::Rule>> {
+    let mut each = Vec::new();
+    for rule in rules {
+        if !each.contains(&rule) {
+            each.push(rule);
+        }
+    }
+    each
 }

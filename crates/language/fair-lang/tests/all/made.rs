@@ -403,7 +403,7 @@ component desk
     idle on go → sending do dispatch
     sending on sent → done
 effect dispatch writes p
-  rule d_heavy must then p.weight' = long(many ++ [p.weight])
+  rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0
 ";
     let files: BTreeMap<DesignFile, DesignText> =
         [(DesignFile::fair(design_path("a/x.fair")), design_text(text))].into();
@@ -727,16 +727,6 @@ flow c → sink { item }
     );
 
     let forall = check_form("∀ x ∈ items' · send(x)");
-    let breaks: Vec<String> = forall
-        .findings()
-        .iter()
-        .filter(|f| f.key().code.to_string() == "steps.breaks")
-        .map(ToString::to_string)
-        .collect();
-    assert!(
-        breaks.is_empty(),
-        "forall send must not report steps.breaks: {breaks:?}"
-    );
     let undecided: Vec<String> = forall
         .findings()
         .iter()
@@ -750,11 +740,13 @@ flow c → sink { item }
             "undecided finding should name send(x) and point to send(items'): {line}"
         );
     }
+    // What the rule says is false of the step, which makes no such call.
+    let is_of_step = |line: String| line.contains("a.st.idle") && line.contains("a.ev.go");
     assert!(
-        undecided
-            .iter()
-            .any(|line| line.contains("a.st.idle") && line.contains("a.ev.go")),
-        "step undecided finding should name the step: {undecided:?}"
+        (forall.findings().iter())
+            .filter(|found| found.key().code.to_string() == "steps.breaks")
+            .any(|found| is_of_step(found.to_string())),
+        "a finding names the step"
     );
 }
 

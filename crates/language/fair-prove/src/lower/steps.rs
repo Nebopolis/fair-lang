@@ -6,13 +6,14 @@
 
 use std::collections::BTreeMap;
 
-use fair_interp::interp::readback::{ReadBack, Taking};
+use fair_interp::interp::readback::{ReadBack, Taking, TakingParts};
 use fair_interp::interp::session::{Interpreting, OverMachine};
 use fair_interp::interp::theory::Theory as _;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{
     Branded, Overlap, Own, Pair, Per, State, States, StepRef, StepTaking, Taker,
 };
+use fair_sema::model::value::ModelNoValue;
 use fair_solve::Rest;
 use fair_terms::TermRef;
 use strum::VariantArray as _;
@@ -541,10 +542,15 @@ pub(super) fn confirmed_taking(taking: Taking<'_>) -> Result<Option<Assumed<'_>>
         Taking::Taken => Ok(None),
         Taking::Assumed(parts, why) => Ok(Some(Assumed::of(parts, why))),
         Taking::Refused(parts) => Err(Blocker::Unconfirmed(Loosely::Taking(parts)).into()),
-        Taking::Uncomputed(parts, why) => Err(match Uncomputed::of(why, What::Taking(parts)) {
-            Ok(why) => why.into(),
-            Err(no) => no,
-        }),
+        Taking::Uncomputed(parts, why) => Err(uncomputed(parts, why)),
+    }
+}
+
+/// That evaluation does not compute `parts`, for the reason `why`.
+pub(super) fn uncomputed<'m>(parts: TakingParts<'m>, why: ModelNoValue<'m>) -> NoTerm<'m> {
+    match Uncomputed::of(why, What::Taking(parts)) {
+        Ok(why) => why.into(),
+        Err(no) => no,
     }
 }
 

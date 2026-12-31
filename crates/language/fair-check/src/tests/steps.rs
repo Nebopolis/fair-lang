@@ -343,8 +343,8 @@ fn a_held_rules_goal_stays_at_the_rule_while_the_goal_of_a_steps_calls_moves_to_
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' = long(many ++ [p.weight])\n\
-         rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 0\n";
+         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n\
+         rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 2\n";
     let design = Design::load(text);
     let checked = design.checked();
     let undecided: Vec<_> = checked
@@ -385,8 +385,7 @@ fn undecided_words_and_nodes(text: &str) -> Vec<(String, NodeRef)> {
 }
 
 #[test]
-fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules_leave_it_at_the_step()
- {
+fn an_undecided_goal_of_a_steps_calls_names_the_rule_of_the_first_call_that_is_open() {
     let one = "enum stage = idle | sending | done\nenum signal = go | sent\n\
          record parcel { stage: stage, weight: int }\n\
          pub interface Courier\n  op Ship(int) → bool\n\
@@ -398,7 +397,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         effect dispatch writes p\n  rule d_heavy must then p.weight' = long(many ++ [p.weight])\n";
+         effect dispatch writes p\n  rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n";
     let said = undecided_words_and_nodes(one);
     let [(words, _)] = said.as_slice() else {
         panic!("one undecided goal, not {said:?}");
@@ -409,7 +408,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
     );
 
     let two = format!(
-        "{}effect notify writes p\n  rule n_heavy must then p.weight' = long(many ++ [p.weight])\n",
+        "{}effect notify writes p\n  rule n_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n",
         one.replace("do dispatch", "do dispatch, notify")
     );
     let said = undecided_words_and_nodes(&two);
@@ -417,19 +416,15 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
         panic!("one undecided goal, not {said:?}");
     };
     assert!(
-        words.contains(
-            "the rule `a.dispatch.d_heavy` of a call, the rule `a.notify.n_heavy` of a call"
-        ),
+        words.contains("the rule `a.dispatch.d_heavy` of a call"),
         "{words}"
     );
     let design = Design::load(&two);
-    let at = steps(design.modelled())
-        .into_iter()
-        .map(|(_, at)| at)
-        .collect::<Vec<_>>();
     assert!(
-        at.contains(node),
-        "two blocking rules leave the goal at the step: {at:?}"
+        steps(design.modelled())
+            .into_iter()
+            .all(|(_, at)| at != *node),
+        "the first call that is open is told of at its rule"
     );
 }
 
@@ -1219,9 +1214,8 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
         "int",
         &format!("{make}effect uses(x: int) writes seen\n"),
     );
-    let not_asked = (StepsCode::Undecided.declared(), "on".to_owned());
     let form = (TypesCode::Form.declared(), "r_seen".to_owned());
-    assert_eq!(unsaid, [not_asked, form]);
+    assert_eq!(unsaid, [form]);
 }
 
 #[test]
@@ -1757,17 +1751,17 @@ fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
     for (held, left, says) in [
         (
             "list[two]",
-            "x' = [two { a = 1, b = 2 }]",
+            "x' = [two { a = A, b = B }]",
             "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)",
         ),
         (
             "list[(pos, pos)]",
-            "x' = [(1, 2)]",
+            "x' = [(A, B)]",
             "x' ≠ [] ∧ (∀ p ∈ x' · p.0 = A ∧ p.1 = B)",
         ),
         (
             "map[pos, pos]",
-            "x' = { 1: 2 }",
+            "x' = { A: B }",
             "sets.keys(x') = { A } ∧ lookup(x', A) = B",
         ),
     ] {
@@ -1780,14 +1774,22 @@ fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
                  effect one writes x\n  rule r_one must then {says}\n"
             ))
         };
-        let of = |first: &str, second: &str| errors(&says.replace('A', first).replace('B', second));
-        assert_eq!(errors(left), Vec::<String>::new(), "{held}");
-        // That no rule says what `x` holds is one finding, and a part past its type another.
-        assert_eq!(of("1", "2"), ["steps.undecided"], "{held}");
+        let of = |says: &str, first: &str, second: &str| {
+            errors(&says.replace('A', first).replace('B', second))
+        };
+        assert_eq!(of(left, "1", "2"), Vec::<String>::new(), "{held}");
         for (first, second) in [("0", "2"), ("1", "0")] {
-            let mut found = of(first, second);
-            found.sort_unstable();
-            assert_eq!(found, ["steps.breaks", "steps.undecided"], "{held}");
+            // It is an error where the value is written, or where the step leaves it, or both.
+            let found = of(left, first, second);
+            let is_of_value = |code: &String| code == "types.refinement" || code == "steps.breaks";
+            assert!(
+                !found.is_empty() && found.iter().all(is_of_value),
+                "{held}: {found:?}"
+            );
+        }
+        // Where a rule limits what `x` holds, that no rule says it is the finding.
+        for (first, second) in [("1", "2"), ("0", "2"), ("1", "0")] {
+            assert_eq!(of(says, first, second), ["steps.undecided"], "{held}");
         }
     }
 }

@@ -48,11 +48,19 @@ pub enum AskedOf {
 }
 
 impl AskedOf {
+    /// The rule that asks it.
+    pub(super) const fn rule(self) -> Option<RuleId> {
+        match self {
+            Self::Before(rule) | Self::Rule(rule) => Some(rule),
+            Self::Typed | Self::Step => None,
+        }
+    }
+
     /// What says it, where it is taken as given: whoever makes the call meets it.
     pub(super) const fn given(self) -> GivenOf {
-        match self {
-            Self::Before(rule) | Self::Rule(rule) => GivenOf::Rule(rule, None),
-            Self::Typed | Self::Step => GivenOf::Step,
+        match self.rule() {
+            Some(rule) => GivenOf::Rule(rule, None),
+            None => GivenOf::Step,
         }
     }
 }

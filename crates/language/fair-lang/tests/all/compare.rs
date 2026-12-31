@@ -838,7 +838,7 @@ pub fn long(n: amount) → amount
 pub effect set_many(t: ticket) writes t.fee
   rule r_many must then t'.fee = 100_000
 pub effect inner(t: ticket) writes t.fee
-  rule r_inner must then t'.fee = long(t.fee)
+  rule r_inner must then t'.fee = long(t.fee) ∧ t'.fee < 1_000_000
 pub effect outer(t: ticket) writes t.fee do inner(t)
 pub interface Desk
   op Take(ticket) writes input.fee
@@ -1500,7 +1500,7 @@ pub fn long(xs: list[int]) → int
   | [_, ...@rest] → 1 + long(rest)
 pub var p: parcel
 pub effect inner reads p writes p.weight
-  rule r_inner must then p.weight' = long(many ++ [p.weight])
+  rule r_inner must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0
 pub effect outer reads p writes p.weight do inner
 ";
     let effs_shifted = effs_src.replace(

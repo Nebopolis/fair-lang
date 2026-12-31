@@ -156,7 +156,22 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
     let named = "enum side = left | right\nvar x: int\nvar y: bool\n\
         effect mark(s: side) → bool\n  rule m must then result ⇔ s = left\n\
         effect one writes y\n  rule a must then SAYS";
+    let positive = "var x: (int where self > 0)\neffect one writes x\n  rule a must then SAYS";
+    let made = "record box { n: int } where n > 0\neffect one(k: int) → box\n  \
+        rule a must then SAYS";
+    // The step's target moves a member of the collection that its call leaves empty.
+    let member = "enum st = idle | gone\nenum ev = go\nrecord task { state: st, id: int via unique }\n\
+        var tasks: set[task]\nmachine m over task.state on ev initial idle terminal gone for t ∈ tasks\n  \
+        idle on go → gone do wipe\neffect wipe writes tasks\n  rule a must then SAYS";
     let rows = [
+        // What a rule states is of the type of its place, on whichever side of an `∨`.
+        (positive, "x' = 2 ∨ x' = 1", "x' = 0 ∨ x' = 1"),
+        (
+            made,
+            "k > 0 ⇒ result = box { n = k }",
+            "result = box { n = k }",
+        ),
+        (member, "tasks' = tasks", "tasks' = {}"),
         (number, "x' = x + 1", "x' > x"),
         (
             number,

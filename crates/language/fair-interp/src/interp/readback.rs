@@ -910,12 +910,14 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
     /// The first part of what the rules `check` is of ask that the model breaks.
     ///
     /// # Errors
-    /// Why some part does not compute, where the model breaks none.
+    /// Why some part does not compute, where the model breaks none, with the rules among
+    /// those that do not.
     pub fn breaks_call_precondition(
         &mut self,
         check: &CallCheck<'m>,
-    ) -> Result<Option<AskedOf>, ModelNoValue<'m>> {
+    ) -> Result<Option<AskedOf>, (Option<TakingParts<'m>>, ModelNoValue<'m>)> {
         let model = self.session.model;
+        let mut unread: Vec<TakingPart<'m>> = Vec::new();
         let (result, touched, witnesses) = {
             let (mut eval, mut w) = self.second();
             eval.recording = true;
@@ -929,7 +931,12 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
                                 result = Ok(Some(one.of));
                                 break;
                             }
-                            Err(why) => result = result.and(Err(why)),
+                            Err(why) => {
+                                let part = one.of.rule().map(|rule| model.handle(rule));
+                                let part = part.map(TakingPart::CallRule);
+                                unread.extend(part.filter(|part| !unread.contains(part)));
+                                result = result.and(Err(why));
+                            }
                         }
                     }
                 }
@@ -938,7 +945,10 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
             (result, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
-        result.map_err(|why| ModelNoValue::new(model, why))
+        result.map_err(|why| {
+            let parts = (!unread.is_empty()).then_some(TakingParts { parts: unread });
+            (parts, ModelNoValue::new(model, why))
+        })
     }
 }
 

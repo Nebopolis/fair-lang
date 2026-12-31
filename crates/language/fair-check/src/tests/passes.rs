@@ -266,12 +266,16 @@ fn a_write_that_breaks_its_type_under_a_condition_is_found() {
         "  rule less must when n > 100 then m' = 0\n",
         "  rule some must when n > 3 then m' = 1\n  rule less must when n < 0 ∧ k > n then m' = n\n",
     ] {
+        // Where a rule limits the write and none states it, that is the error.
+        let expected = if rules.contains("m' =") {
+            "steps.breaks"
+        } else {
+            "steps.undecided"
+        };
+        let found = found(&put(rules));
         assert!(
-            found(&put(rules))
-                .iter()
-                .any(|(code, _)| code == "steps.breaks"),
-            "{rules}{:?}",
-            found(&put(rules))
+            found.iter().any(|(code, _)| code == expected),
+            "{rules}{found:?}"
         );
     }
 }
