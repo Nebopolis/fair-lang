@@ -2587,7 +2587,7 @@
 90gtabtb	fn	language		keyed_whole	e6c39eb8
 90tpbf9a	op	language/sema	2ces6nxj	footprint	ddab3b6f
 90yt64x9	provided	foundation/os	dpya83tp		c32ed7d6
-90z7qgm1	rule	language/sema		r_an_assumed_rule_is_given_only_where_it_says_something	80c1df39
+90z7qgm1	rule	language/sema		r_an_assumed_rule_is_given_only_where_it_says_something	eba48e78
 90zepcet	case	foundation/os	drd1b4nr		34885120
 9109hpy1	op	language/sema	3ywty75v	for_inputs	cccbb08b
 916vef6v	rule	language		r_a_checked_rule_shown_at_each_goal_is_discharged	d8715414
@@ -3071,7 +3071,7 @@ anh1v1hj	record	language/solve		Unknown	525859cb
 anjtg1q2	transition	language/solve	wxqxffbf		4086cd4e
 antm7kdw	fn	language/types		where_they_meet	5b7049c9
 antraz0g	case	language/solve	xvf3yzjb		987faf87
-ap5kfs42	record	language/sema		OpenReads	aae7a9e3
+ap5kfs42	record	language/sema		OpenReads	cde76284
 apcnreya	section	language		what_a_design_holds	a2facb69
 apkkjez6	op	language/interp	3p8fw29h	group_of	1bf6bbdf
 apqhm6sd	rule	language/base	9vf92649	it_counts_one_and_stops_at_the_most	61c2add4
@@ -4274,7 +4274,7 @@ ewyd1tmx	const	language/base		ties_table	14bb0a8e
 ewyssm5d	op	language/sema	cmk286th	asked	bde308d4
 ex2gvp52	case	language/prove	carq2218		23c1d975
 ex2xaxgv	record	language/solve		Wait	7c828106
-ex364q9k	op	language/sema	ap5kfs42	given_law	236ce18a
+ex364q9k	op	language/sema	ap5kfs42	given_law	1332690b
 ex540xf0	case	language/syntax	7my7nmyt		8bcc0a59
 exdvxpas	op	foundation/os	63545e73	released	32ce463a
 exe40ca7	fn	language		undeclared_words	701eef8e
@@ -5542,6 +5542,7 @@ k6n1hz0s	const	language/names		words	36fe62b9
 k6n5phz5	rule	language/sema		r_no_case_and_no_served_op_is_left_out	2ebcee05
 k6npse5y	enum	language/sema		AtCalls	37a251f0
 k6qpyk55	const	language/base		split_text	18e55c84
+k6x9qn8v	op	language/sema	ap5kfs42	is_of_a_state	12134a60
 k7629cn3	record	language/edits		DesignFiles	95b71073
 k7aa5pcs	case	language/types	y1s3jgc1		2b9ce0f4
 k7bpt9y2	rule	language/sema		r_a_rule_on_an_event_no_step_shows_goes_unasked	8c0a9cc3
@@ -9134,7 +9135,7 @@ zr3t9e5a	rule	language/names		r_a_spread_stands_where_it_is_written	a89aad37
 zr4x41x7	rule	language/prove	vmj5y4qh	a_start_on_the_occasion_has_passed_it	63a5dda8
 zr5njqrw	fn	language/terms		refers	ab5b3005
 zr6y7994	fn	language/check		stands_as_before	d10c75aa
-zr7dawb2	op	language/sema	ap5kfs42	stated_law	2f5088c6
+zr7dawb2	op	language/sema	ap5kfs42	stated_law	13f77a7d
 zr9b42w0	op	language/lang_base	ek0hsj9m	checked_neg	cb7b1148
 zrbe61yd	fn	language/compare		read_with	f0a2e08c
 zrbe6749	record	language/interp		Growth	2dab3f80

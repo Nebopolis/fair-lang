@@ -181,6 +181,8 @@ pub struct Modelled {
     circular_conditions: OnceLock<BTreeSet<RefineId>>,
     /// What has a value that rests on a place, built on the first ask.
     resting_on_a_place: OnceLock<BTreeSet<ReadBy>>,
+    /// The rules that some machine is held to, built on the first ask.
+    held: OnceLock<BTreeSet<RuleId>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, AtRest>>,
@@ -267,6 +269,7 @@ impl Modelled {
             running_given: OnceLock::new(),
             circular_conditions: OnceLock::new(),
             resting_on_a_place: OnceLock::new(),
+            held: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
@@ -605,6 +608,16 @@ impl Modelled {
     fn reaching(&self) -> reach::Reaching<'_> {
         let model = &self.model;
         reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
+    }
+
+    /// Whether some machine is held to `rule` across its steps.
+    pub(crate) fn is_held(&self, rule: RuleId) -> bool {
+        let held = self.held.get_or_init(|| {
+            (self.model.machines.modelled(Within::Every))
+                .flat_map(|(_, model)| model.rules.iter().map(|held| held.rule))
+                .collect()
+        });
+        held.contains(&rule)
     }
 
     /// Each machine of the design and of std that has a model.

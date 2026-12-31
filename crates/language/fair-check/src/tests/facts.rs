@@ -1,6 +1,7 @@
 //! What is given and never shown: a plain rule that speaks of a function with no
-//! body is part of what that function is, and a rule `via observed.fact` is so
-//! outside the design. A rule that says neither is a claim, whatever it carries.
+//! body, and that no step can change, is part of what that function is, and a rule
+//! `via observed.fact` is so outside the design. A rule that says neither is a claim,
+//! whatever it carries.
 
 use super::{Design, Row};
 use fair_base::Plainly;
@@ -223,4 +224,35 @@ fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
     let beside = "fn good(n: int) → int\n  rule r_good must then result ≥ n";
     let stays = "rule r for m must when task.state = busy then good(3) ≥ 3";
     assert_eq!(after(beside, stays), Vec::<String>::new());
+}
+
+/// Each reads `top` through `least`. Where no step writes `top`, such a rule says what `top`
+/// starts at, as `top > 0` written out does.
+#[test]
+fn a_rule_that_reads_a_place_through_a_function_is_a_claim_where_a_step_writes_it() {
+    let above = "least(n) > 0";
+    let rows: [(_, _, _, &[&str]); 4] = [
+        ("top", "top' = top - 1", above, &["steps.breaks"]),
+        ("top", "top' = top + 1", above, &[]),
+        ("low", "low' = low - 1", above, &[]),
+        (
+            "low",
+            "low' = low - 1",
+            "least(n) > 0 ∧ least(n) < 0",
+            &["steps.breaks"],
+        ),
+    ];
+    for (written, then, says, expected) in rows {
+        let mut codes = codes(&format!(
+            "enum state = idle | busy\nenum event = go\nrecord task {{ state: state }}\n\
+             var top: int\nvar low: int\n\
+             effect move writes {written}\n  rule r_move must then {then}\n\
+             machine m over task.state on event initial idle terminal busy otherwise stay\n  \
+             idle on go → busy do move\n\
+             fn least(n: int) → int\n  rule r_least must then result = top\n\
+             rule r must then ∀ n ∈ {{ 1, 2 }} · {says}\n"
+        ));
+        codes.retain(|code| code != "flows.unbrought");
+        assert_eq!(codes, expected, "{then}: {says}");
+    }
 }

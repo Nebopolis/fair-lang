@@ -1598,8 +1598,16 @@ impl<'m> Declared<'m, kind::Rule> {
             .open_reads(rule.when().into_iter().chain([rule.then()]))
     }
 
+    /// Whether `contract`, its body, says something of a state: it names a place itself, or
+    /// calls what has a value that rests on one, where a step of some machine can change that.
+    fn is_of_a_state(&self, contract: crate::term::Contract<'m>) -> bool {
+        let said = || contract.when().into_iter().chain([contract.then()]);
+        said().any(fair_terms::TermRef::reads_state)
+            || self.model.is_held(self.id()) && self.model.rest_on_a_place(said())
+    }
+
     /// Its body, where it is a law of the design that states what no body
-    /// gives: it stands alone, it reads no state, and it calls a function or
+    /// gives: it stands alone, it is of no state, and it calls a function or
     /// an op with no body itself. Every reader of such an op is given it, as
     /// a law. None for any other rule: one that reaches such an op through a
     /// body claims what follows from what is stated of the op.
@@ -1607,9 +1615,7 @@ impl<'m> Declared<'m, kind::Rule> {
     pub fn stated_law(&self) -> Option<crate::term::Contract<'m>> {
         let route = self.route()?;
         let (contract, _) = route.asked().ok()?;
-        let said = contract.when().into_iter().chain([contract.then()]);
-        let stepped = self.model.rest_on_a_place(said);
-        let open = self.stands_alone() && !stepped && !route.over_run();
+        let open = self.stands_alone() && !self.is_of_a_state(contract) && !route.over_run();
         (open && self.model.calls_open(contract)).then_some(contract)
     }
 
@@ -1623,9 +1629,7 @@ impl<'m> Declared<'m, kind::Rule> {
         }
         let route = self.route()?;
         let contract = route.assumed()?;
-        let said = contract.when().into_iter().chain([contract.then()]);
-        let stepped = self.model.rest_on_a_place(said);
-        let said = self.stands_alone() && !stepped && !route.over_run();
+        let said = self.stands_alone() && !self.is_of_a_state(contract) && !route.over_run();
         (said && !self.says_of().is_empty()).then_some(contract)
     }
 
