@@ -72,6 +72,7 @@ kind	endless-op	Right in the new core: a definition whose `do` calls its own op 
 kind	unshown-answer	Right in the new core: what is stated of a function with no body asks for an answer that meets it, and one that is not shown to have one fails the check (LANGUAGE.md section 14). The old core asked no such thing. A row that counts the same code of another kind counts these too.
 kind	lone-step	Right in the new core: an effect no step calls, an op that rules alone serve and a definition that writes are each asked as a step of their own (LANGUAGE.md section 14, Steps no machine takes): that their rules can all hold, and that they keep the rules and the types of what they write. Where one rests on an error, it is not asked, and that names the error. The old core asked no such thing. A row that counts the same code of a machine's step holds that too.
 kind	no-step	Right in the new core: a step rule for which the design states no step is `steps.undecided`, and the message says what to state (LANGUAGE.md section 13, Scope). The old core asked it of any two states, and one it could meet between some two of them passed.
+kind	stated-outcome	Right in the new core: the rules of a call state what it leaves and what it gives, and the check looks for no other outcome (LANGUAGE.md section 14, Stated outcomes). Here a rule limits a place or a result and none states it, or what the rules state breaks another rule. The old core searched for an outcome that fits. A row that counts the same code of another kind counts these too.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -131,14 +132,16 @@ compose__a_broadcast_reaches_every_state_that_is_not_terminal__01	-	warning[comp
 compose__a_call_and_the_transition_it_reaches_are_held_to_the_rules_as_one_step__01	+	warning[machines.unhandled]	1	baseline
 compose__a_call_and_the_transition_it_reaches_are_held_to_the_rules_as_one_step__01	-	error[composition.breaks]	1	baseline
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	+	error[names.no_row]	1	converted-lines
-compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	+	error[steps.breaks]	2	d1-decided
+compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	+	error[steps.breaks]	1	d1-decided
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	-	error[composition.breaks]	1	baseline
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	-	error[names.no_row]	1	converted-lines
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	-	error[steps.undecided]	1	d1-decided
+compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__01	+	error[steps.undecided]	1	stated-outcome
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	+	error[names.no_row]	2	converted-lines
-compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	+	error[steps.breaks]	2	d1-decided
+compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	+	error[steps.breaks]	1	d1-decided
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	-	error[names.no_row]	2	converted-lines
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	-	error[steps.undecided]	1	d1-decided
+compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	+	error[steps.undecided]	1	stated-outcome
 compose__a_send_to_another_machine_of_the_component_reads_the_receivers_own_instance__01	+	note[flows.unsent]	1	one-weight
 compose__a_send_to_another_machine_of_the_component_reads_the_receivers_own_instance__01	-	error[steps.breaks]	1	out-of-reach
 compose__a_send_to_another_machine_of_the_component_reads_the_receivers_own_instance__01	-	note[flows.unraised]	1	one-weight
@@ -279,6 +282,7 @@ reading__an_entry_names_only_what_its_folder_exports__01	-	error[names.private]	
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[names.unresolved]	1	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[types.field]	1	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[types.mismatch]	1	baseline
+reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[steps.undecided]	1	stated-outcome
 reading__an_ops_answer_has_its_result_type__01	+	error[names.unresolved]	2	baseline
 reading__an_ops_answer_has_its_result_type__01	+	error[types.pattern]	1	baseline
 reading__an_ops_answer_has_its_result_type__01	-	error[types.field]	1	baseline
@@ -315,6 +319,7 @@ rules__a_built_value_and_a_literal_argument_are_asked_as_a_contract_call__01	+	e
 rules__a_built_value_and_a_literal_argument_are_asked_as_a_contract_call__01	+	note[flows.unbrought]	1	baseline
 rules__a_built_value_and_a_literal_argument_are_asked_as_a_contract_call__01	+	warning[composition.unreached]	1	unreached
 rules__a_built_value_and_a_literal_argument_are_asked_as_a_contract_call__01	-	warning[types.refinement]	1	baseline
+rules__a_call_a_rule_only_reads_under_a_negation_is_not_a_step_that_blocks__01	+	error[steps.breaks]	1	stated-outcome
 rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01	+	error[names.unresolved]	2	baseline
 rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01	+	note[flows.unbrought]	1	baseline
 rules__a_call_an_effects_rule_names_applies_the_callees_rules_under_its_when__01	+	error[steps.undecided]	5	unasked
@@ -348,8 +353,10 @@ rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[flows.unbrought]	1	
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[open.silent]	1	silent
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[steps.undecided]	1	unasked
 rules__a_call_under_a_forall_is_read_and_not_made__01	-	error[steps.undecided]	1	s5-interim
+rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[steps.breaks]	3	stated-outcome
 rules__a_call_whose_answer_a_rule_matches_on_is_read_and_not_made__01	+	error[names.no_row]	28	new-case
 rules__a_call_whose_answer_a_rule_matches_on_is_read_and_not_made__01	+	error[steps.breaks]	1	new-case
+rules__a_call_whose_answer_a_rule_matches_on_is_read_and_not_made__01	+	error[steps.undecided]	1	stated-outcome
 rules__a_case_that_makes_a_call_is_taken_where_its_test_holds__01	+	error[steps.breaks]	1	new-case
 rules__a_component_function_reads_its_component_from_another_component_rule__01	+	note[flows.unbrought]	1	baseline
 rules__a_component_function_reads_its_component_from_another_component_rule__01	+	warning[composition.unreached]	2	unreached
@@ -373,6 +380,7 @@ rules__a_contract_call_composes_only_where_what_holds_implies_the_refinement_ask
 rules__a_contract_on_a_result_reaches_the_fields_of_what_equals_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_contract_on_a_result_reaches_the_fields_of_what_equals_it__01	+	note[flows.unsent]	1	one-weight
 rules__a_contract_on_a_result_reaches_the_fields_of_what_equals_it__01	+	warning[composition.unreached]	2	unreached
+rules__a_copy_that_never_catches_up_names_the_missing_flow_or_the_step__01	+	error[steps.undecided]	1	stated-outcome
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[names.no_row]	3	converted-lines
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[names.unresolved]	1	baseline
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[steps.breaks]	1	baseline
@@ -501,12 +509,15 @@ rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	-	error[nam
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	-	error[steps.breaks]	2	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	-	error[steps.undecided]	1	baseline
 rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__01	+	note[flows.unbrought]	1	baseline
+rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__01	+	error[steps.undecided]	1	stated-outcome
 rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__02	+	note[flows.unbrought]	1	baseline
-rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__02	+	error[steps.undecided]	1	baseline
+rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__02	+	error[steps.undecided]	2	baseline
 rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__02	-	error[steps.breaks]	1	baseline
 rules__a_rule_over_a_store_file_content_after_a_step_decides__01	+	error[names.no_row]	7	new-case
+rules__a_rule_over_a_store_file_content_after_a_step_decides__01	+	error[steps.undecided]	1	stated-outcome
 rules__a_rule_over_a_store_file_content_after_a_step_decides__02	+	error[names.no_row]	7	new-case
 rules__a_rule_over_a_store_file_content_after_a_step_decides__02	+	error[steps.breaks]	1	new-case
+rules__a_rule_over_a_store_file_content_after_a_step_decides__02	+	error[steps.undecided]	1	stated-outcome
 rules__a_rule_over_consts_and_functions_is_computed_once__01	+	error[names.clash]	1	core-name
 rules__a_rule_over_consts_and_functions_is_computed_once__01	+	error[steps.undecided]	1	unasked
 rules__a_rule_over_consts_and_functions_is_computed_once__02	+	error[names.clash]	1	baseline
@@ -536,7 +547,8 @@ rules__a_rule_that_reads_state_only_primed_reads_state__01	-	error[steps.breaks]
 rules__a_rule_under_a_recursive_function_that_reads_the_designs_nodes_holds_at_each_shorter_call__01	-	error[model.undecided]	1	one-asker
 rules__a_send_of_a_collection_sends_each_member__01	+	error[names.no_row]	9	new-case
 rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[names.no_row]	9	new-case
-rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[steps.undecided]	3	new-case
+rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[steps.undecided]	1	new-case
+rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[steps.breaks]	2	stated-outcome
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	-	error[types.undecided]	2	decided-now
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	-	note[open.silent]	13	decided-now
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	error[steps.stated_undecided]	1	new-case
@@ -553,6 +565,7 @@ rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	note[flows.u
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[names.no_row]	3	converted-lines
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[steps.breaks]	1	baseline
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[steps.undecided]	1	baseline
+rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[steps.undecided]	1	stated-outcome
 rules__a_step_that_breaks_a_state_rule_is_found_with_its_counterexample_and_a_kept_rule_says_nothing__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	+	error[steps.breaks]	1	held
 rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	+	note[flows.unbrought]	1	baseline
@@ -561,6 +574,7 @@ rules__a_step_that_calls_a_many_case_match_is_decided_by_the_case_it_takes__01	+
 rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	error[types.refinement]	1	baseline
 rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[names.no_row]	18	new-case
+rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[steps.undecided]	2	stated-outcome
 rules__a_step_written_with_a_spread_states_the_other_fields_unchanged__01	+	note[flows.unbrought]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[steps.breaks]	2	call-precondition
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[types.refinement]	1	baseline
@@ -578,16 +592,17 @@ rules__a_sum_keeps_its_refinement_and_a_guard_the_check_cannot_read_leaves_its_a
 rules__a_sum_keeps_its_refinement_and_a_guard_the_check_cannot_read_leaves_its_arm_open__01	-	error[names.no_row]	5	converted-lines
 rules__a_sum_keeps_its_refinement_and_a_guard_the_check_cannot_read_leaves_its_arm_open__01	-	warning[machines.dead_end]	1	baseline
 rules__a_sum_keeps_its_refinement_and_a_guard_the_check_cannot_read_leaves_its_arm_open__01	-	error[steps.undecided]	2	baseline
-rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	+	error[steps.breaks]	2	held
+rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	+	error[steps.breaks]	1	held
 rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	+	note[flows.unbrought]	1	baseline
 rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	-	error[steps.breaks]	2	held
+rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	+	error[steps.undecided]	1	stated-outcome
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[names.no_row]	16	converted-lines
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[names.unresolved]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.breaks]	5	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.form]	2	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.refinement]	3	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[flows.unbrought]	1	baseline
-rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	4	lone-step
+rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	5	lone-step
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.no_row]	16	converted-lines
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.unresolved]	6	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[steps.breaks]	4	baseline
@@ -701,7 +716,7 @@ rules__set_laws_decide_a_rule_over_a_step__01	-	error[names.no_row]	1	converted-
 rules__set_laws_decide_a_rule_over_a_step__01	-	error[steps.undecided]	1	baseline
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[names.no_row]	7	converted-lines
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[names.unresolved]	1	baseline
-rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[steps.breaks]	1	d1-decided
+rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[steps.breaks]	2	d1-decided
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	note[flows.unbrought]	1	baseline
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[steps.undecided]	4	unasked
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[shapes.degenerate_fn]	1	degenerate-fn
@@ -734,9 +749,8 @@ rules__two_collections_that_each_name_the_others_members_meet_a_least_model__01	
 rules__two_collections_that_each_name_the_others_members_meet_a_least_model__01	-	note[flows.unraised]	1	one-weight
 rules__two_lists_written_out_under_two_conditions_hold__01	+	note[flows.unbrought]	1	baseline
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__01	+	note[flows.unserved]	1	baseline
-rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__01	-	error[steps.undecided]	1	decided-now
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	+	note[flows.unserved]	1	baseline
-rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	-	error[steps.undecided]	2	decided-now
+rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	-	error[steps.undecided]	1	decided-now
 stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[names.no_row]	24	new-case
 stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.clash]	4	new-case
 stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.global]	1	new-case
@@ -1065,6 +1079,7 @@ world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	note[flows.unserved]	1	baseline
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	warning[composition.unraised]	1	served-step
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	warning[composition.unreached]	1	unreached
+world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[steps.undecided]	1	stated-outcome
 world__a_fact_from_a_later_version_than_its_component_breaks_and_reach_lists_what_relied_on_it__01	+	error[parse.syntax]	2	removed-prose
 world__a_fact_from_a_later_version_than_its_component_breaks_and_reach_lists_what_relied_on_it__01	-	error[names.no_row]	7	removed-prose
 world__a_fact_from_a_later_version_than_its_component_breaks_and_reach_lists_what_relied_on_it__02	+	error[parse.syntax]	2	removed-prose

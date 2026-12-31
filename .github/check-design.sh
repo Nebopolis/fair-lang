@@ -5,14 +5,15 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-out=$(mktemp)
+fair=${FAIR:-./target/debug/fair}
+said=$(mktemp)
 err=$(mktemp)
-trap 'rm -f "$out" "$err"' EXIT
+trap 'rm -f "$said" "$err"' EXIT
 
-./target/debug/fair check design --json --probes --part "$1" > "$out" 2> "$err"
+"$fair" check design --probes --part "$1" > "$said" 2> "$err"
 code=$?
 cat "$err"
-grep '^\[probe\]' "$out"
+grep '^\[probe\]\|^summary: ' "$said"
 if [ "$code" -gt 1 ]; then
   echo "the check itself failed with exit code $code"
   exit "$code"
@@ -21,14 +22,20 @@ if grep -q '^\[probe\] failed\|^nothing is compared' "$err"; then
   exit 1
 fi
 
-grep -v '^\[probe\]' "$out" | jq -r --rawfile known "$here/known-design-failures.tsv" '
-  ($known | split("\n") | map(select(length > 0 and (startswith("#") | not)) | split("\t"))) as $rows
-  | [.findings[] | select(.severity != "note")
-      | .code as $code
-      | (.message | [scan("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")][0] // "") as $of
-      | . + {of: $of, ticket: ([$rows[] | select(.[0] == $code and .[1] == $of)][0][2])}]
-  | (map(select(.ticket)) | .[] | "known, \(.ticket): \(.code) \(.at) \(.of)"),
-    (map(select(.ticket | not)) | .[] | "NEW: \(.severity)[\(.code)] \(.at): \(.message)"),
-    "\(map(select(.ticket)) | length) known, \(map(select(.ticket | not)) | length) new"
-  ' | tee "$err"
-[ "${PIPESTATUS[1]}" -eq 0 ] && grep -q ' known, 0 new$' "$err"
+awk -F'\t' '
+  NR == FNR { if ($0 !~ /^#/ && NF == 3) ticket[$1 "\t" $2] = $3; next }
+  /^summary: / { split($0, count, " "); told = count[2] + count[4]; summed = 1 }
+  /^(error|warning)\[/ {
+    of = $0
+    sub(/^[^ ]+ [^ ]+ /, "", of)
+    of = match(of, /[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+/) ? substr(of, RSTART, RLENGTH) : ""
+    match($0, /\[[^]]+\]/)
+    row = substr($0, RSTART + 1, RLENGTH - 2) "\t" of
+    if (row in ticket) { known++; print "known, " ticket[row] ": " row }
+    else { fresh++; print "NEW: " $0 }
+  }
+  END {
+    printf "%d known, %d new\n", known, fresh
+    if (!summed || known + fresh != told) { print "the summary counts " told; exit 1 }
+    exit fresh > 0
+  }' "$here/known-design-failures.tsv" "$said"

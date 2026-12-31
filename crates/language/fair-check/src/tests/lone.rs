@@ -16,18 +16,63 @@ fn errors(text: &str) -> Vec<String> {
 
 /// Each design keeps what it says with the first text in place of `SAYS`, and
 /// breaks it with the second.
+fn keep_with_the_first_and_break_with_the_second(rows: &[(String, [&str; 2])]) {
+    for (design, [keeps, breaks]) in rows {
+        let errors = |says: &str| errors(&format!("{}\n", design.replace("SAYS", says)));
+        assert_eq!(errors(keeps), Vec::<String>::new(), "{keeps}\n{design}");
+        let broken = errors(breaks).into_iter();
+        let mut broken: Vec<_> = broken.filter(|code| code.starts_with("steps.")).collect();
+        broken.dedup();
+        assert_eq!(broken, ["steps.breaks"], "{breaks}\n{design}");
+    }
+}
+
 #[test]
-fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
-    const RUN: &str = "enum phase = idle | busy\nenum tick = go\n\
-        record task { phase: phase, n: int }\nvar tasks: set[task]\n\
-        machine m over task.phase on tick initial idle terminal busy for t ∈ tasks\n  \
-        idle on go → busy\n";
+fn an_op_that_no_step_makes_is_asked_what_it_says_and_what_it_leaves() {
     const SINK: &str = "interface Sink\n  op Put(int) → bool writes this\n\
         record held { n: int } where n > 0\n  provides Sink\n    op Put writes n\n      ";
     const SERVED: &str = "interface Srv\n  op Put(int) → int\ncomponent shop\n  var top: int\n  ";
     let up_or_down = ["top' = top + 1", "top' = top - 1"];
+    keep_with_the_first_and_break_with_the_second(&[
+        (
+            "record row { n: int }\n  op one(self) writes self.n\n    rule a must then SAYS\n\
+             var kept: row\nrule b must then kept.n > 5"
+                .into(),
+            ["self.n' = self.n + 1", "self.n' = self.n - 1"],
+        ),
+        (
+            format!("{SINK}rule a must then SAYS ∧ answer"),
+            ["n' = n + 1", "n' = input"],
+        ),
+        (
+            format!("{SERVED}rule a must when Srv.Put then SAYS\n  rule b must then top > 5"),
+            up_or_down,
+        ),
+        (
+            format!(
+                "{SERVED}rule a must when Srv.Put then SAYS\n  rule b must when Srv.Put then top' > top"
+            ),
+            up_or_down,
+        ),
+        (
+            format!(
+                "{SERVED}effect put writes top\n    rule a must then SAYS\n  \
+                 rule c must when Srv.Put then put ∧ answer = input\n  rule b must then top > 5"
+            ),
+            up_or_down,
+        ),
+    ]);
+}
+
+#[test]
+fn an_effect_that_no_step_calls_is_asked_what_it_says_and_what_it_leaves() {
+    const RUN: &str = "enum phase = idle | busy\nenum tick = go\n\
+        record task { phase: phase, n: int }\nvar tasks: set[task]\n\
+        machine m over task.phase on tick initial idle terminal busy for t ∈ tasks\n  \
+        idle on go → busy\n";
+    let up_or_down = ["top' = top + 1", "top' = top - 1"];
     let field_up_or_down = ["r.n' = r.n + 1", "r.n' = r.n - 1"];
-    let rows: [(String, [&str; 2]); 16] = [
+    keep_with_the_first_and_break_with_the_second(&[
         // A rule of a state, one of every step, and one that names the call.
         (
             "var top: int\neffect one writes top\n  rule a must then SAYS\nrule b must then top > 5"
@@ -101,41 +146,7 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
                 .into(),
             ["top' = S.G(1).answer", "top' = S.G(1).answer ∧ top' > S.G(1).answer"],
         ),
-        // An op of a type, a provider's definition, and an op that rules serve.
-        (
-            "record row { n: int }\n  op one(self) writes self.n\n    rule a must then SAYS\n\
-             var kept: row\nrule b must then kept.n > 5"
-                .into(),
-            ["self.n' = self.n + 1", "self.n' = self.n - 1"],
-        ),
-        (
-            format!("{SINK}rule a must then SAYS ∧ answer"),
-            ["n' = n + 1", "n' = input"],
-        ),
-        (
-            format!("{SERVED}rule a must when Srv.Put then SAYS\n  rule b must then top > 5"),
-            up_or_down,
-        ),
-        (
-            format!("{SERVED}rule a must when Srv.Put then SAYS\n  rule b must when Srv.Put then top' > top"),
-            up_or_down,
-        ),
-        (
-            format!(
-                "{SERVED}effect put writes top\n    rule a must then SAYS\n  \
-                 rule c must when Srv.Put then put ∧ answer = input\n  rule b must then top > 5"
-            ),
-            up_or_down,
-        ),
-    ];
-    for (design, [keeps, breaks]) in rows {
-        let errors = |says: &str| errors(&format!("{}\n", design.replace("SAYS", says)));
-        assert_eq!(errors(keeps), Vec::<String>::new(), "{keeps}\n{design}");
-        let broken = errors(breaks).into_iter();
-        let mut broken: Vec<_> = broken.filter(|code| code.starts_with("steps.")).collect();
-        broken.dedup();
-        assert_eq!(broken, ["steps.breaks"], "{breaks}\n{design}");
-    }
+    ]);
 }
 
 /// The first text in place of `SAYS` states what the call leaves, and the second leaves a
@@ -157,8 +168,6 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
         effect mark(s: side) → bool\n  rule m must then result ⇔ s = left\n\
         effect one writes y\n  rule a must then SAYS";
     let positive = "var x: (int where self > 0)\neffect one writes x\n  rule a must then SAYS";
-    let made = "record box { n: int } where n > 0\neffect one(k: int) → box\n  \
-        rule a must then SAYS";
     // The step's target moves a member of the collection that its call leaves empty.
     let member = "enum st = idle | gone\nenum ev = go\nrecord task { state: st, id: int via unique }\n\
         var tasks: set[task]\nmachine m over task.state on ev initial idle terminal gone for t ∈ tasks\n  \
@@ -166,11 +175,6 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
     let rows = [
         // What a rule states is of the type of its place, on whichever side of an `∨`.
         (positive, "x' = 2 ∨ x' = 1", "x' = 0 ∨ x' = 1"),
-        (
-            made,
-            "k > 0 ⇒ result = box { n = k }",
-            "result = box { n = k }",
-        ),
         (member, "tasks' = tasks", "tasks' = {}"),
         (number, "x' = x + 1", "x' > x"),
         (

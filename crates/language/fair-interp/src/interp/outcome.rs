@@ -117,6 +117,20 @@ pub(super) struct Telling<'m, W: World<'m>> {
     typed: Vec<Atom>,
 }
 
+/// What the rules of a call say of one atom.
+struct Said<'m, W: World<'m>> {
+    /// Each value it is said to have, with where.
+    cases: Vec<(W::Truth, W::Value)>,
+    /// Where a pattern is said to take it, or a function of the run to give something of it,
+    /// each with that.
+    reads: Vec<(Option<Callable>, W::Truth, W::Truth)>,
+    is_in_parts: bool,
+    /// Whether each value is of its type by the type of the term that says it.
+    is_typed: bool,
+    /// What it is a part of, where one of those is said to give something of it.
+    whole: Option<(Atom, TyId)>,
+}
+
 /// One condition a rule states, in the frame it is read in.
 struct Part<'m, T> {
     rule: RuleId,
@@ -224,7 +238,7 @@ enum SomeOf<'m> {
     Typed(TyId),
 }
 
-impl<'m> SomeOf<'m> {
+impl SomeOf<'_> {
     /// Whether it asks only which kind of value it is given, so some value of each type that
     /// has that kind is one.
     fn is_of_kind_alone(self) -> bool {
@@ -607,14 +621,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             is_after: false,
             depth: 0,
         };
-        self.parts_in(rule, walk, each, w)
+        self.parts_in(rule, &walk, each, w)
     }
 
     /// Gives `each` each condition `rule` states where `walk` stands.
     fn parts_in(
         &mut self,
         rule: &CallRule<'m, W>,
-        walk: Walk<'m>,
+        walk: &Walk<'m>,
         each: EachPart<'_, 'm, W>,
         w: &mut W,
     ) -> Result<(), Why> {
@@ -622,8 +636,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.framed(rule.frame.clone(), rule.bound.clone(), |s| {
             s.note_given(&walk.post);
             match contract.when() {
-                Some(when) => s.parts_where(&walk, (when, contract.then()), each, w),
-                None => s.parts_of(&walk, contract.then(), each, w).map(drop),
+                Some(when) => s.parts_where(walk, (when, contract.then()), each, w),
+                None => s.parts_of(walk, contract.then(), each, w).map(drop),
             }
         })
     }
@@ -679,25 +693,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<Option<W::Truth>, Why> {
         match t.form() {
             Form::Narrowed(inner) => return self.parts_of(walk, inner, each, w),
-            Form::Op(Operation::Logic(Logic::And, [a, b])) => {
-                let left = self.parts_of(walk, a, &mut *each, w)?;
-                let Some(walk) = &walk.under(takes_left(a, &walk.post)) else {
-                    return Ok(None);
-                };
-                let Some(left) = left else {
-                    // A value on the right may be of its type by the left alone, which is asked.
-                    let mut head = self.head().clone();
-                    head.rests.is_unshown = true;
-                    self.reheaded(head, |s| s.parts_of(walk, b, each, w))?;
-                    return Ok(None);
-                };
-                if is_known(&left, false, w) {
-                    return Ok(Some(left));
-                }
-                let right = self.reached_by(Reach::Opening(left.clone()), w, |s, w| {
-                    s.parts_of(walk, b, each, w)
-                })?;
-                return Ok(right.map(|right| both(left, &right, w)));
+            Form::Op(Operation::Logic(Logic::And, sides)) => {
+                return self.parts_of_both(walk, sides, each, w);
             }
             Form::Op(Operation::Logic(Logic::Or, sides))
                 if match walk.reads {
@@ -784,6 +781,34 @@ impl<'m, W: World<'m>> Session<'m, W> {
         } else {
             truth.or(read)
         })
+    }
+
+    /// The parts of `a ∧ b`, those of `b` stated where `a` holds.
+    fn parts_of_both(
+        &mut self,
+        walk: &Walk<'m>,
+        [a, b]: [TermRef<'m>; 2],
+        each: EachPart<'_, 'm, W>,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let left = self.parts_of(walk, a, &mut *each, w)?;
+        let Some(walk) = &walk.under(takes_left(a, &walk.post)) else {
+            return Ok(None);
+        };
+        let Some(left) = left else {
+            // A value on the right may be of its type by the left alone, which is asked.
+            let mut head = self.head().clone();
+            head.rests.is_unshown = true;
+            self.reheaded(head, |s| s.parts_of(walk, b, each, w))?;
+            return Ok(None);
+        };
+        if is_known(&left, false, w) {
+            return Ok(Some(left));
+        }
+        let right = self.reached_by(Reach::Opening(left.clone()), w, |s, w| {
+            s.parts_of(walk, b, each, w)
+        })?;
+        Ok(right.map(|right| both(left, &right, w)))
     }
 
     /// The parts of the first of `sides`, those of the `∨` `t`, whose conditions on the state
@@ -940,7 +965,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 depth: walk.depth + 1,
                 ..walk.clone()
             };
-            self.parts_in(rule, stands, &mut *each, w)?;
+            self.parts_in(rule, &stands, &mut *each, w)?;
         }
         Ok(())
     }
@@ -1075,81 +1100,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok((None, false));
         };
         let (rules, outcome) = (Rc::clone(&telling.rules), Rc::clone(&telling.outcome));
-        let mut cases: Vec<(W::Truth, W::Value)> = Vec::new();
-        // Where a pattern is said to take it, or a function of the run to give something of it,
-        // each with that.
-        let mut reads: Vec<(Option<Callable>, W::Truth, W::Truth)> = Vec::new();
-        let mut is_in_parts = false;
-        let mut is_typed = true;
-        // What `atom` is a part of, where one of those is said to give something of it.
-        let mut whole: Option<(Atom, TyId)> = None;
-        for rule in rules.iter() {
-            let mut each = |s: &mut Self, part: Part<'m, W::Truth>, w: &mut W| {
-                // What is said wherever the call is made leaves what follows it unread.
-                if (cases.last()).is_some_and(|(there, _)| is_known(there, true, w)) {
-                    return Ok(None);
-                }
-                for (side, stated) in sides_of(part.term) {
-                    let Some((of, args)) = s.reads_left(side) else {
-                        continue;
-                    };
-                    let mut is_read = false;
-                    for arg in &args {
-                        let Some(left) = s.left_at(*arg) else {
-                            continue;
-                        };
-                        match Stands::of(&left, atom) {
-                            Stands::Same => is_read = true,
-                            Stands::Whole => whole = Some((left, as_written(*arg).ty())),
-                            Stands::Part => is_in_parts = true,
-                            Stands::Apart => {}
-                        }
-                    }
-                    if !is_read {
-                        continue;
-                    }
-                    let gives = s.left_reads((side, of, &args), stated, (atom, ty), w);
-                    if let Some(gives) = s.unless_circle(gives)? {
-                        reads.push((Some(of), part.there.clone(), gives));
-                    }
-                }
-                for (of, stated) in s.stated_by(part.term) {
-                    match Stands::of(&of, atom) {
-                        Stands::Same | Stands::Whole => {
-                            let path = &atom.fields[of.fields.len()..];
-                            let value = s.stated_part(stated, path, (ty, at), w);
-                            if let Some(value) = s.unless_circle(value)? {
-                                is_typed &= path.is_empty() && s.is_typed(stated, ty);
-                                cases.push((part.there.clone(), value));
-                            }
-                        }
-                        Stands::Part => is_in_parts = true,
-                        Stands::Apart => {}
-                    }
-                }
-                for (subject, kind) in some_by(part.term) {
-                    let Some(of) = s.left_at(subject) else {
-                        continue;
-                    };
-                    if !s.has_some(subject.ty(), kind) {
-                        continue;
-                    }
-                    match Stands::of(&of, atom) {
-                        Stands::Same => {
-                            let is_one = s.left_is_some((subject, kind), (atom, ty), w);
-                            if let Some(is_one) = s.unless_circle(is_one)? {
-                                reads.push((None, part.there.clone(), is_one));
-                            }
-                        }
-                        Stands::Whole => whole = Some((of, as_written(subject).ty())),
-                        Stands::Part => is_in_parts = true,
-                        Stands::Apart => {}
-                    }
-                }
-                Ok(None)
-            };
-            self.each_part(rule, Reads::Stated, &mut each, w)?;
-        }
+        let Said {
+            mut cases,
+            reads,
+            is_in_parts,
+            is_typed,
+            whole,
+        } = self.said_by(&rules, (atom, ty), at, w)?;
         if is_in_parts && let Ok(fields) = self.fields_of(ty) {
             return self.told_in_parts(atom, (ty, fields), at, w);
         }
@@ -1188,6 +1145,91 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         cases.extend(other.map(|value| (always, value)));
         Ok((self.first_of(cases, ty, w)?, is_said))
+    }
+
+    /// What `rules` say of `atom`, of the type `ty`.
+    fn said_by(
+        &mut self,
+        rules: &[CallRule<'m, W>],
+        (atom, ty): (&Atom, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<Said<'m, W>, Why> {
+        let mut said = Said {
+            cases: Vec::new(),
+            reads: Vec::new(),
+            is_in_parts: false,
+            is_typed: true,
+            whole: None,
+        };
+        for rule in rules {
+            let mut each = |s: &mut Self, part: Part<'m, W::Truth>, w: &mut W| {
+                // What is said wherever the call is made leaves what follows it unread.
+                if (said.cases.last()).is_some_and(|(there, _)| is_known(there, true, w)) {
+                    return Ok(None);
+                }
+                for (side, stated) in sides_of(part.term) {
+                    let Some((of, args)) = s.reads_left(side) else {
+                        continue;
+                    };
+                    let mut is_read = false;
+                    for arg in &args {
+                        let Some(left) = s.left_at(*arg) else {
+                            continue;
+                        };
+                        match Stands::of(&left, atom) {
+                            Stands::Same => is_read = true,
+                            Stands::Whole => said.whole = Some((left, as_written(*arg).ty())),
+                            Stands::Part => said.is_in_parts = true,
+                            Stands::Apart => {}
+                        }
+                    }
+                    if !is_read {
+                        continue;
+                    }
+                    let gives = s.left_reads((side, of, &args), stated, (atom, ty), w);
+                    if let Some(gives) = s.unless_circle(gives)? {
+                        said.reads.push((Some(of), part.there.clone(), gives));
+                    }
+                }
+                for (of, stated) in s.stated_by(part.term) {
+                    match Stands::of(&of, atom) {
+                        Stands::Same | Stands::Whole => {
+                            let path = &atom.fields[of.fields.len()..];
+                            let value = s.stated_part(stated, path, (ty, at), w);
+                            if let Some(value) = s.unless_circle(value)? {
+                                said.is_typed &= path.is_empty() && s.is_typed(stated, ty);
+                                said.cases.push((part.there.clone(), value));
+                            }
+                        }
+                        Stands::Part => said.is_in_parts = true,
+                        Stands::Apart => {}
+                    }
+                }
+                for (subject, kind) in some_by(part.term) {
+                    let Some(of) = s.left_at(subject) else {
+                        continue;
+                    };
+                    if !s.has_some(subject.ty(), kind) {
+                        continue;
+                    }
+                    match Stands::of(&of, atom) {
+                        Stands::Same => {
+                            let is_one = s.left_is_some((subject, kind), (atom, ty), w);
+                            if let Some(is_one) = s.unless_circle(is_one)? {
+                                said.reads.push((None, part.there.clone(), is_one));
+                            }
+                        }
+                        Stands::Whole => said.whole = Some((of, as_written(subject).ty())),
+                        Stands::Part => said.is_in_parts = true,
+                        Stands::Apart => {}
+                    }
+                }
+                Ok(None)
+            };
+            self.each_part(rule, Reads::Stated, &mut each, w)?;
+        }
+        Ok(said)
     }
 
     /// Keeps whether each value said of `atom` is of its type by the term that says it.

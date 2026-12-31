@@ -538,11 +538,12 @@ const UNMADE: &str =
 fn of_the_step(text: &str) -> (&'static DeclaredCode, String) {
     let (unmade, mut found): (Vec<_>, Vec<_>) = (steps_found(text).into_iter())
         .partition(|(_, said)| said.contains(" can all hold where it is called: "));
-    assert_eq!(unmade.len(), 2, "{unmade:#?}");
-    for (code, said) in &unmade {
-        assert_eq!(*code, StepsCode::Undecided.declared(), "{said}");
-        assert!(said.ends_with(UNMADE), "{said}");
-    }
+    // Both turn on one rule of `fetch`, so they are one finding there.
+    let [(code, said)] = unmade.as_slice() else {
+        panic!("one finding at the rule that reads the call, not {unmade:#?}");
+    };
+    assert_eq!(*code, StepsCode::Undecided.declared(), "{said}");
+    assert_eq!(said.matches(UNMADE).count(), 2, "{said}");
     assert_eq!(found.len(), 1, "{found:#?}");
     found.remove(0)
 }
