@@ -160,6 +160,29 @@ def branches_joined(repo):
         hold(repo.takes_branch(f"{one}-{other}"), one, other)
 
 
+def refs_of_branches(repo):
+    """The ref that git has each branch at."""
+    refs = {}
+    for name in filter(repo.takes_branch, NAMES):
+        repo.git("switch", "-q", "-C", name, repo.start)
+        refs[name] = repo.git("symbolic-ref", "HEAD")
+        repo.git("switch", "-q", "--detach")
+        repo.git("branch", "-q", "-D", name)
+    return refs
+
+
+def branches_beside_head(repo):
+    for name, ref in refs_of_branches(repo).items():
+        hold(ref != "HEAD", name)
+
+
+def branches_at_own_refs(repo):
+    names = {}
+    for name, ref in refs_of_branches(repo).items():
+        hold(ref not in names, name, names.get(ref), ref)
+        names[ref] = name
+
+
 def refs_refused(repo):
     for name in NAMES:
         hold(not (refused_ref(name) and repo.takes_ref(name)), name)
@@ -388,6 +411,8 @@ FACTS = {
     "object_id_text.is_written_in_hex": object_id_is_hex,
     "takes_branch.a_name_it_refuses": branches_refused,
     "takes_branch.a_plain_name_is_taken": branches_taken,
+    "branch_ref": branches_beside_head,
+    "one_ref_per_branch": branches_at_own_refs,
     "dashed.it_is_taken_where_both_are": branches_joined,
     "takes_ref.a_name_it_refuses": refs_refused,
     "takes_ref.a_plain_name_is_taken": refs_taken,

@@ -63,6 +63,34 @@ fn answers_of_contracts_that_turn_on_each_other_are_asked_together() {
     assert_eq!(codes, ["steps.breaks", "steps.breaks"], "{found:?}");
 }
 
+/// A value tried of what an op or a function with a type parameter gives is of one type, and is
+/// tried of its calls at that type alone.
+#[test]
+fn what_a_generic_call_is_held_to_is_said_of_its_calls_at_the_same_types() {
+    let held = |is: &str| {
+        told(&format!(
+            "interface held[T]\n  op at(n: int) → T\n\
+            rule r_met must then ∀ a ∈ held[text] · ∀ b ∈ held[int] · a.at(1) = \"a\" ∧ {is}\n"
+        ))
+    };
+    assert_eq!(held("b.at(1) = 1"), (Vec::new(), 0));
+    let (found, _) = held("b.at(1) = 1 ∧ b.at(1) = 2");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "steps.breaks");
+    // An answer is read at the types of a call of its function, here one at `list[int]`.
+    let kept = |is: &str| {
+        told(&format!(
+            "fn code[T](value: T) → list[int] = [length([value])]\n\
+            fn kept[T](value: T) → list[int]\n  via met_by {{ answer = code(value) }}\n\
+            \x20 rule r_is must then kept(result) = [{is}]\n"
+        ))
+    };
+    assert_eq!(kept("1"), (Vec::new(), 0));
+    let (found, _) = kept("2");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "steps.breaks");
+}
+
 #[test]
 fn an_answer_of_a_providers_definition_reads_the_provider_and_the_input() {
     let stall = |op: &str, answer: &str, input: &str| {
@@ -283,6 +311,15 @@ fn an_answer_that_answers_nothing_is_an_error() {
             format!(
                 "fn f(n: int) → int ∈ int where self > n{}fn g(n: int) → int ∈ int where self = f(n)\n",
                 hint("g(n)")
+            ),
+            "the answer rests on it",
+        ),
+        (
+            format!(
+                "fn f(n: int) → int\n  rule r_f must then result ≥ g(n){}\
+                fn g(n: int) → int\n  rule r_g must then result ≥ f(n){}",
+                hint("g(n)"),
+                hint("f(n)")
             ),
             "the answer rests on it",
         ),

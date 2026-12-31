@@ -3,12 +3,11 @@
 
 use fair_base::Name;
 use fair_lang_base::error_code;
-use fair_names::scope::{Named, Resolution, Wants};
-use fair_names::symbols::Group as _;
-use fair_names::symbols::forms::{FormLocal, ValueForm};
+use fair_names::scope::Named;
+use fair_names::symbols::forms::FormLocal;
 use fair_syntax::{
-    Expr, ExtremeBy, Extremum, HoleBoundFold, InStore, InlineParts, Key, Node, NodeRef, Quant,
-    QuantFold, Ranged, TheOne, ValueHole,
+    Expr, ExtremeBy, Extremum, HoleBoundFold, InStore, InlineParts, Key, Needs, Node, NodeRef,
+    Quant, QuantFold, Ranged, TheOne, ValueHole,
 };
 use fair_terms::{AskHow, Binding, Building, BuiltLocal, Cond, Domain, Fact, HoleLimit, Keyed};
 use fair_types::codes::TypesCode;
@@ -39,8 +38,8 @@ fn form_name(which: FormLocal) -> Option<Name> {
 
 pub(super) trait Sought<'a> {
     type Read;
-    fn waits(&self, _elab: &Elab<'_, 'a>) -> bool {
-        false
+    fn needs(&self, _elab: &mut Elab<'_, 'a>) -> Needs {
+        Needs::NOTHING
     }
     fn read(self, elab: &mut Elab<'_, 'a>, hint: Option<OpenTy>) -> Self::Read;
     fn term(read: &Self::Read) -> Option<DraftTerm>;
@@ -56,8 +55,8 @@ impl Sought<'_> for () {
 
 impl<'a> Sought<'a> for Node<'a, Expr> {
     type Read = DraftTerm;
-    fn waits(&self, elab: &Elab<'_, 'a>) -> bool {
-        elab.waits(*self) || elab.waits_for_name(*self)
+    fn needs(&self, elab: &mut Elab<'_, 'a>) -> Needs {
+        elab.needs(*self)
     }
     fn read(self, elab: &mut Elab<'_, 'a>, hint: Option<OpenTy>) -> DraftTerm {
         elab.infer(self, hint)
@@ -70,29 +69,6 @@ impl<'a> Sought<'a> for Node<'a, Expr> {
 pub(super) type DomainRead = Result<(Domain<Building>, OpenTy, Vec<DraftTerm>), DraftTerm>;
 
 impl<'a> Elab<'_, 'a> {
-    /// Whether `expr` is a path to a declaration with no runtime value (such as a machine or rule),
-    /// which needs a `NAME`/`KIND` type hint from the right-hand side of `∈`.
-    fn waits_for_name(&self, expr: Node<'a, Expr>) -> bool {
-        let Some(mut steps) = expr.path() else {
-            return false;
-        };
-        let Some((_, head)) = steps.next() else {
-            return false;
-        };
-        if self.local_named(head).is_some() {
-            return false;
-        }
-        let tail: Vec<&Name> = steps.map(|(_, name)| name).collect();
-        matches!(
-            self.types
-                .tables()
-                .0
-                .names()
-                .resolve(self.draft.scope, head, &tail, Wants::Any),
-            Resolution::Is(sym) if ValueForm::of(sym).is_none()
-        )
-    }
-
     pub(super) fn domain<S: Sought<'a>>(
         &mut self,
         of: Node<'a, Expr>,
@@ -115,7 +91,7 @@ impl<'a> Elab<'_, 'a> {
             }
             return (sought, Ok((Domain::Type(ty), ty, Vec::new())));
         }
-        if sought.waits(self) && !self.waits(of) {
+        if sought.needs(self) > self.needs(of) {
             let held = self.infer(of, None);
             let held_ty = self.ty_of(held);
             let peeled = self.peel(held_ty);

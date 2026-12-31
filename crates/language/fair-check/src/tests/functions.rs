@@ -791,6 +791,34 @@ fn a_walk_by_names_ends_only_where_the_names_it_reads_do() {
     }
 }
 
+/// A list of names that is read as a list of their values leads to each of them, wherever the
+/// list is read so: at a call, in what a function lists, and in a declared value.
+#[test]
+fn a_list_of_names_read_as_values_is_followed_to_each_value() {
+    let walk = |near: &str, walk: &str| {
+        format!(
+            "record row {{ at: int, near: list[NAME[row]] }}\n\
+             row one {{ at = 1, near = {near} }}\nrow two {{ at = 2, near = [] }}\n{walk}\
+             fn uses(n: int) → int = total([one])\n  rule r_three must then result = 3\n"
+        )
+    };
+    let at_a_call = "fn total(rows: list[row]) → int = sum r ∈ rows · r.at + total(r.near)\n";
+    let listed = "fn near(r: row) → list[row] = r.near\n\
+         fn size(r: row) → int = r.at + (sum k ∈ near(r) · size(k))\n\
+         fn total(rows: list[row]) → int = sum r ∈ rows · size(r)\n";
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    for by in [at_a_call, listed] {
+        assert_eq!(told(&walk("[two]", by)), [], "{by}");
+        let found = codes(&walk("[one]", by));
+        assert!(found.contains(&recursion), "{by}{found:?}");
+    }
+    let value = "record row { at: int }\nfn total(rows: list[row]) → int = sum r ∈ rows · r.at\n\
+         fn of_names(names: list[NAME[row]]) → int = total(names)\nrow one { at = of_names([one]) }\n";
+    assert_eq!(codes(value), [recursion]);
+}
+
 #[test]
 fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
     let text = "use std.graph\nuse std.sets\n\
@@ -1012,6 +1040,21 @@ fn contracts_that_cannot_be_met_together_break_though_each_can_alone() {
             fn g(n: int) → int\n  rule r_over must then result > f(n)\n"
                 .to_owned(),
             vec!["`a.g`", "`a.f`"],
+        ),
+        // The type of what one gives reads the other, or other calls of it.
+        (
+            format!(
+                "type above = int where self > level(0)\nfn give(at: int) → above\n  \
+                rule r_give must then result > 0\n{}",
+                over("level", "give")
+            ),
+            vec!["`a.level`", "`a.give`"],
+        ),
+        (
+            "type above = int where self > give(0)\n\
+            fn give(at: int) → above ∈ int where self > at\n"
+                .to_owned(),
+            vec!["what it says of one call"],
         ),
     ] {
         let found = told(&contracts);
@@ -2099,4 +2142,236 @@ fn what_the_letters_of_a_text_decide_is_shown_and_a_break_names_texts_of_the_typ
             "{words}"
         );
     }
+}
+
+/// A function that takes names hands them on as the values another takes. Evaluation answers the
+/// rules about `n = 1`, and the solver those about every `n`.
+#[test]
+fn a_name_is_read_as_its_value_wherever_a_type_holds_it() {
+    for (names, of, given, body, sum) in [
+        (
+            "list[NAME[row]]",
+            "list[row]",
+            "[one, two]",
+            "sum r ∈ x · r.at",
+            9,
+        ),
+        (
+            "NAME[row]?",
+            "row?",
+            "two",
+            "match x | none → 0 | @r → r.at",
+            5,
+        ),
+        (
+            "(NAME[row], int)",
+            "(row, int)",
+            "(one, 2)",
+            "match x | (@r, @more) → r.at + more",
+            6,
+        ),
+        (
+            "map[text, NAME[row]]",
+            "map[text, row]",
+            "{ \"a\": one }",
+            "match lookup(x, \"a\") | none → 0 | @r → r.at",
+            4,
+        ),
+        (
+            "box[NAME[row]]",
+            "box[row]",
+            "box { held = two }",
+            "x.held.at",
+            5,
+        ),
+        (
+            "NAME[row] ∪ int",
+            "row ∪ int",
+            "chosen",
+            "match x | ∈ int → 1 | @r → r.at",
+            4,
+        ),
+    ] {
+        let more = sum + 1;
+        let found = super::binders::found(&format!(
+            "record row {{ at: int }}\nrow one {{ at = 4 }}\nrow two {{ at = 5 }}\n\
+             const chosen: NAME[row] = one\nrecord box[T] {{ held: T }}\n\
+             fn total(x: {of}, n: int) → int = ({body}) + n\n\
+             fn through(x: {names}, n: int) → int = total(x, n)\n\
+             fn stated(n: int) → int = through({given}, n)\n  \
+             rule r_at_one must then through({given}, 1) = {more}\n  \
+             rule r_not_at_one must then through({given}, 1) = {sum}\n  \
+             rule r_at_each must then result = {sum} + n\n  \
+             rule r_not_at_each must then result = {sum}\n"
+        ));
+        let breaks = super::binders::breaking(&["r_not_at_one", "r_not_at_each"]);
+        assert_eq!(found, breaks, "{names}");
+    }
+}
+
+/// Two names of equal values are two members of a set of names and one member of the set of their
+/// values, by its length and by a count. Evaluation answers this of the names that are written,
+/// and the solver of any two.
+#[test]
+fn names_of_equal_values_are_one_member_of_the_set_of_values() {
+    let found = super::binders::found(
+        "record row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         fn rows_of(x: set[NAME[row]]) → set[row] = x\n\
+         fn names_in(x: set[NAME[row]]) → int = length(x)\n\
+         fn rows_in(x: set[NAME[row]]) → int = length(rows_of(x))\n\
+         fn fours_in(x: set[NAME[row]]) → int = count r ∈ rows_of(x) · r.at = 4\n\
+         fn known(n: int) → int = 0\n  \
+         rule r_two_names must then names_in({ one, two }) = 2\n  \
+         rule r_one_row must then rows_in({ one, two }) = 1\n  \
+         rule r_one_four must then fours_in({ one, two }) = 1\n  \
+         rule r_two_rows must then rows_in({ one, two }) = 2\n  \
+         rule r_two_fours must then fours_in({ one, two }) = 2\n\
+         fn asked(x: NAME[row], y: NAME[row]) → int = 0\n  \
+         rule r_any_two_names must when x ≠ y then names_in({ x, y }) = 2\n  \
+         rule r_any_one_row must when x.at = y.at then rows_in({ x, y }) = 1\n  \
+         rule r_any_one_four must when x.at = 4 ∧ y.at = 4 then fours_in({ x, y }) = 1\n  \
+         rule r_any_two_rows must when x ≠ y then rows_in({ x, y }) = 2\n  \
+         rule r_any_two_fours must when x ≠ y ∧ x.at = 4 ∧ y.at = 4 then fours_in({ x, y }) = 2\n",
+    );
+    let mut not_shown = super::binders::breaking(&["r_two_rows", "r_two_fours"]);
+    let undecided = StepsCode::Undecided.declared();
+    not_shown.extend(["r_any_two_rows", "r_any_two_fours"].map(|rule| (undecided, rule.into())));
+    assert_eq!(found, not_shown);
+}
+
+/// The name of a declared value that is written beside a name is that name, so a map by names is
+/// read at the name that is written, and not at its value.
+#[test]
+fn a_name_written_beside_a_name_is_the_name_and_not_its_value() {
+    let found = super::binders::found(
+        "record row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         const held: map[NAME[row], int] = { one: 1, two: 2 }\n\
+         const only: set[NAME[row]] = { one }\n\
+         fn known(n: int) → int = 0\n  \
+         rule r_one must then lookup(held, one) = 1\n  \
+         rule r_two must then lookup(held, two) = 2\n  \
+         rule r_not_two must then lookup(held, one) = 2\n  \
+         rule r_out must then two ∉ only\n  \
+         rule r_not_in must then two ∈ only\n\
+         fn asked(m: map[NAME[row], int], s: set[NAME[row]], x: NAME[row]) → int = 0\n  \
+         rule r_is must when one = x then x = one\n  \
+         rule r_at_the_name must when x = one ∧ lookup(m, x) = 3 then lookup(m, one) = 3\n  \
+         rule r_in_the_set must when x = one ∧ x ∈ s then one ∈ s\n\
+         fn any_map(m: map[NAME[row], int]) → int = 0\n  \
+         rule r_at_another must when lookup(m, one) = 3 then lookup(m, two) = 3\n\
+         fn any_set(s: set[NAME[row]]) → int = 0\n  \
+         rule r_another_in must when one ∈ s then two ∈ s\n",
+    );
+    let breaks = ["r_not_two", "r_not_in", "r_at_another", "r_another_in"];
+    assert_eq!(found, super::binders::breaking(&breaks));
+}
+
+/// What stands beside a written name may be written before it or after it, inside a list as
+/// inside a call. Two names of equal values are told apart in each place.
+#[test]
+fn a_written_name_is_the_name_wherever_a_name_stands_beside_it() {
+    let places = [
+        "one = x",
+        "[one] = [x]",
+        "[x] = [one]",
+        "{ one: 1 } = { x: 1 }",
+        "one ∈ { x }",
+        "x ∈ { one }",
+        "length({ one, x }) = 1",
+        "length({ x, one }) = 1",
+        "(one, 1) = (x, 1)",
+        "[one] ++ xs = [x] ++ xs",
+        "({ one } ∪ { x }) = { x }",
+        "(match n | 0 → one | _ → x) = x",
+        "same(one, x)",
+        "same(x, one)",
+        "holds(x, [(one, 1)])",
+        "alike(pair { a = one, b = x })",
+        "alike(pair { a = x, b = one })",
+        "lookup({ one: 1, two: 2 }, x) = 1",
+    ];
+    let asked = places.iter().enumerate().map(|(at, place)| {
+        format!(
+            "fn at_{at}(x: NAME[row], xs: list[NAME[row]], n: int) → bool = {place}\n  \
+             rule r_same_{at} must when n = 0 ∧ x = one then result\n  \
+             rule r_other_{at} must when n = 0 ∧ x = two then ¬ result\n  \
+             rule r_wrong_{at} must when n = 0 ∧ x = two then result\n"
+        )
+    });
+    let found = super::binders::found(&format!(
+        "record row {{ at: int }}\nrow one {{ at = 4 }}\nrow two {{ at = 4 }}\n\
+         record pair[T] {{ a: T, b: T }}\n\
+         fn same[T](a: T, b: T) → bool = a = b\n\
+         fn alike[T](both: pair[T]) → bool = both.a = both.b\n\
+         fn holds[K, V](key: K, all: list[(K, V)]) → bool = ∃ one_of ∈ all · one_of.0 = key\n{}",
+        asked.collect::<String>()
+    ));
+    let wrong: Vec<String> = (0..places.len())
+        .map(|at| format!("r_wrong_{at}"))
+        .collect();
+    let wrong: Vec<&str> = wrong.iter().map(String::as_str).collect();
+    assert_eq!(found, super::binders::breaking(&wrong));
+}
+
+/// Where a sum is asked of which an arm is a name, a written name is the name if no arm takes
+/// its value, and the value if one does.
+#[test]
+fn a_written_name_is_the_arm_of_a_sum_that_takes_it() {
+    let found = super::binders::found(
+        "enum tone = low | high\nrecord row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
+         const beside_a_number: NAME[row] ∪ int = one\n\
+         const beside_a_text: NAME[row] ∪ text = one\n\
+         const beside_a_tone: NAME[row] ∪ tone = one\n\
+         const of_any: NAME ∪ int = one\n\
+         const maybe: NAME[row]? = one\n\
+         const listed: list[NAME[row] ∪ int] = [one, 3]\n\
+         const taken: row ∪ NAME[row] = one\n\
+         fn known(n: int) → int = 0\n  \
+         rule r_name must then (match beside_a_number | ∈ int → false | @x → x = one)\n  \
+         rule r_not_two must then (match beside_a_number | ∈ int → false | @x → x = two)\n  \
+         rule r_value must then taken ∈ row\n",
+    );
+    assert_eq!(found, super::binders::breaking(&["r_not_two"]));
+}
+
+/// Two keys that are read as one value and hold different things make no map that says what is
+/// held there.
+#[test]
+fn a_map_whose_keys_are_read_as_one_value_does_not_choose_between_them() {
+    let undecided = StepsCode::Undecided.declared();
+    let neither = ["r_first", "r_last"].map(|rule| (undecided, rule.to_owned()));
+    for (keys, one, two) in [
+        ("NAME[row]", "one", "two"),
+        (
+            "wide",
+            "wide { at = 4, more = 1 }",
+            "wide { at = 4, more = 2 }",
+        ),
+    ] {
+        let found = super::binders::found(&format!(
+            "record row {{ at: int }}\nrecord wide {{ ...row, more: int }}\n\
+             row one {{ at = 4 }}\nrow two {{ at = 4 }}\n\
+             fn at_four(m: map[row, int]) → int? = lookup(m, row {{ at = 4 }})\n\
+             fn through(m: map[{keys}, int]) → int? = at_four(m)\n\
+             fn known(n: int) → int = 0\n  \
+             rule r_same must then through({{ {one}: 3, {two}: 3 }}) = 3\n  \
+             rule r_first must then through({{ {one}: 1, {two}: 2 }}) = 1\n  \
+             rule r_last must then through({{ {one}: 1, {two}: 2 }}) = 2\n"
+        ));
+        assert_eq!(found, neither, "{keys}");
+    }
+}
+
+#[test]
+fn a_name_read_as_a_record_that_its_value_takes_from_is_a_value_of_that_record() {
+    let found = told(
+        "record row { at: int }\nrecord wide { ...row, more: int }\n\
+         wide one { at = 4, more = 1 }\nwide two { at = 4, more = 2 }\n\
+         fn row_of(x: NAME[wide]) → row = x\nfn rows_of(x: set[NAME[wide]]) → set[row] = x\n\
+         fn same(n: int) → int = length({ row_of(one), row_of(two) })\n  \
+         rule r_one must then result = 1\n\
+         fn listed(n: int) → int = length(rows_of({ one, two }))\n  \
+         rule r_one must then result = 1\n",
+    );
+    assert_eq!(found, []);
 }

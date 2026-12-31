@@ -227,8 +227,9 @@ pub struct ImpactGraph {
     asked_with: BTreeMap<Sym, BTreeSet<Sym>>,
     /// The definitions of each op with a rule: a finding of one is keyed by that rule, as the others' are.
     answers_ruled: BTreeMap<Sym, BTreeSet<Sym>>,
-    /// The rules each machine takes as holding because no step changes what they read.
-    at_rest: BTreeMap<Sym, Box<[Sym]>>,
+    /// The rules that the goals of each declaration take as holding though its text does not name
+    /// them: before a step, and where it gives a value that a type asks a condition of.
+    takes_as_held: BTreeMap<Sym, BTreeSet<Sym>>,
     /// Direct children under each `Holder::parent` (`Module -> Section/Decl`, `Section -> Decl`, `Decl -> Decl`).
     holder_children: BTreeMap<Sym, Vec<Sym>>,
     /// Flow targets owned by each `Module` or `Section` holder so reaching attributes propagate to flows.
@@ -271,7 +272,7 @@ impl ImpactGraph {
             edges: BTreeMap::new(),
             asked_with: BTreeMap::new(),
             answers_ruled: BTreeMap::new(),
-            at_rest: BTreeMap::new(),
+            takes_as_held: BTreeMap::new(),
             holder_children: BTreeMap::new(),
             holder_flow_targets: BTreeMap::new(),
             reaches_holders: BTreeSet::new(),
@@ -297,6 +298,7 @@ impl ImpactGraph {
         graph.index_signatures(model);
         graph.index_attributes(model, &flow_targets_by_node);
         graph.index_machines(model);
+        graph.index_given_rules(model);
         graph.index_flows(model, &flow_targets_by_node);
         graph.index_provisions_and_laws(model);
         graph.index_callee_rules(model);
@@ -519,16 +521,16 @@ impl ImpactGraph {
         asked
     }
 
-    /// Each machine with the rules it takes as holding because no step changes
-    /// what they read, which a change of any other machine can change.
-    pub fn at_rest(&self) -> impl Iterator<Item = (Sym, &[Sym])> {
-        (self.at_rest.iter()).map(|(machine, rules)| (*machine, &**rules))
+    /// Each declaration with the rules it takes as holding and does not name, which a
+    /// change of any machine can change.
+    pub fn takes_as_held(&self) -> impl Iterator<Item = (Sym, &BTreeSet<Sym>)> {
+        self.takes_as_held.iter().map(|(of, rules)| (*of, rules))
     }
 
-    /// The rules `machine` takes as holding because no step changes what they read.
+    /// The rules `of` takes as holding and does not name.
     #[must_use]
-    pub fn at_rest_of(&self, machine: Sym) -> &[Sym] {
-        self.at_rest.get(&machine).map_or(&[], |rules| rules)
+    pub fn held_for(&self, of: Sym) -> Option<&BTreeSet<Sym>> {
+        self.takes_as_held.get(&of)
     }
 
     fn add_call_edge(&mut self, from: Sym, to: Sym) {
@@ -931,6 +933,20 @@ impl ImpactGraph {
         }
     }
 
+    /// The rules of a state that are given where a type asks a condition of a value.
+    fn index_given_rules(&mut self, model: &Modelled) {
+        for owed in model.obligations() {
+            let owner = owed.owner().sym();
+            let rules = owed.given_in().rules;
+            let rules = rules.iter().map(|given| Sym::from(given.rule));
+            let held = self.takes_as_held.entry(owner).or_default();
+            held.extend(rules.clone());
+            for rule in rules {
+                self.add_asked(rule, owner);
+            }
+        }
+    }
+
     fn index_machines(&mut self, model: &Modelled) {
         let mut home_served_ops: BTreeMap<Home, BTreeSet<OpId>> = BTreeMap::new();
         let served_op_rules = self.index_synthesized_machine_rules(model, &mut home_served_ops);
@@ -1066,8 +1082,8 @@ impl ImpactGraph {
             }
         }
         let at_rest = model.rules_at_rest(machine.of.machine).iter();
-        self.at_rest
-            .insert(m_sym, at_rest.copied().map(Sym::from).collect());
+        let held = self.takes_as_held.entry(m_sym).or_default();
+        held.extend(at_rest.copied().map(Sym::from));
         if let Some(root_sym) = place_root_sym(&machine.of.state) {
             self.add_edge(m_sym, root_sym);
         }

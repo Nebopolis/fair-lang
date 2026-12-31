@@ -89,9 +89,10 @@ pub(super) enum Pin {
 }
 
 /// What a question holds the calls of what no body gives to: one value a
-/// model gave a call of each, or what the design's rules define it as.
+/// model gave a call of each, or what the design's rules define it as. A value
+/// is one at the types of the call that gave it, as [`Session::gives_at`] says.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct OpenValues(pub(super) Vec<(ReadBy, Pin)>);
+pub struct OpenValues(pub(super) Vec<(AtTypes<ReadBy>, Pin)>);
 
 /// Whether functions the design allows are found that give some calls what a model gave them.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -116,12 +117,12 @@ impl OpenValues {
     /// What each thing called gave, none where one of them gave two values.
     fn of_each(gave: &[Gave]) -> Option<OpenValues> {
         let mut each = OpenValues::default();
-        for (by, _, value) in gave {
-            let pin = Pin::Value(value.clone());
-            match each.0.iter().find(|(known, _)| *known == by.of) {
+        for one in gave {
+            let pin = Pin::Value(one.value.clone());
+            match each.0.iter().find(|(known, _)| *known == one.gives_at) {
                 Some((_, known)) if *known != pin => return None,
                 Some(_) => {}
-                None => each.0.push((by.of, pin)),
+                None => each.0.push((one.gives_at, pin)),
             }
         }
         Some(each)
@@ -129,7 +130,7 @@ impl OpenValues {
 
     /// Keeps the value of each thing called whose symbol `keep` keeps.
     pub fn retain(&mut self, mut keep: impl FnMut(Sym) -> bool) {
-        self.0.retain(|(by, _)| keep(Sym::from(*by)));
+        self.0.retain(|(by, _)| keep(by.of.symbol()));
     }
 
     /// How many things called it holds to something.
@@ -157,7 +158,7 @@ impl OpenValues {
     pub fn complete(&mut self, more: OpenValues) -> bool {
         let known = self.0.len();
         for (by, pin) in more.0 {
-            if !self.0.iter().any(|(one, _)| *one == by) {
+            if !self.0.iter().any(|(one, _)| one.covers(&by)) {
                 self.0.push((by, pin));
             }
         }
@@ -238,17 +239,20 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         unsaid: &BTreeSet<Sym>,
     ) -> Result<Allowed<'m>, Unmeant<'m>> {
         let within = self.session.within;
-        let is_of_state = |(of, args, value): &Gave| {
+        let is_of_state = |one: &Gave| {
             let reads_state = |of| within.laws().reads_state(of);
             // An op may give one value before a step and another after it.
-            let gave_another = |(by, had, gave): &Gave| by == of && had == args && gave != value;
-            of.of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
+            let gave_another = |other: &Gave| {
+                (other.gives_at, &other.args) == (one.gives_at, &one.args)
+                    && other.value != one.value
+            };
+            one.of.of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
         };
         // A stated answer is what it is asked as, whatever its function promises.
         let answered = self.session.answers_asked();
-        let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&of.of.symbol()));
+        let gave = (self.gave.iter()).filter(|one| !answered.contains(&one.of.of.symbol()));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
-        let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| of.of.symbol()).collect();
+        let of_state: Vec<Sym> = of_state.iter().map(|one| one.of.of.symbol()).collect();
         let told = &self.session.told;
         let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid, told));
         if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
@@ -268,7 +272,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     #[must_use]
     pub fn held_back(&self) -> Option<Unmeant<'m>> {
         let held = &self.session.held_back;
-        let op = self.gave.iter().find_map(|(of, ..)| match of.of {
+        let op = self.gave.iter().find_map(|one| match one.of.of {
             ReadBy::Op(op) if held.contains(&op) => Some(op),
             _ => None,
         })?;
@@ -280,10 +284,21 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     #[must_use]
     pub fn named_calls(&self) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
         let model = self.session.model;
-        (self.gave.iter())
-            .map(|(of, args, value)| {
-                let named = super::case::call_shown(of.map(Sym::from), args, model.signed());
-                (named, ModelValue::new(model, value.clone()))
+        let mut each: Vec<&Gave> = Vec::new();
+        for one in &self.gave {
+            // What a call is named does not say at which types it gave its value.
+            let is_said = |known: &&Gave| {
+                (known.of, &known.args, &known.value) == (one.of, &one.args, &one.value)
+            };
+            if !each.iter().any(is_said) {
+                each.push(one);
+            }
+        }
+        (each.into_iter())
+            .map(|one| {
+                let of = one.of.map(Sym::from);
+                let named = super::case::call_shown(of, &one.args, model.signed());
+                (named, ModelValue::new(model, one.value.clone()))
             })
             .collect()
     }
@@ -610,15 +625,15 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     }
 
     /// The value the model gives the first call the goal made outside a
-    /// binder of each thing it read as an application, not by a body it
-    /// opened: one known by its contract alone, or a call that reaches
-    /// itself.
+    /// binder of each thing it read as an application, at each types where a value
+    /// is of those, not by a body it opened: one known by its contract alone, or a
+    /// call that reaches itself.
     #[must_use]
     pub fn open_values(&mut self) -> OpenValues {
-        let mut applied: Vec<(ReadBy, W::Value)> = Vec::new();
+        let mut applied: Vec<(AtTypes<ReadBy>, W::Value)> = Vec::new();
         for call in &self.session.outer.applied {
-            if !applied.iter().any(|(by, _)| *by == call.of) {
-                applied.push((call.of, call.value.clone()));
+            if !applied.iter().any(|(by, _)| *by == call.gives_at) {
+                applied.push((call.gives_at, call.value.clone()));
             }
         }
         let each = (applied.into_iter())
@@ -1167,7 +1182,7 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
         let applied = self.session.layers().flat_map(|layer| layer.applied.iter());
         let want_calling = at.calling_of();
         let mut calls = applied.filter(|call| {
-            call.of == of
+            call.gives_at.of == of
                 && call.at == at.node()
                 && call.args.len() == args.len()
                 && call.calling_of.types() == want_calling.types()
@@ -1195,7 +1210,12 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
         let value = self.model.value(&call.value);
         let value = value.ok_or_else(|| at.unstated())?;
         let types = want_calling.types();
-        let gave = (AtTypes { of, types }, args.to_vec(), value.clone());
+        let gave = Gave {
+            of: AtTypes { of, types },
+            args: args.to_vec(),
+            value: value.clone(),
+            gives_at: call.gives_at,
+        };
         if !self.gave.contains(&gave) {
             self.gave.push(gave);
         }

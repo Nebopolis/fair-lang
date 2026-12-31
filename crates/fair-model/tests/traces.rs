@@ -876,6 +876,40 @@ machine m over lamp.phase on event initial off otherwise stay
     assert_eq!(traces.runs.len(), 1);
 }
 
+/// Only `r_note`, over a step, reads `todos`, so `r_few` rules no run out and none needs a list.
+#[test]
+fn a_run_is_found_beside_a_rule_over_a_step_that_reads_another_place() {
+    let design = design(
+        "\
+# fair
+enum phase = open | active | done
+enum event = start | finish | reopen
+record item { state: phase, finished: int?, reopens: int }
+var todos: (list[item] where length(self) ≤ 100)
+rule r_few must then (count x ∈ todos · x.state ≠ phase.done) ≤ 90
+effect note(n: int)
+rule r_note must then ¬ note(count x ∈ todos · x.state = phase.done)
+effect stamp writes finished
+  rule r_stamp must then finished' ≠ none
+effect clear writes finished
+  rule r_clear must then finished' = none
+effect bump writes reopens
+  rule r_bump must then reopens' = reopens + 1
+machine m over item.state on event initial open otherwise stay
+  open on start → active
+  active on finish → done do stamp
+  done on reopen
+    | reopens < 3 → active do clear, bump
+    | else → stay
+  rule r_done must when state = done then finished ≠ none
+  rule r_live must when state ≠ done then finished = none
+  rule r_most must then reopens ≤ 3
+",
+    );
+    let traces = covering_traces(&judge(&design), 0);
+    assert_eq!(traces.untaken, Vec::new());
+}
+
 #[test]
 fn two_cases_between_the_same_states_are_covered_one_by_one() {
     let design = design(

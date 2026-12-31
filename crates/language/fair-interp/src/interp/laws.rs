@@ -628,13 +628,13 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
         let (takes, gives) = stated_types(layer, by)?;
         let terms = || said.iter().map(|(_, term)| *term);
         let mut of = layer.given_reads(terms(), false);
-        let is_of_itself = of.remove(&by.symbol());
+        let mut is_of_itself = of.remove(&by.symbol());
         let mut beside = ReadBeside::default();
         if !is_given {
             // It promises nothing of a call that takes what is not of the type it asks.
             let but = takes.iter().copied().collect();
             beside = ReadBeside::of(layer, terms(), gives, but);
-            beside.of.remove(&by.symbol());
+            is_of_itself |= beside.of.remove(&by.symbol());
         }
         let binds = said.first().map_or(takes.len(), |(params, _)| params.len());
         let generic = symbols.under::<TypeParamId>(Generic::from(by));
@@ -1172,7 +1172,7 @@ impl LawTable {
             while let Some(one) = todo.pop() {
                 for promise in self.promises.iter().filter(|by| by.by.symbol() == one) {
                     let own = promise.is_of_itself.then_some(one);
-                    let next = promise.of.iter().copied().chain(own);
+                    let next = promise.reads.named().chain(own);
                     todo.extend(next.filter(|next| met.insert(*next)));
                 }
             }
@@ -1674,7 +1674,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     self.assume(Err(Why::Grows(Generic::from(of.of))), given, w);
                 }
                 // A call held to a value keeps its promise or not: it is asked, not given.
-                Defined::Promised(of) if w.reads_by_law() && !self.is_held(of.of) => {
+                Defined::Promised(of) if w.reads_by_law() && !self.is_held(of.of.into()) => {
                     self.promise_given(of, w);
                 }
                 Defined::Promised(of) => {
@@ -1781,9 +1781,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         ))
     }
 
-    /// Whether each call of `of` is held to one value.
-    fn is_held(&self, of: Callable) -> bool {
-        self.pins.iter().any(|(by, _)| *by == ReadBy::from(of))
+    /// Whether calls of `of` are held to something.
+    pub(super) fn is_held(&self, of: ReadBy) -> bool {
+        self.pins.iter().any(|(by, _)| by.of == of)
     }
 
     /// Asks that the goal be given the law `defined`, once.
