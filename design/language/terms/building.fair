@@ -1,6 +1,6 @@
 # fair
 use language.lang_base { Reported }
-use language.names { FieldId, FnId, OpId, ParamId, Sym }
+use language.names { Callable, FieldId, OpId, ParamId, Sym }
 use language.syntax { NodeRef }
 use language.types { TyId }
 use std.observed
@@ -136,27 +136,29 @@ fn errors_under(roots: list[TermRef]) → set[Reported] = sets.union_all(
 
 section bodies_that_read_nothing_but_names
 
-pub record PureBodyDeps { fns: set[FnId], atoms: set[Sym], defaults: set[FieldId] }
+pub record PureBodyDeps { calls: set[Callable], atoms: set[Sym], defaults: set[FieldId] }
 pub fn pure_deps(t: Terms) → PureBodyDeps? = (
   match t.errors = [] ∧ (∀ d ∈ carried(t.roots) · is_pure(d.form))
   | false → none
   | true → PureBodyDeps {
-    fns = sets.union_all(each d ∈ carried(t.roots) · fns_named(d.form)),
+    calls = sets.union_all(each d ∈ carried(t.roots) · calls_named(d.form)),
     atoms = sets.union_all(each d ∈ carried(t.roots) · atoms_named(d.form)),
     defaults = sets.union_all(each d ∈ carried(t.roots) · defaults_of(d.form))
   }
 )
 fn is_pure(form: Form) = (
   match form
-  | call { callee = function { etc }, etc } → true
-  | { call, held, primed, gave, temporal, undecided, error } → false
+  | call { @callee, etc } → ¬ makes_step(callee) ∧ callable(callee) ≠ none
+  | { held, primed, gave, temporal, undecided, error } → false
   | _ → true
 )
 fn defaults_of(form: Form) → set[FieldId] = (
   match form | operation { how = make { @defaults, etc } } → defaults | _ → {}
 )
-fn fns_named(form: Form) → set[FnId] = (
-  match form | call { callee = function { of = @f }, etc } → { f } | _ → {}
+fn calls_named(form: Form) → set[Callable] = (
+  match form
+  | call { @callee, etc } → (match callable(callee) | none → {} | @called → { called })
+  | _ → {}
 )
 fn atoms_named(form: Form) → set[Sym] = (
   match form

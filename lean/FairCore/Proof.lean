@@ -453,6 +453,8 @@ def Fact.Holds (D : Design) (F : Fns) (ρ : Env) (f : Fact) : Prop :=
 theorem Fact.Holds.ok {ρ : Env} {f : Fact} (h : f.Holds D F ρ) : f.ok D F ρ := by
   intro tys ht; rw [h tys ht]; simp
 
+theorem mkRat_one : mkRat 1 1 = 1 := rfl
+
 open Lean.Parser.Tactic in
 /-- Reads a term over its names, but for its loops. -/
 macro "fair" "[" ls:(simpStar <|> simpErase <|> simpLemma),* "]" : tactic => do

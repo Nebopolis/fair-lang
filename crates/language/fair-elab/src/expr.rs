@@ -74,6 +74,14 @@ pub(super) struct OpenCall {
     result: OpenTy,
 }
 
+/// What keeps several types from being joined.
+enum Unjoined {
+    /// No one type holds the values of these two.
+    Apart(OpenTy, OpenTy),
+    /// One of them is of an error that is reported.
+    Broken(Reported),
+}
+
 struct CallSig {
     callee: Callee,
     path: NodePath,
@@ -2318,6 +2326,8 @@ impl<'a> Elab<'_, 'a> {
         each
     }
 
+    /// Each of `args` read at the type `asked` of it, with what they alone show of the type
+    /// parameters `slots`. The type asked of the call says `initial` of them.
     fn arguments(
         &mut self,
         args: &[Node<'a, Expr>],
@@ -2327,6 +2337,7 @@ impl<'a> Elab<'_, 'a> {
         initial: Vec<(usize, OpenTy)>,
     ) -> (Vec<DraftTerm>, Vec<(usize, OpenTy)>) {
         let mut read: Vec<Option<DraftTerm>> = vec![None; args.len()];
+        let not_shown = initial.len();
         let mut said: Vec<(usize, OpenTy)> = initial;
         for alike in self.in_order(args).chunk_by(|one, other| one.0 == other.0) {
             let so_far = self.joined_all(&said);
@@ -2348,7 +2359,8 @@ impl<'a> Elab<'_, 'a> {
                 }
             }
         }
-        (read.into_iter().flatten().collect(), said)
+        let shown = said.split_off(not_shown);
+        (read.into_iter().flatten().collect(), shown)
     }
 
     /// The places of `written`, values side by side, in the order they are read.
@@ -2386,41 +2398,71 @@ impl<'a> Elab<'_, 'a> {
         read.into_iter().flatten().collect()
     }
 
+    /// The type of each type parameter of a call of `path`, of which its arguments show `shown`
+    /// and the type asked of the call says `by_hint`.
     fn solved(
         &mut self,
         at: NodeRef,
         path: &NodePath,
         slot_count: usize,
-        said: &[(usize, OpenTy)],
+        shown: &[(usize, OpenTy)],
+        by_hint: &[(usize, OpenTy)],
         read: &[DraftTerm],
     ) -> Result<Vec<(usize, OpenTy)>, DraftTerm> {
         let mut solved = Vec::new();
         for slot in 0..slot_count {
-            let mut each = said.iter().filter(|(of, _)| *of == slot).map(|(_, ty)| *ty);
-            let Some(mut joined) = each.next() else {
-                continue;
+            let of_slot = |said: &[(usize, OpenTy)]| -> Vec<OpenTy> {
+                (said.iter().filter(|(of, _)| *of == slot).map(|(_, ty)| *ty)).collect()
             };
-            for ty in each {
-                match self.types.join(joined, ty).found() {
-                    Ok(Some(both)) => joined = both,
-                    Ok(None) => {
-                        let what = CitedText::new()
-                            .cite(path.clone())
-                            .text(" takes values of one type here, and these are");
-                        let what = self.not_joined(what, (joined, ty));
-                        return Err(self.fail(
-                            error_code!(TypesCode::Mismatch),
-                            at,
-                            what,
-                            read.to_vec(),
-                        ));
-                    }
-                    Err(why) => return Err(self.broken(why, at, read.to_vec())),
+            match self.solved_by(&of_slot(shown), &of_slot(by_hint)) {
+                Ok(ty) => solved.extend(ty.map(|ty| (slot, ty))),
+                Err(Unjoined::Apart(one, other)) => {
+                    let what = CitedText::new()
+                        .cite(path.clone())
+                        .text(" takes values of one type here, and these are");
+                    let what = self.not_joined(what, (one, other));
+                    let code = error_code!(TypesCode::Mismatch);
+                    return Err(self.fail(code, at, what, read.to_vec()));
                 }
+                Err(Unjoined::Broken(why)) => return Err(self.broken(why, at, read.to_vec())),
             }
-            solved.push((slot, joined));
         }
         Ok(solved)
+    }
+
+    /// The type of a type parameter: the join of the types `shown` of it. It is the one `asked`
+    /// of it where none is shown, or where each shown fits that one and their join does not.
+    fn solved_by(
+        &mut self,
+        shown: &[OpenTy],
+        asked: &[OpenTy],
+    ) -> Result<Option<OpenTy>, Unjoined> {
+        let joined = match self.joined_each(shown) {
+            Ok(None) => return self.joined_each(asked),
+            Err(Unjoined::Broken(why)) => return Err(Unjoined::Broken(why)),
+            joined => joined,
+        };
+        let Ok(Some(asked)) = self.joined_each(asked) else {
+            return joined;
+        };
+        let is_within = matches!(joined, Ok(Some(ty)) if self.types.within(ty, asked));
+        if !is_within && shown.iter().all(|ty| self.types.within(*ty, asked)) {
+            return Ok(Some(asked));
+        }
+        joined
+    }
+
+    /// The type that values of `each` are all read as: none where there are none.
+    fn joined_each(&mut self, each: &[OpenTy]) -> Result<Option<OpenTy>, Unjoined> {
+        let mut joined = None;
+        for ty in each {
+            joined = Some(match joined {
+                None => *ty,
+                Some(one) => (self.joined(one, *ty).map_err(Unjoined::Broken)?)
+                    .ok_or(Unjoined::Apart(one, *ty))?,
+            });
+        }
+        Ok(joined)
     }
 
     /// Collects combined owner + own type arguments for a receiver call on `method`.
@@ -2665,13 +2707,13 @@ impl<'a> Elab<'_, 'a> {
         } else {
             (asked.as_slice(), by.as_slice())
         };
-        let (read, said) = self.arguments(args, arg_asked, arg_by, &given, initial);
-        let mut solved = match self.solved(at, &path, given.len(), &said, &read) {
+        let (read, shown) = self.arguments(args, arg_asked, arg_by, &given, initial);
+        let by_hint = self.said_by_hint(result, hint, &given);
+        let solved = match self.solved(at, &path, given.len(), &shown, &by_hint, &read) {
             Ok(solved) => solved,
             Err(failed) => return failed,
         };
-        solved.extend(self.said_by_hint(result, hint, &given));
-        for (slot, ty) in self.joined_all(&solved) {
+        for (slot, ty) in solved {
             if let Some(var_ty) = given.get(slot) {
                 self.types.bind_ty(*var_ty, ty);
             }
