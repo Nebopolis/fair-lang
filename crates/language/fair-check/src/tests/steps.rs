@@ -1123,8 +1123,20 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
     let rows = [
         ("fill(x) ∧ seen' = fill(x).result", "x", "int", "", fill),
         (twice, "none", "int", "", make),
-        ("of.add(x) ∧ seen' = of.add(x).result", "x", "bag[int]", ", of.items", add),
-        ("of.push(x) ∧ seen' = of.push(x).answer", "x", "stack[int]", ", of", push),
+        (
+            "of.add(x) ∧ seen' = of.add(x).result",
+            "x",
+            "bag[int]",
+            ", of.items",
+            add,
+        ),
+        (
+            "of.push(x) ∧ seen' = of.push(x).answer",
+            "x",
+            "stack[int]",
+            ", of",
+            push,
+        ),
     ];
     for (then, is, of, writes, called) in rows {
         let text = format!(

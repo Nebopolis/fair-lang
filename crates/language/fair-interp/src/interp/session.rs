@@ -2210,7 +2210,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// `callee` at `types`, what its type parameters stand for at a call of it, where the type
     /// of what it gives names one: what one call gives is no value of a call at other types.
-    pub(super) fn gives_at(&self, callee: Callee, types: &TypesAre<'m, W>) -> AtTypes<Callee> {
+    pub(super) fn gives_at(
+        &self,
+        callee: Callee,
+        types: &[(TypeParamId, TypeIs<'m, W>)],
+    ) -> AtTypes<Callee> {
         let signed = self.model.signed();
         let symbols = signed.names().symbols();
         let gives = (callee.sig(signed.sigs()).ok()).and_then(|sig| sig.gives());
@@ -2218,12 +2222,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(generic) = generic.filter(|_| gives.is_some_and(|ty| self.generic(ty))) else {
             return AtTypes::any(callee);
         };
-        let each = symbols.type_params_of(generic).into_iter().map(|param| {
-            match types.iter().find(|(one, _)| *one == param) {
-                Some((_, TypeIs::Ty(ty))) => *ty,
-                Some((_, TypeIs::Sort(_))) | None => signed.types().of_param(param),
-            }
-        });
+        let own = |param| signed.types().own_param(param);
+        let params = symbols.type_params_of(generic).into_iter();
+        let each = params.map(|param| given(types, param).unwrap_or_else(|| own(param)));
         AtTypes {
             of: callee,
             types: Some(signed.types().as_one(each.collect())),
