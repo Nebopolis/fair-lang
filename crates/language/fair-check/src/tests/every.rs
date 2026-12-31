@@ -71,6 +71,54 @@ fn alike(xs: set[(bool where self)]) → bool = has_all[(bool where self)](xs) �
     assert_eq!(found(text), breaking(&breaks));
 }
 
+/// Of nothing, `make` and `least` promise no more than a value of `T`, and `count_of` never
+/// says what its count rests on. `first` is computed.
+#[test]
+fn a_function_that_no_body_gives_may_give_another_value_at_each_type() {
+    let text = "\
+type low = int where self ≤ 10
+type high = int where self ≥ 20
+fn make[T](xs: list[T]) → T ∈ T where xs = [] ∨ self ∈ xs
+fn made(n: int) → bool = make[low]([]) < make[high]([]) ∧ n > 0
+  rule r_lower must when n > 0 then result
+  rule r_not_lower must then ¬ result
+fn least[T](xs: set[T]) → T
+  rule is_one must when xs ≠ {} then result ∈ xs
+fn wraps[T](xs: set[T]) → T = least(xs)
+fn alike(xs: set[low]) → bool = wraps[low](xs) = wraps[int](xs)
+  rule r_one_member must when length(xs) = 1 then result
+  rule r_no_member must when xs = {} then result
+fn count_of[T](xs: set[T]) → int ∈ int where self ≥ 0
+fn counts(xs: set[low]) → bool = count_of[low](xs) = count_of[int](xs)
+  rule r_one_count must then result
+fn counted(xs: set[low]) → int = count_of[low](xs) + count_of[int](xs)
+  rule r_counted must then result ≥ 0
+fn firsts(xs: list[low]) → bool = first[low](xs) = first[int](xs)
+  rule r_computed must then result
+fn of_any[T](xs: list[T], ys: list[T]) → bool = make(xs) = make(ys)
+  rule r_same_list must when xs = ys then result
+  rule r_any_list must then result
+";
+    let breaks = ["r_not_lower", "r_no_member", "r_one_count", "r_any_list"];
+    assert_eq!(found(text), breaking(&breaks));
+}
+
+/// A list shows no type for `U`, and a text none for `T` either.
+#[test]
+fn a_type_that_no_call_shows_is_the_same_at_each() {
+    let text = "\
+fn size_of[T, U](x: text ∪ list[T] ∪ set[U]) → int ∈ int where self ≥ 0
+fn is_empty[T, U](x: text ∪ list[T] ∪ set[U]) → bool ∈ bool where self ⇔ size_of(x) = 0
+fn of_list(xs: list[int]) → bool = is_empty(xs) ∧ size_of(xs) > 0
+  rule r_list must then ¬ result
+fn of_text(x: text) → bool = is_empty(x) ∧ size_of(x) > 0
+  rule r_text must then ¬ result
+fn text_size(x: text) → int = size_of(x)
+  rule r_no_size must then result = 0
+";
+    assert_eq!(found(text), breaking(&["r_no_size"]));
+}
+
 /// `reach` promises that it is within every set that holds what it starts from
 /// and follows each edge, whatever type its nodes are of.
 #[test]
