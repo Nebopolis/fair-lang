@@ -725,7 +725,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     pub fn is_recorded(&mut self, of: &Recorded<'m>, w: &mut W) -> W::Truth {
         self.ensure_taking(w);
         let taken = (self.given.takings().iter())
-            .find(|one| one.event == of.event)
+            .find(|one| one.event == Some(of.event))
             .map(|one| one.holds.clone());
         let mut each = vec![Ok(taken.unwrap_or_else(|| w.truth_of(false)))];
         for (what, ty, value) in &of.told {

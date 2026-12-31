@@ -167,6 +167,11 @@ impl<'m> Decided<'m> {
                     .then(&step.asked())
                     .text(": ")
                     .then(&why.reason()),
+                GoalForms::KeepsAlone(asked) => CitedText::new()
+                    .text("not decided whether ")
+                    .then(&asked.asked())
+                    .text(": ")
+                    .then(&why.reason()),
                 GoalForms::LeftWithin(left) => CitedText::new()
                     .text("not decided whether ")
                     .then(&left.asked())
@@ -532,6 +537,7 @@ impl<'m> Witness<'m> {
                 .then(&shown)
                 .text(", and no step writes what it reads"),
             GoalForms::Step(goal) => goal.broken(&shown),
+            GoalForms::KeepsAlone(goal) => goal.broken(&shown),
             GoalForms::LeftWithin(goal) => goal.broken(&shown),
             GoalForms::CanTake(goal) => match self {
                 Witness::UnmetCalls { .. } => goal.unmet(&shown),

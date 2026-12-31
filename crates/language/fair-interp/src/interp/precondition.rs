@@ -54,8 +54,9 @@ const MAX_BOUNDS_PER_VAR: usize = 32;
 pub(super) enum CallIndex {
     /// Post-order index across `StepPlan::calls` (nested `do` calls before enclosing calls).
     Direct(usize),
-    /// A writing op definition's own rules, checked after its `do` calls.
-    Definition,
+    /// The rules that say what a step no machine takes does, checked after the
+    /// calls of its `do` list.
+    Own,
 }
 
 /// One call site in a step whose rules may impose preconditions on the caller's state.
@@ -225,11 +226,12 @@ pub(super) fn collect_plan_checks<'m>(
     for made in &plan.calls {
         collect_made_checks(model, made, &mut next_direct, &mut out);
     }
-    if let Planned::Definition(answer, _) = plan.of {
-        let doer = Doer::Answer(answer.id());
-        let rules = model.footprint(Callee::from(doer)).rules();
-        if model.states_called(doer) || rules_may_have_precondition(model, rules, 0) {
-            out.push(CallCheck::new(CallIndex::Definition, None, model));
+    if let Planned::Lone(lone) = plan.of
+        && !lone.asks_its_caller()
+    {
+        let states_called = lone.doer().is_some_and(|doer| model.states_called(doer));
+        if states_called || rules_may_have_precondition(model, lone.says(), 0) {
+            out.push(CallCheck::new(CallIndex::Own, None, model));
         }
     }
     out

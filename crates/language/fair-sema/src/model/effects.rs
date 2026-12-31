@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elaborated::HasTerms;
-use crate::form::{BodyKey, Does, EffectParts};
+use crate::form::{Does, EffectParts};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
 use fair_base::NodePath;
@@ -110,6 +110,12 @@ impl Footprint {
         self.step
     }
 
+    /// The places it reads.
+    #[must_use]
+    pub(crate) const fn reads(&self) -> &Reach {
+        &self.reads
+    }
+
     /// The places it writes: those its line names, and those each call
     /// of its `do` list writes. A function writes nothing.
     #[must_use]
@@ -204,18 +210,8 @@ impl Effects {
         self.0.layers().find_map(|layer| layer.own.get(&of))
     }
 
-    /// Whether `body` is a rule of an effect or a writing definition with a
-    /// `do`, which only reads the calls the list makes.
-    pub(crate) fn lists_calls_of<L: HasTerms>(&self, body: BodyKey, layer: &L) -> bool {
-        let BodyKey::Rule(rule) = body else {
-            return false;
-        };
-        let doer = (layer.bodies().view(rule)).and_then(|rule| rule.parts().parts.doer());
-        doer.is_some_and(|doer| self.lists_calls(doer))
-    }
-
-    /// Whether `doer` has a `do`. One that gives a value makes no step, so
-    /// it has no signature of one and no `do`.
+    /// Whether `doer` has a `do`, whose calls its rules only read. One that
+    /// gives a value makes no step, so it has no signature of one and no `do`.
     pub(crate) fn lists_calls(&self, doer: Doer) -> bool {
         let signature = self.try_signature(Callee::from(doer));
         signature.is_some_and(Footprint::lists_calls)

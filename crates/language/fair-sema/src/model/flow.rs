@@ -216,6 +216,8 @@ pub(crate) struct FlowTable {
     senders: BTreeMap<FlowItem, BTreeMap<Home, Vec<SentId>>>,
     /// The sends and calls each writing definition makes that no rule of its op names.
     unnamed: BTreeMap<AnswerId, Vec<NodeRef>>,
+    /// The bodies the steps of some home reach through their calls.
+    reached: BTreeSet<BodyKey>,
 }
 
 impl LayerEntries for FlowTable {
@@ -248,6 +250,11 @@ impl DataFlow {
         (self.0.own().unnamed.get(&answer).into_iter())
             .flatten()
             .copied()
+    }
+
+    /// Whether a step of some home of the own layer reaches the body `body` through its calls.
+    pub(crate) fn is_reached(&self, body: BodyKey) -> bool {
+        self.0.own().reached.contains(&body)
     }
 
     /// The sends of `item` that a step of `home` makes.
@@ -519,11 +526,23 @@ impl FlowTable {
                 calls
                     .map(|(call, made, quant)| Written::of(call, made, quant, None))
                     .collect()
+            } else if let BodyKey::Rule(rule) = key
+                && let Some(kept) = typed.bodies().view(rule)
+            {
+                // A `when` names the calls its rule is about, and makes none.
+                let parts = &kept.parts().parts;
+                let is_listed = parts.doer().is_some_and(|doer| effects.lists_calls(doer));
+                let named = parts.when.into_iter();
+                let named = named.flat_map(|when| built.term(when).calls_made(signed));
+                let named = named.map(|(call, _, _)| Written::of(call, false, None, None));
+                let said = built.term(parts.then).calls_made(signed).into_iter();
+                let said = said
+                    .map(|(call, made, quant)| Written::of(call, made && !is_listed, quant, None));
+                named.chain(said).collect()
             } else {
-                let is_listed = effects.lists_calls_of(key, typed);
                 let calls = (built.roots()).flat_map(|root| root.calls_made(signed));
                 calls
-                    .map(|(call, made, quant)| Written::of(call, made && !is_listed, quant, None))
+                    .map(|(call, made, quant)| Written::of(call, made, quant, None))
                     .collect()
             };
             made.push((key, makers, calls));
@@ -583,6 +602,7 @@ impl FlowTable {
             }
         }
         self.unnamed(typed, &mut reaching, &crossings);
+        self.reached = reached.into_keys().collect();
     }
 
     /// Gives each send and call of an op a flow carries that a writing definition makes, at

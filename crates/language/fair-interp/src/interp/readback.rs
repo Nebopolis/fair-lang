@@ -12,7 +12,8 @@ use crate::moment::Moment;
 use fair_names::symbols::{Group as _, RuleId, Sym, ValueId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
-use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
+use fair_sema::model::handles::{Kept, Own, Refinement, State, States};
+use fair_sema::model::lone::{LoneRefinement, LoneRule};
 use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
@@ -373,7 +374,7 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
         let symbols = model.signed().names().symbols();
         let collection = session
             .plan()
-            .and_then(|plan| plan.step()?.machine().collection().cloned());
+            .and_then(|plan| plan.machine()?.collection().cloned());
         // The second session is asked before the model is, as it borrows the model.
         let shown: Vec<bool> = {
             let (mut eval, _) = self.second();
@@ -1030,19 +1031,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Promised<'m>>> {
     /// # Errors
     /// Why the rule does not compute.
     pub fn breaks_op(&mut self) -> Result<bool, ModelNoValue<'m>> {
-        let model = self.session.model;
-        let (result, touched, witnesses) = {
-            let (mut eval, mut w) = self.second();
-            eval.recording = true;
-            let truth = eval.keeps_op(&mut w);
-            let result = eval
-                .truth_read(truth, &w)
-                .map(|kept| !kept)
-                .map_err(|why| ModelNoValue::new(model, why));
-            (result, eval.session.touched, eval.session.witnesses)
-        };
-        self.record_reads(touched, witnesses);
-        result
+        self.breaks(|eval, w| eval.keeps_op(w))
     }
 }
 
@@ -1053,19 +1042,7 @@ impl<'m, W: World<'m>, H: Kept<'m>> ReadBack<'_, 'm, W, Across<'m, H>> {
     /// # Errors
     /// Why the rule does not compute.
     pub fn breaks_kept(&mut self) -> Result<bool, ModelNoValue<'m>> {
-        let model = self.session.model;
-        let (result, touched, witnesses) = {
-            let (mut eval, mut w) = self.second();
-            eval.recording = true;
-            let truth = eval.keeps(&mut w);
-            let result = eval
-                .truth_read(truth, &w)
-                .map(|kept| !kept)
-                .map_err(|why| ModelNoValue::new(model, why));
-            (result, eval.session.touched, eval.session.witnesses)
-        };
-        self.record_reads(touched, witnesses);
-        result
+        self.breaks(|eval, w| eval.keeps(w))
     }
 }
 
@@ -1081,22 +1058,49 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Refinement<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, DefinitionRefinement<'m>>> {
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRefinement<'m>>> {
     /// What the interpretation says of the refinement the session was
-    /// opened from, of its place as the model's call of the definition
-    /// leaves it.
+    /// opened from, of its place as the model's step leaves it.
     pub fn still_meets(&mut self) -> Met<'m> {
         let asked = &self.session.over.of;
-        let written = asked.written();
+        let (written, at) = (asked.written(), asked.step().at());
         let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());
-        let Some(at) = asked.answer().at() else {
-            let symbol = asked.answer().id().symbol();
-            return Met::NotComputed(ModelNoValue::new(
-                self.session.model,
-                NoValue::Model(symbol),
-            ));
-        };
         self.left_meets((&place, Some(ty)), &ask, at)
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRule<'m>>> {
+    /// Whether the model's step breaks the rule the session was opened from.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_rule(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        self.breaks(|eval, w| eval.keeps_rule(w))
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
+    /// Whether what `keeps` says of the model's step is false.
+    fn breaks(
+        &mut self,
+        keeps: impl for<'s> FnOnce(
+            &mut Interpreting<'m, EvalWorld<'s, 'm, W>, Over>,
+            &mut EvalWorld<'s, 'm, W>,
+        ) -> <EvalWorld<'s, 'm, W> as Theory<'m>>::Truth,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (result, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let truth = keeps(&mut eval, &mut w);
+            let result = eval
+                .truth_read(truth, &w)
+                .map(|kept| !kept)
+                .map_err(|why| ModelNoValue::new(model, why));
+            (result, eval.session.touched, eval.session.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        result
     }
 }
 

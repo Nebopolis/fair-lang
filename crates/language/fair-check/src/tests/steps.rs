@@ -821,24 +821,12 @@ fn can_take_breaks(text: &str) -> Vec<String> {
         "test design has unexpected errors: {unexpected:#?}"
     );
     let mut out = Vec::new();
-    for (step, _) in steps(design.modelled()) {
-        let want = Goal::from(CanTake {
-            step: Taken::Machine(step),
-        });
-        for decided in decided_of(&checked.ledger, &want) {
-            if decided.decision() == Decision::Breaks {
-                out.push(fair_base::Plainly(&decided.words()).to_string());
-            }
-        }
-    }
-    for answer in design
-        .modelled()
-        .declared::<fair_sema::model::declared::kind::Answer>()
-    {
-        let want = Goal::from(CanTake {
-            step: Taken::Definition(answer),
-        });
-        for decided in decided_of(&checked.ledger, &want) {
+    let modelled = design.modelled();
+    let of_machines = steps(modelled)
+        .into_iter()
+        .map(|(step, _)| Taken::Machine(step));
+    for step in of_machines.chain(modelled.lone_steps().map(Taken::Lone)) {
+        for decided in decided_of(&checked.ledger, &Goal::from(CanTake { step })) {
             if decided.decision() == Decision::Breaks {
                 out.push(fair_base::Plainly(&decided.words()).to_string());
             }

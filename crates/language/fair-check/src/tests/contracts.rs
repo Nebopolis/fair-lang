@@ -153,7 +153,9 @@ component outside",
 /// `answer` can all hold, asked of it once.
 fn calls_of<'d>(design: &'d Design, answer: &str) -> Decided<'d> {
     let checked = design.checked();
-    let step = Taken::Definition(find::<kind::Answer>(design.modelled(), answer));
+    let modelled = design.modelled();
+    let call = modelled.lone_call(find::<kind::Answer>(modelled, answer).id());
+    let step = Taken::Lone(call.expect("a definition that writes"));
     let decided = decided_of(&checked.ledger, &Goal::from(CanTake { step }));
     let [decided] = decided.as_slice() else {
         panic!("the definition's calls are asked once, not {decided:?}");

@@ -12,13 +12,15 @@ use fair_syntax::NodeRef;
 
 use crate::layer::Cx;
 use crate::oblige::{
-    About, Answers, Asked, CanTake, Goal, Holds, Keeps, Starts, StillMeets, Taken,
+    About, Answers, Asked, CanTake, Goal, Holds, Keeps, KeepsAlone, LeftWithin, Starts, StillMeets,
+    Taken,
 };
 use crate::within::Subject;
 
 /// Each rule a machine is held to, after or across each step that writes
 /// what it reads; each refinement of a place a step writes, after it; and
-/// that each step's calls can all hold.
+/// that each step's calls can all hold. The same is asked of each step no
+/// machine takes.
 pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
     let model = cx.model();
     for declared in model.declared::<kind::Machine>() {
@@ -49,9 +51,43 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
             }
         }
     }
+    alone(cx, out);
     starting(cx, out);
     unheld(cx, out);
     answering(cx, out);
+}
+
+/// That the rules of each step no machine takes can all hold, that it leaves
+/// each place it writes within its type, and that it keeps each rule of the
+/// design that reads what it writes.
+fn alone<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
+    for taken in cx.model().lone_steps() {
+        let node = taken.at();
+        if taken.is_first() {
+            let about = About {
+                node,
+                subject: Subject::WHOLE,
+            };
+            let step = Taken::Lone(taken);
+            out.oblige(about, CanTake { step }, StepsCode::Breaks);
+        }
+        for refinement in taken.refinements() {
+            let about = About {
+                node,
+                subject: Subject::declared(refinement.written().stated_by()),
+            };
+            out.oblige(about, LeftWithin { refinement }, StepsCode::Breaks);
+        }
+        for kept in taken.rules() {
+            let rule = kept.rule();
+            let at_step = (node, Subject::declared(rule));
+            let about = about(rule, Subject::declared(taken.declared()), at_step);
+            if let Some(ruled) = out.rule(about.clone(), rule) {
+                let goal = |_| KeepsAlone { rule: kept };
+                out.oblige_rule(ruled, about, StepsCode::Breaks, goal);
+            }
+        }
+    }
 }
 
 /// That each rule of a state leaves the machine it is of a state to start in,

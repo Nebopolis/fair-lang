@@ -2344,10 +2344,10 @@ impl<'m> Refinement<'m> {
     }
 }
 
-/// A refinement a call of a writing op leaves true of a place its `writes`
-/// names: the place, under an input, whose type as the op's line states it
-/// asks it, and the refinement of a part of it. A step's call through the
-/// op's interface assumes it, and each definition of the op is asked it.
+/// A refinement a call leaves true of a place it writes: the place, whose type
+/// asks it, and the refinement of a part of it. A step's call through an op's
+/// interface assumes those of the places the op's line names, and each
+/// definition of the op is asked them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WrittenRefinement<'m> {
     place: Place,
@@ -2357,6 +2357,16 @@ pub struct WrittenRefinement<'m> {
 }
 
 impl<'m> WrittenRefinement<'m> {
+    /// What `ask`, which `stated_by` states, asks of `place`, of the type `ty`.
+    pub(super) fn new((place, ty): (Place, TyId), ask: Ask, stated_by: Declared<'m, Any>) -> Self {
+        WrittenRefinement {
+            place,
+            ty,
+            ask,
+            stated_by,
+        }
+    }
+
     /// The place whose type asks this refinement, under the op's input.
     #[must_use]
     pub const fn place(&self) -> &Place {
@@ -2402,61 +2412,11 @@ impl Modelled {
             for (place, ty, ask) in asked(self, &written, ty_of) {
                 if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
                     let stated_by = self.stated_by(&ask);
-                    found.push(WrittenRefinement {
-                        place,
-                        ty,
-                        ask,
-                        stated_by,
-                    });
+                    found.push(WrittenRefinement::new((place, ty), ask, stated_by));
                 }
             }
         }
         found
-    }
-}
-
-/// A refinement a call of a writing definition is asked to leave true: one
-/// its op's call leaves true of a place it writes.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct DefinitionRefinement<'m> {
-    answer: Declared<'m, kind::Answer>,
-    written: WrittenRefinement<'m>,
-}
-
-impl<'m> DefinitionRefinement<'m> {
-    /// The definition whose call is asked it.
-    #[must_use]
-    pub const fn answer(&self) -> Declared<'m, kind::Answer> {
-        self.answer
-    }
-
-    /// The definition, as the routine its words name.
-    #[must_use]
-    pub fn definition(&self) -> Declared<'m, kind::CallableDecl> {
-        Declared::<kind::CallableDecl>::from(self.answer)
-    }
-
-    /// The refinement its op's call leaves true.
-    #[must_use]
-    pub const fn written(&self) -> &WrittenRefinement<'m> {
-        &self.written
-    }
-}
-
-impl<'m> Declared<'m, kind::Answer> {
-    /// Each refinement a call of it is asked to leave true of a place it
-    /// writes, where its op writes: each a call of its op through the op's
-    /// interface leaves true.
-    #[must_use]
-    pub fn refinements(&self) -> Vec<DefinitionRefinement<'m>> {
-        let layer: &'m Modelled = self.model;
-        let Some(op) = layer.signed().sigs().stepped_op(self.id()) else {
-            return Vec::new();
-        };
-        let answer = *self;
-        (layer.written_refinements(op).into_iter())
-            .map(|written| DefinitionRefinement { answer, written })
-            .collect()
     }
 }
 

@@ -25,17 +25,28 @@ fn ends(text: &str) -> Vec<(&'static str, String)> {
     each.collect()
 }
 
-/// A desk that starts in `a`, with the machine line's end and its `lines`.
+/// A desk that starts in `a`, with the machine line's end, its `lines` and the
+/// effects they call.
 fn desk(end: &str, lines: &str) -> String {
+    let effects = [
+        (
+            "open_it",
+            "  effect open_it writes own.open\n    rule open_it_opens must then own.open'\n",
+        ),
+        (
+            "hold(",
+            "  effect hold(n: int) writes own.n\n    rule hold_holds must then own.n' = n\n",
+        ),
+    ];
+    let called = effects.iter().filter(|(name, _)| lines.contains(name));
+    let called: String = called.map(|(_, effect)| *effect).collect();
     format!(
         "use std.observed\nenum st = a | b | c | d\n\
          enum ev = go | shut | asked {{ yes: bool }} | told {{ n: int }}\n\
          record box {{ s: st, open: bool, n: int }}\n\
          component user\n  via observed.outside\n\
          flow user → desk {{ go, shut, asked, told }}\ncomponent desk\n  var own: box\n  \
-         machine m over own.s on ev initial a{end} otherwise stay\n{lines}  \
-         effect open_it writes own.open\n    rule open_it_opens must then own.open'\n  \
-         effect hold(n: int) writes own.n\n    rule hold_holds must then own.n' = n\n"
+         machine m over own.s on ev initial a{end} otherwise stay\n{lines}{called}"
     )
 }
 
@@ -152,6 +163,14 @@ fn a_machine_with_no_end_is_asked_to_leave_each_state() {
 #[test]
 fn a_run_in_which_nothing_ever_changes_never_began() {
     all_end("    a on go when own.open → b\n    b on go → d\n");
+}
+
+#[test]
+fn an_effect_that_no_step_calls_may_change_what_a_run_goes_on_by() {
+    let shuts = "  effect shut_it writes own.open\n    rule shut_it_shuts must then ¬own.open'\n";
+    let lines = format!("    a on go when own.open → b\n    b on go → d\n{shuts}");
+    let found = ends(&desk(" terminal d", &lines));
+    assert!(matches!(&found[..], [("undecided", _)]), "{found:?}");
 }
 
 #[test]
