@@ -55,7 +55,7 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
+    AnswerId, Callable, Doer, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId, Walks};
@@ -650,15 +650,6 @@ impl Modelled {
             .flat_map(move |record| applied.carrying(record))
             .filter_map(Sym::of_holder)
             .filter_map(Callable::of)
-    }
-
-    /// Fields marked with the `unique` attribute.
-    pub fn unique_fields(&self) -> impl Iterator<Item = FieldId> + '_ {
-        self.model
-            .attrs
-            .carrying(self.vocab().unique)
-            .filter_map(Sym::of_holder)
-            .filter_map(FieldId::of)
     }
 
     /// Each function a `via law` attribute marks, read once of the model.

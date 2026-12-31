@@ -147,7 +147,7 @@ def runSem (D : Design) (F : Fns) : Sem where
 def run (D : Design) : Nat → Fns
   | 0, _, _, _ => .bad
   | fuel + 1, f, tys, args => match D.functions.find? (·.name = f) with
-    | some d => d.body.elim .bad (fun t =>
+    | some d => d.body.elim (computed f args) (fun t =>
         den (runSem D (run D fuel)) (d.sorts.zip tys) t (envOf d.takes args))
     | none => .bad
 

@@ -643,9 +643,9 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     }
 
     /// Whether a skolemized pure rule holds under the candidate model's values
-    /// for its peeled variables, verifying each variable's type refinements,
-    /// uniqueness invariants, and peeled guards (short-circuiting on any
-    /// violation) before evaluating the body.
+    /// for its peeled variables, verifying each variable's type refinements
+    /// and peeled guards (short-circuiting on any violation) before
+    /// evaluating the body.
     ///
     /// # Errors
     /// Why it does not compute.
@@ -664,15 +664,6 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
                 .map_err(|why| ModelNoValue::new(model, why))?
             {
                 return Ok(true);
-            }
-            if let Some(unique) = eval.unique_in(value.clone(), resolved, at, &mut w) {
-                let unique = eval.truth_or_failed(unique, &mut w);
-                if !eval
-                    .truth_read(unique, &w)
-                    .map_err(|why| ModelNoValue::new(model, why))?
-                {
-                    return Ok(true);
-                }
             }
             bound.push((var, LocalBound::Value(value)));
         }

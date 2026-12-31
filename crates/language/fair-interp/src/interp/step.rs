@@ -32,7 +32,7 @@ use super::case::Case;
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
-use super::parts::is_of_members;
+use super::parts::{is_of_members, unread};
 use super::plan::{Made, Planned, StepPlan};
 use super::precondition::{CallCheck, CallIndex};
 use super::readback::ReadBack;
@@ -2176,6 +2176,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             let same = w.equal(old.clone(), new.clone(), &sort);
             all.push(either(left.clone(), &same, w));
+            let element = shape.element().unwrap_or(member);
+            let taken = self.changed_at_a_place((old, &was), (new, None), (ty, element), w)?;
+            all.push(then(left.clone(), &taken, w));
         } else {
             let mine = w.set(&sort, vec![was]);
             let rest = w.without(old.clone(), mine, &sort);
@@ -2236,12 +2239,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(w.truth_of(true));
         };
         if matches!(&*shape, super::sorts::Shape::List(_)) {
-            let int = w.int_sort();
-            if let (Some(old), Some(new)) =
-                (w.length(old.clone(), &int), w.length(new.clone(), &int))
-            {
-                all.push(w.equal(old, new, &int));
-            }
+            let changed = self.changed_at_a_place((old, was), (new, Some(is)), (ty, element), w)?;
+            all.push(changed);
         }
         for (from, to, own) in [(old, new, was), (new, old, is)] {
             let ranges = w.over_collection(from.clone(), &sort);
@@ -2255,14 +2254,56 @@ impl<'m, W: World<'m>> Session<'m, W> {
             });
             all.push(kept);
         }
-        // A member a unique field picks is one instance, so the instance as
-        // it was stays only where the step left it as it was.
-        if self.unique_fields(member).is_some() {
+        // A set holds a value once, so the instance as it was stays only
+        // where the step left it as it was.
+        if matches!(&*shape, super::sorts::Shape::Set(_)) {
             let stays = w.member(was.clone(), new.clone(), &sort);
             let gone = w.not(stays);
             let same = w.equal(was.clone(), is.clone(), &member_sort);
             all.push(either(gone, &same, w));
         }
         Ok(truths::all(all, w))
+    }
+
+    /// That the list `old`, of the type `ty`, holds `was` at some place, and
+    /// that `new` is the same list but for that place: there it holds `is`,
+    /// or where that is none, it has no such place.
+    fn changed_at_a_place(
+        &mut self,
+        (old, was): (&W::Value, &W::Value),
+        (new, is): (&W::Value, Option<&W::Value>),
+        (ty, element): (TyId, TyId),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let (sort, int) = (self.sort_of(ty, w)?, w.int_sort());
+        let element_sort = self.sort_of(element, w)?;
+        let [zero, one] = [0, 1].map(|n| w.number(Rational::from(n), &int));
+        let length = unread(w.length(old.clone(), &int), ty)?;
+        let last = w.sub(length, one.clone(), &int);
+        let places = w.over_range((zero, last), None, &int);
+        let mut changed = |w: &mut W, place: &[W::Value]| -> W::Truth {
+            let holds = place.first().map_or_else(
+                || Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
+                |place| {
+                    let held = self.list_element(old.clone(), place.clone(), element, w)?;
+                    let held = w.equal(held, was.clone(), &element_sort);
+                    let made = if let Some(is) = is {
+                        unread(
+                            w.replace_at(old.clone(), place.clone(), is.clone(), &sort),
+                            ty,
+                        )?
+                    } else {
+                        let next = w.add(place.clone(), one.clone(), &int);
+                        let before = unread(w.take(old.clone(), place.clone(), &sort), ty)?;
+                        let after = unread(w.drop(old.clone(), next, &sort), ty)?;
+                        w.concat(before, after, &sort)
+                    };
+                    let made = w.equal(new.clone(), made, &sort);
+                    Ok(w.and(held, made))
+                },
+            );
+            self.truth_or_failed(holds, w)
+        };
+        Ok(w.some(places, 1, &mut changed))
     }
 }

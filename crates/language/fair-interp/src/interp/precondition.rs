@@ -395,6 +395,7 @@ fn count_post_constraint(
 fn synth_post_key(t: TermRef<'_>, post: &Post<'_>) -> Option<SynthPostKey> {
     match t.form() {
         Form::Narrowed(inner) => synth_post_key(inner, post),
+        Form::Op(Operation::Coerce(how, inner)) if how.keeps_form() => synth_post_key(inner, post),
         Form::Primed(place) => post.is_left(&place).then(|| SynthPostKey::of(&place)),
         Form::Local(local) if post.is_given(local) => {
             Some(SynthPostKey::Local(local.at(), Vec::new()))
@@ -812,6 +813,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn resolve_post_var(&self, t: TermRef<'m>, post: &Post<'m>) -> Option<(PostVar, TyId)> {
         match t.form() {
             Form::Narrowed(inner) => self.resolve_post_var(inner, post),
+            // One read at a type that asks less, or more, is the same place.
+            Form::Op(Operation::Coerce(how, inner)) if how.keeps_form() => {
+                self.resolve_post_var(inner, post)
+            }
             Form::Primed(place) if post.is_left(&place) => {
                 let (_, to) = self.moments();
                 let to = to?;

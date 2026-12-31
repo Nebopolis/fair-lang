@@ -10,7 +10,9 @@
 | `FairCore/Decode.lean`, `Load.lean` | The JSON reader, and the command `load_questions` |
 | `FairCore/Proof.lean`, `Path.lean` | Lemmas every proof uses, and the tactic `fair` |
 | `FairCore/Texts.lean` | Lemmas about texts |
-| `FairCore/Std.lean` | A proof of what `std.json` holds, but for what `assumed` lists: the laws of std, what std states of functions with no body, and rules under functions |
+| `FairCore/Answers.lean` | Lemmas about lists, graphs and ratios, and values that functions of std with no body can give |
+| `FairCore/Promises.lean` | A proof of what std states of functions with no body, and that some functions give all those answers at once |
+| `FairCore/Std.lean` | A proof of all else that `std.json` holds, but for what `assumed` lists: the laws of std, and rules under functions |
 | `Cases.lean` | `faircases`, which runs known calls and compares them with the evaluator's values |
 
 `lake build` checks it all. It needs no package but Lean, whose version `lean-toolchain` names.
@@ -50,9 +52,9 @@ A function of std with no body is settled where some value meets all that std st
 
 1. Add the path of the function or the rule to `SHOWN_IN_LEAN` in `crates/language/fair-core/src/record.rs`.
 2. Run `fair questions examples/todo/design --laws > lean/std.json`.
-3. Prove what the file now holds in `Std.lean`:
-   - Of a function, the fact `promise(PATH)`, at every sort of the function's type parameters. An operation of `Prim.lean` stands in it for a function that the checker computes. Add the proof to `std.laws`.
-   - Of a rule, the question `std.ask.«PATH»`, as the check asks it. Add the proof to `std.yes`.
+3. Prove what the file now holds:
+   - Of a function, the fact `promise(PATH)`, at every sort of the function's type parameters, in `Promises.lean`. An operation of `Prim.lean` stands in it for a function that the checker computes. For any other, say in `answer` what it gives, and add the functions that its fact calls to `reads`. Add the proof to `std.laws`.
+   - Of a rule, the question `std.ask.«PATH»`, as the check asks it, in `Std.lean`. Add the proof to `std.yes`.
 4. Take the path off its list in `crates/language/fair-check/src/tests/std_text.rs`.
 
 The tests take a path as settled only while `std.json` is what std states today. `cargo nextest` checks that without Lean. The CI job `z3-lean` fails where a proof is missing or wrong.

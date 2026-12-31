@@ -2,8 +2,7 @@
 //! A binder reads them in place of every member where a conjunct `v.f = e`
 //! is false of each other member: the members whose field holds `e`'s
 //! value, and in a join `a.x = b.y`, those whose `y` holds the `x` of the
-//! member `a` stands for. A field `via unique` picks one member at each
-//! value, which the solver states as `CallingOf::Picked`.
+//! member `a` stands for.
 
 use std::collections::HashMap;
 use std::sync::Arc;
