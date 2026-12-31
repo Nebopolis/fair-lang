@@ -257,11 +257,13 @@ fn a_value_read_through_two_provisions_is_two_values() {
         interface sink\n  ...source\n  op size() → int\n\
         record mem { v: int }\n  provides source\n    op get = this.v\n  \
         provides sink\n    op size = this.v + 1\n\
-        record wrap { k: source }\nfn as_source(m: sink) → source = m";
+        record wrap { k: source }\nfn as_source(m: sink) → source = m\n\
+        fn read(w: wrap) → int = w.k.get()";
     let same = "fn same(m: mem) → bool = wrap { k = m } = wrap { k = as_source(m) }\n  \
         rule r_same must then result";
-    let gives = "fn gives(m: mem) → bool = (wrap { k = m }).k.get() = as_source(m).get()\n  \
-        rule r_gives must then result";
+    let one_op = "fn one_op(m: mem) → bool = \
+        read(wrap { k = m }) = read(wrap { k = as_source(m) })\n  \
+        rule r_one_op must then result";
     assert_eq!(of(included, same), ["steps.breaks"]);
-    assert_eq!(of(included, gives), Vec::<String>::new());
+    assert_eq!(of(included, one_op), Vec::<String>::new());
 }

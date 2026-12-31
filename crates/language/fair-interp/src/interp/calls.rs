@@ -1709,7 +1709,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(body) = by_body else {
             return Some(w.truth_of(true));
         };
-        if !self.model.shows_type_at_optional(body) {
+        if !self.model.shows_type_where_shared(body) {
             self.is_stated_of(Generic::from(body), t).ok()?;
         }
         self.is_taken((of, t), args, w)

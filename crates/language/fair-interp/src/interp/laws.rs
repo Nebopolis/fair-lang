@@ -1791,7 +1791,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The frame the law `defined`, of `of`, is read in, at the moments and the
     /// types it is of. Each type parameter it holds at every type of is an opaque
-    /// sort unlike every other, which it gives too.
+    /// sort unlike every other, which it gives too. It says nothing of a type that
+    /// may share a value with one that the parameter's own are told apart from.
     pub(super) fn law_frame(
         &mut self,
         defined: Defined,
@@ -1823,10 +1824,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return (head, params);
         }
         let symbols = self.model.signed().names().symbols();
-        for (nth, param) in (symbols.type_params_of(of.into()).into_iter()).enumerate() {
-            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, param), w);
+        let own = symbols.type_params_of(of.into());
+        for (nth, param) in own.iter().enumerate() {
+            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth, *param), w);
             params.push(sort.clone());
-            head.types.push((param, TypeIs::Sort(sort)));
+            head.types.push((*param, TypeIs::Sort(sort)));
+        }
+        let types = self.model.signed().types();
+        for (param, sort) in own.iter().zip(&params) {
+            // The sort of a law's type parameter tells `none` apart by itself.
+            let told = self.model.told_apart(*param);
+            for told in told.filter(|told| *told != types.none_alone()) {
+                // A type parameter of another declaration may stand for any type.
+                let read = types.ty(told).params();
+                let is_own = read.iter().all(|read| own.contains(read));
+                let told = is_own
+                    .then(|| self.framed(head.clone(), Vec::new(), |s| s.sort_of(told, w).ok()));
+                w.tell_apart(sort, told.flatten().as_ref());
+            }
         }
         (head, params)
     }
