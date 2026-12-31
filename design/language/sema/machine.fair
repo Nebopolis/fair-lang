@@ -30,7 +30,7 @@ record CaseAsks { holds: set[TermId], fails: set[TermId], pattern: PatId? }
     self.holds ⊆ holding ∧ self.fails ∩ holding = {}
   )
 
-record CallReach { callee: Callee, site: Site, reads: Reach, writes: Reach }
+record CallReach { callee: Callee, site: Site, reads: Reach, writes: Reach, cuts: set[Reach] }
   op follows(self, prints: map[Callee, Footprint]) → bool = (
     match lookup(prints, self.callee)
     | none → true
@@ -71,10 +71,18 @@ record Step {
   )
   op takes(self) → set[StepTake] = match self.on | Result.ok { @value } → value | _ → {}
   op leaves(self) → list[VariantId] = match self.from | Result.ok { @value } → value | _ → []
+  op starts_again(self) → bool = self.by = StepBy.restart ∨ self.by is crash
   op crashes(self, crashed: VariantId, first_states: StateSet) → set[Step] = (
     match self.by
     | StepBy.case { @nth } → (
-      each after ∈ 0 .. length(self.calls) - 1 · crash_step(self, nth, after, crashed, first_states)
+      (
+        each after ∈ 0 .. length(self.calls) - 1
+        · crash_step(self, nth, after, crashed, first_states)
+      )
+      ∪ sets.union_all(
+        each after ∈ 0 .. length(self.calls) - 1
+        · cut_steps(self, nth, after, crashed, first_states)
+      )
     )
     | _ → {}
   )
@@ -280,6 +288,24 @@ fn crash_step(
   to = Result.ok { value = Goes.state { states = first_states } }
 }
 
+fn cut_steps(
+  step: Step,
+  nth: (int where self ≥ 0),
+  after: (int where self ≥ 0),
+  crashed: VariantId,
+  first_states: StateSet
+) → set[Step] = (
+  match first(drop(step.calls, after))
+  | none → {}
+  | @cut → (
+    each left ∈ cut.cuts
+    · Step {
+      ...crash_step(step, nth, after, crashed, first_states),
+      writes = written_by(take(step.calls, after)).join(left)
+    }
+  )
+)
+
 fn implied_step(
   model: MachineModel,
   `by`: StepBy,
@@ -390,8 +416,15 @@ record MachineModel {
   initial: StateSet,
   terminal: set[VariantId],
   otherwise: Otherwise,
-  steps: set[Step]
+  steps: set[Step],
+  holds: Reach,
+  starts: Reach
 }
+  op frame(self, step: Step, place: Place) → Frame = (
+    match step.starts_again() ∧ self.starts.changes(place) ≠ Frame.kept
+    | true → self.starts.changes(place)
+    | false → step.frame(self.state, place)
+  )
   op takers(self, state: VariantId, event: Event) → set[Step] = (
     each step ∈ self.steps
     where (
@@ -518,7 +551,7 @@ rule r_a_transition_answers_an_op_before_a_rule_does must then (
     )
   )
 )
-rule r_a_restart_keeps_all_but_the_state must then (
+rule r_a_restart_keeps_what_a_start_does_not_set must then (
   ∀ model ∈ MachineModel
   · (
     ∀ restarted ∈ VariantId
@@ -526,7 +559,20 @@ rule r_a_restart_keeps_all_but_the_state must then (
       ∀ place ∈ Place
       · (
         ¬ model.state.meets(place)
-        ⇒ restart_step(model, restarted).frame(model.state, place) = Frame.kept
+        ⇒ model.frame(restart_step(model, restarted), place) = model.starts.changes(place)
+      )
+    )
+  )
+)
+rule r_a_crash_within_a_call_leaves_what_the_calls_that_ended_wrote must then (
+  ∀ step ∈ Step
+  · (
+    ∀ crashed ∈ VariantId
+    · (
+      ∀ first_states ∈ StateSet
+      · (
+        ∀ cut ∈ cut_steps(step, 0, 0, crashed, first_states)
+        · cut.moves() ∧ (∃ call ∈ step.calls · cut.writes ∈ call.cuts)
       )
     )
   )

@@ -25,7 +25,7 @@ use fair_types::kind::TyId;
 use super::applied::Applied;
 use super::called_at::Called;
 use super::place::{Place, Reach, ReachesAll, Root};
-use crate::model::{Modelled, StageGround};
+use crate::model::{EffectCalls, Modelled, StageGround};
 use fair_core_ids::{Layered, NoIds, Owns};
 use fair_lang_derive::Layers;
 
@@ -57,6 +57,36 @@ impl CallReach {
     pub(crate) const fn writes(&self) -> &Reach {
         &self.writes
     }
+
+    /// It, where a crash stops it once it wrote `writes`.
+    pub(crate) fn stopped(&self, writes: Reach) -> CallReach {
+        CallReach {
+            writes,
+            ..self.clone()
+        }
+    }
+}
+
+/// A point at which a crash may stop a call: after a call that ends within
+/// it, or at its own end.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Stop {
+    /// How many calls ended by then, at any depth.
+    pub(crate) ended: u32,
+    /// The places those wrote.
+    pub(crate) writes: Reach,
+    /// Each call that had not, outermost first.
+    pub(crate) within: Vec<StopsIn>,
+}
+
+/// An effect or a writing definition that a crash stops in the middle of,
+/// with how many calls of its `do` list ended.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Diagnosed)]
+pub(crate) struct StopsIn {
+    /// What is called.
+    pub(crate) doer: Doer,
+    /// How many calls of its list ended.
+    pub(crate) ended: usize,
 }
 
 /// What a function, an effect or an op reads and writes, through every
@@ -265,6 +295,113 @@ impl Effects {
         each.collect()
     }
 
+    /// The calls of the `do` list of `of`, an effect or a writing definition,
+    /// as its body reads them.
+    pub(crate) fn list_of<'l, L: HasTerms + ?Sized>(
+        &self,
+        layer: &'l L,
+        of: Doer,
+    ) -> EffectCalls<'l> {
+        let list = self.signature(Callee::from(of)).does();
+        if list.is_empty() {
+            return EffectCalls::None;
+        }
+        let owner = of.symbol();
+        match layer.bodies().open(of) {
+            Ok(Some(opened)) => {
+                let body = opened.terms();
+                EffectCalls::Calls(list.iter().map(|one| one.view(body, owner)).collect())
+            }
+            Ok(None) => EffectCalls::None,
+            Err(_) => EffectCalls::Open(ReachesAll::failed(owner)),
+        }
+    }
+
+    /// Each point at which a crash may stop the call `call` of `body`, whose
+    /// declaration is `owner` and whose instance is `doer`, in order.
+    pub(crate) fn stops<L: HasTerms + ?Sized, P: ?Sized>(
+        &self,
+        layer: &L,
+        body: Viewed<'_, P>,
+        ours: (Sym, &Place),
+        call: &CallReach,
+    ) -> Vec<Stop> {
+        let site = match body.0 {
+            Viewing::Sound(opened) => (call.site.call())
+                .and_then(|one| opened.terms.term(one.term).as_call())
+                .and_then(|one| Site::read(layer, ours, one)),
+            Viewing::Unsound(_) => None,
+        };
+        let Some(site) = site else {
+            return vec![Stop {
+                ended: 1,
+                writes: call.writes.clone(),
+                within: Vec::new(),
+            }];
+        };
+        self.stops_of(layer, &site, &[])
+    }
+
+    /// As [`Self::stops`], of the call `site`, made within calls of `above`.
+    fn stops_of<L: HasTerms + ?Sized>(
+        &self,
+        layer: &L,
+        site: &Site,
+        above: &[Callee],
+    ) -> Vec<Stop> {
+        let callee = site.callee;
+        let writes = site.carry(self.signature(callee).writes(), true);
+        // Effects that call each other are an error of their own.
+        let doer = callee.doer().filter(|_| !above.contains(&callee));
+        let list = doer.map(|doer| (doer, self.list_of(layer, doer)));
+        let mut stops: Vec<Stop> = Vec::new();
+        let (mut ended, mut wrote) = (0, Reach::NOTHING);
+        if let Some((doer, EffectCalls::Calls(list))) = list {
+            let above: Vec<Callee> = above.iter().copied().chain([callee]).collect();
+            for (nth, call) in list.into_iter().enumerate() {
+                let within = call.and_then(|(_, call)| {
+                    let here = Site::read(layer, (doer.symbol(), &Place::doer()), call);
+                    here.ok_or_else(|| ReachesAll::failed(doer.symbol()))
+                });
+                let each = match within {
+                    Ok(here) => self.stops_of(layer, &here.through(site), &above),
+                    Err(why) => vec![Stop {
+                        ended: 1,
+                        writes: Reach::all(why),
+                        within: Vec::new(),
+                    }],
+                };
+                let (had, before) = (ended, wrote.clone());
+                for stop in each {
+                    ended = had + stop.ended;
+                    wrote = before.clone();
+                    wrote.join(stop.writes);
+                    let is_whole = stop.within.is_empty();
+                    let here = StopsIn {
+                        doer,
+                        ended: nth + usize::from(is_whole),
+                    };
+                    stops.push(Stop {
+                        ended,
+                        writes: wrote.clone(),
+                        within: std::iter::once(here).chain(stop.within).collect(),
+                    });
+                }
+            }
+            // Where it writes nothing of its own, the last call it makes leaves what it does.
+            let is_left = |place: &Place| !wrote.touches(|one| one.holds(place));
+            if !writes.touches(is_left) {
+                stops.pop();
+            }
+        }
+        stops.push(Stop {
+            ended: ended + 1,
+            writes,
+            within: Vec::new(),
+        });
+        stops
+    }
+
     /// What the terms `terms` of `body`, whose declaration is `owner` and
     /// whose instance is `doer`, read, through each call they make.
     /// A body that holds an error says nothing of any place: its error is the finding.
@@ -447,8 +584,16 @@ impl Site {
     /// The call `call`, whose declaration is `owner` and whose instance is
     /// `doer`, makes.
     #[must_use]
-    pub fn of(model: &Modelled, (owner, doer): (Sym, &Place), call: CallRef<'_>) -> Option<Site> {
-        let mut walker = Walker::new(model, owner, doer);
+    pub fn of(model: &Modelled, ours: (Sym, &Place), call: CallRef<'_>) -> Option<Site> {
+        Site::read(model, ours, call)
+    }
+
+    fn read<L: HasTerms + ?Sized>(
+        layer: &L,
+        (owner, doer): (Sym, &Place),
+        call: CallRef<'_>,
+    ) -> Option<Site> {
+        let mut walker = Walker::new(layer, owner, doer);
         walker.call(call);
         walker.out.sites.pop()
     }

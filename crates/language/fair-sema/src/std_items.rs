@@ -202,6 +202,9 @@ pub struct Vocab {
     pub(crate) detached: Option<RecordId>,
     /// The optional mark of an effect whose call blocks the caller.
     pub(crate) blocking: Option<RecordId>,
+    /// The optional mark of a var or a field that a start of its process
+    /// leaves as it was.
+    pub(crate) kept: Option<RecordId>,
     /// The optional source field of a graph edge.
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
@@ -287,6 +290,7 @@ impl Vocab {
             limit_most: ModelRole::limit_most(&model),
             detached: ModelRole::detached(&model),
             blocking: ModelRole::blocking(&model),
+            kept: ModelRole::kept(&model),
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
             surface: SurfaceRoles {

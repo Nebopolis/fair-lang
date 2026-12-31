@@ -14,6 +14,7 @@ mod instance_of;
 pub mod lines;
 pub mod machine;
 pub mod place;
+mod process;
 mod reach;
 pub mod recursion;
 pub mod rests;
@@ -1285,19 +1286,7 @@ impl Modelled {
     /// definition.
     #[must_use]
     pub fn effect_calls(&self, of: Doer) -> EffectCalls<'_> {
-        let list = self.footprint(Callee::from(of)).does();
-        if list.is_empty() {
-            return EffectCalls::None;
-        }
-        let owner = of.symbol();
-        match self.bodies().open(of) {
-            Ok(Some(opened)) => {
-                let body = opened.terms();
-                EffectCalls::Calls(list.iter().map(|one| one.view(body, owner)).collect())
-            }
-            Ok(None) => EffectCalls::None,
-            Err(_) => EffectCalls::Open(ReachesAll::failed(owner)),
-        }
+        self.model.effects.list_of(self, of)
     }
 
     /// Whether `doer`, an effect or a writing definition, lists the calls it
@@ -1601,7 +1590,7 @@ impl Model {
         let files = elaborated.signed().names().files();
         let attrs = Applied::of(&elaborated, base);
         let effects = Effects::of(&elaborated, &attrs, base);
-        let machines = MachineModels::of(files, &elaborated, &effects, base);
+        let machines = MachineModels::of(files, &elaborated, (&attrs, &effects), base);
         let flows = DataFlow::of(&elaborated, &attrs, &effects, &machines, base);
         Model {
             elaborated,
