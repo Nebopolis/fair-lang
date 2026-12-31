@@ -7487,7 +7487,7 @@ t68n1cpt	case	language/base	03b1skct		47e95884
 t6jsxfga	section	language/lang_derive		the_order_of_a_group	a2facb69
 t6mhmr15	section	language/compare		numbers_by_how_far_apart_they_are	a2facb69
 t6n2zxfs	rule	language/interp	3mtsj87a	an_unread_right_side_changes_nothing	cbd4db9b
-t6tzb75g	record	language/value		ProvidedValue	ad5a21e2
+t6tzb75g	record	language/value		ProvidedValue	2bf24ec2
 t6vm51vb	fn	language/syntax		occasion_of	ebbabd96
 t6xdbyxp	case	language/base	fevzzd0a		70f6188a
 t6ytk4gn	rule	language/edits	4zy5m022	is_never_one_of_the_draft	b7b4f417
