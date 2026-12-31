@@ -871,7 +871,14 @@ impl<'a> Elab<'_, 'a> {
                 Some(left) => self.lower_logic(Logic::And, left, term, truth, condition.at()),
             });
         }
+        let is_of_call = match &stands {
+            RuleStands::Effect(_) | RuleStands::Writes(_) | RuleStands::MethodFrame(_) => true,
+            RuleStands::Function(_) => false,
+            RuleStands::Machine(_) | RuleStands::Design => !ops.is_empty(),
+        };
+        self.draft.outcomes = is_of_call.then(|| stated.outcomes());
         let then = self.scoped(names, facts.clone(), |elab| elab.check(stated, truth));
+        self.draft.outcomes = None;
         self.writes(then, &facts);
         RuleParts {
             rule,

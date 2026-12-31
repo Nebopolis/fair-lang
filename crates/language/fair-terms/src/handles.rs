@@ -273,7 +273,18 @@ pub struct Terms {
     pub(crate) meets: Vec<Obligation>,
     /// What [`TermRef::rests_on_facts`] says it of.
     pub(crate) resting: BTreeSet<TermId>,
+    /// Each term that a rule states an outcome by.
+    pub(crate) outcomes: BTreeSet<TermId>,
     pub(crate) state: BodyState,
+}
+
+/// What a rule says that a place a call leaves, or what the call gives, becomes.
+#[derive(Clone, Copy, Debug)]
+pub enum Becomes<'b> {
+    /// The value of the term: `x' := e`.
+    Value(TermRef<'b>),
+    /// Any value of the type: `x' :∈ T`.
+    Any(TyId),
 }
 
 /// Each term of a body that may be of its type only by what holds where it stands: one that
@@ -1342,6 +1353,31 @@ impl<'b> TermRef<'b> {
     #[must_use]
     pub fn rests_on_facts(self) -> bool {
         self.body.resting.contains(&self.id)
+    }
+
+    /// What the term says is left or given and what that becomes, where a rule states an
+    /// outcome by it.
+    #[must_use]
+    pub fn outcome(self) -> Option<(TermRef<'b>, Becomes<'b>)> {
+        let mut term = self;
+        while let Form::Narrowed(of) | Form::Op(Operation::Coerce(_, of)) = term.raw_kind() {
+            term = term.body.term(*of);
+        }
+        if !term.body.outcomes.contains(&term.id) {
+            return None;
+        }
+        match term.raw_kind() {
+            Form::Op(Operation::Equal(_, _, [left, right])) => Some((
+                term.body.term(*left),
+                Becomes::Value(term.body.term(*right)),
+            )),
+            Form::Op(Operation::Member {
+                elem,
+                of: MemberIn::Type(ty, _),
+                ..
+            }) => Some((term.body.term(*elem), Becomes::Any(*ty))),
+            _ => None,
+        }
     }
 
     /// The place the term reads after the step, with the type of the place, where it is a

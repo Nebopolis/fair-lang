@@ -62,7 +62,7 @@ marks! {
     Dot = "·" Apart, In = "∈" Apart, NotIn = "∉" Apart, SubsetOf = "⊆" Apart,
     Union = "∪" Apart, Inter = "∩" Apart, Without = "∖" Apart, Always = "□" Apart,
     Eventually = "◇" Apart, Within = "◇≤" Apart, Prime = "'" Suffix, Colon = ":" After,
-    Arrow = "→" Apart, Comma = "," After, Period = "." Join, Range = ".." Apart,
+    Becomes = ":=" Apart, BecomesIn = ":∈" Apart, Arrow = "→" Apart, Comma = "," After, Period = "." Join, Range = ".." Apart,
     Spread = "..." Before, Bar = "|" Apart, Question = "?" Either, At = "@" Before,
     Underscore = "_" Operand, LParen = "(" Open, RParen = ")" Close, LBrace = "{" OpenBrace,
     RBrace = "}" CloseBrace, LBracket = "[" Open, RBracket = "]" Close,

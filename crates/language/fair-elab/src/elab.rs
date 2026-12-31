@@ -799,6 +799,9 @@ pub(crate) struct DraftBody {
     /// passes over the same node reuse the same symbol without colliding across
     /// distinct form locals (such as `instance` and `answer`) at one rule node.
     bound_at: BTreeMap<(NodeRef, Name), LocalBinding>,
+    /// Where the rule being read may state an outcome. None where it is of no call, and in
+    /// any other body.
+    pub(crate) outcomes: Option<Vec<NodeRef>>,
     pub(crate) instance: Option<Built>,
     pub(crate) each: BTreeMap<EachId, BuiltLocal>,
     pub(crate) events: Events,
@@ -837,6 +840,7 @@ impl DraftBody {
             itself: None,
             writes_this: false,
             bound_at: BTreeMap::new(),
+            outcomes: None,
             instance: None,
             each: BTreeMap::new(),
             events: Events::No,
