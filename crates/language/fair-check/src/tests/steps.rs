@@ -1783,9 +1783,12 @@ fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
         let of = |first: &str, second: &str| errors(&says.replace('A', first).replace('B', second));
         assert_eq!(errors(left), Vec::<String>::new(), "{held}");
         // That no rule says what `x` holds is one finding, and a part past its type another.
-        assert_eq!(of("1", "2"), ["steps.breaks"], "{held}");
-        assert_eq!(of("0", "2"), ["steps.breaks"; 2], "{held}");
-        assert_eq!(of("1", "0"), ["steps.breaks"; 2], "{held}");
+        assert_eq!(of("1", "2"), ["steps.undecided"], "{held}");
+        for (first, second) in [("0", "2"), ("1", "0")] {
+            let mut found = of(first, second);
+            found.sort_unstable();
+            assert_eq!(found, ["steps.breaks", "steps.undecided"], "{held}");
+        }
     }
 }
 

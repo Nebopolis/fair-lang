@@ -54,7 +54,7 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
         // What the type of a place it writes asks, and of one that holds it.
         (
             "var top: (int where self > 0)\neffect one writes top\n  rule a must then SAYS".into(),
-            ["top' = top + 1", "top' < top"],
+            up_or_down,
         ),
         (
             "record row { n: int } where n > 0\neffect one(r: row) writes r.n\n  rule a must then SAYS"
@@ -124,7 +124,6 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
     for (design, [keeps, breaks]) in rows {
         let errors = |says: &str| errors(&format!("{}\n", design.replace("SAYS", says)));
         assert_eq!(errors(keeps), Vec::<String>::new(), "{keeps}\n{design}");
-        // One that states no value breaks for that beside what it leaves.
         let mut broken = errors(breaks);
         broken.dedup();
         assert_eq!(broken, ["steps.breaks"], "{breaks}\n{design}");
@@ -137,6 +136,8 @@ fn a_step_that_no_machine_takes_is_asked_what_it_says_and_what_it_leaves() {
 fn what_a_call_leaves_is_what_its_rules_say_it_is() {
     let number = "var x: int\nvar y: int\neffect one writes x, y\n  rule a must then SAYS";
     let truth = "var x: bool\nvar y: int\neffect one writes x\n  rule a must then SAYS";
+    let kind = "enum end = open | done { n: int }\nvar x: end\neffect one writes x\n  \
+        rule a must then SAYS";
     let pair = "record row { a: int, b: int }\nvar x: row\neffect one writes x\n  \
         rule a must then SAYS";
     let within = "type pos = int where self > 0\nvar x: list[(pos, pos?)]\neffect one writes x\n  \
@@ -155,8 +156,23 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
             "(y > 0 ⇒ x' = 1) ∧ (y ≤ 0 ⇒ x' > 1)",
         ),
         (number, "x' = y' ∧ y' = 2", "x' = y' ∧ y' = x' ∧ x' > x"),
-        (number, "x' = 1 ∧ (x' > 0 ⇒ y' = 2)", "x' = 1 ∨ x' = 2"),
-        (truth, "x' ⇔ y > 0", "x' ∨ y > 0"),
+        (
+            number,
+            "x' = 1 ∧ (x' > 0 ⇒ y' = 2)",
+            "x' = 1 ∧ (x' > 0 ⇒ y' > y)",
+        ),
+        // Of an `∨`, the first side whose conditions hold is the outcome.
+        (
+            number,
+            "(y > 0 ∧ x' = 1) ∨ x' = 2",
+            "(y > 0 ∧ x' > 1) ∨ x' = 2",
+        ),
+        (number, "x' = 1 ∨ x' = 2", "(x' = 1 ∨ x' = 2) ∧ x' > 1"),
+        // Any value of a kind, each of which has to meet the other rules.
+        (kind, "x' is done", "x' ≠ x"),
+        (kind, "x' is done { n = 2 }", "x' is done { @n } ∧ n > 2"),
+        (kind, "x' ∈ end", "x' ∈ end ∧ x' ≠ x"),
+        (truth, "x' ⇔ y > 0", "x' ≠ (y > 0)"),
         (truth, "¬ x'", "x' ≠ (y > 0) ∨ ¬ x'"),
         (pair, "x'.a = 1 ∧ x'.b = x.b", "x'.a = 1 ∧ x'.b > x.b"),
         (within, "x' = [(1, none), (2, 3)]", "length(x') = 2"),

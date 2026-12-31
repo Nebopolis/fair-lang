@@ -830,6 +830,7 @@ impl<'m> Building<'m> {
                 continue;
             };
             let steps = MachineRef::of(model, machine).steps();
+            let steps = steps.filter(|step| !step.is_of_a_contract_alone());
             for event in steps.flat_map(|step| step.events()) {
                 if let Event::Op(op) = event.id() {
                     taken.insert((home, op));
@@ -846,16 +847,11 @@ impl<'m> Building<'m> {
             if !is_of_design || viewed.opened().is_err() {
                 continue;
             }
-            // One that reads what a step holds, or is a component's, is of what serves the op.
-            let mut terms = parts.when.into_iter().chain([parts.then]);
-            let is_of_contract = model
-                .signed()
-                .names()
-                .symbols()
-                .component_of(rule)
-                .is_none()
-                && !terms.any(|term| viewed.built().term(term).reads_state());
-            for op in parts.ops().filter(|_| is_allowed && is_of_contract) {
+            let stated = model.handle::<kind::Rule>(rule);
+            for op in parts
+                .ops()
+                .filter(|op| is_allowed && stated.is_of_contract(*op))
+            {
                 allowed.entry(op).or_default().push(rule);
             }
             let homes = match served_by(model, parts, viewed.built().owner()) {
@@ -888,11 +884,8 @@ impl<'m> Building<'m> {
         }
         // Rules that are all of its contract say what a call of it does, and no home's step.
         serving.retain(|((_, op), by)| {
-            let promised = model.promised(ReadBy::Op(*op)).map(|(rule, _)| rule);
-            let allowed = allowed.get(op).into_iter().flatten().copied();
-            let contract: BTreeSet<RuleId> = promised.chain(allowed).collect();
             let mut each = by.says.iter().chain(&by.allows);
-            !each.all(|rule| contract.contains(rule))
+            !each.all(|rule| model.handle::<kind::Rule>(*rule).is_of_contract(*op))
         });
         let served = serving.iter().map(|((_, op), _)| *op);
         let others = taken.iter().map(|(_, op)| *op).chain(served).collect();

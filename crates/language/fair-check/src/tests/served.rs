@@ -53,7 +53,7 @@ fn said(code: &'static DeclaredCode) -> Vec<String> {
 #[test]
 fn an_op_whose_rules_cannot_all_hold_breaks_at_its_step() {
     let breaks = said(StepsCode::Breaks.declared());
-    assert_eq!(breaks.len(), 3, "{breaks:#?}");
+    assert_eq!(breaks.len(), 2, "{breaks:#?}");
     let of = |op: &str| breaks.iter().find(|one| one.contains(op));
     let clash = of("Desk.Clash").expect("no total is below and above the input");
     let words = "can be taken, and the rules of its op cannot all hold: ";
@@ -64,13 +64,17 @@ fn an_op_whose_rules_cannot_all_hold_breaks_at_its_step() {
     );
     let twice = of("Desk.Twice").expect("nothing says which of the two calls comes last");
     assert!(twice.contains("list them in a `do`"), "{twice}");
-    let either = of("Desk.Either").expect("no rule says what a page answered holds");
-    assert!(either.contains("breaks `a.post.r_page`"), "{either}");
 }
 
 #[test]
-fn an_op_that_some_values_of_what_the_design_leaves_open_let_be_taken_is_decided() {
+fn an_op_whose_rules_limit_its_answer_and_state_none_is_asked_to_state_it() {
     let undecided = said(StepsCode::Undecided.declared());
-    assert_eq!(undecided, Vec::<String>::new());
+    assert_eq!(undecided.len(), 1, "{undecided:#?}");
+    let either = undecided.first().expect("one is there");
+    let words = "its rules limit answer and none says what that is";
+    assert!(
+        either.contains("Desk.Either") && either.contains(words),
+        "{either}"
+    );
     assert_eq!(said(CheckerCode::Fault.declared()), Vec::<String>::new());
 }

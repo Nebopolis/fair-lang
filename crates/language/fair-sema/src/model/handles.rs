@@ -1995,10 +1995,18 @@ impl<'m> StepRef<'m> {
     }
 
     /// Whether some rule may say what it does: one of an entry of its list of
-    /// calls, or one that serves its op.
+    /// calls, or one that serves its op, beyond the op's contract.
     #[must_use]
     pub fn may_be_ruled(&self) -> bool {
-        !self.step.calls.is_empty() || self.on_served().next().is_some()
+        let is_served = || self.on_served().next().is_some() && !self.is_of_a_contract_alone();
+        !self.step.calls.is_empty() || is_served()
+    }
+
+    /// Whether it serves an op of which the contract alone says all: that is asked of each
+    /// definition of the op, or of the contract, and says nothing of this machine.
+    pub(super) fn is_of_a_contract_alone(&self) -> bool {
+        let served = self.step.by.served();
+        served.is_some_and(|op| self.on_served().all(|rule| rule.is_of_contract(op)))
     }
 
     /// Each rule of its machine asked across it, in the machine's order.

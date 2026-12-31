@@ -11,6 +11,7 @@ use fair_base::{Cited, CitedText, Name, NodePath};
 use fair_lang_base::{Reported, Span};
 use fair_syntax::NodeRef;
 
+use crate::form::stands::RuleStands;
 use crate::form::{BodyKey, EffectParts, FnParts, KeptRule, ValueParts, Valued};
 use crate::route::{DeclaredRange, Promise, Route};
 use crate::term::{Opened, Viewed};
@@ -1725,6 +1726,25 @@ impl<'m> Declared<'m, kind::Rule> {
     pub fn is_may(&self) -> bool {
         self.view()
             .is_some_and(|viewed| viewed.parts().parts.grade.breaks().is_none())
+    }
+
+    /// Whether it is of the contract of `op`, which says the same of each call whoever serves
+    /// it. One graded `may` that reads what a step holds, or is a component's or a machine's,
+    /// is of what serves the op.
+    pub(super) fn is_of_contract(&self, op: OpId) -> bool {
+        if !self.is_may() {
+            let mut promised = self.model.promised(ReadBy::Op(op));
+            return promised.any(|(rule, _)| rule == self.id());
+        }
+        let symbols = self.model.signed().names().symbols();
+        self.view().is_some_and(|viewed| {
+            let parts = &viewed.parts().parts;
+            let mut terms = parts.when.into_iter().chain([parts.then]);
+            matches!(parts.stands(), RuleStands::Design)
+                && symbols.component_of(self.id()).is_none()
+                && parts.ops().any(|one| one == op)
+                && !terms.any(|term| viewed.built().term(term).reads_state())
+        })
     }
 
     /// The events or ops of the rule's occasion that it holds on with no
