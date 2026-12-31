@@ -1399,7 +1399,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let asked = |(nth, reach): &(usize, Reach<W::Truth>)| {
             matches!(reach, Reach::Asked(_)) && rests.reach.contains(nth)
         };
-        !rests.in_a_circle && !self.reach.iter().any(asked)
+        !rests.is_unshown && !self.reach.iter().any(asked)
     }
 
     /// Gives `holds`, which is so of the call read now where each of `rests`, the numbers
@@ -1638,7 +1638,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(body) = by_body else {
             return Some(w.truth_of(true));
         };
-        self.is_stated_of(Generic::from(body), t).ok()?;
+        if !self.model.shows_type_at_optional(body) {
+            self.is_stated_of(Generic::from(body), t).ok()?;
+        }
         let taken = self.is_taken((of, t), args, w)?;
         match self.has_unique_members((of, t), args, w) {
             Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),
@@ -2011,7 +2013,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 )
             })
             .collect();
-        self.call_at(called.t, (called.target, called.of), &lowered, w)?;
+        // The frames that the readback read it in are gone, and what they say of its types.
+        let mut head = self.head().clone();
+        head.rests.is_unshown |= one.at.is_unshown();
+        self.reheaded(head, |s| {
+            s.call_at(called.t, (called.target, called.of), &lowered, w)
+        })?;
         Ok(true)
     }
 
@@ -2082,7 +2089,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .map(|(arg, _)| self.resolved(arg.ty()))
             .collect();
         let func = self.func(named, &takes, self.resolved(t.ty()), w)?;
-        Ok((func, CallAt::new(Calling::new(named, model), t.at())))
+        let calling = CallAt::new(Calling::new(named, model), t.at());
+        Ok((func, calling.read_where(!self.is_read_as_shown())))
     }
 
     /// The application of the function of `of` at `values`, with no

@@ -202,15 +202,23 @@ pub(super) enum TypeIs<'m, W: Theory<'m>> {
 /// Type parameters, each with what it stands for.
 pub(super) type TypesAre<'m, W> = Vec<(TypeParamId, TypeIs<'m, W>)>;
 
+/// Each type parameter of `types` that stands for a type, with that type.
+fn types_given<'m, W: Theory<'m>>(
+    types: &[(TypeParamId, TypeIs<'m, W>)],
+) -> impl Iterator<Item = (TypeParamId, TyId)> {
+    types.iter().filter_map(|(param, is)| match is {
+        TypeIs::Ty(ty) => Some((*param, *ty)),
+        TypeIs::Sort(_) => None,
+    })
+}
+
 /// The type that `each` gives for `param`.
 fn given<'m, W: Theory<'m>>(
     each: &[(TypeParamId, TypeIs<'m, W>)],
     param: TypeParamId,
 ) -> Option<TyId> {
-    each.iter().find_map(|(one, is)| match is {
-        TypeIs::Ty(ty) if *one == param => Some(*ty),
-        TypeIs::Ty(_) | TypeIs::Sort(_) => None,
-    })
+    let given = types_given(each).find(|(one, _)| *one == param);
+    given.map(|(_, ty)| ty)
 }
 
 /// The type parameters of the interface that the provision of the definition
@@ -313,14 +321,16 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
 pub(super) struct Rests {
     /// The number of each truth that reaches them and shows it.
     pub(super) reach: Vec<usize>,
-    /// Whether a goal that shows it may rest on what the goal asked shows.
-    pub(super) in_a_circle: bool,
+    /// Whether the goal asked may not take it as shown elsewhere: a goal that shows it may rest
+    /// on what this one shows, or it is read where a type parameter that tells `none` apart
+    /// stands for an optional.
+    pub(super) is_unshown: bool,
 }
 
 impl Rests {
     /// Whether it is so wherever the values are read, whatever the goal asked shows.
     pub(super) const fn on_nothing(&self) -> bool {
-        self.reach.is_empty() && !self.in_a_circle
+        self.reach.is_empty() && !self.is_unshown
     }
 }
 
@@ -384,6 +394,16 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
     /// A frame over this one that opens as `opens` says, read at its moments.
     pub(super) fn under(&self, opens: Opens) -> Self {
         self.over(opens, (self.now, self.next))
+    }
+
+    /// The goal's own frame, where each type parameter of `types` stands for the type beside it.
+    /// A goal is asked in no law, so its frame has no sort of a law that `types` replaces.
+    pub(super) fn at_types(&self, types: &[(TypeParamId, TyId)]) -> Self {
+        let types = types.iter().map(|(param, ty)| (*param, TypeIs::Ty(*ty)));
+        Opening {
+            types: types.collect(),
+            ..self.clone()
+        }
     }
 
     /// The call the node `at` names in the frame's run.
@@ -1895,11 +1915,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// # Errors
     /// The type parameter by which it may be false.
     pub(super) fn is_stated_at(&self, of: Generic, types: &TypesAre<'m, W>) -> Result<(), Why> {
-        let given = types.iter().filter_map(|(param, is)| match is {
-            TypeIs::Ty(ty) => Some((*param, *ty)),
-            TypeIs::Sort(_) => None,
-        });
-        let unshown = self.model.unshown(of, given);
+        let unshown = self.model.unshown(of, types_given(types));
         unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
     }
 
@@ -1912,8 +1928,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             _ => t.rests_on_facts(),
         };
         let mut rests = self.rests_here(inside);
-        rests.in_a_circle |= !self.takes_passed_in(t.body().owner());
+        rests.is_unshown |= !self.takes_passed_in(t.body().owner()) || !self.is_read_as_shown();
         rests
+    }
+
+    /// Whether no type parameter that tells `none` apart stands for an optional here, in the
+    /// text read now or in one around it that reads it.
+    pub(super) fn is_read_as_shown(&self) -> bool {
+        (self.env.heads()).all(|head| self.model.unshown_at(types_given(&head.types)).is_none())
     }
 
     /// What shows that the values the frame binds are of their types, with each truth
@@ -1925,7 +1947,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |nth: &usize| head.rests.reach.contains(nth) || (inside && *nth >= head.entered);
         Rests {
             reach: around.filter(rests).collect(),
-            in_a_circle: head.rests.in_a_circle,
+            is_unshown: head.rests.is_unshown,
         }
     }
 
@@ -2476,8 +2498,11 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         self.alone = alone;
         self.shows = Some(GoalOf::Types(owed.owner().sym()));
         self.hold_where_given(given, w);
-        let holds = self.met(owed.owed(), w);
-        self.truth_or_failed(holds, w)
+        let head = self.head().at_types(owed.types());
+        self.reheaded(head, |session| {
+            let holds = session.met(owed.owed(), w);
+            session.truth_or_failed(holds, w)
+        })
     }
 
     /// That the rule of `trial`, or `part` of it where that is some, holds of

@@ -111,7 +111,75 @@ fn cut_at(t: text, mark: (text where length(self) = 1)) → list[text] = split(t
     via holds_by {
       rules = { cut_at.gives_the_text_back_when_strung, strung.holds_no_letter_its_parts_do_not }
     }
+fn stands_at(t: text, s: text, at: int) → bool = (
+  0 ≤ at ∧ at ≤ length(t) ∧ starts_with(tail(t, length(t) - at), s)
+)
+  rule lies_in_it must when result then 0 ≤ at ∧ at + length(s) ≤ length(t)
+  rule is_in_a_text_that_holds_it must when result then contains(t, s)
+fn first_place_from(t: text, s: text, from: (int where self ≥ 0)) → (int where self ≥ 0)? = (
+  match split_once(tail(t, length(t) - from), s) | none → none | (@a, _) → from + length(a)
+)
+  rule stands_there must when from ≤ length(t) ∧ result ≠ none then (
+    stands_at(t, s, result) ∧ from ≤ result
+  )
+  rule is_none_where_the_rest_holds_none must then (
+    result = none ⇔ ¬ contains(tail(t, length(t) - from), s)
+  )
+fn last_place(t: text, s: text) → (int where self ≥ 0)? = (
+  max at ∈ 0 .. length(t) where s ≠ "" ∧ stands_at(t, s, at) by at
+)
+  rule stands_there must when result ≠ none then s ≠ "" ∧ stands_at(t, s, result)
+  rule stands_nowhere_after_it must when s ≠ "" then (
+    ∀ at ∈ int · result = none ∨ result < at ⇒ ¬ stands_at(t, s, at)
+  )
+    via holds_by { rules = { stands_at.lies_in_it } }
+  rule leaves_no_place_after_it must when s ≠ "" then (
+    match result
+    | none → first_place_from(t, s, 0) = none
+    | @at → first_place_from(t, s, at + 1) = none
+  )
+    via holds_by { rules = { first_place_from.stands_there, last_place.stands_nowhere_after_it } }
+  rule is_none_only_where_it_holds_none must when s ≠ "" then result = none ⇔ ¬ contains(t, s)
+    via holds_by {
+      rules = {
+        stands_at.is_in_a_text_that_holds_it,
+        last_place.stands_there,
+        last_place.leaves_no_place_after_it,
+        first_place_from.is_none_where_the_rest_holds_none
+      }
+    }
+  rule leaves_a_rest_that_holds_none must when result ≠ none then ¬ contains(
+    tail(t, length(t) - result - 1),
+    s
+  )
+    via holds_by {
+      rules = {
+        last_place.stands_there,
+        last_place.leaves_no_place_after_it,
+        first_place_from.is_none_where_the_rest_holds_none
+      }
+    }
+fn cut_around(t: text, s: text, at: int) → (text, text) = (
+  head(t, at),
+  tail(t, length(t) - at - length(s))
+)
+  rule parts_the_text_where_it_stands must when stands_at(t, s, at) then (
+    t = joined(result.0, s, result.1)
+  )
+  rule leaves_what_comes_after_the_place must when stands_at(t, s, at) ∧ s ≠ "" then (
+    tail(s ++ result.1, length(s) + length(result.1) - 1) = tail(t, length(t) - at - 1)
+  )
 fn split_last(t: text, s: text) → (text, text)?
+  via met_by { answer = match last_place(t, s) | none → none | @at → cut_around(t, s, at) }
+  via holds_by {
+    rules = {
+      cut_around.parts_the_text_where_it_stands,
+      cut_around.leaves_what_comes_after_the_place,
+      last_place.stands_there,
+      last_place.is_none_only_where_it_holds_none,
+      last_place.leaves_a_rest_that_holds_none
+    }
+  }
   rule parts_the_whole_text must then (
     match result | none → true | (@a, @b) → t = joined(a, s, b)
   )
@@ -260,9 +328,39 @@ fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
     ∧ ¬ ends_with(a, mark)
     ∧ ¬ starts_with(b, mark)
   ) then ¬ contains(result, mark ++ mark)
+fn last_place_of_another(t: text, sign: (text where length(self) = 1)) → (int where self ≥ 0)? = (
+  max at ∈ 0 .. length(t) - 1 where nth(chars(t), at) ≠ sign by at
+)
+  rule stands_there must when result ≠ none then (
+    result < length(t) ∧ ¬ ends_with(head(t, result + 1), sign)
+  )
+  rule is_the_last_where_it_does_not_end_in_the_sign must when t ≠ "" ∧ ¬ ends_with(t, sign) then (
+    result = length(t) - 1
+  )
+  rule has_only_the_sign_after_it must then (
+    match result
+    | none → (∀ at ∈ 0 .. length(t) - 1 · nth(chars(t), at) = sign)
+    | @last → (∀ at ∈ last + 1 .. length(t) - 1 · nth(chars(t), at) = sign)
+  )
+  rule is_none_where_all_is_the_sign must when result = none then made_of(t, sign)
+    via holds_by { rules = { last_place_of_another.has_only_the_sign_after_it } }
+  rule parts_the_text_from_what_is_the_sign_alone must when result ≠ none then (
+    t = head(t, result + 1) ++ tail(t, length(t) - result - 1)
+    ∧ made_of(tail(t, length(t) - result - 1), sign)
+  )
+    via holds_by { rules = { last_place_of_another.has_only_the_sign_after_it } }
 fn without_end(t: text, sign: (text where length(self) = 1)) → text ∈ text where (
   ¬ ends_with(self, sign) ∧ (∃ rest ∈ text · t = self ++ rest ∧ made_of(rest, sign))
 )
+  via met_by { answer = match last_place_of_another(t, sign) | none → "" | @at → head(t, at + 1) }
+  via holds_by {
+    rules = {
+      last_place_of_another.stands_there,
+      last_place_of_another.is_the_last_where_it_does_not_end_in_the_sign,
+      last_place_of_another.is_none_where_all_is_the_sign,
+      last_place_of_another.parts_the_text_from_what_is_the_sign_alone
+    }
+  }
   rule leaves_a_text_that_does_not_end_in_it must when ¬ ends_with(t, sign) then result = t
 fn decimal(n: int) → text ∈ text where (
   parse_decimal(self) = n
