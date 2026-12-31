@@ -11,8 +11,8 @@ use crate::eval::Eval;
 use crate::growth::Factor;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, RecordId, RuleId, Sym,
-    TypeParamId, VariantId,
+    AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, ProvisionId, RecordId,
+    RuleId, Sym, TypeParamId, VariantId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, kind};
@@ -23,6 +23,7 @@ use fair_terms::{Callee, ReadBy};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
+use fair_types::provide::Provisions;
 use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, OpaqueKind, Value};
 
 use super::atom::{Atom, AtomOf};
@@ -1275,17 +1276,28 @@ impl CallingOf {
     }
 }
 
-/// The type a provider's value is read at as its interface's: the provider's where a
-/// definition that answers for it rests on what that type's parameters stand for. One value
-/// read at two is two values.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct ProvidedAt(pub(super) Option<TyId>);
+/// How a provider's value is read as its interface's, as [`fair_value::ProvidedValue`] holds
+/// it. One value read in two ways is two values.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ProvidedAt {
+    /// The provisions it is read through.
+    pub(super) through: Provisions,
+    /// The provider's type, where a definition that answers for it rests on what that type's
+    /// parameters stand for.
+    pub(super) ty: Option<TyId>,
+}
 
 impl ProvidedAt {
     /// The type as text, none where the interface's value rests on none.
     #[must_use]
-    pub fn written(self, model: &Modelled) -> Option<String> {
-        self.0.map(|ty| named_apart(ty, model))
+    pub fn written(&self, model: &Modelled) -> Option<String> {
+        self.ty.map(|ty| named_apart(ty, model))
+    }
+
+    /// The interface at its types, as text, of each provision it is read through.
+    pub fn interfaces<'m>(&'m self, model: &'m Modelled) -> impl Iterator<Item = String> + 'm {
+        let stated = |by: ProvisionId| model.signed().sigs().of(by).ok();
+        (self.through.each().filter_map(stated)).map(|sig| named_apart(sig.interface, model))
     }
 }
 

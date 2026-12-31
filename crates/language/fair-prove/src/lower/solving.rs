@@ -372,7 +372,7 @@ impl<'m, 's> Theory<'m> for Solving<'m, '_, 's> {
         Ok(Lowered::of(whole, ratio))
     }
 
-    /// The application of a function of its own, one for each type it is read at.
+    /// The application of a function of its own, one for each way it is read.
     fn provide(
         &mut self,
         v: Value<'m, 's>,

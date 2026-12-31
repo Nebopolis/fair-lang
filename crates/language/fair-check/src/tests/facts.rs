@@ -216,3 +216,44 @@ fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
     let stays = "rule r for m must when task.state = busy then good(3) ≥ 3";
     assert_eq!(after(beside, stays), Vec::<String>::new());
 }
+
+/// A value of an interface is the provisions it was read through too, so what a `leaf` gives
+/// as a `tag[int]` says nothing of what it gives as a `tag[text]`.
+#[test]
+fn a_value_read_through_two_provisions_is_two_values() {
+    let of = |provided: &str, stated: &str| codes(&format!("{provided}\n{stated}\n"));
+    let plain = "interface tag[T]\n  op own() → bool\nrecord leaf { v: int }\n  \
+        provides tag[int]\n    op own = this.v > 0\n  \
+        provides tag[text]\n    op own = this.v > 5\n\
+        fn asks[T](k: tag[T]) → bool = k.own()\n\
+        fn by_int(k: tag[int]) → bool = asks(k)\nfn by_text(k: tag[text]) → bool = asks(k)";
+    let alike = "fn alike(t: leaf) → bool = by_int(t) = by_text(t)\n  \
+        rule r_alike must then result";
+    let weaker = "fn weaker(t: leaf) → bool = by_text(t) ⇒ by_int(t)\n  \
+        rule r_weaker must then result";
+    assert_eq!(of(plain, alike), ["steps.breaks"]);
+    assert_eq!(of(plain, weaker), Vec::<String>::new());
+    let through_itself = "interface tag[T]\n  op own(l: list[int]) → bool\n\
+        record leaf { v: int }\n  \
+        provides tag[int]\n    \
+        op own = (match l | [] → this.v > 0 | [_, ...@rest] → by_int(this, rest))\n  \
+        provides tag[text]\n    \
+        op own = (match l | [] → this.v > 5 | [_, ...@rest] → by_text(this, rest))\n\
+        fn by_int(k: tag[int], l: list[int]) → bool = k.own(l)\n\
+        fn by_text(k: tag[text], l: list[int]) → bool = k.own(l)";
+    let alike = "fn alike(t: leaf, l: list[int]) → bool = by_int(t, l) = by_text(t, l)\n  \
+        rule r_alike must then result";
+    assert_eq!(of(through_itself, alike), ["steps.breaks"]);
+    // One is read as a `source` alone, the other as a `sink` first.
+    let included = "interface source\n  op get() → int\n\
+        interface sink\n  ...source\n  op size() → int\n\
+        record mem { v: int }\n  provides source\n    op get = this.v\n  \
+        provides sink\n    op size = this.v + 1\n\
+        record wrap { k: source }\nfn as_source(m: sink) → source = m";
+    let same = "fn same(m: mem) → bool = wrap { k = m } = wrap { k = as_source(m) }\n  \
+        rule r_same must then result";
+    let gives = "fn gives(m: mem) → bool = (wrap { k = m }).k.get() = as_source(m).get()\n  \
+        rule r_gives must then result";
+    assert_eq!(of(included, same), ["steps.breaks"]);
+    assert_eq!(of(included, gives), Vec::<String>::new());
+}
