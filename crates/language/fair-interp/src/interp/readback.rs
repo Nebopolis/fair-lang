@@ -1217,6 +1217,9 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
     }
 
     fn gave(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        if at.is_unmade() {
+            return self.unmade_gave(at, args);
+        }
         let Some(made) = self.call_made(at, args)? else {
             return self.unmade_gave(at, args);
         };
