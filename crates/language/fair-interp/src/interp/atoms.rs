@@ -268,8 +268,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Gives what the type `ty` of `atom`'s value says: that each part of it
     /// has the form its type gives it, and where the step does not
-    /// write it, that it is unique where the type says so and meets each
-    /// refinement.
+    /// write it, that it meets each refinement.
     fn typed(&mut self, atom: &Atom, value: W::Value, ty: TyId, at: NodeRef, w: &mut W) {
         let resolved = self.resolved(ty);
         let Ok(meant) = Meant::answer(value, resolved, w) else {
@@ -292,10 +291,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         if atom.is_written() {
             return;
-        }
-        if let Some(unique) = self.unique_in(meant.clone(), ty, at, w) {
-            let given = Given::new(GivenOf::Held(false), Some(atom.clone()), self.model);
-            self.assume(unique, given, w);
         }
         if whole {
             let holds = self.of_type(&meant, ty, at, w);

@@ -558,11 +558,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallingOf::Computed(_) => true,
             // What it gives of a known value may lead through more tests than its law states.
             CallingOf::Typed(ty) => self.model.tests_itself(ty),
-            CallingOf::By(_)
-            | CallingOf::ReadsAt(..)
-            | CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Picked(_) => false,
+            CallingOf::By(_) | CallingOf::ReadsAt(..) | CallingOf::Step(_) | CallingOf::Reflect => {
+                false
+            }
         };
         let callee = if is_computed {
             w.computed_callee(calling)
@@ -1430,26 +1428,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// That no two members of an input of `of` at `args` share what their record says each
-    /// has alone, which no goal of a call shows: none where no input asks that.
-    fn has_unique_members(
-        &mut self,
-        (of, t): (ReadBy, TermRef<'m>),
-        args: &Passed<'m, W>,
-        w: &mut W,
-    ) -> Option<Truthful<'m, W>> {
-        if !self.within.laws().asks_unique() {
-            return None;
-        }
-        let (generic, inputs) = self.inputs_of(of, args)?;
-        let each: Vec<_> = self.call_frame((generic, t), None, Vec::new(), |s| {
-            let each = inputs.into_iter();
-            each.filter_map(|(ty, arg)| s.unique_in(arg.clone(), s.resolved(ty), t.at(), w))
-                .collect()
-        });
-        (!each.is_empty()).then(|| truths::all_truthful(each, w))
-    }
-
     /// `holds`, which is so of the call `t` of `of` at values its line takes, where the goal
     /// itself shows of `args` what it may not take as shown, with the number of each truth
     /// that shows the rest: none where that cannot be stated here.
@@ -1459,10 +1437,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         holds: Truthful<'m, W>,
         w: &mut W,
     ) -> Option<(Truthful<'m, W>, Vec<usize>)> {
-        let holds = match self.has_unique_members((of, t), args, w) {
-            Some(unique) => unique.and_then(|unique| holds.map(|holds| w.implies(unique, holds))),
-            None => holds,
-        };
         let rests = self.rests_of(t);
         if rests.on_nothing() || self.is_told_to_take((of, t), args, w) {
             return Some((holds, Vec::new()));
@@ -1738,11 +1712,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if !self.model.shows_type_where_shared(body) {
             self.is_stated_of(Generic::from(body), t).ok()?;
         }
-        let taken = self.is_taken((of, t), args, w)?;
-        match self.has_unique_members((of, t), args, w) {
-            Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),
-            None => Some(taken),
-        }
+        self.is_taken((of, t), args, w)
     }
 
     /// A recursive call in the domain: unfolds one structural step when called on a

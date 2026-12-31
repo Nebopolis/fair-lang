@@ -2043,6 +2043,28 @@ impl<V> Coercion<V> {
         }
     }
 
+    /// Whether the value is read at a type that holds it in the same way: as
+    /// it is, or with a refinement asked of it or left behind.
+    #[must_use]
+    pub fn keeps_form(&self) -> bool {
+        match self {
+            Coercion::Same(_) => true,
+            Coercion::Wrap(coercion::Wrapped(wrap, then)) => wrap.is_retype() && then.keeps_form(),
+            Coercion::IntToRatio(_)
+            | Coercion::WrittenTextAsPath(_)
+            | Coercion::Absent(_)
+            | Coercion::Arms(_)
+            | Coercion::Upcast(_)
+            | Coercion::Element(_)
+            | Coercion::Pair(_)
+            | Coercion::Tuple(_)
+            | Coercion::Args(_)
+            | Coercion::Named(_)
+            | Coercion::Variant(_)
+            | Coercion::Provides(_) => false,
+        }
+    }
+
     /// The provisions a provider's value is read through, none for any
     /// other reading.
     #[must_use]

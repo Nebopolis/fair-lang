@@ -1259,7 +1259,8 @@ impl Design {
         let stated: Vec<String> = (asks.iter())
             .map(|ask| {
                 let (pred, _, _) = signed.shapes().refine_site(ask.refine);
-                let cond = self.keyed().expression(pred).unwrap_or_default();
+                let cond = (self.keyed().expression(pred))
+                    .unwrap_or_else(|| apart_said(signed, ask.refine));
                 match part_said(signed, &ask.path) {
                     Some(part) => format!("{part}: {cond}"),
                     None => cond,
@@ -1730,6 +1731,16 @@ pub(crate) enum Owes {
     /// The value whose type is asked: an op's result, which owes it, or a parameter, which bounds
     /// the inputs and owes nothing.
     Value,
+}
+
+/// What the condition `id` says where attributes of fields state it, in words.
+fn apart_said(signed: &fair_types::SignedFiles, id: RefineId) -> String {
+    let symbols = signed.names().symbols();
+    let fields = signed.shapes().apart_by(id).iter();
+    let names: Vec<String> = fields
+        .map(|field| symbols.get(field.symbol()).name().to_string())
+        .collect();
+    format!("no two members share {}", names.join(" or "))
 }
 
 /// The part of a value `path` reaches, in words; none for the value itself.

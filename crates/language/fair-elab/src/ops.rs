@@ -378,7 +378,17 @@ impl<'a> Elab<'_, 'a> {
         left: Node<'a, Expr>,
         right: Node<'a, Expr>,
     ) -> DraftTerm {
-        let (left, right) = self.sides(left, right, None);
+        let sides = self.sides(left, right, None);
+        self.compared(at, negated, sides)
+    }
+
+    /// That `left` and `right` are one value, or where `negated`, that they are not.
+    pub(super) fn compared(
+        &mut self,
+        at: NodeRef,
+        negated: bool,
+        (left, right): (DraftTerm, DraftTerm),
+    ) -> DraftTerm {
         let truth = self.truth();
         let (left, right, common, sides) = match self.common(at, left, right) {
             Ok(common) => common,
@@ -450,7 +460,17 @@ impl<'a> Elab<'_, 'a> {
         left: Node<'a, Expr>,
         right: Node<'a, Expr>,
     ) -> DraftTerm {
-        let (left, right) = (self.infer(left, None), self.infer(right, None));
+        let sides = (self.infer(left, None), self.infer(right, None));
+        self.reckoned(at, op, sides)
+    }
+
+    /// What `op` makes of the numbers `left` and `right`.
+    pub(super) fn reckoned(
+        &mut self,
+        at: NodeRef,
+        op: Arith,
+        (left, right): (DraftTerm, DraftTerm),
+    ) -> DraftTerm {
         let ((left, had), (right, other)) = match self.numbers(at, left, right) {
             Ok(numbers) => numbers,
             Err(failed) => return failed,

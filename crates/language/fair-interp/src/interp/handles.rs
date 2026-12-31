@@ -1237,8 +1237,6 @@ pub(super) enum CallingOf {
     Step(AtTypes<Callee>),
     /// A node's or a type's name read as a value of its type.
     Reflect,
-    /// The member of a collection whose field `via unique` is this value.
-    Picked(FieldId),
     /// The test that a value is of this type.
     Typed(TyId),
 }
@@ -1252,7 +1250,6 @@ impl CallingOf {
             CallingOf::Computed(_)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_)
             | CallingOf::Typed(_) => None,
         }
     }
@@ -1278,7 +1275,7 @@ impl CallingOf {
             CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => of.types,
             CallingOf::Computed(of) => of.types,
             CallingOf::Step(of) => of.types,
-            CallingOf::Reflect | CallingOf::Picked(_) | CallingOf::Typed(_) => None,
+            CallingOf::Reflect | CallingOf::Typed(_) => None,
         }
     }
 }
@@ -1388,7 +1385,6 @@ impl<'m> CallAt<'m> {
             | CallingOf::ReadsAt(..)
             | CallingOf::Computed(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_)
             | CallingOf::Typed(_) => None,
         }
     }
@@ -1442,7 +1438,6 @@ impl<'m> Calling<'m> {
                 of.map(Sym::from).cited(self.model.signed())
             }
             CallingOf::Computed(of) => of.map(Callable::symbol).cited(self.model.signed()),
-            CallingOf::Picked(field) => CitedText::new().cite(symbols.path(field.symbol())),
             CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.of.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
             CallingOf::Typed(ty) => {
@@ -1479,7 +1474,6 @@ impl<'m> Calling<'m> {
             CallingOf::Computed(of) => read_by(ReadBy::from(of.of)),
             CallingOf::Step(callee) => symbols.show(callee.of.symbol()),
             CallingOf::Reflect => "reflected".to_owned(),
-            CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
             CallingOf::Typed(_) => fair_base::Plainly(&self.cite()).to_string(),
         };
         let Some(types) = self.of.types() else {
@@ -1493,7 +1487,7 @@ impl<'m> Calling<'m> {
     #[must_use]
     pub fn of_each_sort(self) -> bool {
         match self.of {
-            CallingOf::Reflect | CallingOf::Picked(_) => true,
+            CallingOf::Reflect => true,
             CallingOf::By(AtTypes {
                 of: ReadBy::Op(op), ..
             })
@@ -1550,10 +1544,7 @@ impl<'m> Calling<'m> {
                 let holds = Eval::over(within).tests(value, at, ty).ok()?;
                 return Some(EvalValue::Truth(holds));
             }
-            CallingOf::ReadsAt(..)
-            | CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Picked(_) => return None,
+            CallingOf::ReadsAt(..) | CallingOf::Step(_) | CallingOf::Reflect => return None,
         };
         let at = self.model.signed().names().symbols().node(of.of.symbol())?;
         Eval::over(within).apply_at(of, args, at).ok()

@@ -774,6 +774,13 @@ impl DeclaredFiles {
         self.known.met_by == Some(of)
     }
 
+    /// Whether `of` is the mark of a field that no two members of a collection of its record
+    /// share the value of, std's `unique`.
+    #[must_use]
+    pub fn is_unique_mark(&self, of: Sym) -> bool {
+        self.known.unique.is_some_and(|mark| mark.symbol() == of)
+    }
+
     /// Std's `node_kind` enum, found once as std was declared.
     #[must_use]
     pub fn node_kinds(&self) -> &Cases<NodeKind> {

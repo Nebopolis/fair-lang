@@ -254,6 +254,7 @@ impl ToSign {
             components: Vec::new(),
             rules: Vec::new(),
             answers: Vec::new(),
+            on_fields: Vec::new(),
         }
     }
 }
@@ -279,6 +280,8 @@ pub struct ToSign {
     /// Each provider's definition, with the name it writes, which names
     /// an op of its provision's interface.
     pub answers: Vec<(AnswerId, NodeId<Id<Name>>)>,
+    /// Each attribute of a field, by the last name of its record's path.
+    pub on_fields: Vec<(FieldId, NodeRef)>,
 }
 
 /// The scopes of an effect or a function that what reaches it gives: the
@@ -918,6 +921,11 @@ impl<'p> FileWalk<'_, 'p> {
         let around = self.within.replace(last);
         self.items(attr.items(), scope);
         self.within = around;
+        if let Holder::Decl(symbol) = of
+            && let Some(field) = FieldId::of(symbol)
+        {
+            self.work.sign.on_fields.push((field, last));
+        }
         // An attribute on a line with no symbol reads as its folder's.
         let owner = match of {
             Holder::Decl(symbol) => Some(symbol),

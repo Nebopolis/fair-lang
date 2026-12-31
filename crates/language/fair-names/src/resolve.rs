@@ -99,6 +99,8 @@ pub(crate) struct Known {
     pub(crate) fact: Option<RecordId>,
     /// The mark that states an answer of the function it stands on.
     pub(crate) met_by: Option<RecordId>,
+    /// The mark of a field that no two members of a collection share the value of.
+    pub(crate) unique: Option<RecordId>,
 }
 
 impl NameTables {
@@ -125,6 +127,7 @@ impl NameTables {
             process_events: Cases::<ProcessEvent>::find(&names.symbols, &names.marks)?,
             fact: (names.marks.syms("fact").iter()).find_map(|sym| RecordId::of(*sym)),
             met_by: (names.marks.syms("met_by").iter()).find_map(|sym| RecordId::of(*sym)),
+            unique: (names.marks.syms("unique").iter()).find_map(|sym| RecordId::of(*sym)),
         });
         let left = names.settle(files, work, &known);
         Ok((names, known, modules, left))
