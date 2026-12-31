@@ -33,7 +33,7 @@ use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
     Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, clock, stood,
 };
-use super::place::{Place, Reach, ReachAt, ReachesAll};
+use super::place::{Place, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
@@ -2403,10 +2403,10 @@ impl Modelled {
             // An interface states no refinement of the value that answers.
             Passed::Answering | Passed::Param(_) => None,
         };
-        let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
+        let mut seen: BTreeSet<AskedAt> = BTreeSet::new();
         for written in sig.writes.iter().map(Place::of_op) {
             for (place, ty, ask) in asked(self, &written, ty_of) {
-                if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
+                if seen.insert(asked_at(&place, &ask)) {
                     let stated_by = self.stated_by(&ask);
                     found.push(WrittenRefinement::new((place, ty), ask, stated_by));
                 }
@@ -2429,6 +2429,18 @@ pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Opti
     Some(ty)
 }
 
+/// The part of a state that a refinement is asked of: its root, the whole way
+/// from there to it, and the refinement.
+type AskedAt = (Root, Vec<PartStep>, RefineId);
+
+/// Where `ask` is asked, of the place `place` whose type asks it. The type of
+/// a place that holds that one asks the same there.
+fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
+    let way = place.path().iter().copied().map(PartStep::Field);
+    let way = way.chain(ask.path.iter().copied());
+    (place.root(), way.collect(), ask.refine)
+}
+
 /// Each refinement that the writes `written` of a step may break, once each,
 /// as [`asked`] gives it of each. Where the step changes one member of the
 /// collection `among`, beside whose place stands the type of a member, the
@@ -2439,7 +2451,7 @@ pub(super) fn asked_of_each(
     among: Option<(&Place, Option<TyId>)>,
     place_ty: impl Fn(&Place) -> Option<TyId>,
 ) -> Vec<(Place, TyId, Ask)> {
-    let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
+    let mut seen: BTreeSet<AskedAt> = BTreeSet::new();
     let mut found = Vec::new();
     let of_member = among.and_then(|(_, of_member)| of_member);
     let own = of_member.map_or_else(Vec::new, |ty| layer.signed().asks(ty));
@@ -2454,7 +2466,7 @@ pub(super) fn asked_of_each(
             {
                 continue;
             }
-            if seen.insert((place.under(&ask.fields_read()), ask.refine)) {
+            if seen.insert(asked_at(&place, &ask)) {
                 found.push((place, ty, ask));
             }
         }
