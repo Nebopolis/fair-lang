@@ -760,6 +760,22 @@ impl Design {
         self.checked(found, stated)
     }
 
+    /// The part `part` of the design's check, each goal of it asked under
+    /// `limits`. It says nothing of what the design leaves open. The design's
+    /// check finds an error or a warning where one of its parts does, and
+    /// nowhere else.
+    #[must_use]
+    pub fn check_part(
+        &self,
+        stated: Vec<StatedFinding<FindingCites>>,
+        limits: crate::ProverLimits,
+        part: crate::CheckPart,
+    ) -> Checked {
+        let each = self.std().each();
+        let (found, _) = self.found_of(fair_check::check_part(self, limits, each, part));
+        self.checked(found, stated)
+    }
+
     /// Makes the design's check from what `last`, an earlier check, showed: it
     /// asks only the goals that did not hold there or a change since reaches.
     /// Everything the check says is what it says with every goal asked. Gives

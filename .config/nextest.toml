@@ -1,0 +1,4 @@
+# These take longest. They start first, so that none of them runs alone at the end.
+[[profile.default.overrides]]
+filter = 'test(every_goal_about_std_s_own_text_holds_but_for_the_rules_listed)'
+priority = 10

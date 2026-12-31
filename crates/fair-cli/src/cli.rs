@@ -72,6 +72,10 @@ pub(crate) struct CheckArgs {
     /// Ask every goal, whatever an earlier check showed, and keep nothing.
     #[arg(long)]
     pub(crate) fresh: bool,
+    /// Ask one part of the goals, such as `1/4` for the first of four, and keep nothing. The
+    /// design passes its check where each of the four passes.
+    #[arg(long, value_name = "NTH/COUNT", conflicts_with_all = ["scope", "unanswered"])]
+    pub(crate) part: Option<fair_lang::CheckPart>,
     /// Per-goal solver work budget override (default 20000000). A check with limits of its own asks every goal and keeps nothing.
     #[arg(long)]
     pub(crate) work_limit: Option<NonZeroU64>,
