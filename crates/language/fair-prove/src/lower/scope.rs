@@ -11,7 +11,7 @@ use fair_interp::interp::readback::{Allowed, ReadBack, Unstated};
 use fair_interp::interp::session::{Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_solve::{
-    Answer, Asks, BoolS, Closed, Diagram, Model, Question, ReadsLetters, Sx, Term, Unanswered,
+    Answer, Asks, BoolS, Closed, Diagram, Model, Question, ReadsLetters, Rest, Sx, Term, Unanswered,
 };
 
 use super::natives::ModelNatives;
@@ -137,6 +137,11 @@ impl<'m> Source<'m> {
             | Source::ImageFilter
             | Source::ImageInto => true,
         }
+    }
+
+    /// Whether it is what a type asks of the value it is of.
+    const fn is_asked(&self) -> bool {
+        matches!(self, Source::Given(given) if given.asked())
     }
 
     /// The function of std or the design whose law it is.
@@ -526,6 +531,9 @@ fn computes(native: &Native<'_, '_>) -> CitedText<Cited> {
         Native::Before(_) => CitedText::new().text("the order of values"),
     }
 }
+
+/// How often a value that answers a question is looked for.
+pub(crate) const ANSWERS: usize = 12;
 
 /// What a search for a model finds.
 pub(crate) enum Guessed<'s> {
@@ -1333,19 +1341,35 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         (gives, asked): (&Value<'m, 's>, &Truth<'m, 's>),
         (had, least): (&[Value<'m, 's>], Option<&Value<'m, 's>>),
     ) -> Result<Option<Value<'m, 's>>, NoTerm<'m>> {
-        let (gives, asked) = (gives.clone()?, asked.clone()?);
         let had: Vec<Term<'s>> = had.iter().flatten().map(Lowered::term).collect();
         let least = least.and_then(|least| least.as_ref().ok());
         let reads = ReadsLetters(self.share.texts != Texts::Opaque);
-        let had = (had.as_slice(), least.map(|least| (least.term(), reads)));
+        let least = least.map(|least| (least.term(), reads));
+        self.answer_with(model, (gives, asked), Rest::Written(&had, least))
+    }
+
+    /// A value with which `asked` holds in `model`, as it does of the one `model` gives
+    /// `gives`: one that reads the inputs alone but where `rest` keeps a part of `gives`,
+    /// and none where it keeps all of it.
+    pub(crate) fn answer_with(
+        &mut self,
+        model: &Model<'s>,
+        (gives, asked): (&Value<'m, 's>, &Truth<'m, 's>),
+        rest: Rest<'_, 's>,
+    ) -> Result<Option<Value<'m, 's>>, NoTerm<'m>> {
+        let (gives, asked) = (gives.clone()?, asked.clone()?);
         let (entities, next) = (&self.entities, &mut self.next);
         let mut name = || {
             *next += 1;
             SolverKey::Own(*next - 1)
         };
         let inputs = |key: &SolverKey| is_input(entities, key, gives.term());
-        let wanted = (gives.term(), asked);
-        let made = (self.engine).term_for(model, wanted, had, (&inputs, &mut name))?;
+        // What a type asks of the value is so of that one alone.
+        let all = self.goal.givens.iter();
+        let said = all.filter(|(from, _)| !from.is_asked());
+        let said: Vec<_> = said.map(|(_, holds)| *holds).collect();
+        let wanted = (gives.term(), asked, said.as_slice());
+        let made = (self.engine).term_for(model, wanted, rest, (&inputs, &mut name))?;
         Ok(made.map(|(term, facts)| {
             for fact in facts {
                 self.give(Source::Built, Ok(fact));

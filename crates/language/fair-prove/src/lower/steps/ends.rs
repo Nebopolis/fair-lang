@@ -1,9 +1,8 @@
 //! Whether a machine can go on to an end from each state it comes to, as its
 //! tables and the guards of its cases say. Each event it takes may come. A
-//! state has a way on where a case that leads to an end, or to a state that has
-//! one, is taken for some value of its event, or where one of such cases is
-//! taken whatever holds. Of a machine with no end, a state has a way on where it
-//! can be left for another.
+//! state has a way on where, whatever holds, some event takes a case that leads
+//! to an end or to a state that has one. Of a machine with no end, a state has a
+//! way on where it can be left for another.
 
 use fair_sema::model::handles::{Branded, Own, Per, State, States, StepRef, Taker};
 
@@ -70,7 +69,7 @@ fn close<'m, 'b>(
 }
 
 /// The ways on of `m`, whose cases' guards are `guards`. `is_taken` says
-/// whether one of some takers of pairs of a state is taken whatever holds in it.
+/// whether, whatever holds in a state, some event takes one of some takers of its pairs.
 ///
 /// # Errors
 /// Why a part of its tables does not read.

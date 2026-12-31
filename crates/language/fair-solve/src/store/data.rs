@@ -1,7 +1,7 @@
 //! What a value of a data sort is made of.
 
 use super::sort::{BoolS, FinSort, FnSym, held};
-use super::value::Value;
+use super::value::{DataValue, Value};
 
 /// What a value of a data sort is made of: its variants, told apart by a
 /// tag where it has more than one. Two values of the sort are one exactly
@@ -99,6 +99,16 @@ impl<'s> Data<'s> {
     pub(crate) fn fields_of(&self, place: usize, given: usize) -> Option<&[FnSym<'s>]> {
         let fields = self.variants().get(place)?;
         (fields.len() == given).then_some(fields.as_slice())
+    }
+
+    /// What `f` reads of the value `of`: its field, or by the tag its variant. None where
+    /// `f` reads neither.
+    pub(crate) fn read(&self, f: FnSym<'s>, of: &DataValue) -> Option<Value> {
+        let fields = self.fields_of(of.variant, of.fields.len())?;
+        let mut held = fields.iter().zip(&of.fields);
+        let field = held.find(|(read, _)| **read == f);
+        let by_tag = || self.tagged(of.variant).filter(|(tag, _)| *tag == f);
+        (field.map(|(_, held)| held.clone())).or_else(|| by_tag().map(|(_, at)| at))
     }
 
     /// The place of the variant a value is of whose tag gives `tag`, the
