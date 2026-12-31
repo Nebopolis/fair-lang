@@ -781,11 +781,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut touched_post = false;
         for call in later {
             let args = call.argued.iter().map(|one| one.value.clone()).collect();
+            let gives_at = self.gives_at(call.callee, &call.types).types;
             self.innermost_mut().made.push(MadeAt {
                 callee: call.callee,
                 taken: None,
                 args,
                 types: call.arg_types,
+                gives_at,
                 site: call.site.clone(),
             });
             if let Ok(rules) = self.build_call_rules(
@@ -999,11 +1001,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         ) {
             return;
         }
+        let gives_at = self.gives_at(callee, &types).types;
         self.innermost_mut().made.push(MadeAt {
             callee,
             taken: None,
             args,
             types: arg_types,
+            gives_at,
             site: site.clone(),
         });
         let named = self.named_len();
@@ -1087,12 +1091,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             return;
         }
-        let at = made.call.term.at();
+        let (callee, at) = (made.call.callee, made.call.term.at());
+        let types = self.call_types(callee, made.call.term);
+        let gives_at = self.gives_at(callee, &types).types;
         self.innermost_mut().made.push(MadeAt {
-            callee: made.call.callee,
+            callee,
             taken: None,
             args,
             types: arg_types,
+            gives_at,
             site,
         });
         parts.extend(
@@ -1179,11 +1186,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let callee = made.call.callee;
         if my_idx == k {
             *target_from = Some(from);
+            let gives_at = self.gives_at(callee, types).types;
             self.innermost_mut().made.push(MadeAt {
                 callee,
                 taken: None,
                 args: args.to_vec(),
                 types: arg_types.to_vec(),
+                gives_at,
                 site: site.clone(),
             });
             let prev_recording = self.recording;

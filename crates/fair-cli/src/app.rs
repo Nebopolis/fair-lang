@@ -182,9 +182,6 @@ struct CheckJson<'a> {
     errors: usize,
     warnings: usize,
     notes: usize,
-    /// How many functions have no answer shown, none where only a part was checked.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    unanswered: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unregistered_deliverables: Vec<&'a str>,
     findings: Vec<FindingJson>,
@@ -544,24 +541,14 @@ fn run_check(
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
     let notes = count(Severity::Note);
     let ok = errors == 0 && warnings == 0;
-    // A check of a part, or with limits of its own, says nothing of the whole design's.
-    let is_whole = limits.is_default()
-        && args.part.is_none()
-        && args.scope.as_deref().is_none_or(|scope| scope == ".");
-    let unanswered: Vec<_> = if is_whole {
-        design.ledger().unanswered().collect()
-    } else {
-        Vec::new()
-    };
 
-    if args.printed.json {
+    if args.json {
         let report = CheckJson {
             ok,
             files: checked.files_read(),
             errors,
             warnings,
             notes,
-            unanswered: is_whole.then_some(unanswered.len()),
             unregistered_deliverables: design
                 .unregistered_deliverables()
                 .iter()
@@ -583,28 +570,11 @@ fn run_check(
         for finding in findings {
             writeln!(out, "{finding}")?;
         }
-        if args.printed.unanswered {
-            for row in &unanswered {
-                writeln!(out, "unanswered {row}")?;
-            }
-        }
         writeln!(
             out,
             "summary: {errors} errors, {warnings} warnings, {notes} notes in {}",
             files_read(&design)
         )?;
-        if !unanswered.is_empty() {
-            writeln!(
-                out,
-                "unanswered: {} with no body, where no answer is shown to meet all that is stated{}",
-                functions(unanswered.len()),
-                if args.printed.unanswered {
-                    ""
-                } else {
-                    " (`--unanswered` lists them)"
-                }
-            )?;
-        }
     }
     out.write_all(&compared.out)?;
     err.write_all(&compared.err)?;
@@ -614,14 +584,6 @@ fn run_check(
     } else {
         Outcome::Fail
     })
-}
-
-/// `count` functions, in words.
-fn functions(count: usize) -> String {
-    match count {
-        1 => "1 function".to_owned(),
-        _ => format!("{count} functions"),
-    }
 }
 
 /// How a design stands to what is outside it.

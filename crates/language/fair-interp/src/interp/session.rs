@@ -868,8 +868,20 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
     pub(super) args: Vec<Meaning<'m, W>>,
     /// The type of each argument as written.
     pub(super) types: Vec<TyId>,
+    /// The types it is made at, as [`Session::gives_at`] says.
+    pub(super) gives_at: Option<TyId>,
     /// Which call it is.
     pub(super) site: Site,
+}
+
+impl<'m, W: Theory<'m>> MadeAt<'m, W> {
+    /// Whether what a read of `read` gave may be what this call gave, by what is called.
+    pub(super) fn may_give(&self, read: AtTypes<Callee>) -> bool {
+        read.covers(&AtTypes {
+            of: self.callee,
+            types: self.gives_at,
+        })
+    }
 }
 
 impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
@@ -879,6 +891,7 @@ impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
             taken: self.taken.clone(),
             args: self.args.clone(),
             types: self.types.clone(),
+            gives_at: self.gives_at,
             site: self.site.clone(),
         }
     }
@@ -919,9 +932,10 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
 }
 
 /// A read of what a call of `callee` with `args` gave, at `at`, which is
-/// the result of each call the step makes with those arguments.
+/// the result of each call the step makes with those arguments, at the same
+/// types where what it gives is of one.
 pub(super) struct GaveRead<'m, W: Theory<'m>> {
-    pub(super) callee: Callee,
+    pub(super) callee: AtTypes<Callee>,
     pub(super) args: Vec<Meant<'m, W>>,
     pub(super) value: Meant<'m, W>,
     pub(super) at: NodeRef,

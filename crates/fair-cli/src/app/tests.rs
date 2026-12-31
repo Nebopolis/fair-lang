@@ -368,26 +368,6 @@ fn trace_to(scratch: &Scratch, next: &str) -> String {
 }
 
 #[test]
-fn a_function_no_answer_is_shown_for_is_counted_and_listed_and_fails_no_check() {
-    let (_scratch, design) = design_with(
-        "fn told(t: text) → text ∈ text\n\
-        fn untold(t: text) → text ∈ text where told(self) = t\n",
-    );
-    fair(&["fmt", "@"], &design).unwrap();
-    let counted = "unanswered: 1 function with no body";
-    let (passed, said) = fair(&["check", "@"], &design).unwrap();
-    assert!(passed && said.contains(counted), "{said}");
-    assert!(!said.contains("unanswered x.fair"), "{said}");
-    let (passed, said) = fair(&["check", "@", "--unanswered"], &design).unwrap();
-    assert!(passed && said.contains(counted), "{said}");
-    assert!(said.contains("unanswered x.fair"), "{said}");
-    let (_, said) = fair(&["check", "@", "--json"], &design).unwrap();
-    assert!(said.contains("\"unanswered\":1"), "{said}");
-    let (_, said) = fair(&["check", "@", "told"], &design).unwrap();
-    assert!(!said.contains("unanswered"), "{said}");
-}
-
-#[test]
 fn a_step_that_departs_fails_the_check_and_is_no_finding_of_the_design() {
     let (scratch, design) = design_with("");
     fair(&["fmt", "@"], &design).unwrap();

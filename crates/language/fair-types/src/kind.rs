@@ -565,6 +565,12 @@ impl<V: TyVar> Types<V> {
         self.known(&TyForm::Base(kinds::BaseOf(Base::Bool)))
     }
 
+    /// The type of the whole numbers, where the table holds it.
+    #[must_use]
+    pub fn int_ty(&self) -> Option<TyId<V>> {
+        self.known(&TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int))))
+    }
+
     /// The type of the record `of` with no arguments, where the table holds
     /// it: an attribute's type.
     #[must_use]

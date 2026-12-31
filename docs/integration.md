@@ -533,6 +533,6 @@ Each line gives the place, the node the goal is about, what `fair` decides, and 
 
 - `--judged` adds the verdict of `fair`, so you can compare it with yours.
 - `--known 1` prints test questions instead, made from up to one call of each function. Their answer is always yes. Run your prover on them first. If it answers no, it misreads the format.
-- `--laws` prints the laws of the standard library that a question can rely on.
+- `--laws` prints the laws of the standard library that a question can rely on. It also prints the library's other statements that `lean/` proves: what is stated of functions with no body, and rules under functions.
 
 The [Lean model](../lean/README.md) defines what each question means.

@@ -7,15 +7,19 @@ use crate::at::FoundAt;
 use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
 use crate::tests::Design;
+use fair_core::question::{self, Asked};
+use fair_form::{JsonLine, Whole};
 use fair_prove::{CanGive, Decision, Goal, Prover};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
 use fair_syntax::NodeRef;
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
-/// The functions of std with no body of which it is not shown yet that some
-/// value meets all that is stated. A design takes what they state as settled.
-/// One of which each statement is a fact of the outside world is not among them.
+/// The functions of std with no body of which it is not shown yet, here or in
+/// `lean/`, that some value meets all that is stated. A design takes what they
+/// state as settled. One of which each statement is a fact of the outside world
+/// is not among them.
 const UNSETTLED: &[&str] = &[
     "std.formats.read_stored",
     "std.formats.stored",
@@ -27,16 +31,14 @@ const UNSETTLED: &[&str] = &[
     "std.sets.fresh",
     "std.sets.ordered_union",
     "std.sets.rank",
-    "std.sets.values",
     "std.strings.chars",
     "std.strings.decimal",
     "std.strings.hex_of",
     "std.strings.split",
-    "std.tables.escaped",
 ];
 
-/// The rules of std that are not shown yet. A design takes them as settled, and
-/// so does the proof of each other rule of std that names one of them.
+/// The rules of std that are not shown yet, here or in `lean/`. A design takes them as
+/// settled, and so does the proof of each other rule of std that names one of them.
 const UNSHOWN: &[&str] = &[
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.at_places.holds_each_in_its_turn steps.undecided",
@@ -54,15 +56,8 @@ const UNSHOWN: &[&str] = &[
     "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
     "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
     "std.strings.made_of.needs_no_trimming_where_the_letters_are_one_word steps.undecided",
-    "std.strings.opens_with.is_so_where_it_starts_with_it steps.undecided",
     "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
-    "std.tables.cells.cut_back steps.undecided",
-    "std.tables.cells_in.joins_back steps.undecided",
-    "std.tables.is_whole.is_one_cell steps.undecided",
-    "std.tables.row.is_a_line_of_data steps.undecided",
-    "std.tables.table.is_its_lines steps.undecided",
-    "std.tables.table.opens_with_its_header steps.undecided",
-    "std.tables.table.reads_back steps.undecided",
+    "std.tables.line_over.adds_its_line steps.undecided",
 ];
 
 /// The path of what `node` of `model` declares, none where it declares nothing.
@@ -96,6 +91,10 @@ fn holds_but_for_the_rules_listed(nth: usize) {
             format!("{at} {}", key.code)
         })
         .collect();
+    failing.retain(|said| {
+        let undecided = said.strip_suffix(" steps.undecided");
+        !undecided.is_some_and(is_shown_in_lean)
+    });
     failing.sort_unstable();
     let listed = UNSHOWN.iter().copied();
     let listed = listed.filter(|rule| {
@@ -208,6 +207,27 @@ fn of_the_outside(design: &Design) -> BTreeSet<String> {
     outside.map(|of| of.name().to_string()).collect()
 }
 
+/// Whether `lean/` proves the rule at `path`, or what std states of the function there. It
+/// proves what `lean/std.json` holds, so nothing where std states something else today.
+fn is_shown_in_lean(path: &str) -> bool {
+    static SHOWN: LazyLock<Vec<question::Goal>> = LazyLock::new(|| {
+        let mut recorder = fair_core::Recorder::over(fair_deliver::fixture::std().interpreted());
+        recorder.std_laws();
+        let stated = recorder.recorded();
+        let proved = include_str!("../../../../../lean/std.json");
+        let is_today_s = Whole::printed(&JsonLine(&stated)).0 == proved;
+        if is_today_s { stated.goals } else { Vec::new() }
+    });
+    let promise = format!("promise({path}) ");
+    SHOWN.iter().any(|goal| match (&goal.asked, &*goal.form) {
+        (Asked::Questions { .. }, "rule") => goal.about == path,
+        (Asked::Questions { each }, "promises") => (each.iter())
+            .flat_map(|question| &question.shares)
+            .any(|name| name.starts_with(&promise)),
+        _ => false,
+    })
+}
+
 #[test]
 fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are_listed() {
     let mut unsettled = Vec::new();
@@ -218,8 +238,12 @@ fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are
         let outside = of_the_outside(&design);
         for (function, decision) in answered(&design) {
             assert_ne!(decision, Decision::Breaks, "std.{module}.{function}");
-            if decision != Decision::Holds && !outside.contains(&function) {
-                unsettled.push(format!("std.{module}.{function}"));
+            let path = format!("std.{module}.{function}");
+            let is_settled = decision == Decision::Holds
+                || outside.contains(&function)
+                || is_shown_in_lean(&path);
+            if !is_settled {
+                unsettled.push(path);
             }
         }
     }

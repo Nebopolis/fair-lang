@@ -80,7 +80,6 @@ Run `fair fmt` after you write or change a design, then `fair check`. A new node
 | `--json` | off | Prints one JSON object in place of lines |
 | `--fresh` | off | Asks every goal, whatever an earlier check showed, and keeps nothing |
 | `--part NTH/COUNT` | off | Asks one part of the goals, such as `1/4` for the first of four, and keeps nothing. The design passes its check where each of the four passes, so four machines can share one check |
-| `--unanswered` | off | Lists each function with no body for which no answer is shown to meet all that is stated of it, with the reason |
 | `--work-limit N` | 20000000 | The work the prover may spend each time it asks one goal. It asks a goal that stays open several times |
 | `--timeline-limit N` | 2048 | How many points in time the check may follow from one start, for rules about what happens later |
 | `--strict-deliverables` | off | A design can declare outputs for another tool with `via deliver.KIND`. This makes a kind that `fair` does not know an error, in place of a note |
@@ -96,17 +95,11 @@ summary: 0 errors, 0 warnings, 2 notes in 2 .fair files
 
 `check` exits 0 when there is no error and no warning. Notes do not fail it.
 
-A function with no body states what its answer has to meet. `check` asks whether some answer meets all of it for every input. Where it finds an input for which none does, that is an error. Where functions state their answers in terms of each other, `check` also asks whether all of them can be met together, and it is an error where they cannot. Where it cannot tell, it counts the function on a line after the summary:
+A function with no body states what its answer has to meet. `check` asks whether some answer meets all of it for every input. Where it finds an input for which none does, that is an error. Where functions state their answers in terms of each other, `check` also asks whether all of them can be met together, and it is an error where they cannot. Where it cannot tell, that is a `steps.undecided` error. Either the design leaves something out, or `fair` cannot find the answer. If you know an answer, state it under the function, for example `via met_by { answer = min p ∈ prices by p }`. `check` then asks whether that answer meets all that is stated, for every input. If it does not, that is an error.
 
-```console
-unanswered: 313 functions with no body, where no answer is shown to meet all that is stated (`--unanswered` lists them)
-```
+The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes` and `findings`. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
 
-These do not fail the check. Either the design leaves something out, or `fair` cannot find the answer. Read each one to know which. If you know an answer, state it under the function, for example `via met_by { answer = min p ∈ prices by p }`. `check` then asks whether that answer meets all that is stated, for every input. If it does not, that is an error.
-
-The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes`, `unanswered` and `findings`. `unanswered` is left out where only a part of the design was checked. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
-
-`check` keeps what it shows, so the next check of the design takes less time. It asks again each goal that a change since reaches, each goal that broke or that a finding says was not decided, and each goal that evaluation alone decides. Whether some value meets a contract is not asked again where the check could not decide it, since no finding tells it. The findings are the same as those of a check that asks every goal. When it takes answers from an earlier check, it says how many on standard error:
+`check` keeps what it shows, so the next check of the design takes less time. It asks again each goal that a change since reaches, each goal that broke or was not decided, and each goal that evaluation alone decides. The findings are the same as those of a check that asks every goal. When it takes answers from an earlier check, it says how many on standard error:
 
 ```console
 2570 of 2726 goals stand as an earlier check found (`--fresh` asks every one)
@@ -314,7 +307,7 @@ The `standing` of a rule is one of these words. `unshown` lists each goal of a n
 | `--judged` | Adds what the check decides of each goal |
 | `--known CALLS` | Prints questions whose answer is known to be yes, from up to that many calls of each function. Use them to test a prover |
 | `--std` | With `--known`, also calls the functions of the standard library |
-| `--laws` | Prints the laws of the standard library that a question may use |
+| `--laws` | Prints the laws of the standard library that a question may use, and the library's other statements that `lean/` proves |
 
 Use only one of `--judged`, `--known` and `--laws`.
 

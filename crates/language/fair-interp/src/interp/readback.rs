@@ -1357,10 +1357,13 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
         args: &[EvalValue],
     ) -> Result<Option<&'r MadeAt<'m, W>>, NoValue> {
         let session = self.session;
-        let callee = at.callee().ok_or_else(|| at.unrun())?;
+        let callee = AtTypes {
+            of: at.callee().ok_or_else(|| at.unrun())?,
+            types: at.calling_of().types(),
+        };
         let mut unknown = false;
         let made = session.layers().flat_map(|layer| layer.made.iter());
-        for one in made.filter(|one| one.callee == callee) {
+        for one in made.filter(|one| one.may_give(callee)) {
             if let Some(taken) = &one.taken {
                 match self.model.truth(taken) {
                     Some(true) => {}

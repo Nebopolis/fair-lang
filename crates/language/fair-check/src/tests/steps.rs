@@ -1,14 +1,16 @@
 //! The steps check: rules and refinements across a machine's steps, and
 //! the calls a step makes.
 
+use super::binders::{breaking, found};
 use super::{Decided, Decision, Design, Goal, Outcome, Read, decided_of};
-use crate::codes::StepsCode;
+use crate::codes::{FlowsCode, StepsCode};
 use fair_base::{Plainly, Severity};
 use fair_prove::{CanTake, Keeps, Taken};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded as _, MachineRef, StepRef};
 use fair_syntax::NodeRef;
+use fair_types::codes::TypesCode;
 
 /// Each step of each machine of the design, with the node it is written at.
 fn steps(modelled: &Modelled) -> Vec<(StepRef<'_>, NodeRef)> {
@@ -64,10 +66,7 @@ fn still_meets(design: &Design) -> Vec<Decided<'_>> {
                 {
                     found.push(decided.clone());
                 }
-                Outcome::Asked { .. }
-                | Outcome::Held { .. }
-                | Outcome::LeftOpen(_)
-                | Outcome::NotAsked(_) => {}
+                Outcome::Asked { .. } | Outcome::Held { .. } | Outcome::NotAsked(_) => {}
             }
         }
     }
@@ -539,6 +538,8 @@ store.dir bin_dir { path = \"~/.local/bin\" }
 fn launcher_path(c: cmd) → path ∈ path where (
   parent(self) = store.path_of(bin_dir) ∧ (∀ d ∈ cmd · d ≠ c ⇒ self ≠ launcher_path(d))
 )
+  via met_by { answer = join_path(store.path_of(bin_dir), name(c)) }
+fn name(c: cmd) → path = match c | claude → \"claude\" | codex → \"codex\" | agy → \"agy\" | other → \"other\"
 enum st = idle | done
 enum ev = go
 record r { s: st, changed: bool }
@@ -1110,6 +1111,64 @@ fn a_rule_over_two_calls_of_one_effect_reads_what_each_gave() {
     // The step on `go` breaks `r_alike` alone, and the step that stays breaks neither.
     let (held, broken) = (count(Decision::Holds), count(Decision::Breaks));
     assert_eq!((held, broken, keeps.len()), (3, 1, 4), "{keeps:?}");
+}
+
+/// What a call of a generic effect or op gave is of the types the call gives, and is nothing
+/// that a call with the same arguments gave at other types.
+#[test]
+fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
+    let fill = "effect fill[T](x: T) → T?\n  rule r_is must then result = x\n";
+    let make = "effect make[T](n: int) → T?\n  rule r_is must then result = none\n";
+    let add = "record bag[T] { items: list[T] }\n  op add(self, item: T) → T? writes self.items\n\
+        \x20   rule r_is must then result = item\n";
+    let push = "interface stack[T]\n  op push(item: T) → T? writes this\n\
+        rule r_is must when stack.push then answer = item\n";
+    let twice = "make[text](x) ∧ make[int](x) ∧ seen' = make[int](x).result";
+    let rows = [
+        ("fill(x) ∧ seen' = fill(x).result", "x", "int", "", fill),
+        (twice, "none", "int", "", make),
+        (
+            "held.add(x) ∧ seen' = held.add(x).result",
+            "x",
+            "bag[int]",
+            ", held.items",
+            add,
+        ),
+        (
+            "held.push(x) ∧ seen' = held.push(x).answer",
+            "x",
+            "stack[int]",
+            ", held",
+            push,
+        ),
+    ];
+    let told = |then: &str, held: &str, rest: &str| {
+        let text = format!(
+            "enum state = idle | busy\nenum event = go\n\
+            record task {{ state: state, seen: int?, x: int, held: {held} }}\n\
+            machine m over task.state on event initial idle terminal busy otherwise stay\n\
+            \x20 idle on go → busy do uses(x)\n{rest}  rule r_seen must then {then}\n"
+        );
+        let mut found = found(&text);
+        let first = found.remove(0);
+        assert_eq!(first, (FlowsCode::Unbrought.declared(), "m".to_owned()));
+        found
+    };
+    for (then, is, held, writes, called) in rows {
+        let rest = format!(
+            "rule is_so for m must when state = idle then seen' = {is}\n\
+            rule is_not_so for m must when state = idle then seen' ≠ {is}\n\
+            {called}effect uses(x: int) writes seen{writes}\n"
+        );
+        assert_eq!(told(then, held, &rest), breaking(&["is_not_so"]), "{then}");
+    }
+    // Neither the arguments nor the line that calls it say what `T` is.
+    let unsaid = told(
+        "make(x) ∧ seen' = none",
+        "int",
+        &format!("{make}effect uses(x: int) writes seen\n"),
+    );
+    assert_eq!(unsaid, [(TypesCode::Form.declared(), "r_seen".to_owned())]);
 }
 
 #[test]

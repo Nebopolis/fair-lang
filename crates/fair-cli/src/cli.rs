@@ -67,14 +67,15 @@ pub(crate) struct CheckArgs {
     pub(crate) dir: PathBuf,
     /// Optional node or folder path to scope findings to (`.` for the design root).
     pub(crate) scope: Option<String>,
-    #[command(flatten)]
-    pub(crate) printed: PrintedArgs,
+    /// Print findings as JSON.
+    #[arg(long, conflicts_with = "outside")]
+    pub(crate) json: bool,
     /// Ask every goal, whatever an earlier check showed, and keep nothing.
     #[arg(long)]
     pub(crate) fresh: bool,
     /// Ask one part of the goals, such as `1/4` for the first of four, and keep nothing. The
     /// design passes its check where each of the four passes.
-    #[arg(long, value_name = "NTH/COUNT", conflicts_with_all = ["scope", "unanswered"])]
+    #[arg(long, value_name = "NTH/COUNT", conflicts_with = "scope")]
     pub(crate) part: Option<fair_lang::CheckPart>,
     /// Per-goal solver work budget override (default 20000000). A check with limits of its own asks every goal and keeps nothing.
     #[arg(long)]
@@ -87,17 +88,6 @@ pub(crate) struct CheckArgs {
     pub(crate) strict_deliverables: bool,
     #[command(flatten)]
     pub(crate) outside: OutsideArgs,
-}
-
-/// How `fair check` prints what it found.
-#[derive(Args)]
-pub(crate) struct PrintedArgs {
-    /// Print findings as JSON.
-    #[arg(long, conflicts_with = "outside")]
-    pub(crate) json: bool,
-    /// List each function with no body for which no answer is shown to meet all that is stated of it, with the reason.
-    #[arg(long, conflicts_with_all = ["json", "scope", "work_limit", "timeline_limit"])]
-    pub(crate) unanswered: bool,
 }
 
 /// What outside the design `fair check` compares it with.
@@ -180,7 +170,8 @@ pub(crate) enum Command {
         /// Call std's functions too.
         #[arg(long, requires = "known")]
         std: bool,
-        /// Print instead the laws of std a question may be given, which `lean/` proves.
+        /// Print instead the laws of std a question may be given, and std's other statements
+        /// that `lean/` proves.
         #[arg(long, conflicts_with_all = ["known", "judged"])]
         laws: bool,
         /// Print with each question what the checker decides of it.
