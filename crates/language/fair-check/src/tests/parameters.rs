@@ -97,6 +97,23 @@ fn a_text_read_at_an_optional_owes_there_what_it_passes_and_gives() {
         fn holds(x: int?) → box[int?] = box {{ v = x }}\n"
     );
     assert_eq!(found(&provides), [(owed, "size".to_owned())]);
+    let named = format!(
+        "{HALF}record box[T] {{ v: T }}\ntype full[T] = box[T] where half(weight(self.v)) = 1\n\
+        fn holds(b: full[int?]) → int? = b.v\n"
+    );
+    assert_eq!(found(&named), [(owed, "full[T]".to_owned())]);
+}
+
+/// `both` is right where one of its two values is something, as in each call but that of `same`.
+#[test]
+fn a_text_is_asked_again_at_the_optionals_that_one_call_gives_it_together() {
+    let both = "fn both[T, U](x: T, y: U) → int = half(weight(x) + weight(y))\n\
+        fn claims(x: int?, y: int) → int = both(x, y)\n\
+        fn other(x: int, y: int?) → int = both(x, y)\n";
+    assert_eq!(found(&format!("{HALF}{both}")), []);
+    let same = "fn same[S](x: S) → int = both(x, x)\nfn made(x: int?) → int = same(x)\n";
+    let told = [(TypesCode::Refinement.declared(), "both[T,".to_owned())];
+    assert_eq!(found(&format!("{HALF}{both}{same}")), told);
 }
 
 /// Where `made` gives `nests` an optional, its body still calls it at the int `y`.
@@ -131,9 +148,12 @@ fn what_a_body_gives_at_an_optional_is_taken_to_be_of_its_type() {
 fn a_text_read_at_an_optional_is_given_no_contract_of_a_call_that_may_not_fit() {
     let body = "fn passes[T](x: T) → int = half(weight(x))\n\
         fn claims(x: int?) → int = passes(x)\n  rule never_none must then result = 1\n";
+    let every = "fn passes[T](x: T) → int = half(weight(x))\n\
+        fn claims(xs: set[int?]) → bool = ∀ x ∈ xs · passes(x) = 1\n\
+        \x20 rule never_none must then result\n";
     let condition = "record kept[T] { v: T } where half(weight(self.v)) = 1\n\
         fn never_none(x: int?) → kept[int?] = kept { v = x }\n";
-    for text in [body, condition] {
+    for text in [body, every, condition] {
         let found = found(&format!("{HALF}{text}"));
         let is_told = found.iter().any(|(_, node)| node.starts_with("never_none"));
         assert!(is_told, "{text}{found:?}");
@@ -160,10 +180,9 @@ fn a_call_owes_again_only_what_its_callee_may_not_have_shown() {
         fn of_box_at_int(x: int) → pos = (box { v = x }).size()\n",
     );
     let owed = design.modelled().obligations();
-    let owners: BTreeSet<String> = owed
-        .map(|one| one.owner().name().to_string())
-        .filter(|name| name.starts_with("of_"))
-        .collect();
-    let owing = ["of_sized", "of_stated"];
-    assert_eq!(owners, owing.map(String::from).into());
+    let owners = owed.map(|one| (one.owner().name().to_string(), !one.types().is_empty()));
+    let (again, once): (BTreeSet<_>, BTreeSet<_>) = owners.partition(|(_, is_again)| *is_again);
+    let named = |each: BTreeSet<(String, bool)>| Vec::from_iter(each.into_iter().map(|(of, _)| of));
+    assert_eq!(named(again), ["size", "tested"]);
+    assert_eq!(named(once), ["of_sized", "of_stated", "size", "tested"]);
 }

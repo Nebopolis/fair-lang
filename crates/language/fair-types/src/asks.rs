@@ -258,6 +258,16 @@ impl Shapes {
         self.0.holding(id).refines.get(id).stated_by
     }
 
+    /// The type whose values the refinement `id` is of, with the type parameters of the
+    /// declaration whose line wrote it.
+    ///
+    /// # Panics
+    /// `id` came from the shapes of another design that held more.
+    #[must_use]
+    pub fn refine_over(&self, id: RefineId) -> TyId {
+        self.0.holding(id).refines.get(id).of
+    }
+
     /// Where the refinement `id` is written: its predicate node, scope, and
     /// declaring symbol.
     ///

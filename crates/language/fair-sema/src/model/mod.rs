@@ -1230,12 +1230,13 @@ impl Modelled {
         })
     }
 
-    /// Each type parameter that tells `none` apart and is somewhere given a type it is a value
-    /// of, with the optional of any one type: what a body owes is asked again where it stands for
-    /// that.
+    /// Those type parameters of `of` that tell `none` apart and that one call or type gives a
+    /// type it is a value of, with the optional of any one type beside each: one run for each
+    /// such set. What a text of `of` owes is asked again where they stand for those.
     #[must_use]
-    pub fn optional(&self) -> &[(TypeParamId, TyId)] {
-        self.none_told().optional()
+    pub fn given_optional(&self, of: Generic) -> &[Vec<(TypeParamId, TyId)>] {
+        let symbols = self.signed().names().symbols();
+        self.none_told().optional(of, symbols)
     }
 
     fn none_told(&self) -> &none::NoneTold {

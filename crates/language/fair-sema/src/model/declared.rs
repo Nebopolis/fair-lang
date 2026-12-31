@@ -2268,13 +2268,13 @@ impl<'m> ObligationRef<'m> {
 }
 
 impl Modelled {
-    /// Each obligation of each body of the own layer, and again where some call reads that
-    /// body at an optional and may break there what holds of values that are all something.
+    /// Each obligation of each body of the own layer, and again at each optional that some call
+    /// reads that body at, which may break there what holds of values that are all something.
     pub fn obligations(&self) -> impl Iterator<Item = ObligationRef<'_>> {
         self.bodies()
             .each::<BodyKey>()
             .flat_map(move |(key, body)| {
-                let again = (self.is_read_at_optional(key, body.built())).then(|| self.optional());
+                let again = self.read_at_optional(key, body.built());
                 let each = std::iter::once(&[][..]).chain(again);
                 each.flat_map(move |types| {
                     let owed = body.built().owed();
@@ -2293,17 +2293,20 @@ impl Modelled {
             && !self.is_open(of)
     }
 
-    /// Whether some call reads the body `terms` of `key` at an optional. What is stated of a
-    /// function is taken of no such call.
-    fn is_read_at_optional(&self, key: BodyKey, terms: &Terms) -> bool {
+    /// What the type parameters that the body `terms` of `key` reads stand for where a call gives
+    /// it optionals: one run for each such call that gives no fewer than another. What is stated
+    /// of a function is taken of no such call.
+    fn read_at_optional(&self, key: BodyKey, terms: &Terms) -> Vec<&[(TypeParamId, TyId)]> {
         let is_stated = match key {
             BodyKey::Rule(rule) => self.handle::<kind::Rule>(rule).callable().is_some(),
             _ => Callable::of(terms.owner()).is_some_and(|of| self.is_left_open(of.symbol())),
         };
-        !is_stated
-            && self
-                .none_told()
-                .is_read_at_optional(terms, self.signed().types())
+        if is_stated {
+            return Vec::new();
+        }
+        let signed = self.signed();
+        let read = (signed.types(), signed.names().symbols());
+        self.none_told().read_at_optional(terms, read)
     }
 
     /// Each body of the own layer as written, whatever its state.

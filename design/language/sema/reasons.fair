@@ -107,15 +107,14 @@ fn is_shown_apart(taken: Known, shown: set[Known], rests_on: set[edge[Known]]) �
 record TypeParams { tell_none: set[Sym], may_be_none: set[Sym] }
   op unshown(self) → set[Sym] = self.tell_none ∩ self.may_be_none
 
-enum AskedAt = values_that_are_something | optionals
-
-fn asked_at(in_the_text: set[Sym], params: TypeParams) → set[AskedAt] = (
-  match in_the_text ∩ params.unshown() = {}
-  | true → { AskedAt.values_that_are_something }
-  | false → { AskedAt.values_that_are_something, AskedAt.optionals }
+fn asked_at(in_the_text: set[Sym], calls: set[TypeParams]) → set[set[Sym]] = (
+  { {} } ∪ (each call ∈ calls · in_the_text ∩ call.unshown())
 )
-  rule each_text_is_asked_at_what_its_type_parameters_are_given must then (
-    ∀ param ∈ in_the_text where param ∈ params.unshown() · AskedAt.optionals ∈ result
+  rule each_text_is_asked_at_all_that_a_call_gives_it_together must then (
+    ∀ call ∈ calls · ∃ optional ∈ result · in_the_text ∩ call.unshown() ⊆ optional
+  )
+  rule no_text_is_asked_at_more_than_one_call_gives_it must then (
+    ∀ optional ∈ result · optional = {} ∨ (∃ call ∈ calls · optional ⊆ call.may_be_none)
   )
 
 fn takes_the_arguments(

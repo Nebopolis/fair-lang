@@ -1272,6 +1272,14 @@ impl<'t, V: TyVar> Ty<'t, V> {
         parts.flat_map(|part| self.at(part).params()).collect()
     }
 
+    /// It and each type that stands in it, in order, as often as it does.
+    #[must_use]
+    pub fn parts_within(self) -> Vec<TyId<V>> {
+        let parts = self.types.kind(self.id).all_parts().into_iter();
+        let within = parts.flat_map(|part| self.at(part).parts_within());
+        std::iter::once(self.id).chain(within).collect()
+    }
+
     /// Each refinement that stands in it, in order, as often as it does.
     #[must_use]
     pub fn refines(self) -> Vec<RefineId> {

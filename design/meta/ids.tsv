@@ -6017,7 +6017,7 @@ n4f2cv60	const	language/base		not_digits	fbc0a712
 n4pyqtf2	fn	language/check		has_route_fault	1aa2819b
 n4syc8gp	section	cli		what_a_command_writes	a2facb69
 n5a25hmz	record	language/sema		OutputMisfit	af603dd0
-n5gqzfc9	fn	language/sema		asked_at	cf2589fa
+n5gqzfc9	fn	language/sema		asked_at	6b4d99d2
 n5sb5kzx	fn	language		owner_of	7c539c62
 n5xtfbjq	fn	language/value		in_rank_order	cb16e555
 n65js1wp	op	language/base	mdnwkdc1	split	ea0c1536
@@ -6047,6 +6047,7 @@ n8myhngk	case	language/sema	fe2jqrx9		6ff5df29
 n8myvrk7	record	language/lang_derive		MapImpl	71f61251
 n8t6mgth	case	language/base	290rhmps		08634122
 n8wkc8hg	rule	language/edits	0x9rp7cc	follow_gives_a_key_to_one_node	7cfa360b
+n8wrwk0k	rule	language/sema	n5gqzfc9	no_text_is_asked_at_more_than_one_call_gives_it	5e8c16e4
 n90vk8hk	interface	language/base		IsUnit	cf4c2ff6
 n94sajzv	section	language/lang_derive		what_a_derive_reads	a2facb69
 n95aka47	type	language/deliverables		KindName	76f805f2
@@ -7076,6 +7077,7 @@ rs29jepa	case	language/lang_derive	asveq7ja		444fec4b
 rs4m4wxn	fn	language/check		found_by_rows	14da10a5
 rs68sh5a	record	language/base		StatedFinding	95ca323e
 rs8sdkk9	section	language/syntax		where_a_node_is	a2facb69
+rs9349cs	rule	language/sema	n5gqzfc9	each_text_is_asked_at_all_that_a_call_gives_it_together	daa44171
 rs9592ce	case	language/types	ryx4prz3		a7f8ea9e
 rsaapz59	section	foundation/form		why_an_input_does_not_read	a2facb69
 rsd57g9r	section	language/elab		how_many_names_a_binder_takes	a2facb69
@@ -8533,7 +8535,6 @@ y1djeqb5	case	language/types	0jme3b95		ca02ed24
 y1ef3kcx	section	language/terms		what_a_call_passes	a2facb69
 y1mfjg19	provided	language/base	xy4bh1yq		88963142
 y1mrdm0c	section	language/value		order_and_arithmetic	a2facb69
-y1qxn4jy	rule	language/sema	n5gqzfc9	each_text_is_asked_at_what_its_type_parameters_are_given	10ea147e
 y1rn0wxa	case	foundation/os	781wge16		108e9708
 y1twx2dd	rule	language/edits	1avgxe5g	pick_reads_eight_letters_no_key_has_as_a_name	5f2c9997
 y1yrshyg	fn	language/interp		settled_by_left	c425906d
@@ -8624,7 +8625,6 @@ y9fqvkv1	case	language/terms	aeybc1dd		981ba076
 y9fyt7as	section	language/core_ids		ids_of_one_container	a2facb69
 y9h209nt	case	docs	tynfxmhk		f6087a29
 y9hd853c	fn	language/syntax		faults_of_nodes	5c20ffaa
-y9n1n87d	enum	language/sema		AskedAt	6098295d
 y9svka5s	rule	language/types		r_fewer_variants_stand_for_more	35e38c05
 y9vkxyjp	provided	language/deliverables	6tr28nrx		712aec99
 y9wcz3z5	fn	language/syntax		told_of	ac3e345f
