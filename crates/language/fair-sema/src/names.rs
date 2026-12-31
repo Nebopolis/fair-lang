@@ -8,7 +8,6 @@ use fair_syntax::NodeRef;
 use fair_terms::{
     Binder, Domain, FieldSource, Form, Operation, Pat, PatRef, TermRef, Test, Written,
 };
-use fair_types::fit::Coercion;
 
 use crate::circles::Source;
 
@@ -90,15 +89,17 @@ impl Names {
                 Form::Known(Written::Name(of)) => {
                     self.stated.insert((*of, held));
                 }
-                Form::Op(Operation::Coerce(Coercion::Named(named), _)) => {
-                    self.by_name.push((named.to, term.at()));
+                Form::Op(Operation::Coerce(how, _)) => {
+                    let by = how.names_read();
+                    // Where it reads a name, what it gives holds the value and not the name.
+                    within = held.filter(|_| by.is_empty());
+                    self.by_name.extend(by.iter().map(|to| (*to, term.at())));
                 }
                 Form::Op(
                     Operation::List(_)
                     | Operation::Set(_)
                     | Operation::Tuple(_)
-                    | Operation::Map(_)
-                    | Operation::Coerce(..),
+                    | Operation::Map(_),
                 )
                 | Form::Narrowed(_) => within = held,
                 Form::Op(Operation::Field(field, _)) => {

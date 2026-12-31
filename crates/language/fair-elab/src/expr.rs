@@ -1175,6 +1175,29 @@ impl<'a> Elab<'_, 'a> {
         asked.is_some_and(|asked| self.types.tables().1.ty(asked).asks_a_name())
     }
 
+    /// Whether `term` is the name of a declared value that is no name itself.
+    fn names_a_value(&mut self, term: DraftTerm) -> bool {
+        let ty = self.ty_of(term);
+        self.draft.build.term_ref(term).named_atom().is_some()
+            && matches!(self.types.tables().1.ty(ty).naming(), Naming::Plain)
+    }
+
+    /// `read`, which `node` is by itself, or `node` read as a name: where it
+    /// is the name of a declared value, and `beside` is what the values that
+    /// stand next to it are.
+    pub(super) fn read_beside(
+        &mut self,
+        node: Node<'a, Expr>,
+        read: DraftTerm,
+        beside: OpenTy,
+    ) -> DraftTerm {
+        if self.names_a_value(read) && self.asks_name(Some(beside)) {
+            self.infer(node, Some(beside))
+        } else {
+            read
+        }
+    }
+
     fn asks_kind(&mut self, hint: Option<OpenTy>) -> bool {
         let asked = hint.map(|hint| self.peel(hint));
         asked.is_some_and(|asked| self.types.tables().1.ty(asked).asks_kinds())
@@ -2252,6 +2275,15 @@ impl<'a> Elab<'_, 'a> {
         self.types.mentions((have, asked), slots)
     }
 
+    /// What the argument `term`, asked as `asked`, says each of `slots` is.
+    fn says(&mut self, term: DraftTerm, asked: OpenTy, slots: &[OpenTy]) -> Vec<(usize, OpenTy)> {
+        if self.cause(&[term]).is_some() {
+            return Vec::new();
+        }
+        let have = self.ty_of(term);
+        self.mentions(have, asked, slots)
+    }
+
     fn joined_all(&mut self, said: &[(usize, OpenTy)]) -> Vec<(usize, OpenTy)> {
         let mut each: Vec<(usize, OpenTy)> = Vec::new();
         for (slot, ty) in said {
@@ -2279,6 +2311,7 @@ impl<'a> Elab<'_, 'a> {
         let mut said: Vec<(usize, OpenTy)> = initial;
         for late in [false, true] {
             let so_far = self.joined_all(&said);
+            let mut named = Vec::new();
             for (place, (arg, asked)) in args.iter().zip(asked).enumerate() {
                 if self.waits(*arg) != late {
                     continue;
@@ -2290,15 +2323,27 @@ impl<'a> Elab<'_, 'a> {
                 let wanted = self.types.tables().1.ty(peeled);
                 let is_list = wanted.element().is_some_and(|(kind, _)| !kind.is_set());
                 let gathered = arg.is_binder() && (is_list || wanted.map_arm().is_some());
+                let unsaid = self.types.tables().1.var_of(peeled).is_some();
                 let hint = (closed || typed || gathered).then_some(hint);
                 let term = match by.get(place) {
                     Some(by) => self.asked_by(*by, |elab| elab.infer(*arg, hint)),
                     None => self.infer(*arg, hint),
                 };
-                if self.cause(&[term]).is_none() {
-                    let have = self.ty_of(term);
-                    said.extend(self.mentions(have, *asked, slots));
+                // What the other arguments say it is asked as decides how it is read.
+                if unsaid && self.names_a_value(term) {
+                    named.push((place, *arg, *asked, term));
+                    continue;
                 }
+                said.extend(self.says(term, *asked, slots));
+                if let Some(slot) = read.get_mut(place) {
+                    *slot = Some(term);
+                }
+            }
+            let so_far = self.joined_all(&said);
+            for (place, arg, asked, term) in named {
+                let beside = self.with_bound(slots, &so_far, |elab| elab.types.settle(asked));
+                let term = self.read_beside(arg, term, beside);
+                said.extend(self.says(term, asked, slots));
                 if let Some(slot) = read.get_mut(place) {
                     *slot = Some(term);
                 }
