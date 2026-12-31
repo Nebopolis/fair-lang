@@ -26,7 +26,7 @@ use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
+use fair_terms::{Callee, CalleeSig, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
@@ -2217,7 +2217,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> AtTypes<Callee> {
         let signed = self.model.signed();
         let symbols = signed.names().symbols();
-        let gives = (callee.sig(signed.sigs()).ok()).and_then(|sig| sig.gives());
+        let gives = (callee.sig(signed.sigs()).ok()).and_then(CalleeSig::gives);
         let generic = callee.generic(symbols);
         let Some(generic) = generic.filter(|_| gives.is_some_and(|ty| self.generic(ty))) else {
             return AtTypes::any(callee);
