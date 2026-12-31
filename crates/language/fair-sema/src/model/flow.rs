@@ -11,15 +11,15 @@ use crate::HasTypes;
 use crate::elaborated::{Elaborated, HasTerms};
 use crate::flow::{FlowItem, FlowLineId};
 use crate::form::stands::RuleStands;
-use crate::form::{BodyKey, RuleParts};
+use crate::form::{BodyKey, RuleParts, StepLine};
 use crate::model::StageGround;
 use fair_base::{Cited, CitedText, Is, Name};
 use fair_core_ids::{LayerEntries, Layered};
 use fair_lang_base::{Arena, Diagnosed, Id, Reported};
 use fair_lang_derive::Layers;
 use fair_names::symbols::{
-    AnswerId, ComponentId, Doer, EffectId, Group, Holder, MachineId, OpId, RecordId, Sym, Symbols,
-    VariantId,
+    AnswerId, ComponentId, Doer, EffectId, Group, Holder, MachineId, OpId, RecordId, RuleId, Sym,
+    Symbols, VariantId,
 };
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Provided, StepMade, TermRef};
@@ -216,6 +216,8 @@ pub(crate) struct FlowTable {
     senders: BTreeMap<FlowItem, BTreeMap<Home, Vec<SentId>>>,
     /// The sends and calls each writing definition makes that no rule of its op names.
     unnamed: BTreeMap<AnswerId, Vec<NodeRef>>,
+    /// The bodies the steps of some home reach through their calls.
+    reached: BTreeSet<BodyKey>,
 }
 
 impl LayerEntries for FlowTable {
@@ -248,6 +250,11 @@ impl DataFlow {
         (self.0.own().unnamed.get(&answer).into_iter())
             .flatten()
             .copied()
+    }
+
+    /// Whether a step of some home of the own layer reaches the body `body` through its calls.
+    pub(crate) fn is_reached(&self, body: BodyKey) -> bool {
+        self.0.own().reached.contains(&body)
     }
 
     /// The sends of `item` that a step of `home` makes.
@@ -484,48 +491,27 @@ impl FlowTable {
             let Some(makers) = self.makers(typed, owner, key) else {
                 continue;
             };
-            // A call a rule only reads, as under a negation, is written but not made; nor is a
-            // call in a transition's guard.
-            let built = viewed.built();
-            let signed = typed.signed();
-            let calls = if let BodyKey::Transition(line) = key
-                && let Some(step) = typed.bodies().view(line)
-            {
-                let parts = step.parts();
-                let case_guards = parts.cases.iter().filter_map(|case| case.guard.as_ref());
-                let guards = parts.when.iter().chain(case_guards);
-                let read = guards
-                    .flat_map(|term| built.term(*term).calls_made(signed))
-                    .map(|(call, _, _)| Written::of(call, false, None, None));
-                // A call a case's `do` list makes is that case's alone.
-                let does = parts.cases.iter().zip(0u32..).flat_map(|(does, case)| {
-                    let entries = does.does.iter().zip(0u32..);
-                    entries
-                        .filter_map(move |(one, call)| Some((one.call()?, DoEntry { case, call })))
-                });
-                // Only the call a `do` entry names is made: a call in its argument is read, as
-                // the machine model's `do` list has it.
-                let made = does.flat_map(|(term, entry)| {
-                    let calls = built.term(term).calls_in_do(signed);
-                    calls
-                        .into_iter()
-                        .map(move |(call, made, quant)| Written::of(call, made, quant, Some(entry)))
-                });
-                read.chain(made).collect()
-            } else if let BodyKey::Effect(_) | BodyKey::Frame(_) = key {
+            let (built, signed) = (viewed.built(), typed.signed());
+            let calls = match key {
+                BodyKey::Transition(line) => calls_of_line(typed, line),
+                BodyKey::Rule(rule) => calls_of_rule(typed, effects, rule),
+                _ => None,
+            };
+            let calls = calls.unwrap_or_else(|| {
                 // An effect's body, and a definition's frame, is its `do` list, read as a
                 // transition's is.
-                let calls = (built.roots()).flat_map(|root| root.calls_in_do(signed));
+                let is_list = matches!(key, BodyKey::Effect(_) | BodyKey::Frame(_));
+                let calls = (built.roots()).flat_map(|root| {
+                    if is_list {
+                        root.calls_in_do(signed)
+                    } else {
+                        root.calls_made(signed)
+                    }
+                });
                 calls
                     .map(|(call, made, quant)| Written::of(call, made, quant, None))
                     .collect()
-            } else {
-                let is_listed = effects.lists_calls_of(key, typed);
-                let calls = (built.roots()).flat_map(|root| root.calls_made(signed));
-                calls
-                    .map(|(call, made, quant)| Written::of(call, made && !is_listed, quant, None))
-                    .collect()
-            };
+            });
             made.push((key, makers, calls));
         }
         let mut reaching = Reaching::new(typed, applied, effects);
@@ -583,6 +569,7 @@ impl FlowTable {
             }
         }
         self.unnamed(typed, &mut reaching, &crossings);
+        self.reached = reached.into_keys().collect();
     }
 
     /// Gives each send and call of an op a flow carries that a writing definition makes, at
@@ -672,6 +659,52 @@ impl FlowTable {
     fn serve(&mut self, op: OpId, server: Server) {
         self.servers.entry(op).or_default().insert(server);
     }
+}
+
+/// The calls written in the transition `line`. Its guards make none.
+fn calls_of_line(typed: &Elaborated, line: StepLine) -> Option<Vec<Written<'_>>> {
+    let kept = typed.bodies().view(line)?;
+    let (parts, built) = (kept.parts(), kept.built());
+    let signed = typed.signed();
+    let case_guards = parts.cases.iter().filter_map(|case| case.guard.as_ref());
+    let guards = parts.when.iter().chain(case_guards);
+    let read = guards
+        .flat_map(|term| built.term(*term).calls_made(signed))
+        .map(|(call, _, _)| Written::of(call, false, None, None));
+    // A call a case's `do` list makes is that case's alone.
+    let does = parts.cases.iter().zip(0u32..).flat_map(|(does, case)| {
+        let entries = does.does.iter().zip(0u32..);
+        entries.filter_map(move |(one, call)| Some((one.call()?, DoEntry { case, call })))
+    });
+    // Only the call a `do` entry names is made: a call in its argument is read, as the
+    // machine model's `do` list has it.
+    let made = does.flat_map(|(term, entry)| {
+        let calls = built.term(term).calls_in_do(signed);
+        calls
+            .into_iter()
+            .map(move |(call, made, quant)| Written::of(call, made, quant, Some(entry)))
+    });
+    Some(read.chain(made).collect())
+}
+
+/// The calls written in the rule `rule`. Its `when` names the calls it is
+/// about, and makes none, as it makes none that it only reads, such as one
+/// under a negation.
+fn calls_of_rule<'a>(
+    typed: &'a Elaborated,
+    effects: &Effects,
+    rule: RuleId,
+) -> Option<Vec<Written<'a>>> {
+    let kept = typed.bodies().view(rule)?;
+    let (parts, built) = (&kept.parts().parts, kept.built());
+    let signed = typed.signed();
+    let is_listed = parts.doer().is_some_and(|doer| effects.lists_calls(doer));
+    let named = parts.when.into_iter();
+    let named = named.flat_map(|when| built.term(when).calls_made(signed));
+    let named = named.map(|(call, _, _)| Written::of(call, false, None, None));
+    let said = built.term(parts.then).calls_made(signed).into_iter();
+    let said = said.map(|(call, made, quant)| Written::of(call, made && !is_listed, quant, None));
+    Some(named.chain(said).collect())
 }
 
 /// Whose steps serve the ops a rule of no machine is on.

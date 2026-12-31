@@ -11,8 +11,9 @@ use fair_interp::interp::readback::ReadBack;
 use fair_interp::interp::recorded::Recorded;
 use fair_interp::interp::session::{Across, Interpreting};
 use fair_interp::interp::theory::Theory as _;
-use fair_sema::model::declared::{Declared, Promised, kind};
-use fair_sema::model::handles::{DefinitionRefinement, Kept, Refinement, StepRef};
+use fair_sema::model::declared::Promised;
+use fair_sema::model::handles::{Kept, Refinement, StepRef};
+use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking};
@@ -48,7 +49,7 @@ pub(crate) fn keeps<'m, 'e, 's, H: Kept<'m>>(
 
 /// Asks the solver whether the call of the writing definition the session
 /// was opened across keeps the rule of its op. Whether its calls' rules can
-/// all hold is the definition's own question ([`definition_can_take`]).
+/// all hold is the definition's own question ([`can_take_alone`]).
 pub(crate) fn definition_keeps<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, Promised<'m>>,
@@ -90,11 +91,25 @@ pub(crate) fn still_meets<'m, 'e, 's>(
     })
 }
 
-/// Asks the solver whether the call of the writing definition the session
-/// was opened across leaves the place its refinement names within it.
+/// Asks the solver whether the step no machine takes the session was opened
+/// across keeps the rule it was opened from.
+pub(crate) fn keeps_alone<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, LoneRule<'m>>,
+) -> Concluding<'m> {
+    let asked = s.keeps_rule(w.domain());
+    w.decide(s, asked, |read, _| {
+        let assumed = confirmed_taking(read.taken(true))?;
+        confirmed(read.breaks_rule(), true)?;
+        Ok(Witness::Step(read.named()).assuming(assumed))
+    })
+}
+
+/// Asks the solver whether the step no machine takes the session was opened
+/// across leaves the place its refinement names within it.
 pub(crate) fn left_within<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, DefinitionRefinement<'m>>,
+    s: &mut Session<'m, 'e, 's, LoneRefinement<'m>>,
 ) -> Concluding<'m> {
     let asked = s.still_meets(w.domain());
     w.decide_stated(s, asked, |read, _| {
@@ -179,14 +194,12 @@ pub(crate) fn may_be<'m, 'e, 's, T>(
     })
 }
 
-/// Asks the solver whether the rules of the calls of the writing
-/// definition the session was opened across can all hold. It is called
-/// from every value of its provider and every input, so one whose rules
-/// cannot all hold is called nowhere, which breaks it, naming its own
-/// rules among them.
-pub(crate) fn definition_can_take<'m, 'e, 's>(
+/// Asks the solver whether the rules of the step no machine takes the
+/// session was opened across can all hold. One whose rules cannot is taken
+/// nowhere, which breaks it, naming its own rules among them.
+pub(crate) fn can_take_alone<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, Declared<'m, kind::Answer>>,
+    s: &mut Session<'m, 'e, 's, Lone<'m>>,
 ) -> Concluding<'m> {
     if !s.states_calls(w.domain()) {
         return Ok(Concluded::Holds(Evidence::Unstated));

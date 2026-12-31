@@ -356,10 +356,17 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                 let start = machine.starts_with(goal.rule.id());
                 return Ok(Stated::Asked(self.starts(&start)));
             }
+            GoalForms::KeepsAlone(goal) => {
+                let of = (goal.rule.step(), goal.rule);
+                let mut s = Interpreting::across_lone(self.within, of, Trusted::All)?;
+                let mut w = (self.fresh)();
+                s.read_by(self.bodies);
+                let claim = s.keeps_rule(&mut w);
+                question(WHOLE, (s, w), claim)
+            }
             GoalForms::LeftWithin(goal) => {
-                let of = (goal.refinement.answer(), goal.refinement.clone());
-                let mut s = Interpreting::across_definition(self.within, of, Trusted::All)?
-                    .ok_or(NoTerm::NO_TACTIC)?;
+                let of = (goal.refinement.step(), goal.refinement.clone());
+                let mut s = Interpreting::across_lone(self.within, of, Trusted::All)?;
                 let mut w = (self.fresh)();
                 let claim = s.still_meets(&mut w);
                 question((Part::Goal, Asks::Kept), (s, w), claim)
@@ -490,9 +497,12 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             goal::Taken::Machine(step) => self.calls_hold(Asks::Takes, || {
                 Ok(Interpreting::across(within, step, Trusted::All)?)
             }),
-            goal::Taken::Definition(answer) => self.calls_hold(Asks::Sometimes, || {
-                let of = (answer, answer);
-                Interpreting::across_definition(within, of, Trusted::All)?.ok_or(NoTerm::NO_TACTIC)
+            goal::Taken::Lone(step) => self.calls_hold(Asks::Sometimes, || {
+                Ok(Interpreting::across_lone(
+                    within,
+                    (step, step),
+                    Trusted::All,
+                )?)
             }),
         }
     }

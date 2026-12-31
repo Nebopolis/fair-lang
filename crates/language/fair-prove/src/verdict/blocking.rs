@@ -339,6 +339,16 @@ impl<'m> Blocker<'m> {
         }
     }
 
+    /// What to write so that whether a step leaves a place within its type, which it blocks,
+    /// can be decided: nothing where the definitions the goal is asked by make no difference.
+    pub(crate) fn hint_of_a_place(&self) -> &'static str {
+        if self.is_of_work() {
+            "; write there what a function gives whose result has that type, and name under the function what shows it, by `via holds_by { rules = { … } }`"
+        } else {
+            ""
+        }
+    }
+
     /// The one rule of a call that blocked it, where one alone did.
     pub(crate) fn call(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {

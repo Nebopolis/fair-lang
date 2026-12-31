@@ -8,7 +8,7 @@
 use crate::codes::MachinesCode;
 use crate::elaborated::HasTerms;
 use crate::form::stands::RuleStands;
-use crate::form::{Goes, GoesKey, KeptRule, StepLine, StepOn, StepParts};
+use crate::form::{Goes, GoesKey, KeptRule, RuleParts, StepLine, StepOn, StepParts};
 use crate::term::{Viewed, Viewing};
 use fair_base::{Cited, CitedText, Is, Name, NodePath};
 use fair_core_ids::{Layered, NoIds};
@@ -420,6 +420,11 @@ impl MachineModels {
             .map(|(id, each)| (*id, each.events.as_ref().map(Option::as_ref)))
     }
 
+    /// Whether several machines of one home of the own layer could each serve `op`.
+    pub(crate) fn is_ambiguous(&self, op: OpId) -> bool {
+        self.0.own().ambiguous.contains_key(&op)
+    }
+
     /// The model of `machine`, of the layer that declares it, or why it
     /// has none; none where no layer declares it.
     pub(crate) fn get(&self, machine: MachineId) -> Option<Result<&MachineModel, &Reported>> {
@@ -683,6 +688,48 @@ pub(crate) fn clock<L: HasTerms + ?Sized>(layer: &L) -> Reach {
     Reach::of_places(BTreeSet::from([now]))
 }
 
+/// Whether the rule `rule` is of `component`, or, where it is of none, of the
+/// folder of `at`. Every step advances the clock, and a rule that reads it is
+/// held by the steps near it alone.
+pub(super) fn is_near<L: HasTerms + ?Sized>(
+    layer: &L,
+    rule: RuleId,
+    (component, at): (Option<ComponentId>, Sym),
+) -> bool {
+    let symbols = layer.signed().names().symbols();
+    match symbols.component_of(rule) {
+        Some(of) => component == Some(of),
+        None => symbols.module_of(rule.symbol()) == symbols.module_of(at),
+    }
+}
+
+/// The terms of what the rule `rule` says: its `when` and its `then`.
+pub(super) fn said_by(rule: &RuleParts) -> Vec<TermId> {
+    rule.when.into_iter().chain([rule.then]).collect()
+}
+
+/// The places the rule `rule`, whose instance is `doer`, reads, where a step is
+/// asked to keep it.
+pub(super) fn kept_reads<L: HasTerms + ?Sized>(
+    layer: &L,
+    effects: &Effects,
+    rule: Viewed<'_, KeptRule>,
+    doer: &Place,
+) -> Reach {
+    let parts = &rule.parts().parts;
+    let terms = said_by(parts);
+    let reads = effects.reads(layer, rule, (rule.built().owner(), doer), &terms);
+    // One that turns on no place but by what a function with no body may give is asked by
+    // itself, of whatever that gives.
+    if reads.places().is_none() && !parts.names_steps() {
+        let said = terms.iter().map(|term| rule.built().term(*term));
+        if effects.name_no_place(layer, said.collect()) {
+            return Reach::NOTHING;
+        }
+    }
+    reads
+}
+
 /// The places the terms `terms` of `body` read after the step: each place
 /// they prime.
 pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[TermId]) -> Reach {
@@ -810,24 +857,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 continue;
             };
             let rule = parts.parts.rule;
-            let terms: Vec<TermId> = parts
-                .parts
-                .when
-                .into_iter()
-                .chain([parts.parts.then])
-                .collect();
             let doer =
                 (parts.parts.machine()).map_or_else(Place::doer, |of| Place::instance(layer, of));
-            let ours = (viewed.built().owner(), &doer);
-            let mut reads = self.effects.reads(layer, *viewed, ours, &terms);
-            // One that turns on no place but by what a function with no body may give is asked by
-            // itself, of whatever that gives.
-            if reads.places().is_none() && !parts.parts.names_steps() {
-                let said = terms.iter().map(|term| viewed.built().term(*term));
-                if self.effects.name_no_place(layer, said.collect()) {
-                    reads = Reach::NOTHING;
-                }
-            }
+            let reads = kept_reads(layer, self.effects, *viewed, &doer);
             // Another machine's rule that names the steps it is asked across
             // names steps of an instance of its own, where it reads one.
             let instance = |place: &Place| place.root().is_instance();
@@ -840,16 +872,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 !is_of_its_steps && (reads.meets(&written) || reads_one && written.touches(is_of));
             // A rule of no machine on an op is held at each step that takes the op.
             let serves = parts.parts.ops().any(|op| ops.contains(&Event::Op(op)));
-            // Every step advances the clock, and a rule that reads it is held
-            // by the machines of its own component or folder alone.
-            let symbols = layer.signed().names().symbols();
-            let near = match symbols.component_of(rule) {
-                Some(component) => flow::home(layer, self.machine).component() == Some(component),
-                None => {
-                    symbols.module_of(rule.symbol()) == symbols.module_of(self.machine.symbol())
-                }
-            };
-            let timed = near && reads.meets(&clock(layer));
+            let component = flow::home(layer, self.machine).component();
+            let is_near = is_near(layer, rule, (component, self.machine.symbol()));
+            let timed = is_near && reads.meets(&clock(layer));
             // A process that starts again moves the member the machine runs over.
             let restarted = process_events(layer, parts).next().is_some()
                 && (model.each.iter()).any(|each| reads.touches(|place| each.meets(place)));
@@ -872,7 +897,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             };
             let reads_after = match &over {
                 HeldWhen::State => reads.clone(),
-                HeldWhen::Across(_) => primed(*viewed, &doer, &terms),
+                HeldWhen::Across(_) => primed(*viewed, &doer, &said_by(&parts.parts)),
             };
             let of = parts.parts.machine();
             held.push(MachineRule {

@@ -23,6 +23,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
+use fair_sema::model::lone::Lone;
 use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::GivenIn;
@@ -1619,20 +1620,29 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         (answer, of): (Declared<'m, kind::Answer>, H),
         laws: Trusted,
     ) -> Result<Option<Self>, OtherModel> {
-        let Some(op) = (within.model().signed().sigs()).stepped_op(answer.id()) else {
+        if !within.owns(answer.owner()) {
+            return Err(OtherModel);
+        }
+        let Some(call) = within.model().lone_call(answer.id()) else {
             return Ok(None);
         };
-        let session = Self::open(
-            within,
-            Some(answer.owner()),
-            Place::doer(),
-            Some(laws),
-            |model| {
-                let plan = Rc::new(StepPlan::of_definition(model, answer, op));
-                Across { of, plan }
-            },
-        )?;
-        Ok(Some(session))
+        Self::across_lone(within, (call, of), laws).map(Some)
+    }
+
+    /// A session across `step`, which no machine takes, that `of` is asked of.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `step` is of another model than `within` interprets.
+    pub fn across_lone(
+        within: &'m Interpreted,
+        (step, of): (Lone<'m>, H),
+        laws: Trusted,
+    ) -> Result<Self, OtherModel> {
+        let handle_model = Some(step.model());
+        Self::open(within, handle_model, Place::doer(), Some(laws), |model| {
+            let plan = Rc::new(StepPlan::of_lone(model, step));
+            Across { of, plan }
+        })
     }
 }
 
@@ -1930,8 +1940,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// The type of the instance the machine runs over, where the session
     /// stands across a step.
     pub(super) fn instance_ty(&self) -> Option<TyId> {
-        self.plan()
-            .and_then(|plan| plan.step()?.machine().instance_ty())
+        self.plan().and_then(|plan| plan.machine()?.instance_ty())
     }
 
     /// What `local` stands for in the frames that reach it, or, where the

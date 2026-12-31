@@ -28,8 +28,8 @@ use fair_value::EvalValue;
 
 use crate::goal::{
     self, CanGive, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds,
-    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Posed, ReachGoal, Starts,
-    StepGoal,
+    KeepsAlone, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Posed, ReachGoal,
+    Starts, StepGoal,
 };
 use crate::lower::{
     self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
@@ -1068,9 +1068,8 @@ impl<'a> BySolver<'_, 'a> {
         })
     }
 
-    /// Whether the rules of the calls of a step of a machine, or of one
-    /// call of a writing definition as the step of its op, can all hold from
-    /// every state where the step can make them. They can on the events
+    /// Whether the rules that say what a step does, of a machine or of none, can
+    /// all hold from every state where the step can be taken. They can on the events
     /// `by_runs`, by number, that a run takes it on, where the solver leaves
     /// it open.
     fn can_take(&self, goal: &CanTake<'a>, by_runs: &BTreeSet<usize>) -> Concluding<'a> {
@@ -1085,12 +1084,9 @@ impl<'a> BySolver<'_, 'a> {
                 *checks.borrow_mut() = s.call_checks();
                 decided
             }
-            goal::Taken::Definition(answer) => {
-                let of = (answer, answer);
-                let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)? else {
-                    return Err(NoTerm::NO_TACTIC);
-                };
-                let decided = lower::across::definition_can_take(w, &mut s);
+            goal::Taken::Lone(step) => {
+                let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                let decided = lower::across::can_take_alone(w, &mut s);
                 is_open.set(s.may_be_unordered());
                 *checks.borrow_mut() = s.call_checks();
                 decided
@@ -1103,12 +1099,8 @@ impl<'a> BySolver<'_, 'a> {
                     let mut s = Interpreting::across(within, step, self.trusted)?;
                     lower::across::in_order(w, &mut s)
                 }
-                goal::Taken::Definition(answer) => {
-                    let of = (answer, answer);
-                    let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)?
-                    else {
-                        return Err(NoTerm::NO_TACTIC);
-                    };
+                goal::Taken::Lone(step) => {
+                    let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
                     lower::across::in_order(w, &mut s)
                 }
             })?;
@@ -1131,12 +1123,8 @@ impl<'a> BySolver<'_, 'a> {
                     let mut s = Interpreting::across(within, step, self.trusted)?;
                     lower::across::call_precondition(w, &mut s, check)
                 }
-                goal::Taken::Definition(answer) => {
-                    let of = (answer, answer);
-                    let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)?
-                    else {
-                        return Err(NoTerm::NO_TACTIC);
-                    };
+                goal::Taken::Lone(step) => {
+                    let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
                     lower::across::call_precondition(w, &mut s, check)
                 }
             });
@@ -1227,15 +1215,21 @@ impl<'a> BySolver<'_, 'a> {
         })
     }
 
-    /// What a call of a writing definition leaves of a refinement of a
-    /// place it writes, asked as a step of its op.
-    fn left_within(&self, goal: &LeftWithin<'a>) -> Concluding<'a> {
-        let within = self.within;
+    /// What a step no machine takes does to a rule of the design.
+    fn keeps_alone(&self, goal: KeepsAlone<'a>) -> Concluding<'a> {
         self.solve(|w| {
-            let of = (goal.refinement.answer(), goal.refinement.clone());
-            let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)? else {
-                return Err(NoTerm::NO_TACTIC);
-            };
+            let of = (goal.rule.step(), goal.rule);
+            let mut s = Interpreting::across_lone(self.within, of, self.trusted)?;
+            s.read_by(self.bodies);
+            lower::across::keeps_alone(w, &mut s)
+        })
+    }
+
+    /// What a step no machine takes leaves of a refinement of a place it writes.
+    fn left_within(&self, goal: &LeftWithin<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let of = (goal.refinement.step(), goal.refinement.clone());
+            let mut s = Interpreting::across_lone(self.within, of, self.trusted)?;
             lower::across::left_within(w, &mut s)
         })
     }
@@ -2755,6 +2749,7 @@ impl<'a> Prover<'a> {
             GoalForms::Starts(goal) => solver().starts(goal),
             GoalForms::CanGive(goal) if goal.states_an_answer() => solver().answer_meets(goal),
             GoalForms::CanGive(goal) => solver().can_give(goal),
+            GoalForms::KeepsAlone(goal) => solver().keeps_alone(*goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal, &BTreeSet::new()),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),

@@ -585,6 +585,9 @@ enum Cut {
     Stand(Sym),
     /// A run may take more steps.
     Steps,
+    /// A call that no step makes may change what a run reads between two of its
+    /// steps.
+    Alone,
 }
 
 /// Whether the small values of a type stand for every value of a variable of a
@@ -608,7 +611,7 @@ impl Cut {
             Cut::Members | Cut::Inside | Cut::Ends(_) | Cut::Depth | Cut::Stand(_) | Cut::Steps => {
                 true
             }
-            Cut::Compared | Cut::Called => false,
+            Cut::Compared | Cut::Called | Cut::Alone => false,
         }
     }
 }
@@ -1237,7 +1240,8 @@ impl<'q, 'm> Cases<'q, 'm> {
             | Cut::Compared
             | Cut::Called
             | Cut::Stand(_)
-            | Cut::Steps => None,
+            | Cut::Steps
+            | Cut::Alone => None,
         });
         each.collect::<Option<Vec<_>>>()?.into_iter().max()
     }

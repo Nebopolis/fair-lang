@@ -1342,6 +1342,28 @@ impl<'b> TermRef<'b> {
         self.body.resting.contains(&self.id)
     }
 
+    /// The place the term reads after the step, with the type of the place, where it is a
+    /// primed place, through any narrowing and coercions.
+    #[must_use]
+    pub fn place_after(self) -> Option<(PlaceRef<'b>, TyId)> {
+        let term = self.peel();
+        let Form::Primed(path) = term.raw_kind() else {
+            return None;
+        };
+        let place = PlaceRef {
+            at: term.at(),
+            terms: self.body,
+            path: path.clone(),
+        };
+        Some((place, term.ty()))
+    }
+
+    /// The type the term has before any narrowing and coercions of it.
+    #[must_use]
+    pub fn own_ty(self) -> TyId {
+        self.peel().ty()
+    }
+
     fn peel(mut self) -> TermRef<'b> {
         loop {
             match self.raw_kind() {

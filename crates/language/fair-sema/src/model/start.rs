@@ -189,7 +189,9 @@ impl<'m> MachineRef<'m> {
             return false;
         };
         let adds = |reach: &Reach| reach.touches(|one| one.holds(each));
-        adds(self.model.beside_steps())
+        let alone = self.model.changed_alone();
+        adds(&alone.by_ops)
+            || adds(&alone.by_calls)
             || self.model.modelled_machines().any(|machine| {
                 let steps = &machine.of.steps;
                 steps.ids().any(|id| adds(&steps.get(id).writes))

@@ -6,8 +6,9 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::Graded as _;
 
 use super::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Holds, LeftWithin,
-    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal, Taken,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Holds, KeepsAlone,
+    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
+    Taken,
 };
 
 #[derive(Clone, PartialEq, Eq, Debug, Is)]
@@ -37,12 +38,13 @@ pub(crate) enum GoalForms<'m> {
     /// A rule of a state leaves its machine a state to start in.
     #[is(ty = "Starts<'m>", built(from))]
     Starts(Starts<'m>),
-    /// A place a call of a writing definition writes meets a refinement
-    /// after it.
+    /// A rule holds across a step no machine takes.
+    #[is(ty = "KeepsAlone<'m>", built(from))]
+    KeepsAlone(KeepsAlone<'m>),
+    /// A place a step no machine takes writes meets a refinement after it.
     #[is(ty = "LeftWithin<'m>", built(from))]
     LeftWithin(LeftWithin<'m>),
-    /// The rules of the calls of a step of a machine, or of a call of a
-    /// writing definition, can all hold where it is taken.
+    /// The rules that say what a step does can all hold where it is taken.
     #[is(ty = "CanTake<'m>", built(from))]
     CanTake(CanTake<'m>),
     /// A rule no step is held to holds in any state.
@@ -104,6 +106,7 @@ impl<'m> Goal<'m> {
         match &self.0 {
             GoalForms::ForInputs(asked) => asked.law(),
             GoalForms::Meets(_)
+            | GoalForms::KeepsAlone(_)
             | GoalForms::LeftWithin(_)
             | GoalForms::CanTake(_)
             | GoalForms::Narrows(_)
@@ -130,7 +133,8 @@ impl<'m> Goal<'m> {
         match &self.0 {
             GoalForms::Meets(meets) => meets.obligation.failure(),
             GoalForms::ForInputs(inputs) => inputs.function().open().err(),
-            GoalForms::LeftWithin(left) => left.refinement.definition().open().err(),
+            GoalForms::KeepsAlone(asked) => asked.rule.step().failure(),
+            GoalForms::LeftWithin(left) => left.refinement.step().failure(),
             GoalForms::CanGive(asked) => asked.of.open().err(),
             GoalForms::CanTake(calls) => calls.failure(),
             GoalForms::Narrows(narrows) => narrows.narrowing.failure(),
@@ -172,6 +176,7 @@ impl<'m> Goal<'m> {
             GoalForms::PairCovered(_) => "pair_covered",
             GoalForms::CaseTaken(_) => "case_taken",
             GoalForms::Starts(_) => "starts",
+            GoalForms::KeepsAlone(_) => "keeps_alone",
             GoalForms::LeftWithin(_) => "left_within",
             GoalForms::CanTake(_) => "can_take",
             GoalForms::Holds(_) => "holds",
@@ -211,7 +216,7 @@ impl<'m> Goal<'m> {
         };
         Some(match asked.step {
             Taken::Machine(step) => step.machine().declared().any(),
-            Taken::Definition(answer) => answer.any(),
+            Taken::Lone(step) => step.declared(),
         })
     }
 
@@ -239,14 +244,18 @@ impl<'m> Goal<'m> {
             ],
             GoalForms::CaseTaken(asked) => [Some(asked.step.machine().declared().any()), None],
             GoalForms::Starts(asked) => [Some(asked.machine.any()), Some(asked.rule.any())],
+            GoalForms::KeepsAlone(asked) => [
+                Some(asked.rule.step().declared()),
+                Some(asked.rule.rule().any()),
+            ],
             GoalForms::LeftWithin(asked) => [
-                Some(asked.refinement.definition().any()),
+                Some(asked.refinement.step().declared()),
                 Some(asked.refinement.written().stated_by()),
             ],
             GoalForms::CanTake(asked) => [
                 Some(match asked.step {
                     Taken::Machine(step) => step.machine().declared().any(),
-                    Taken::Definition(answer) => answer.any(),
+                    Taken::Lone(step) => step.declared(),
                 }),
                 None,
             ],

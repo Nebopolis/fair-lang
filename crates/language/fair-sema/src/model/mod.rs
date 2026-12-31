@@ -12,6 +12,7 @@ pub mod handles;
 pub mod impact;
 mod instance_of;
 pub mod lines;
+pub mod lone;
 pub mod machine;
 pub mod place;
 mod reach;
@@ -23,6 +24,7 @@ pub mod surface;
 pub mod told;
 pub mod value;
 pub mod view;
+mod whole;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
@@ -169,8 +171,10 @@ pub struct Modelled {
     impact_graph: OnceLock<impact::ImpactGraph>,
     /// Declarations that directly or transitively reflect on the design, built once.
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
-    /// What the rules of an op no machine takes write, built on the first ask.
-    beside_steps: OnceLock<place::Reach>,
+    /// The steps no machine takes, built on the first ask.
+    lone: OnceLock<Vec<lone::LoneStep>>,
+    /// What the steps no machine takes write, built on the first ask.
+    written_alone: OnceLock<lone::WrittenAlone>,
     /// What is named of the state by each callee that a rule names a call of.
     named_reads: OnceLock<BTreeMap<Callee, Reach>>,
     /// What the values of type parameters are told apart from, built on the first ask.
@@ -264,7 +268,8 @@ impl Modelled {
             called_by_conditions: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
-            beside_steps: OnceLock::new(),
+            lone: OnceLock::new(),
+            written_alone: OnceLock::new(),
             named_reads: OnceLock::new(),
             told: OnceLock::new(),
             running_given: OnceLock::new(),
@@ -424,51 +429,29 @@ impl Modelled {
         (reads, calls)
     }
 
-    /// Whether what `place` holds may change at no step of a machine: where a
-    /// component's rules serve an op that none of its machines takes, and they
-    /// write some of it.
+    /// Whether what `place` holds may change at no step of a machine.
     #[must_use]
     pub fn changes_beside_steps(&self, place: &place::Place) -> bool {
-        self.beside_steps().touches(|one| one.meets(place))
+        self.changes_by_an_op(place) || self.changes_by_a_call(place)
+    }
+
+    /// Whether an op that rules alone serve writes some of `place`.
+    #[must_use]
+    pub fn changes_by_an_op(&self, place: &place::Place) -> bool {
+        let by = &self.changed_alone().by_ops;
+        by.touches(|one| one.meets(place))
+    }
+
+    /// Whether a call that no step makes writes some of `place`.
+    #[must_use]
+    pub fn changes_by_a_call(&self, place: &place::Place) -> bool {
+        let by = &self.changed_alone().by_calls;
+        by.touches(|one| one.meets(place))
     }
 
     /// What may change at no step of a machine.
-    fn beside_steps(&self) -> &place::Reach {
-        (self.beside_steps).get_or_init(|| self.written_beside_steps())
-    }
-
-    fn written_beside_steps(&self) -> place::Reach {
-        let symbols = self.signed().names().symbols();
-        let mut taken = BTreeSet::new();
-        for (machine, model) in self.model.machines.modelled(machine::Within::Every) {
-            let home = self.model.flows.home(machine);
-            let events = MachineRef::of(self, model)
-                .steps()
-                .flat_map(|step| step.events());
-            let ops = events.filter_map(|event| match event.id() {
-                machine::Event::Op(op) => Some(op),
-                machine::Event::Variant(_) => None,
-            });
-            taken.extend(ops.map(|op| (home, op)));
-        }
-        let mut out = place::Reach::NOTHING;
-        for (rule, viewed) in self.bodies().every::<RuleId>() {
-            let parts = &viewed.parts().parts;
-            let home = symbols.component_of(rule).map(machine::Home::Component);
-            let is_taken =
-                |op| (taken.iter()).any(|(at, one)| *one == op && (home.is_none() || *at == home));
-            // One with an error states nothing a step does, and that is its finding.
-            let is_read = viewed.opened().is_ok() && parts.doer().is_none();
-            if is_read && !{ parts.ops() }.all(is_taken) {
-                let owner = viewed.built().owner();
-                let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
-                let doer = place::Place::doer();
-                let effects = &self.model.effects;
-                out.join(effects.writes(self, viewed, (owner, &doer), &terms));
-                out.join(machine::primed(viewed, &doer, &terms));
-            }
-        }
-        out
+    fn changed_alone(&self) -> &lone::WrittenAlone {
+        self.written_alone.get_or_init(|| self.written_alone())
     }
 
     /// The model, every stage's tables.
@@ -611,11 +594,13 @@ impl Modelled {
         reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
     }
 
-    /// Whether some machine is held to `rule` across its steps.
+    /// Whether some step is asked to keep `rule`: one of a machine, or one no
+    /// machine takes.
     pub(crate) fn is_held(&self, rule: RuleId) -> bool {
         let held = self.held.get_or_init(|| {
             (self.model.machines.modelled(Within::Every))
                 .flat_map(|(_, model)| model.rules.iter().map(|held| held.rule))
+                .chain(self.kept_alone())
                 .collect()
         });
         held.contains(&rule)
