@@ -4948,6 +4948,8 @@
 
 5657rvyg	har4b06b:src/lower/steps.rs	Level::admits	45d64c2a
 
+565f1yd7	n7ntmxj9:src/growth.rs	Growth::expanded	58a3be98
+
 5676rrfa	z0ys07xq:src/beside.rs	cores	c6cea07e
 
 56awycvz	qg8jwzjv:src/changes.rs	Change	2d17745a
@@ -7766,6 +7768,8 @@
 
 89bjr74c	fpyqczw9:src/record.rs	Recorder::machine	dcad0167
 
+89bxa7m9	n7ntmxj9:src/growth.rs	Growth::field	2e5b6f29
+
 89sc6rsy	brwbsx4t:src/run.rs	Drafted::of	f972c570
 
 89sc6rsy	brwbsx4t:src/run.rs	Proving	cbb0b0d7
@@ -7818,7 +7822,7 @@
 
 8d6b81jc	tg5w6s9t:src/map.rs	FORMAT	82baca4d
 
-8d6b81jc	tg5w6s9t:src/map.rs	MapDeliverable	356d2bdd
+8d6b81jc	tg5w6s9t:src/map.rs	MapDeliverable	9c27ad35
 
 8d6b81jc	tg5w6s9t:src/map.rs	MapFact	fd079edd
 
@@ -31065,6 +31069,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 8ch6rfs1	5380f727
 
 8cswrcaq	685c7fa5
+
+8d6b81jc	7b74f669
 
 8dn5y58r	023d2bb8
 

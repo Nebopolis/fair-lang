@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use fair_base::{DesignPath, NodeKey, NodePath, PartKey, Plainly, RepoEntry};
+use fair_base::{DesignPath, Name, NodeKey, NodePath, PartKey, Plainly, RepoEntry};
 use fair_interp::eval::Eval;
 use fair_sema::model::declared::{Any, Declared};
 use serde::Serialize;
@@ -161,6 +161,9 @@ struct MapDeliverable {
     path: RepoEntry,
     /// The parts of the design it is written from.
     covers: BTreeSet<PartKey>,
+    /// The word that each field holds that takes one of a few, such as the kind of a page.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    choices: BTreeMap<Name, Name>,
 }
 
 /// What the check says of one node's goals.
@@ -217,6 +220,7 @@ impl Design {
                     covers: one
                         .covered()
                         .map_or_default(|covered| covered.parts().clone()),
+                    choices: one.choices(),
                 })
                 .collect(),
         }
