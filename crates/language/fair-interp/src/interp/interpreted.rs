@@ -95,9 +95,9 @@ pub(super) enum Once {
 }
 
 /// What a computation found in an evaluation of its own: its value, where
-/// it knows one whole, the bodies of binders its own terms read, and each
-/// const and declared value it read at any depth, with the bodies of
-/// binders that one's own terms read.
+/// it knows one whole, the bodies of binders and of calls its own terms
+/// read, and each const and declared value it read at any depth, with the
+/// bodies that one's own terms read.
 #[derive(Clone, Debug)]
 pub(super) struct Computed {
     pub(super) known: Option<KnownAs>,

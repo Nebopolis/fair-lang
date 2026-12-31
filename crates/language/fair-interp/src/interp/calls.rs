@@ -192,7 +192,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// A call of a computed operation `op` at `args`, of the term `t`.
+    /// A call of a computed operation `op` at `args`, of the term `t`: where it is not computed
+    /// at the type of its value, a call of the function by its contract.
     pub(super) fn computed(
         &mut self,
         t: TermRef<'m>,
@@ -200,7 +201,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         args: &[TermRef<'m>],
         w: &mut W,
     ) -> Meaning<'m, W> {
-        self.call_target(t, CallTarget::Computed(op), args, w)
+        let model = self.model;
+        let target = if op.computes_at(model.signed().types(), self.resolved(t.ty())) {
+            CallTarget::Computed(op)
+        } else {
+            CallTarget::Callable(Callable::Fn(model.vocab().op_fn(op)))
+        };
+        self.call_target(t, target, args, w)
     }
 
     /// The meaning of `op` at the known `known`, of `ty`, called at `at`.
@@ -1769,7 +1776,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         values: &[W::Value],
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let calling_of = self.calling_of(of, Some(t));
+        let calling_of = self.calling_of(of, Some(t), t.ty());
         let value = self.application(t, of, args, values, w)?;
         let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
         self.innermost_mut().applied.push(Applied {
@@ -2015,10 +2022,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (self.within.laws().reads_state(of)).then(|| self.moments())
     }
 
-    /// The calling key of `of` at the current frame, called at `t` or else as the frame is of
-    /// it: computed where the checker computes it, moment-indexed where it reads state, else
-    /// its contract key.
-    pub(super) fn calling_of(&self, of: ReadBy, t: Option<TermRef<'_>>) -> CallingOf {
+    /// The calling key of `of`, which gives a `gives`, at the current frame, called at `t` or
+    /// else as the frame is of it: computed where the checker computes it, moment-indexed where
+    /// it reads state, else its contract key.
+    pub(super) fn calling_of(&self, of: ReadBy, t: Option<TermRef<'_>>, gives: TyId) -> CallingOf {
         let model = self.model;
         let laws = self.std_only().is_some();
         let read = self.read_at_types(of, t);
@@ -2026,8 +2033,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((now, next)) => CallingOf::ReadsAt(read, now, next),
             None => CallingOf::By(read),
         };
+        let types = model.signed().types();
+        let is_at = |op: Op| op.computes_at(types, self.resolved(gives));
         let computes = of.fn_id().filter(|one| {
-            model.vocab().computes(*one)
+            (model.vocab().computes(*one) && model.vocab().fn_op(*one).is_none_or(is_at))
                 || (laws
                     && self.stays_a_call(Callable::Fn(*one))
                     && !self.within.laws().reads_state(Callable::Fn(*one))
@@ -2053,7 +2062,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<(W::Func, CallAt<'m>), Why> {
         let model = self.model;
-        let named = self.calling_of(of, Some(t));
+        let named = self.calling_of(of, Some(t), t.ty());
         let takes: Vec<TyId> = (args.iter())
             .map(|(arg, _)| self.resolved(arg.ty()))
             .collect();
@@ -2142,6 +2151,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let (Some(known), Some(ty)) = (known, ty) {
             if let Callable::Fn(fn_id) = of
                 && let Some(op) = self.model.vocab().fn_op(fn_id)
+                && op.computes_at(self.model.signed().types(), ty)
             {
                 return Some(KnownTarget::Direct(self.computed_known(op, known, ty, at)));
             }
@@ -2171,6 +2181,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return meaning;
         }
         self.past_frames(at)?;
+        if !self.work.take(1) {
+            return Err(Why::from(NoValue::Past(fair_value::Bound::Work, at)));
+        }
         match term {
             Some(t) => self.call_frame((Generic::from(of), t), None, bound, |s| s.meant(root, w)),
             None => self.callee(bound, |s| s.meant(root, w)),
