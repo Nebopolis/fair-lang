@@ -603,8 +603,8 @@ FREE   = ("min" | "max") RANGED KEY {KEY} | RANGE ["where" EXPR]
 | Not knowing | Form | The checker reads it as |
 |---|---|---|
 | a value the design has not decided | `?`, `? ∈ S` or `? where P`, with an `interim` | one value the solver chooses within S, P and its type: a rule holds where it holds for every such value |
-| a value the code decides under a contract | `∈ S` | settled: any member of S, fixed for a const, one value for each fn and arguments within a run |
-| a fact about the world | a rule `via observed.fact` | assumed before every step, never asked for a proof, external: no open item, and what rests on it carries its label |
+| a value the code decides under a contract | `∈ S` | settled: any member of S, fixed for a const, one value for each fn and arguments within a run, or at each moment of it where what is stated of the fn reads a place |
+| a fact about the world | a rule `via observed.fact` | given to every goal that reads what it speaks of, and before every step where it reads a state, never asked for a proof, external: no open item, and what rests on it carries its label |
 | a value the world gives | a function or field `via observed` | any value at any step, never asked |
 | silence | nothing, where the design is underdetermined | a question |
 
@@ -740,12 +740,12 @@ std's names, each module's in the order it writes them:
 - `std.load`: records `rate`, `fan_out`, `retries`, `hedged`, `capacity`.
 - `std.lock`: records `lock`, `owned`; enums `lock_state`, `lock_event`; functions `held_path`; effects `acquire`, `release`; machines `locking`; components `kernel`.
 - `std.markdown`: records `piece`; functions `pieces`, `with_headings`, `is_headed_anew`, `is_heading`; components `markdown`.
-- `std.num`: functions `product_order`, `product_positive`, `product_opposite`, `product_negatives`, `quotient_order`, `quotient_sign`, `abs_bounds`, `round`, `floor`, `ceil`, `is_whole`, `denominator`, `numerator`, `percent_of`, `micros`; computed `median`.
+- `std.num`: functions `product_order`, `product_positive`, `product_opposite`, `product_negatives`, `quotient_order`, `quotient_sign`, `quotient_share`, `abs_bounds`, `round`, `whole_steps`, `floor`, `ceil`, `is_whole`, `denominator`, `times`, `numerator`, `percent_of`, `micros`; computed `median`.
 - `std.observed`: records `observed`, `outside`, `fact`; enums `reporter`.
 - `std.process`: records `own_group`, `detached`, `holds_pipes`, `exec`; functions `own_exe`, `started`, `start_ticks`, `wrapped`, `shell_words`, `shell_quote`; effects `run`; components `shell`.
 - `std.proto`: records `source`, `refusal`, `number`, `reserved`; enums `status_code`.
 - `std.secret`: records `secret`.
-- `std.sets`: functions `disjoint`, `sym_diff`, `with_one`, `is_part_of`, `is_an_order`, `tops`, `without_place`, `at_places`, `distinct`, `repeated`, `precedes`, `in_order_of`, `same_entries`, `listed`, `one_of`, `some_of`, `rank`, `stands_before`, `least_free`, `least`, `least_up_to`, `union_bounds`, `inter_bounds`, `without_bounds`, `empty_least`, `subset_size`, `set_of_size`, `key_member`, `member_key`, `sum_floor`; computed `set_of`, `dedupe`, `ordered_union`, `keys`, `values`, `entries`, `fresh`, `union_all`.
+- `std.sets`: functions `disjoint`, `sym_diff`, `alone`, `with_one`, `is_part_of`, `is_an_order`, `above`, `tops`, `without_place`, `ascending`, `those_below`, `at_each`, `at_places`, `distinct`, `repeated`, `precedes`, `in_order_of`, `same_entries`, `listed`, `one_of`, `some_of`, `rank`, `stands_before`, `any_of`, `left_out`, `least_free`, `least`, `least_up_to`, `union_bounds`, `inter_bounds`, `without_bounds`, `empty_least`, `subset_size`, `set_of_size`, `key_member`, `member_key`, `sum_floor`; computed `set_of`, `dedupe`, `ordered_union`, `keys`, `values`, `entries`, `fresh`, `union_all`.
 - `std.slot`: records `pool`; functions `room`; effects `claim`, `free`.
 - `std.store`: records `no_holes`, `file`, `dir`, `mount`, `log`, `reads_entry`, `kept`, `added_in`, `bound`, `sequenced`, `cursor`, `written_as`, `frame`; enums `format`, `write_mode`, `read_mode`, `keeping`, `removal`, `entry_kind`; functions `unread`, `content`, `kind`, `modified`, `size`, `resolved`, `nearest_at_or_above`, `entries`, `read`, `written`, `logged`; effects `advance`, `write`, `remove`, `move`, `link`, `append`; computed `path_of`.
 - `std.strings`: functions `is_cut`, `first_line`, `opens_with`, `made_of`, `path_of`, `lengthened`, `folder_of`, `in_folder`, `cut_at`, `stands_at`, `first_place_from`, `last_place`, `cut_around`, `split_last`, `after_start`, `join`, `followed`, `strung`, `strung_before`, `listing`, `is_a_line`, `repeated`, `replaced`, `joined`, `last_place_of_another`, `without_end`, `hex`, `hex_of`, `hex_numbered`, `told_apart`, `numbered`, `numbers_in`, `free_name`, `free_names`; computed `head`, `tail`, `trim_end`, `contains`, `ends_with`, `lower`, `words`, `chars`, `split`, `decimal`, `parse_decimal`.

@@ -24,11 +24,8 @@ const UNSETTLED: &[&str] = &[
     "std.formats.read_stored",
     "std.formats.stored",
     "std.num.denominator",
-    "std.num.floor",
-    "std.num.percent_of",
     "std.sets.dedupe",
     "std.sets.entries",
-    "std.sets.fresh",
     "std.sets.ordered_union",
     "std.sets.rank",
     "std.strings.chars",
@@ -40,15 +37,6 @@ const UNSETTLED: &[&str] = &[
 /// The rules of std that are not shown yet, here or in `lean/`. A design takes them as
 /// settled, and so does the proof of each other rule of std that names one of them.
 const UNSHOWN: &[&str] = &[
-    "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
-    "std.sets.at_places.holds_each_in_its_turn steps.undecided",
-    "std.sets.distinct.holds_unlike_values_at_two_places steps.undecided",
-    "std.sets.distinct.is_so_where_no_two_places_are_alike steps.undecided",
-    "std.sets.listed.lists_each_once steps.undecided",
-    "std.sets.some_of.is_full_where_they_do_not_fit steps.undecided",
-    "std.sets.tops.stand_over_each_other_one steps.undecided",
-    "std.sets.with_one.is_one_longer_at_most steps.undecided",
-    "std.sets.without_place.holds_all_where_its_value_is_left steps.undecided",
     "std.strings.decimal.is_written_in_digits steps.undecided",
     "std.strings.folder_of.is_plain_too steps.undecided",
     "std.strings.in_folder.lies_right_in_it steps.undecided",

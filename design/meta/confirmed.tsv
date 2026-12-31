@@ -13674,6 +13674,10 @@ fdr33fgv	3w7e0emq:src/theory.rs	Budget	42765de7
 
 fe2jqrx9	s8an18b8:src/std_items.rs	GivenFn::reads_design	53959128
 
+fe77m9th	s8an18b8:src/model/mod.rs	Modelled::resting_on_a_place	a3791eba
+
+fe77m9th	s8an18b8:src/model/mod.rs	Modelled::says_what_it_gives	5b7edcaa
+
 femkwhqx	46e774mr:src/branch.rs	NameWord	8b5c4475
 
 fevzzd0a	46e774mr:src/__derived.rs	AnyValue	c3e846cb
@@ -27131,6 +27135,10 @@ xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::field	8fc74b15
 xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::inherited	82d68b13
 
 xefdsq5v	s8an18b8:src/model/lines.rs	Narrowing::written	bed79e39
+
+xf1y31qv	n7ntmxj9:src/interp/calls.rs	Session::calling_of	fb0769aa
+
+xf1y31qv	n7ntmxj9:src/interp/calls.rs	Session::placed_at	36e811e8
 
 xfn67thf	fyszkwej:src/diag.rs	Diags::of	4b1207f6
 

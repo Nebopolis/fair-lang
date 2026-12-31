@@ -296,6 +296,45 @@ impl Effects {
         self.settle(walker.out).0
     }
 
+    /// Whether `terms`, each of a sound body, name no place that a step may change, at any depth.
+    /// A function of the design with no body names those that the rules under it do.
+    pub(crate) fn name_no_place<'l, L: HasTerms + ?Sized>(
+        &self,
+        layer: &'l L,
+        mut terms: Vec<TermRef<'l>>,
+    ) -> bool {
+        let (vocab, symbols) = (layer.vocab(), layer.signed().names().symbols());
+        let is_fixed =
+            |of: FnId| symbols.is_design(of) || vocab.computes(of) || vocab.reads_model(of);
+        let (mut types, mut seen) = (BTreeSet::new(), BTreeSet::new());
+        while let Some(term) = terms.pop() {
+            if term.reads_state() || !term.extent().one_state() {
+                return false;
+            }
+            terms.extend(layer.conditions_named(term, &mut types));
+            for callee in term.calls().map(|call| call.callee) {
+                if !seen.insert(callee) {
+                    continue;
+                }
+                match callee.callable().map(|of| layer.bodies().open(of)) {
+                    Some(Err(_)) => return false,
+                    Some(Ok(Some(body))) => terms.extend(body.roots()),
+                    Some(Ok(None)) | None => {
+                        if !callee.fn_id().is_none_or(is_fixed) {
+                            return false;
+                        }
+                        let under = self.try_signature(callee).into_iter();
+                        let rules = under.flat_map(Footprint::rules);
+                        for rule in rules.filter_map(|rule| layer.bodies().sound(*rule)) {
+                            terms.extend(rule.when().into_iter().chain([rule.then()]));
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// What the calls of effects and ops the terms `terms` of `body` make
     /// write: a rule on an op served makes each it states.
     pub(crate) fn writes<L: HasTerms + ?Sized, P: ?Sized>(
@@ -571,37 +610,54 @@ impl Drafted {
         walker.out
     }
 
-    /// What a function with no body that its own rules `rules` state, or that
-    /// std gives, reads: its arguments, and what those rules read. None for
-    /// any other callee, and for one the world gives, whose value a step may
-    /// change.
+    /// What a function, an inherent op or a definition with no body reads, where its own
+    /// rules `rules` state it or std gives it: its arguments, and what those rules and the
+    /// conditions of the type of what it gives read. None for any other callee, and for a
+    /// function the world gives, whose value a step may change.
     fn stated<L: HasTerms>(
         layer: &L,
         applied: &Applied,
         callee: Callee,
         rules: Option<&Vec<RuleId>>,
     ) -> Option<Drafted> {
-        let Callee::Fn(function) = callee else {
-            return None;
-        };
         let (symbol, bodies) = (callee.symbol(), layer.bodies());
-        let vocab = layer.vocab();
-        let observed = |of| applied.carries(Holder::Decl(symbol), of);
-        if !matches!(bodies.open(function), Ok(None))
-            || vocab.observed.is_some_and(observed)
-            || vocab.gives.function(function).is_some()
-            || vocab.ops.role(symbol).is_some()
-        {
+        let sigs = layer.signed().sigs();
+        if callee.makes_step() || !matches!(bodies.open(callee.callable()?), Ok(None)) {
             return None;
         }
-        let sig = layer.signed().sigs().of(function).ok()?;
-        let is_design = layer.signed().names().symbols().is_design(function);
+        let (args, result, mut promised) = match callee {
+            Callee::Fn(function) => {
+                let vocab = layer.vocab();
+                let observed = |of| applied.carries(Holder::Decl(symbol), of);
+                if vocab.observed.is_some_and(observed)
+                    || vocab.gives.function(function).is_some()
+                    || vocab.ops.role(symbol).is_some()
+                {
+                    return None;
+                }
+                let sig = sigs.of(function).ok()?;
+                let is_design = layer.signed().names().symbols().is_design(function);
+                // One of std's may say what the store holds, as `logged` does.
+                let given = if is_design { values } else { own };
+                // A function of std can name no place of the design.
+                (given(&sig.params), sig.result, !is_design)
+            }
+            Callee::Method(method) => {
+                let sig = sigs.of(method).ok()?;
+                (own(&sig.params), sig.result, true)
+            }
+            Callee::Provided(provided) => {
+                let sig = provided.op(sigs).and_then(|op| sigs.of(op)).ok()?;
+                let result = sig.result.as_ref().map(|result| result.ty);
+                (contract(layer, provided, symbol).reads, result, true)
+            }
+            Callee::Made(_) => return None,
+        };
         let mut walker = Walker::new(layer, symbol, &Place::doer());
-        // One of std's may say what the store holds, as `logged` does.
-        let given = if is_design { values } else { own };
-        walker.out.reads.join(given(&sig.params));
-        // A function of std can name no place of the design.
-        let mut promised = !is_design;
+        walker.out.reads.join(args);
+        for condition in layer.conditions_of(result.into_iter().collect(), &mut walker.types) {
+            walker.value(condition);
+        }
         for rule in rules.into_iter().flatten() {
             let viewed = bodies.view(*rule)?;
             if bodies.route(viewed).promises().is_empty() {

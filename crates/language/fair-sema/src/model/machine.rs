@@ -819,7 +819,15 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let doer =
                 (parts.parts.machine()).map_or_else(Place::doer, |of| Place::instance(layer, of));
             let ours = (viewed.built().owner(), &doer);
-            let reads = self.effects.reads(layer, *viewed, ours, &terms);
+            let mut reads = self.effects.reads(layer, *viewed, ours, &terms);
+            // One that turns on no place but by what a function with no body may give is asked by
+            // itself, of whatever that gives.
+            if reads.places().is_none() && !parts.parts.names_steps() {
+                let said = terms.iter().map(|term| viewed.built().term(*term));
+                if self.effects.name_no_place(layer, said.collect()) {
+                    reads = Reach::NOTHING;
+                }
+            }
             // Another machine's rule that names the steps it is asked across
             // names steps of an instance of its own, where it reads one.
             let instance = |place: &Place| place.root().is_instance();
