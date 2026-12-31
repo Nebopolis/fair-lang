@@ -114,9 +114,6 @@ fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
         without_place.holds_what_the_other_places_hold
       }
     }
-  rule stays_so_with_one_more_it_lacks must when result then (
-    ∀ one ∈ T · one ∉ l ⇒ distinct([one] ++ l)
-  )
   rule is_so_where_none_is_repeated must when repeated(l) = {} then result
     via holds_by { rules = { repeated.is_empty_only_where_no_two_are_alike } }
   rule is_so_where_no_two_places_are_alike must when (
@@ -128,13 +125,6 @@ fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
         repeated.is_empty_where_no_two_places_are_alike
       }
     }
-  rule each_start_is_too must when result then ∀ most ∈ int · distinct(take(l, most))
-    via holds_by {
-      rules = {
-        distinct.holds_unlike_values_at_two_places,
-        distinct.is_so_where_no_two_places_are_alike
-      }
-    }
 fn repeated[T](l: list[T]) → set[T]
   | [] → {}
   | [@one, ...@rest] → (
@@ -144,8 +134,11 @@ fn repeated[T](l: list[T]) → set[T]
   rule is_empty_where_no_two_places_are_alike must when (
     ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
   ) then result = {}
+  rule one_more_it_lacks_keeps_it_distinct must when distinct(l) then (
+    ∀ one ∈ T · one ∉ l ⇒ distinct([one] ++ l)
+  )
   rule is_empty_only_where_no_two_are_alike must when result = {} then distinct(l)
-    via holds_by { rules = { distinct.stays_so_with_one_more_it_lacks } }
+    via holds_by { rules = { repeated.one_more_it_lacks_keeps_it_distinct } }
 fn precedes[T](l: list[T], x: T, y: T) = (
   match index(l, x)
   | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)
@@ -185,7 +178,13 @@ fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
   rule lists_each_once must then distinct(result)
     via holds_by { rules = { listed.lists_each_of_them, listed.is_as_long_as_the_set } }
   rule each_start_lists_each_once must then ∀ most ∈ int · distinct(take(result, most))
-    via holds_by { rules = { listed.lists_each_once, distinct.each_start_is_too } }
+    via holds_by {
+      rules = {
+        listed.lists_each_once,
+        distinct.holds_unlike_values_at_two_places,
+        distinct.is_so_where_no_two_places_are_alike
+      }
+    }
 fn one_of[T](held: set[T]) → T? = first(listed(held))
   rule is_a_member_where_there_is_one must then (
     match result | none → held = {} | @one → one ∈ held
