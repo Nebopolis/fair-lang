@@ -534,6 +534,19 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
              cost.quota one { of = gateway, scope = \"a\", shared = \"b\", source = \"c\", most = k(1) }\n\
              fn uses(n: int) → int = (match one.most | none → n | _ → 2)\n",
         ),
+        (
+            "`a.one` → `a.one`",
+            "record row { at: int }\nrow one { at = at_of(one, some_int(1)) }\n\
+             fn at_of(name: NAME[row], n: int) → int = name.at + n × n + 1\n\
+             fn uses(n: int) → int = one.at\n",
+        ),
+        (
+            "`a.one` → `a.one`",
+            "record row { at: int, near: NAME[row]? }\nrow one { at = next(two), near = two }\n\
+             row two { at = 1, near = one }\n\
+             fn next(name: NAME[row]) → int = (match name.near | none → 0 | @near → near.at)\n\
+             fn uses(n: int) → int = one.at\n",
+        ),
     ];
     for (circle, text) in circles {
         let found = told(&format!(
@@ -723,6 +736,59 @@ fn a_value_past_the_bound_of_its_own_condition_is_undecided() {
         codes(text),
         ["steps.breaks", "steps.undecided", "steps.undecided"]
     );
+}
+
+/// A walk from one declared value to the next by a name ends where the names in the fields
+/// that it reads do not come back, whatever the other fields name.
+#[test]
+fn a_walk_by_names_ends_only_where_the_names_it_reads_do() {
+    let folders = |under: &str, walk: &str| {
+        format!(
+            "record folder {{ size: int, under: NAME[folder]?, kids: list[NAME[folder]] }}\n\
+             folder top {{ size = 1, under = {under}, kids = [mid] }}\n\
+             folder mid {{ size = 2, under = top, kids = [] }}\n\
+             fn total(name: NAME[folder]) → int = name.size + ({walk})\n\
+             fn uses(n: int) → int = total(mid)\n  rule r_three must then result = 3\n"
+        )
+    };
+    let up = "match name.under | none → 0 | @up → total(up)";
+    assert_eq!(told(&folders("none", up)), []);
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    // The condition of a type may walk by names too.
+    let rooted = |under: &str| {
+        format!(
+            "record folder {{ under: NAME[folder]? }}\nfolder top {{ under = {under} }}\n\
+             folder mid {{ under = top }}\n\
+             type rooted = NAME[folder] where (match self.under | none → true | @up → up ∈ rooted)\n\
+             fn uses(n: int) → bool = mid ∈ rooted\n  rule r_yes must then result\n"
+        )
+    };
+    assert_eq!(told(&rooted("none")), []);
+    let endless = [
+        folders("mid", up),
+        folders("none", &format!("({up}) + (sum k ∈ name.kids · total(k))")),
+        rooted("mid"),
+    ];
+    for text in endless {
+        let found = codes(&text);
+        assert!(found.contains(&recursion), "{text}{found:?}");
+    }
+    let rows = "record row { at: int, near: NAME[row]? }\nrow one { at = 4, near = two }\n\
+         fn at_of(name: NAME[row]) → int = name.at + 1\n";
+    let end = [
+        // Each names the other, and no body reads the field.
+        "row two { at = at_of(one), near = one }\nfn uses(n: int) → int = two.at\n  \
+           rule r_five must then result = 5\n",
+        // One reads a number of the value whose name the other holds.
+        "row two { at = at_of(one), near = none }\n\
+         fn total(name: NAME[row]) → int = name.at + (match name.near | none → 0 | @near → total(near))\n\
+         fn uses(n: int) → int = total(one)\n  rule r_nine must then result = 9\n",
+    ];
+    for text in end {
+        assert_eq!(told(&format!("{rows}{text}")), [], "{text}");
+    }
 }
 
 #[test]
