@@ -15,6 +15,7 @@ use language {
   audit,
   machines
 }
+use language.check { CheckPart }
 use language.prove { ProverLimits }
 use model { ProbeCoverage, ProbeObservation, ProbeSpec }
 use model { TraceActions, TraceEvent, TraceFileFault, TraceReport }
@@ -184,6 +185,11 @@ fn findings_of(design: Design, limits: ProverLimits, part: text?) → Seen = (
     | Result.err { @error } → refused_with(error)
   )
 )
+fn found_in(d: Design, limits: ProverLimits, part: CheckPart?, place: text?) → Seen = (
+  match part
+  | none → findings_of(d, limits, place)
+  | @one → Seen.findings { found = d.check_part([], limits, one).findings }
+)
 fn files_left_out(d: Design) → list[Seen] = (
   match d.unread() | @files when files ≠ {} → [Seen.left_out { files }] | _ → []
 )
@@ -281,8 +287,8 @@ fn fmt_seen(d: Design, check: bool) → Seen ∈ Seen where is_fmt_of(d, check, 
 fn read_ran(c: Command, d: Design) → list[Seen] = [answer_to(c, d)] ++ files_left_out(d)
 fn ran(c: Command, d: Design) → list[Seen] = (
   match c
-  | Command.check { @at, @work_limit, @timeline_limit, etc } → (
-    [findings_of(d, limits_asked(work_limit, timeline_limit), part_asked(at))]
+  | Command.check { @at, @part, @work_limit, @timeline_limit, etc } → (
+    [found_in(d, limits_asked(work_limit, timeline_limit), part, part_asked(at))]
     ++ kinds_unknown(c, d)
     ++ compared(c, d)
     ++ files_left_out(d)
