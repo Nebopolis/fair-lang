@@ -497,7 +497,11 @@ impl Case<'_> {
             AtomOf::Held(..) | AtomOf::Result(_) | AtomOf::Answer(_) | AtomOf::Temporal(_) => {
                 run.doubts();
             }
-            AtomOf::Local(_) | AtomOf::Const(_) | AtomOf::Undecided(_) | AtomOf::Taken => {
+            AtomOf::Local(_)
+            | AtomOf::Const(_)
+            | AtomOf::Undecided(_)
+            | AtomOf::Taken
+            | AtomOf::Rank(..) => {
                 return None;
             }
         }

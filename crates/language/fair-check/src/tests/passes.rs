@@ -211,6 +211,68 @@ fn a_write_no_rule_gives_under_a_condition_keeps_its_type() {
     }
 }
 
+/// A machine whose step makes the calls `does` of effects that count, with
+/// `more` and the rule `asked` of the step.
+fn counting(does: &str, more: &str, asked: &str) -> String {
+    format!(
+        "use std.observed\n\
+         enum phase = idle | done\nenum ev = go via observed.observed\n\
+         record task {{ state: phase }}\nvar n: int\nvar kept: int\n\
+         effect up(k: int) → int writes n\n  rule upped must then n' = n + k ∧ result = n'\n\
+         effect keep(v: int) writes kept\n  rule kept_it must then kept' = v\n{more}\
+         machine m over task.state on ev initial idle terminal done\n\
+         \x20 idle on go → done do {does}\nrule asked for m must when go then {asked}\n"
+    )
+}
+
+#[test]
+fn a_rule_that_reads_what_a_call_gave_holds_of_each_call_so_made() {
+    // Two calls with the same arguments give two results, and one read is of one of them.
+    let twice = "up(1), up(1)";
+    // They are alike only where the arguments are.
+    let alike = "up(1), up(kept)";
+    // An argument is what a call made before it gave.
+    let passed = "up(1), up(1), keep(up(1).result)";
+    let (between, early) = (
+        "up(1), keep(up(1).result), up(1)",
+        "keep(up(1).result), up(1)",
+    );
+    for (does, then, times) in [
+        (twice, "up(1).result = 7", 1),
+        (twice, "up(1).result = n + 1", 1),
+        (twice, "up(1).result = n + 2", 1),
+        (twice, "up(1).result ∈ { n + 1, n + 2 }", 0),
+        (twice, "up(1).result = up(1).result", 0),
+        (alike, "kept = 1 ⇒ up(1).result = 7", 1),
+        (alike, "kept ≠ 1 ⇒ up(1).result = n + 1", 0),
+        (passed, "kept' = n + 1", 1),
+        (passed, "kept' = up(1).result", 1),
+        (passed, "kept' > n", 0),
+        (between, "kept' = n + 1", 0),
+        (early, "kept' = n + 1", 1),
+    ] {
+        breaks(&counting(does, "", then), "a.asked", times);
+    }
+    // A rule of an effect is of the calls the effect makes, and holds of each.
+    let both = |rule: &str, then: &str| {
+        let both = "effect both → int writes n do up(1), up(1)\n  rule summed must then";
+        counting("both", &format!("{both} {rule}\n"), then)
+    };
+    let first = "up(1).result = n + 1 ∧ result = 0";
+    breaks(&both(first, "n' > n"), "cannot all hold", 1);
+    breaks(&both("result > up(1).result", "n' = n + 2"), "a.", 0);
+    let more = |then: &str| both("result > up(1).result", then);
+    breaks(&more("both().result > n + 2"), "a.", 0);
+    breaks(&more("both().result > n + 3"), "a.asked", 1);
+    let after = |then: &str| {
+        let own =
+            "effect own → int writes n do up(1)\n  rule one must then result = up(1).result\n";
+        counting("up(1), own", own, then)
+    };
+    breaks(&after("own().result = n + 2"), "a.", 0);
+    breaks(&after("own().result = n + 1"), "a.asked", 1);
+}
+
 #[test]
 fn a_run_goes_by_no_step_that_can_never_be_taken() {
     let heated = |guard: &str| {

@@ -32,6 +32,7 @@ use fair_value::{Common, Interim, NoValue};
 use super::atom::{Atom, AtomOf, Run, Site};
 use super::calls::interface_of;
 use super::case::Case;
+use super::gave::OfCall;
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
@@ -58,11 +59,29 @@ pub(super) struct Taking<'m, W: Theory<'m>> {
 /// frame binds them, between the moments of the call.
 pub(super) struct Called<'m, W: Theory<'m>> {
     pub(super) rule: RuleId,
+    /// What it is given to the domain as.
+    pub(super) given: GivenOf,
     pub(super) run: Run,
     /// What each type parameter the rule reads stands for.
-    types: TypesAre<'m, W>,
+    pub(super) types: TypesAre<'m, W>,
     pub(super) bound: BoundLocals<'m, W>,
     pub(super) moments: (Moment, Moment),
+    /// Which call each of its reads of what one gave is of.
+    pub(super) gave_of: OfCall,
+}
+
+impl<'m, W: Theory<'m>> Clone for Called<'m, W> {
+    fn clone(&self) -> Self {
+        Called {
+            rule: self.rule,
+            given: self.given,
+            run: self.run.clone(),
+            types: self.types.clone(),
+            bound: self.bound.clone(),
+            moments: self.moments,
+            gave_of: self.gave_of.clone(),
+        }
+    }
 }
 
 /// What one argument of a call gives its parameter.
@@ -226,15 +245,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let taken = (self.given.takings().iter())
             .find(|one| matches!(w.answered_truth(&one.holds), Readout::Known(true)))
             .map(|one| {
-                let called = (one.calls.iter().filter(|_| calls))
-                    .map(|called| Called {
-                        rule: called.rule,
-                        run: called.run.clone(),
-                        types: called.types.clone(),
-                        bound: called.bound.clone(),
-                        moments: called.moments,
-                    })
-                    .collect();
+                let called = one.calls.iter().filter(|_| calls).cloned().collect();
                 (one.holds.clone(), called)
             });
         taken.unwrap_or_else(|| (w.truth_of(false), Vec::new()))
@@ -247,6 +258,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let head = Opening {
                 run: called.run,
                 types: called.types,
+                gave_of: called.gave_of,
                 ..self.head().over(Opens::Callee, (now, Some(next)))
             };
             self.rule_in(contract, (head, called.bound), w)
@@ -463,7 +475,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(Some(opened)) => opened.params(),
             Ok(None) | Err(_) => Box::new([]),
         };
-        let goal = (self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)));
+        let goal = Opening {
+            gave_of: OfCall::first(),
+            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+        };
         let mut parts: Parts<'m, W> = Vec::new();
         let mut calls = Vec::new();
         let init_bound = passed_locals(&given_at, op, &params, None);
@@ -511,10 +526,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             passed_locals(given_at, op, &contract.params(), contract.result());
                         calls.push(Called {
                             rule: *rule,
+                            given: GivenOf::Rule(*rule, None),
                             run: self.head().run.clone(),
                             types: Vec::new(),
                             bound: bound.clone(),
                             moments,
+                            gave_of: OfCall::first(),
                         });
                         let frame = (self.head()).over(Opens::Callee, (moments.0, Some(moments.1)));
                         self.rule_in(contract, (frame, bound), w)
@@ -522,7 +539,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     parts.push((GivenOf::Rule(*rule, None), holds));
                 }
                 self.named_calls(named, parts, w);
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
             }
             CallStop::At {
                 target: CallIndex::Definition,
@@ -530,7 +547,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 extracted,
                 ..
             } => {
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
                 let (def_rules, err) = self.definition_call_rules(rules, given_at, op, moments);
                 let prev_recording = self.recording;
                 self.recording = *recording;
@@ -547,7 +564,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 later: following,
                 ..
             } => {
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
                 if self.has_waiting_made_reads() {
                     let following = std::mem::take(following);
                     let mut touched_post = self.register_later_calls(following, *target_from, w);
@@ -651,9 +668,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let mut taken: Vec<Truthful<'m, W>> = vec![left];
             taken.extend(tag.clone().map(Ok));
             let mut calls = Vec::new();
-            let goal = self
-                .head()
-                .over(Opens::Goal, (Moment::Before, Some(Moment::After)));
+            let goal = Opening {
+                gave_of: OfCall::first(),
+                ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+            };
             let first = self.made_len();
             self.framed(goal, Vec::new(), |session| {
                 let guard = session.step_guard(step, take.guard, w);
@@ -717,10 +735,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let bound = taken_op(step, contract);
                         calls.push(Called {
                             rule,
+                            given: GivenOf::Serves(rule),
                             run: self.head().run.clone(),
                             types: Vec::new(),
                             bound: bound.clone(),
                             moments,
+                            gave_of: OfCall::first(),
                         });
                         let frame = self
                             .head()
@@ -731,7 +751,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     parts.push((GivenOf::Serves(rule), holds));
                 }
                 self.named_calls(named, parts, w);
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
                 let answers = self.step_answers(step, w);
                 parts.push((GivenOf::Step, answers));
             }
@@ -741,7 +761,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 later: following,
                 ..
             } => {
-                self.tie_gaves(w);
+                self.settle_gaves((parts, calls), w);
                 if self.has_waiting_made_reads() {
                     let following = std::mem::take(following);
                     if self.register_later_calls(following, *target_from, w) {
@@ -853,7 +873,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (Some(op), Some(term)) = (step.event_op(), step.answer()) else {
             return Ok(w.truth_of(true));
         };
-        let value = self.meant(term, w)?;
+        let mut head = self.head().clone();
+        head.gave_of = OfCall::Before(head.site(step.at()));
+        let value = self.reheaded(head, |session| session.meant(term, w))?;
         let expected_ty = self
             .model
             .signed()
@@ -913,7 +935,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Err(why) => Err(Why::Error(why.clone())),
         };
         // The arguments are read at the moment the call is made.
-        let moment = self.head().over(Opens::Moment, (from, Some(to)));
+        let head = self.head();
+        let moment = Opening {
+            gave_of: OfCall::Before(head.site(call.term.at())),
+            ..head.over(Opens::Moment, (from, Some(to)))
+        };
         self.framed(
             moment,
             Vec::new(),
@@ -1019,10 +1045,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 bind_result(contract, &site, &mut bound);
                 calls.push(Called {
                     rule: *rule,
+                    given: given(rule),
                     run: head.run.clone(),
                     types: types.clone(),
                     bound: bound.clone(),
                     moments: (from, to),
+                    gave_of: OfCall::first(),
                 });
                 self.find_left(contract, (&head, &bound), w);
                 self.rule_in(contract, (head, bound), w)
@@ -1337,10 +1365,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 )?;
                 calls.push(Called {
                     rule,
+                    given: GivenOf::Rule(rule, Some(at)),
                     run: head.run.clone(),
                     types: types.clone(),
                     bound: bound.clone(),
                     moments: (from, to),
+                    gave_of: OfCall::first(),
                 });
                 self.rule_in(contract, (head, bound), w)
             });

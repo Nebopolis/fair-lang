@@ -17,11 +17,12 @@ use crate::moment::Moment;
 
 use super::atom::Atom;
 use super::case::call_shown;
+use super::gave::OfCall;
 use super::handles::{AtTypes, GivenOf, Why};
 use super::machine::opened_rule;
 use super::readback::Clash;
 use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
-use super::step::{Argued, Parts, bind_result};
+use super::step::{Argued, Called, Parts, bind_result};
 use super::theory::{Theory, World};
 use super::truths::{self, both, is_known, then};
 
@@ -387,6 +388,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let first = self.named_len();
         let site = &one.made.site;
         let mut said: Parts<'m, W> = Vec::new();
+        let mut rules: Vec<Called<'m, W>> = Vec::new();
         for rule in layer.footprint(callee).rules() {
             let there = truths::Reach::Opening(one.holds.clone());
             let holds = self.reached_by(there, w, |s, w| {
@@ -395,6 +397,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     s.callee_frame_of(site, &contract.params(), &argued, moments)?;
                 head.types.clone_from(&one.types);
                 bind_result(contract, site, &mut bound);
+                rules.push(Called {
+                    rule: *rule,
+                    given: GivenOf::Rule(*rule, Some(site.at)),
+                    run: head.run.clone(),
+                    types: one.types.clone(),
+                    bound: bound.clone(),
+                    moments,
+                    gave_of: OfCall::first(),
+                });
                 if is_known(&one.holds, true, w) {
                     s.find_left(contract, (&head, &bound), w);
                 }
@@ -402,18 +413,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
             });
             said.push((GivenOf::Rule(*rule, Some(site.at)), holds));
         }
-        let mut unasked = Vec::new();
         self.answered(
             (callee, None, site),
             (&argued, &one.types),
             moments,
-            (&mut said, &mut unasked),
+            (&mut said, &mut rules),
             w,
         );
         for (given, holds) in said {
             let holds = holds.map(|holds| then(one.holds.clone(), &holds, w));
             parts.push((given, holds));
         }
+        let rules = rules.into_iter().map(|rule| (rule, one.holds.clone()));
+        self.named_rules.extend(rules);
         self.named_calls(first, parts, w);
     }
 

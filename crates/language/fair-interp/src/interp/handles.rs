@@ -587,7 +587,8 @@ impl<'m> Entity<'m> {
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
             | AtomOf::Answer(_)
-            | AtomOf::Taken => NoValue::Undecided(self.at),
+            | AtomOf::Taken
+            | AtomOf::Rank(..) => NoValue::Undecided(self.at),
             AtomOf::Undecided(node) => NoValue::Undecided(node),
             AtomOf::Held(root, _) => match root.state_place() {
                 Some(_) => NoValue::State,
@@ -621,7 +622,8 @@ impl<'m> Entity<'m> {
             | AtomOf::Made(_)
             | AtomOf::Result(_)
             | AtomOf::Answer(_)
-            | AtomOf::Taken => Factor::UNNAMED,
+            | AtomOf::Taken
+            | AtomOf::Rank(..) => Factor::UNNAMED,
         }
     }
 
@@ -1333,6 +1335,8 @@ pub struct CallAt<'m> {
     /// Whether it is read where a goal may not take it as shown elsewhere that what is passed is
     /// of its type.
     is_unshown: bool,
+    /// Whether the step is known not to make it where it is read.
+    is_unmade: bool,
 }
 
 impl<'m> CallAt<'m> {
@@ -1342,7 +1346,18 @@ impl<'m> CallAt<'m> {
             calling,
             node,
             is_unshown: false,
+            is_unmade: false,
         }
+    }
+
+    /// The call, which the step is known not to make where it is read, or may make.
+    pub(super) const fn unmade_where(self, is_unmade: bool) -> CallAt<'m> {
+        CallAt { is_unmade, ..self }
+    }
+
+    /// Whether the step is known not to make it where it is read.
+    pub(super) const fn is_unmade(self) -> bool {
+        self.is_unmade
     }
 
     /// The call, read where a goal may take what is passed as shown elsewhere, or may not.
