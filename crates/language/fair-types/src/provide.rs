@@ -172,10 +172,15 @@ impl Provisions {
         Provisions(each.into())
     }
 
+    /// Each of them, in the order of their interfaces.
+    pub fn each(&self) -> impl Iterator<Item = ProvisionId> + '_ {
+        self.0.iter().map(|(_, provision)| *provision)
+    }
+
     /// Each definition the provisions state, in the order of its provisions.
     pub fn answers<'s>(&'s self, symbols: &'s Symbols) -> impl Iterator<Item = AnswerId> + 's {
-        (self.0.iter())
-            .flat_map(|(_, provision)| symbols.under::<AnswerId>(*provision))
+        (self.each())
+            .flat_map(|provision| symbols.under::<AnswerId>(provision))
             .copied()
     }
 }
