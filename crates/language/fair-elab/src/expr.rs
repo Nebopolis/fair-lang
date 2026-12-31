@@ -19,8 +19,8 @@ use fair_names::symbols::{
 };
 use fair_syntax::{
     Case, CollectionKind, Each, Expr, ExprFold, Extremum, InStore, InfixOp, InlineParts, Item, Key,
-    Member, Node, NodeRef, Num, Pat, PrefixOp, Quant, Ranged, Slot, TextNode, TheOne, TypeFold,
-    TypeInValue,
+    Member, Needs, Node, NodeRef, Num, Pat, PrefixOp, Quant, Ranged, Slot, TextNode, TheOne,
+    TypeFold, TypeInValue,
 };
 use fair_terms::{
     Arose, AskHow, Building, Built, BuiltLocal, Callee, Place, PlaceRoot, Provided, StepMade,
@@ -81,6 +81,8 @@ struct CallSig {
     given: Vec<OpenTy>,
     params: Vec<ParamId>,
     result: Option<OpenTy>,
+    /// What `result` or `answer` of the call is, where a step makes it.
+    step_gives: Option<OpenTy>,
 }
 
 /// Whether an expression that has a type's form is headed by the name of a
@@ -560,17 +562,11 @@ impl<'a> Elab<'_, 'a> {
             Some((k, v)) => (Some(k), Some(v)),
             None => (None, None),
         };
-        let mut key_terms = Vec::with_capacity(entries.len());
-        let mut val_terms = Vec::with_capacity(entries.len());
-        let mut flat = Vec::with_capacity(entries.len() * 2);
-        for &(k, v) in entries {
-            let kt = self.infer(k, asked_key);
-            let vt = self.infer(v, asked_val);
-            key_terms.push(kt);
-            val_terms.push(vt);
-            flat.push(kt);
-            flat.push(vt);
-        }
+        let (keys, vals): (Vec<_>, Vec<_>) = entries.iter().copied().unzip();
+        let key_terms = self.alike(&keys, asked_key);
+        let val_terms = self.alike(&vals, asked_val);
+        let pairs = key_terms.iter().zip(&val_terms);
+        let flat: Vec<DraftTerm> = pairs.flat_map(|(key, val)| [*key, *val]).collect();
         if let Some(why) = self.cause(&flat) {
             return self.broken(why, at, flat);
         }
@@ -707,7 +703,7 @@ impl<'a> Elab<'_, 'a> {
                 return self.other_brackets(at, items, member, form);
             }
         }
-        let terms: Vec<DraftTerm> = items.iter().map(|item| self.infer(*item, asked)).collect();
+        let terms = self.alike(items, asked);
         if let Some(why) = self.cause(&terms) {
             return self.broken(why, at, terms);
         }
@@ -1175,27 +1171,24 @@ impl<'a> Elab<'_, 'a> {
         asked.is_some_and(|asked| self.types.tables().1.ty(asked).asks_a_name())
     }
 
-    /// Whether `term` is the name of a declared value that is no name itself.
-    fn names_a_value(&mut self, term: DraftTerm) -> bool {
-        let ty = self.ty_of(term);
-        self.draft.build.term_ref(term).named_atom().is_some()
-            && matches!(self.types.tables().1.ty(ty).naming(), Naming::Plain)
-    }
-
-    /// `read`, which `node` is by itself, or `node` read as a name: where it
-    /// is the name of a declared value, and `beside` is what the values that
-    /// stand next to it are.
-    pub(super) fn read_beside(
-        &mut self,
-        node: Node<'a, Expr>,
-        read: DraftTerm,
-        beside: OpenTy,
-    ) -> DraftTerm {
-        if self.names_a_value(read) && self.asks_name(Some(beside)) {
-            self.infer(node, Some(beside))
-        } else {
-            read
+    /// Whether `hint` asks a sum with a reference as an arm, and no arm takes the
+    /// value `read` that a name written there stands for: the name itself is meant.
+    fn means_an_arm(&mut self, hint: Option<OpenTy>, read: DraftTerm) -> bool {
+        let Some(asked) = hint.map(|hint| self.peel(hint)) else {
+            return false;
+        };
+        let arms = self.types.tables().1.ty(asked).arms_of();
+        if arms.len() < 2 || !arms.into_iter().any(|arm| arm.peel().asks_a_name()) {
+            return false;
         }
+        if self.cause(&[read]).is_some() {
+            return true;
+        }
+        let had = self.ty_of(read);
+        self.trial(|elab| {
+            let fit = elab.types.fit(had, asked);
+            (matches!(fit, Fit::No(_)), fair_types::Trial::Discard)
+        })
     }
 
     fn asks_kind(&mut self, hint: Option<OpenTy>) -> bool {
@@ -1203,7 +1196,8 @@ impl<'a> Elab<'_, 'a> {
         asked.is_some_and(|asked| self.types.tables().1.ty(asked).asks_kinds())
     }
 
-    fn node_name(&mut self, at: NodeRef, symbol: Sym) -> DraftTerm {
+    /// The record of which `symbol` names a value, or which it is an alias of.
+    pub(super) fn named_record(&mut self, symbol: Sym) -> Option<RecordId> {
         let stated = match AliasId::of(symbol) {
             Some(alias) => {
                 (self.types.tables().0.sigs().of(alias).ok().copied()).map(|ty| self.types.lift(ty))
@@ -1211,7 +1205,11 @@ impl<'a> Elab<'_, 'a> {
             None => StatedId::of(symbol).and_then(|of| self.stated(of)),
         };
         let record = stated.and_then(|ty| self.types.tables().1.ty(ty).named_record());
-        let record = record.or_else(|| self.line_record(ValueId::of(symbol)?));
+        record.or_else(|| self.line_record(ValueId::of(symbol)?))
+    }
+
+    fn node_name(&mut self, at: NodeRef, symbol: Sym) -> DraftTerm {
+        let record = self.named_record(symbol);
         let kind = fair_names::symbols::Holder::Decl(symbol).kind();
         let ty = match (record, kind) {
             (Some(record), _) => self.types.names_of(vec![record]),
@@ -1280,7 +1278,7 @@ impl<'a> Elab<'_, 'a> {
             let why = why.clone();
             return self.broken(why, at, Vec::new());
         }
-        match ValueForm::of(symbol) {
+        let read = match ValueForm::of(symbol) {
             Some(form) => OfValue {
                 elab: self,
                 at,
@@ -1289,7 +1287,11 @@ impl<'a> Elab<'_, 'a> {
             }
             .of(form),
             None => self.no_value(at, symbol, hint),
+        };
+        if self.means_an_arm(hint, read) {
+            return self.node_name(at, symbol);
         }
+        read
     }
 
     fn lost(&mut self, at: NodeRef, symbol: Sym) -> DraftTerm {
@@ -1372,7 +1374,7 @@ impl<'a> Elab<'_, 'a> {
         if let Some(gave) = self.draft.build.term_ref(base).gave_member(written, signed) {
             return match gave {
                 Ok((result, named)) => {
-                    let ty = self.types.lift(result);
+                    let ty = self.gives(base, result);
                     let term = self.lower_gave(base, ty, at);
                     self.named(term, vec![(at, Named::Names(named))]);
                     term
@@ -1406,6 +1408,13 @@ impl<'a> Elab<'_, 'a> {
                 term
             }
         }
+    }
+
+    /// The type of what the step's call `made` gives, where its callee's line
+    /// states `stated`.
+    fn gives(&mut self, made: DraftTerm, stated: TyId) -> OpenTy {
+        let gives = self.draft.step_gives.get(&made).copied();
+        gives.unwrap_or_else(|| self.types.lift(stated))
     }
 
     pub(super) fn field_named(&mut self, base: DraftTerm, found: Sym, at: NodeRef) -> DraftTerm {
@@ -1957,11 +1966,11 @@ impl<'a> Elab<'_, 'a> {
             return self.op_arity_error((at, member), op, inputs.len(), given.len(), parts);
         }
         let callee = Provided::through(op, answer).callee(sig.made());
-        let ty = match result {
-            Some(result) if !sig.made() => result,
-            _ => self.types.open_mut().base(Base::Bool),
-        };
+        let (ty, step_gives) = self.or_made(result, sig.made());
         let term = self.lower_call(callee, types, &terms, ty, at);
+        self.draft
+            .step_gives
+            .extend(step_gives.map(|ty| (term, ty)));
         self.named(term, vec![(member, Named::Names(op.symbol()))]);
         term
     }
@@ -2238,50 +2247,60 @@ impl<'a> Elab<'_, 'a> {
             };
             return Err(self.fail(error_code!(TypesCode::Arity), at, what, parts));
         }
-        let result = match (result, !callee.makes_step()) {
-            (Some(result), true) => {
-                let result = self.types.lift(result);
-                Some(self.types.open_mut().subst(result, &of, &given))
-            }
-            (None, _) | (_, false) => Some(self.types.open_mut().base(Base::Bool)),
-        };
+        let result = result.map(|result| self.at_types(result, &of, &given));
+        let (result, step_gives) = self.or_made(result, callee.makes_step());
         Ok(CallSig {
             callee,
             path,
             of,
             given,
             params,
-            result,
+            result: Some(result),
+            step_gives,
         })
     }
 
-    fn with_bound<T>(
+    /// The type `stated` on a declaration's line, where its type parameters `of`
+    /// are the types `given`.
+    fn at_types(&mut self, stated: TyId, of: &[TypeParamId], given: &[OpenTy]) -> OpenTy {
+        let stated = self.types.lift(stated);
+        self.types.open_mut().subst(stated, of, given)
+    }
+
+    /// The type of a call whose line gives `result`, and what the call gives
+    /// where a step makes it, since the call itself is then a truth.
+    fn or_made(&mut self, result: Option<OpenTy>, made: bool) -> (OpenTy, Option<OpenTy>) {
+        match result {
+            Some(result) if !made => (result, None),
+            gives => (self.types.open_mut().base(Base::Bool), gives),
+        }
+    }
+
+    /// What `asked` asks once each of the type parameters `slots` is what `said`
+    /// says of it. One that nothing is said of yet is an unknown of its own there,
+    /// so what is read by the answer says nothing of the parameter by itself.
+    fn asked_by_said(
         &mut self,
+        asked: OpenTy,
         slots: &[OpenTy],
-        vars: &[(usize, OpenTy)],
-        with: impl FnOnce(&mut Elab<'_, 'a>) -> T,
-    ) -> T {
+        said: &[(usize, OpenTy)],
+    ) -> OpenTy {
+        let said_of = |slot| said.iter().find(|(of, _)| *of == slot);
+        let mut each = Vec::with_capacity(slots.len());
+        for (slot, var) in slots.iter().enumerate() {
+            let ty = said_of(slot).map_or_else(|| self.types.fresh_one(), |(_, ty)| *ty);
+            each.push((*var, ty));
+        }
         self.trial(|elab| {
-            for (slot, ty) in vars {
-                if let Some(var_ty) = slots.get(*slot) {
-                    elab.types.bind_ty(*var_ty, *ty);
-                }
+            for (var, ty) in each {
+                elab.types.bind_ty(var, ty);
             }
-            (with(elab), fair_types::Trial::Discard)
+            (elab.types.settle(asked), fair_types::Trial::Discard)
         })
     }
 
     fn mentions(&mut self, have: OpenTy, asked: OpenTy, slots: &[OpenTy]) -> Vec<(usize, OpenTy)> {
         self.types.mentions((have, asked), slots)
-    }
-
-    /// What the argument `term`, asked as `asked`, says each of `slots` is.
-    fn says(&mut self, term: DraftTerm, asked: OpenTy, slots: &[OpenTy]) -> Vec<(usize, OpenTy)> {
-        if self.cause(&[term]).is_some() {
-            return Vec::new();
-        }
-        let have = self.ty_of(term);
-        self.mentions(have, asked, slots)
     }
 
     fn joined_all(&mut self, said: &[(usize, OpenTy)]) -> Vec<(usize, OpenTy)> {
@@ -2309,47 +2328,62 @@ impl<'a> Elab<'_, 'a> {
     ) -> (Vec<DraftTerm>, Vec<(usize, OpenTy)>) {
         let mut read: Vec<Option<DraftTerm>> = vec![None; args.len()];
         let mut said: Vec<(usize, OpenTy)> = initial;
-        for late in [false, true] {
+        for alike in self.in_order(args).chunk_by(|one, other| one.0 == other.0) {
             let so_far = self.joined_all(&said);
-            let mut named = Vec::new();
-            for (place, (arg, asked)) in args.iter().zip(asked).enumerate() {
-                if self.waits(*arg) != late {
+            for (_, place) in alike {
+                let (Some(arg), Some(asked)) = (args.get(*place), asked.get(*place)) else {
                     continue;
-                }
-                let hint = self.with_bound(slots, &so_far, |elab| elab.types.settle(*asked));
-                let closed = self.types.tables().1.find_var(hint, &|_| true).is_none();
-                let typed = !closed && self.asks_type(hint) && self.as_type(*arg).is_some();
-                let peeled = self.peel(hint);
-                let wanted = self.types.tables().1.ty(peeled);
-                let is_list = wanted.element().is_some_and(|(kind, _)| !kind.is_set());
-                let gathered = arg.is_binder() && (is_list || wanted.map_arm().is_some());
-                let unsaid = self.types.tables().1.var_of(peeled).is_some();
-                let hint = (closed || typed || gathered).then_some(hint);
-                let term = match by.get(place) {
+                };
+                let hint = Some(self.asked_by_said(*asked, slots, &so_far));
+                let term = match by.get(*place) {
                     Some(by) => self.asked_by(*by, |elab| elab.infer(*arg, hint)),
                     None => self.infer(*arg, hint),
                 };
-                // What the other arguments say it is asked as decides how it is read.
-                if unsaid && self.names_a_value(term) {
-                    named.push((place, *arg, *asked, term));
-                    continue;
+                if self.cause(&[term]).is_none() {
+                    let have = self.ty_of(term);
+                    said.extend(self.mentions(have, *asked, slots));
                 }
-                said.extend(self.says(term, *asked, slots));
-                if let Some(slot) = read.get_mut(place) {
-                    *slot = Some(term);
-                }
-            }
-            let so_far = self.joined_all(&said);
-            for (place, arg, asked, term) in named {
-                let beside = self.with_bound(slots, &so_far, |elab| elab.types.settle(asked));
-                let term = self.read_beside(arg, term, beside);
-                said.extend(self.says(term, asked, slots));
-                if let Some(slot) = read.get_mut(place) {
+                if let Some(slot) = read.get_mut(*place) {
                     *slot = Some(term);
                 }
             }
         }
         (read.into_iter().flatten().collect(), said)
+    }
+
+    /// The places of `written`, values side by side, in the order they are read.
+    fn in_order(&mut self, written: &[Node<'a, Expr>]) -> Vec<(Needs, usize)> {
+        let needs = written.iter().map(|one| self.needs(*one));
+        let mut order: Vec<_> = needs.zip(0..).collect();
+        order.sort_unstable();
+        order
+    }
+
+    /// Each of `written`, values of one type, read as `asked` where that is known.
+    /// Where it is not, one that needs to be told is read by those before it.
+    fn alike(&mut self, written: &[Node<'a, Expr>], asked: Option<OpenTy>) -> Vec<DraftTerm> {
+        let is_known = asked.is_some_and(|ty| {
+            let ty = self.types.settle(ty);
+            self.types.tables().1.find_var(ty, &|_| true).is_none()
+        });
+        let mut read: Vec<Option<DraftTerm>> = vec![None; written.len()];
+        let mut so_far = None;
+        for (needs, place) in self.in_order(written) {
+            let Some(one) = written.get(place) else {
+                continue;
+            };
+            let told = so_far.filter(|_| !is_known && needs.is_to_be_told());
+            let term = self.infer(*one, told.or(asked));
+            if self.cause(&[term]).is_none() {
+                let ty = self.ty_of(term);
+                let both = so_far.and_then(|so_far| self.joined(so_far, ty).ok().flatten());
+                so_far = both.or(so_far).or(Some(ty));
+            }
+            if let Some(slot) = read.get_mut(place) {
+                *slot = Some(term);
+            }
+        }
+        read.into_iter().flatten().collect()
     }
 
     fn solved(
@@ -2493,10 +2527,14 @@ impl<'a> Elab<'_, 'a> {
                 .text(" are given");
             return fail_named(self, error_code!(TypesCode::Arity), what);
         }
+        let result = (sig.result).map(|result| self.at_types(result, &of, &given));
+        let (result, step_gives) = self.or_made(result, sig.framed);
         if args.is_none() && sig.framed {
-            let truth = self.types.open_mut().base(Base::Bool);
             let types: Box<[TypeArg<Building>]> = given.iter().map(|ty| TypeArg::Is(*ty)).collect();
-            let term = self.lower_call(target, types, &[value], truth, at);
+            let term = self.lower_call(target, types, &[value], result, at);
+            self.draft
+                .step_gives
+                .extend(step_gives.map(|ty| (term, ty)));
             self.named(term, vec![(member, Named::Names(method.symbol()))]);
             return term;
         }
@@ -2511,20 +2549,14 @@ impl<'a> Elab<'_, 'a> {
                 .text(" are given");
             return fail_named(self, error_code!(TypesCode::Arity), what);
         }
-        let result = match (sig.result, !sig.framed) {
-            (Some(result), true) => {
-                let result = self.types.lift(result);
-                Some(self.types.open_mut().subst(result, &of, &given))
-            }
-            (None, _) | (_, false) => Some(self.types.open_mut().base(Base::Bool)),
-        };
         let call_sig = CallSig {
             callee: target,
             path,
             of,
             given,
             params: sig.params,
-            result,
+            result: Some(result),
+            step_gives,
         };
         let term = self.apply_inner(at, call_sig, Some(value), given_args, hint);
         self.named(term, vec![(member, Named::Names(method.symbol()))]);
@@ -2552,10 +2584,7 @@ impl<'a> Elab<'_, 'a> {
         let generic = callee.generic(symbols);
         let of = generic.map_or_else(Vec::new, |of| symbols.type_params_of(of));
         let given = generic.map_or_else(Vec::new, |generic| self.types.args_of(generic));
-        let result = result.map(|result| {
-            let result = self.types.lift(result);
-            self.types.open_mut().subst(result, &of, &given)
-        });
+        let result = result.map(|result| self.at_types(result, &of, &given));
         let sig = CallSig {
             callee,
             path,
@@ -2563,6 +2592,7 @@ impl<'a> Elab<'_, 'a> {
             given,
             params,
             result,
+            step_gives: None,
         };
         self.apply_inner(at, sig, Some(value), &[], hint)
     }
@@ -2575,6 +2605,24 @@ impl<'a> Elab<'_, 'a> {
         hint: Option<OpenTy>,
     ) -> DraftTerm {
         self.apply_inner(at, called, None, args, hint)
+    }
+
+    /// What the type `hint` asked of a call that gives `result` says of its type
+    /// parameters `given`: nothing where it is not known yet.
+    fn said_by_hint(
+        &mut self,
+        result: Option<OpenTy>,
+        hint: Option<OpenTy>,
+        given: &[OpenTy],
+    ) -> Vec<(usize, OpenTy)> {
+        let (Some(result), Some(hint)) = (result, hint) else {
+            return Vec::new();
+        };
+        let hint = self.types.settle(hint);
+        if self.types.tables().1.find_var(hint, &|_| true).is_some() {
+            return Vec::new();
+        }
+        self.mentions(result, hint, given)
     }
 
     fn apply_inner(
@@ -2592,6 +2640,7 @@ impl<'a> Elab<'_, 'a> {
             given,
             params,
             result,
+            step_gives,
         } = called;
         let mut asked = Vec::new();
         for param in &params {
@@ -2607,13 +2656,7 @@ impl<'a> Elab<'_, 'a> {
                 param: *param,
             })
             .collect();
-        let mut initial = Vec::new();
-        if let (Some(result), Some(hint)) = (result, hint) {
-            let hint = self.types.settle(hint);
-            if self.types.tables().1.find_var(hint, &|_| true).is_none() {
-                initial = self.mentions(result, hint, &given);
-            }
-        }
+        let initial = self.said_by_hint(result, hint, &given);
         let (arg_asked, arg_by) = if receiver.is_some() {
             (
                 asked.get(1..).unwrap_or_default(),
@@ -2627,14 +2670,8 @@ impl<'a> Elab<'_, 'a> {
             Ok(solved) => solved,
             Err(failed) => return failed,
         };
-        if let (Some(result), Some(hint)) = (result, hint) {
-            let hint = self.types.settle(hint);
-            if self.types.tables().1.find_var(hint, &|_| true).is_none() {
-                solved.extend(self.mentions(result, hint, &given));
-                solved = self.joined_all(&solved);
-            }
-        }
-        for (slot, ty) in solved {
+        solved.extend(self.said_by_hint(result, hint, &given));
+        for (slot, ty) in self.joined_all(&solved) {
             if let Some(var_ty) = given.get(slot) {
                 self.types.bind_ty(*var_ty, ty);
             }
@@ -2667,13 +2704,16 @@ impl<'a> Elab<'_, 'a> {
                 Some(op) => self.lower_computed(op, types, &terms, result, at),
                 None => self.lower_call(callee, types, &terms, result, at),
             };
+            self.draft
+                .step_gives
+                .extend(step_gives.map(|ty| (term, ty)));
             if !of.is_empty() {
                 (self.draft.calls).push(OpenCall {
                     term,
                     path,
                     of,
                     given,
-                    result,
+                    result: step_gives.unwrap_or(result),
                 });
             }
             term

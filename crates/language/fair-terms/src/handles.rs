@@ -519,6 +519,14 @@ impl Terms {
         tests.chain(cases)
     }
 
+    /// The type of each value that the body reads as one of another type, with how.
+    pub fn coerced(&self) -> impl Iterator<Item = (TyId, &Coercion)> + '_ {
+        (self.arena.ids()).filter_map(|id| match &self.arena.get(id).kind {
+            Form::Op(Operation::Coerce(how, of)) => Some((self.arena.get(of.0).ty, how)),
+            _ => None,
+        })
+    }
+
     /// The type of each term and of each local of the body.
     pub fn types_read(&self) -> impl Iterator<Item = TyId> + '_ {
         let terms = self.arena.ids().map(|id| self.arena.get(id).ty);

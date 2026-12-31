@@ -7,14 +7,13 @@ use std.strings {
   ends_with,
   first_line,
   join,
+  joined,
   made_of,
   split,
   strung
 }
 fn is_line(line: text) → bool = ¬ contains(line, "\n") ∧ ¬ ends_with(line, carriage_return)
-fn is_cell(cell: text) → bool = (
-  ∀ mark ∈ { "\t", "\n", carriage_return } · ¬ contains(cell, mark)
-)
+fn is_cell(cell: text) → bool = ∀ mark ∈ { "\t", "\n", carriage_return } · ¬ contains(cell, mark)
   rule is_so_of_letters_of_a_cell must then (
     ∀ letters ∈ text · made_of(cell, letters) ∧ is_cell(letters) ⇒ result
   )
@@ -32,16 +31,125 @@ fn is_plain(raw: text) → bool = ∀ mark ∈ escaped_marks · ¬ contains(raw,
     ∀ letters ∈ text · made_of(raw, letters) ∧ is_plain(letters) ⇒ result
   )
     via holds_by { rules = { made_of.a_mark_of_none_is_not_in_it } }
-fn escaped(raw: text) → text
+  rule has_no_mark_for_a_letter must when result then ∀ c ∈ chars(raw) · c ∉ escaped_marks
+fn escaped(raw: text) → text = spelled(escaped_letters(chars(raw)))
+  rule has_the_escaped_letters must then chars(result) = escaped_letters(chars(raw))
+    via holds_by { rules = { spelled.has_these_letters, escaped_letters.are_letters_too } }
   rule is_itself_where_it_is_plain must when is_plain(raw) then result = raw
+    via holds_by {
+      rules = {
+        is_plain.has_no_mark_for_a_letter,
+        escaped_letters.are_the_same_where_none_is_a_mark,
+        spelled.is_its_letters_joined
+      }
+    }
   rule reads_back must then unescaped(result) = raw
+    via holds_by {
+      rules = {
+        escaped.has_the_escaped_letters,
+        escaped_letters.escape_marks_alone,
+        escaped_letters.read_back,
+        spelled.is_its_letters_joined
+      }
+    }
   rule each_text_has_its_own must then ∀ other ∈ text · escaped(other) = result ⇒ other = raw
-  rule is_one_cell must then (
-    ∀ mark ∈ { "\t", ";", ",", "=", "#" } · is_whole(result, mark) ∧ cells_in(result, mark) = [result]
+    via holds_by { rules = { escaped.reads_back } }
+  rule is_whole_at_each_mark must then (
+    ∀ mark ∈ { "\t", ";", ",", "=", "#" } · is_whole(result, mark)
   )
+    via holds_by { rules = { escaped.has_the_escaped_letters, escaped_letters.are_whole } }
+  rule is_one_cell must then (
+    ∀ mark ∈ { "\t", ";", ",", "=", "#" }
+    · is_whole(result, mark) ∧ cells_in(result, mark) = [result]
+  )
+    via holds_by { rules = { escaped.is_whole_at_each_mark, is_whole.is_one_cell } }
+  rule starts_with_no_hash must then ¬ starts_with(result, "#")
+    via holds_by { rules = { escaped.has_the_escaped_letters, escaped_letters.open_with_no_hash } }
   rule is_a_cell must then is_cell(result) ∧ ¬ starts_with(result, "#")
-fn unescaped(cell: text) → text?
+    via holds_by {
+      rules = {
+        escaped.has_the_escaped_letters,
+        escaped_letters.hold_no_tab_and_no_line_end,
+        escaped.starts_with_no_hash
+      }
+    }
+fn unescaped(cell: text) → text? = (
+  match escapes_marks_alone(chars(cell), false) | true → meant(chars(cell), false) | false → none
+)
+  rule has_no_backslash_for_a_letter must when ¬ contains(cell, "\\") then "\\" ∉ chars(cell)
   rule is_itself_where_nothing_is_escaped must when ¬ contains(cell, "\\") then result = cell
+    via holds_by {
+      rules = {
+        unescaped.has_no_backslash_for_a_letter,
+        escapes_marks_alone.is_so_where_nothing_is_escaped,
+        meant.is_as_written,
+        spelled.is_its_letters_joined
+      }
+    }
+fn spelled(letters: list[text]) → text
+  | [] → ""
+  | [@c, ...@rest] → c ++ spelled(rest)
+  rule is_its_letters_joined must then result = join(letters, "")
+  rule has_these_letters must when (∀ c ∈ letters · length(c) = 1) then chars(result) = letters
+fn code_of(mark: text) → text
+  | "\t" → "t"
+  | "\n" → "n"
+  | @c when c = carriage_return → "r"
+  | @c → c
+  rule is_one_letter must when length(mark) = 1 then length(result) = 1
+  rule is_undone must when mark ∈ escaped_marks then meant_by(result) = mark
+const mark_codes: set[text] = { "\\", "t", "n", "r", ";", ",", "=", "#" }
+fn meant_by(code: text) → text
+  | "t" → "\t"
+  | "n" → "\n"
+  | "r" → carriage_return
+  | @c → c
+fn escaped_letter(letter: text) → list[text] = (
+  match letter ∈ escaped_marks | true → ["\\", code_of(letter)] | false → [letter]
+)
+  rule is_of_letters must when length(letter) = 1 then ∀ c ∈ result · length(c) = 1
+  rule reads_back must then (
+    ∀ more ∈ list[text] · meant(result ++ more, false) = letter ++ meant(more, false)
+  )
+    via holds_by { rules = { code_of.is_undone } }
+  rule escapes_a_mark_at_most must then (
+    ∀ more ∈ list[text]
+    · escapes_marks_alone(result ++ more, false) ⇔ escapes_marks_alone(more, false)
+  )
+  rule holds_no_bare_mark must then (
+    ∀ mark ∈ { "\t", ";", ",", "=", "#" }
+    · ∀ more ∈ list[text] · no_mark_in(result ++ more, mark, false) ⇔ no_mark_in(more, mark, false)
+  )
+fn escaped_letters(letters: list[text]) → list[text]
+  | [] → []
+  | [@c, ...@rest] → escaped_letter(c) ++ escaped_letters(rest)
+  rule are_letters_too must when (∀ c ∈ letters · length(c) = 1) then ∀ c ∈ result · length(c) = 1
+    via holds_by { rules = { escaped_letter.is_of_letters } }
+  rule are_the_same_where_none_is_a_mark must when (∀ c ∈ letters · c ∉ escaped_marks) then (
+    result = letters
+  )
+  rule read_back must then meant(result, false) = spelled(letters)
+    via holds_by { rules = { escaped_letter.reads_back } }
+  rule escape_marks_alone must then escapes_marks_alone(result, false)
+    via holds_by { rules = { escaped_letter.escapes_a_mark_at_most } }
+  rule are_whole must then ∀ mark ∈ { "\t", ";", ",", "=", "#" } · no_mark_in(result, mark, false)
+    via holds_by { rules = { escaped_letter.holds_no_bare_mark } }
+  rule hold_no_tab_and_no_line_end must then ∀ c ∈ result · c ∉ { "\t", "\n", carriage_return }
+  rule open_with_no_hash must then first(result) ≠ "#"
+fn meant(letters: list[text], after_backslash: bool) → text
+  | [], _ → ""
+  | [@c, ...@rest], _ → (
+    match ¬ after_backslash ∧ c = "\\"
+    | true → meant(rest, true)
+    | false → (match after_backslash | true → meant_by(c) | false → c) ++ meant(rest, false)
+  )
+  rule is_as_written must when ¬ after_backslash ∧ "\\" ∉ letters then result = spelled(letters)
+fn escapes_marks_alone(letters: list[text], after_backslash: bool) → bool
+  | [], _ → ¬ after_backslash
+  | [@c, ...@rest], _ → (
+    (after_backslash ⇒ c ∈ mark_codes) ∧ escapes_marks_alone(rest, ¬ after_backslash ∧ c = "\\")
+  )
+  rule is_so_where_nothing_is_escaped must when ¬ after_backslash ∧ "\\" ∉ letters then result
 fn cell_of[T](value: T) → text
   via met_by { answer = escaped(formats.json_text(value)) }
   via holds_by {
@@ -53,24 +161,104 @@ fn cell_of[T](value: T) → text
   }
   rule is_a_cell must then is_cell(result)
   rule each_value_has_its_own must then ∀ other ∈ T · cell_of(other) = result ⇒ other = value
-fn cells_in(line: text, mark: text) → list[text] = cut_cells(chars(line), mark, "")
+fn cells_in(line: text, mark: text) → list[text] = cut_cells(chars(line), mark, false, [""])
   rule joins_back must then result ≠ [] ∧ join(result, mark) = line
-fn cut_cells(left: list[text], mark: text, so_far: text) → list[text]
-  | [], _, @so_far → [so_far]
-  | ["\\", @c, ...@rest], @mark, @so_far → cut_cells(rest, mark, so_far ++ "\\" ++ c)
-  | [@c, ...@rest], @mark, @so_far when c = mark → [so_far] ++ cut_cells(rest, mark, "")
-  | [@c, ...@rest], @mark, @so_far → cut_cells(rest, mark, so_far ++ c)
-fn is_whole(cell: text, mark: text) → bool = no_mark_in(chars(cell), mark)
+    via holds_by { rules = { cut_cells.joins_back, spelled.is_its_letters_joined } }
+fn cut_cells(left: list[text], mark: text, after_backslash: bool, next: list[text]) → list[text]
+  | [], _, _, _ → next
+  | [@c, ...@rest], _, _, _ → led_by(
+    c,
+    ¬ after_backslash ∧ c = mark ∧ (c ≠ "\\" ∨ rest = []),
+    cut_cells(rest, mark, ¬ after_backslash ∧ c = "\\", next)
+  )
+  rule joins_back must when next ≠ [] then (
+    result ≠ [] ∧ join(result, mark) = spelled(left) ++ join(next, mark)
+  )
+    via holds_by { rules = { led_by.joins_to_both } }
+  rule takes_more_letters_as_next_cells must when no_mark_in(left, mark, after_backslash) then (
+    ∀ more, last_cells ∈ list[text]
+    · (
+      next = cut_cells(more, mark, false, last_cells)
+      ⇒ result = cut_cells(left ++ more, mark, after_backslash, last_cells)
+    )
+  )
+    via holds_by { rules = { led_by.is_never_empty } }
+  rule starts_a_cell_at_a_mark must when first(left) = mark ∧ ¬ after_backslash ∧ mark ≠ "\\" then (
+    result = [""] ++ cut_cells(drop(left, 1), mark, false, next)
+  )
+  rule leads_the_next_cells must when next ≠ [] ∧ no_mark_in(left, mark, after_backslash) then (
+    result = led_by(spelled(left), false, next)
+  )
+    via holds_by { rules = { led_by.by_two_is_by_both_at_once, led_by.by_nothing_is_itself } }
+fn led_by(start: text, is_mark: bool, cells: list[text]) → list[text]
+  | _, true, _ → [""] ++ cells
+  | _, false, [] → [start]
+  | _, false, [@first, ...@rest] → [start ++ first] ++ rest
+  rule joins_to_both must when cells ≠ [] then (
+    result ≠ []
+    ∧ (∀ mark ∈ text · (is_mark ⇒ start = mark) ⇒ join(result, mark) = start ++ join(cells, mark))
+  )
+  rule is_never_empty must then result ≠ []
+  rule puts_before_the_first must when ¬ is_mark ∧ first(cells) = "" then (
+    result = [start] ++ drop(cells, 1)
+  )
+  rule by_two_is_by_both_at_once must when ¬ is_mark then (
+    ∀ earlier ∈ text · led_by(earlier, false, result) = led_by(earlier ++ start, false, cells)
+  )
+  rule by_nothing_is_itself must when start = "" ∧ ¬ is_mark ∧ cells ≠ [] then result = cells
+fn is_whole(cell: text, mark: text) → bool = no_mark_in(chars(cell), mark, false)
+  rule leads_the_next_cells must when result then (
+    ∀ next ∈ list[text]
+    · next ≠ [] ⇒ cut_cells(chars(cell), mark, false, next) = led_by(cell, false, next)
+  )
+    via holds_by {
+      rules = {
+        cut_cells.leads_the_next_cells,
+        spelled.is_its_letters_joined,
+        led_by.is_never_empty
+      }
+    }
   rule is_one_cell must when result then cells_in(cell, mark) = [cell]
-fn no_mark_in(left: list[text], mark: text) → bool
-  | [], _ → true
-  | ["\\"], _ → false
-  | ["\\", _, ...@rest], @mark → no_mark_in(rest, mark)
-  | [@c, ...@rest], @mark → c ≠ mark ∧ no_mark_in(rest, mark)
-fn cells(parts: list[text], mark: text) → text = join(parts, mark)
+    via holds_by { rules = { is_whole.leads_the_next_cells } }
+fn no_mark_in(left: list[text], mark: text, after_backslash: bool) → bool
+  | [], _, _ → ¬ after_backslash
+  | [@c, ...@rest], _, _ → (
+    (after_backslash ∨ c ≠ mark ∨ c = "\\") ∧ no_mark_in(rest, mark, ¬ after_backslash ∧ c = "\\")
+  )
+fn cell_before(cell: text, mark: text, more: text) → text = joined(cell, mark, more)
+  rule has_the_letters_of_each must when length(mark) = 1 then (
+    chars(result) = chars(cell) ++ ([mark] ++ chars(more))
+  )
+  rule keeps_its_cell_whole must when length(mark) = 1 ∧ is_whole(cell, mark) then (
+    cells_in(result, mark)
+    = cut_cells(chars(cell), mark, false, cut_cells([mark] ++ chars(more), mark, false, [""]))
+  )
+    via holds_by {
+      rules = { cell_before.has_the_letters_of_each, cut_cells.takes_more_letters_as_next_cells }
+    }
+  rule cuts_after_its_cell must when length(mark) = 1 ∧ mark ≠ "\\" ∧ is_whole(cell, mark) then (
+    cells_in(result, mark) = [cell] ++ cells_in(more, mark)
+  )
+    via holds_by {
+      rules = {
+        cell_before.keeps_its_cell_whole,
+        is_whole.leads_the_next_cells,
+        cut_cells.starts_a_cell_at_a_mark,
+        led_by.puts_before_the_first
+      }
+    }
+fn cells(parts: list[text], mark: text) → text
+  | [], _ → ""
+  | [@part], _ → part
+  | [@part, ...@rest], _ → cell_before(part, mark, cells(rest, mark))
   rule cut_back must when (
     parts ≠ [] ∧ length(mark) = 1 ∧ mark ≠ "\\" ∧ (∀ part ∈ parts · is_whole(part, mark))
   ) then cells_in(result, mark) = parts
+    via holds_by { rules = { cell_before.cuts_after_its_cell, is_whole.is_one_cell } }
+  rule goes_on_from_its_first_part must when length(parts) ≥ 2 then (
+    match parts | [@first, etc] → starts_with(result, first ++ mark) | _ → false
+  )
+  rule is_its_parts_strung must then result = strung(parts, mark)
 fn row(values: list[text]) → text = cells(each value ∈ values · escaped(value), "\t")
   rule each_list_has_its_own must when values ≠ [] then (
     ∀ other ∈ list[text] · other ≠ [] ∧ row(other) = row(values) ⇒ other = values
@@ -80,9 +268,16 @@ fn row(values: list[text]) → text = cells(each value ∈ values · escaped(val
     cells_in(result, "\t") = (each value ∈ values · escaped(value))
   )
     via holds_by { rules = { cells.cut_back, escaped.is_one_cell } }
-  rule is_a_line_of_data must when length(values) ≥ 2 then (
-    is_line(result) ∧ is_data(result)
-  )
+  rule is_the_line_of_its_cells must then result = line_of(each value ∈ values · escaped(value))
+    via holds_by { rules = { cells.is_its_parts_strung } }
+  rule is_one_line must then is_line(result)
+    via holds_by {
+      rules = { row.is_the_line_of_its_cells, line_of.is_one_line, escaped.is_a_cell }
+    }
+  rule is_a_line_of_data must when length(values) ≥ 2 then is_line(result) ∧ is_data(result)
+    via holds_by {
+      rules = { row.is_one_line, cells.goes_on_from_its_first_part, escaped.is_a_cell }
+    }
 fn is_data(line: text) → bool = line ≠ "" ∧ ¬ starts_with(line, "#")
 fn data_in(lines: list[text]) → list[text]
   | [] → []
@@ -107,12 +302,22 @@ fn of_kind(lines: list[text], kind: text) → list[text]
   rule of_more_lines_adds_theirs must then (
     ∀ more ∈ list[text] · of_kind(lines ++ more, kind) = result ++ of_kind(more, kind)
   )
-fn table(header: text, rows: list[text]) → text = join([header] ++ rows, "\n") ++ "\n"
+fn line_over(line: text, below: text) → text = line ++ "\n" ++ below
+  rule adds_its_line must when is_line(line) then split_lines(result) = [line] ++ split_lines(below)
+fn on_lines(lines: list[text]) → text
+  | [] → ""
+  | [@line, ...@rest] → line_over(line, on_lines(rest))
+  rule is_its_lines must when (∀ line ∈ lines · is_line(line)) then split_lines(result) = lines
+    via holds_by { rules = { line_over.adds_its_line } }
+fn table(header: text, rows: list[text]) → text = line_over(header, on_lines(rows))
   rule is_its_lines must when is_line(header) ∧ (∀ row ∈ rows · is_line(row)) then (
     split_lines(result) = [header] ++ rows
   )
+    via holds_by { rules = { line_over.adds_its_line, on_lines.is_its_lines } }
   rule opens_with_its_header must when is_line(header) then first_line(result) = header
+    via holds_by { rules = { line_over.adds_its_line } }
   rule reads_back must when is_line(header) ∧ (∀ row ∈ rows · is_line(row)) then (
     rows_of(result) = data_in(rows)
   )
+    via holds_by { rules = { table.is_its_lines } }
 fn rows_of(raw: text) → list[text] = data_in(drop(split_lines(raw), 1))

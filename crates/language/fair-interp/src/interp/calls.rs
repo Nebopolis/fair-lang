@@ -13,7 +13,7 @@ use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym,
+    AnswerId, Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
@@ -31,13 +31,14 @@ use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
-use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, Why};
+use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, ProvidedAt, Why};
 use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
 use super::readback::{Pin, Unstated};
 use super::session::{
     BoundLocals, GaveRead, Inlined, Inlining, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc,
-    MadeRead, Meaning, Meant, Opens, ReadAt, Rests, Session, StatedOf, StepGiven, Truthful,
+    MadeRead, Meaning, Meant, Opens, Provider, ReadAt, Rests, Session, StatedOf, StepGiven,
+    Truthful,
 };
 use super::theory::{Sorts, Theory, World};
 use super::truths::{self, Reach, is_known, then};
@@ -52,7 +53,8 @@ struct CallBinding<'a, 'm, W: World<'m>> {
 /// A call read by its contract alone, with its value, which a readback
 /// reads for the call.
 pub(super) struct Applied<'m, W: super::theory::Theory<'m>> {
-    pub(super) of: ReadBy,
+    /// What is called, at the types at which a call of it may give the value.
+    pub(super) gives_at: AtTypes<ReadBy>,
     pub(super) calling_of: CallingOf,
     pub(super) at: NodeRef,
     pub(super) args: Vec<Meant<'m, W>>,
@@ -99,8 +101,8 @@ pub(super) fn interface_of(model: &Modelled, op: OpId) -> Generic {
 
 /// The call of `callee` as the domain names it: a function, a
 /// definition or an op by what reads it, and a step's call by what it calls.
-fn calling_of(model: &Modelled, callee: Callee) -> Calling<'_> {
-    let of = callee
+fn calling_of(model: &Modelled, callee: AtTypes<Callee>) -> Calling<'_> {
+    let of = (callee.of)
         .read_by(model.signed().sigs())
         .map_or(CallingOf::Step(callee), |of| {
             CallingOf::By(AtTypes::any(of))
@@ -238,6 +240,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let sort = self.sort_of(t.ty(), w)?;
         let values = self.sorted_values(&written, w)?;
         let written: Vec<Meant<'m, W>> = written.into_iter().map(|(_, one)| one).collect();
+        let callee = self.gives_at(callee, &self.call_types(callee, call_t));
         let calling = CallAt::new(calling_of(self.model, callee), at);
         let value = w.gave(calling, values, &sort);
         let gave = Meant::answer(value, self.resolved(t.ty()), w)?;
@@ -259,7 +262,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let made: Vec<MadeAt<'m, W>> = (self.layers())
             .flat_map(|layer| layer.made.iter())
-            .filter(|made| made.callee == callee)
+            .filter(|made| made.may_give(callee))
             .cloned()
             .collect();
         let mut all = Vec::with_capacity(made.len());
@@ -292,7 +295,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let layer = self.innermost();
             let calls: Vec<(usize, MadeAt<'m, W>)> = (layer.made.iter().enumerate())
                 .filter(|(made, call)| {
-                    call.callee == read.callee && !layer.tied.contains(&(nth, *made))
+                    call.may_give(read.callee) && !layer.tied.contains(&(nth, *made))
                 })
                 .map(|(made, call)| (made, call.clone()))
                 .collect();
@@ -403,20 +406,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (from, to): (TyId, TyId),
         w: &mut W,
     ) -> Meaning<'m, W> {
+        // A refined type provides what the type under its refinements does.
+        let from = (self.model.signed().types()).unrefined(self.resolved(from));
         let through = Injection {
-            from: self.resolved(from),
+            from,
             to: self.resolved(to),
+            at: self.provider_at(from, provisions)?,
         };
         if let Some(known) = value.whole() {
             let provided = Value::Provided(ProvidedValue {
                 through: provisions.clone(),
+                at: through.at.0,
                 value: Box::new(known.clone()),
             });
             return Ok(Meant::known(Interim::Whole(provided), through.to));
         }
         let (from_sort, to_sort) = (self.sort_of(through.from, w)?, self.sort_of(through.to, w)?);
-        let value = self.value(value, w)?;
-        let injected = w.inject(value, &from_sort, &to_sort);
+        let inner = self.value(value.clone(), w)?;
+        let injected = w.provide(inner, &from_sort, &to_sort, through.at);
         let model = self.model;
         let symbols = model.signed().names().symbols();
         for answer in provisions.answers(symbols) {
@@ -424,7 +431,36 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.ask_law(Defined::Through(answer, through));
             }
         }
+        let is_unending = |one| self.within.laws().is_unending(Callable::Answer(one));
+        let is_new = || self.memo.providers.iter().all(|by| by.made != injected);
+        let is_read = self.std_only().is_some() && provisions.answers(symbols).any(is_unending);
+        if is_read && is_new() {
+            self.memo.providers.push(Provider {
+                made: injected.clone(),
+                value: value.retyped(through.from),
+                through: provisions.clone(),
+            });
+        }
         Meant::answer(injected, through.to, w)
+    }
+
+    /// The type that a provider's value of `from` is read at through `provisions`.
+    ///
+    /// # Errors
+    /// A definition rests on a type parameter that a law holds at every sort of, so no type
+    /// says what it gives.
+    fn provider_at(&self, from: TyId, provisions: &Provisions) -> Result<ProvidedAt, Why> {
+        let signed = self.model.signed();
+        let mut answers = provisions.answers(signed.names().symbols());
+        let laws = self.within.laws();
+        if !answers.any(|answer| laws.reads_its_types(Callable::Answer(answer))) {
+            return Ok(ProvidedAt(None));
+        }
+        let params = signed.types().ty(from).own_params();
+        if params.iter().any(|param| self.sort_is(*param).is_some()) {
+            return Err(Why::from(NoValue::Unread(from)));
+        }
+        Ok(ProvidedAt(Some(from)))
     }
 
     /// The function of the domain `of` is, at the types `takes` giving
@@ -491,7 +527,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         self.memo.callees.push((of, callee.clone()));
         let stated = match of {
-            CallingOf::Computed(by) => Some(Callable::Fn(by.of)),
+            CallingOf::Computed(by) => Some(by.of),
             _ => of.read_by().and_then(ReadBy::callable),
         };
         if let Some(stated) = stated.filter(|_| w.reads_by_law()) {
@@ -832,9 +868,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// The definition that answers `op` on `value`, a value of an interface, with the
+    /// provider's value: of a known value, or of one the domain made where the definition
+    /// leads to one that comes back to itself, whose calls the goal itself then holds.
+    fn answered_by(&self, op: OpId, value: &Meant<'m, W>) -> Option<(AnswerId, Meant<'m, W>)> {
+        let signed = self.model.signed();
+        let answers = |through: &Provisions| {
+            let mut answers = through.answers(signed.names().symbols());
+            let answer = answers.find(|one| signed.sigs().of(*one).is_ok_and(|of| of.op == op))?;
+            let body = self.model.bodies().sound(Callable::Answer(answer))?;
+            Some((answer, body.params().first()?.ty()))
+        };
+        if let Some(Value::Provided(known)) = value.whole() {
+            let (answer, ty) = answers(&known.through)?;
+            let value = Interim::from((*known.value).clone());
+            return Some((answer, Meant::known(value, known.at.unwrap_or(ty))));
+        }
+        let super::session::Repr::Value(made) = &value.held else {
+            return None;
+        };
+        let by = self.memo.providers.iter().find(|one| one.made == *made)?;
+        let (answer, _) = answers(&by.through)?;
+        let is_unending = self.within.laws().is_unending(Callable::Answer(answer));
+        is_unending.then(|| (answer, by.value.clone()))
+    }
+
     /// A call of an op on a value of the term `t`: the definition it
     /// names, read as a function's call is, or the op on a value of its
-    /// interface, an application each rule of the op's contract holds of.
+    /// interface, which each rule of the op's contract holds of: a call of
+    /// the definition [`Self::answered_by`] says, else an application.
     /// Such a rule's own call of the op is its application alone.
     fn call_provided(
         &mut self,
@@ -849,35 +911,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let op = provided
             .op(self.model.signed().sigs())
             .map_err(|why| Why::Error(why.clone()))?;
-        let mut lowered = self.call_args(args, w)?;
-        if let Some((first_term, first_val)) = lowered.first()
-            && let Some(Value::Provided(provided_val)) = first_val.whole().cloned()
-        {
-            let symbols = self.model.signed().names().symbols();
-            let sigs = self.model.signed().sigs();
-            if let Some(answer) = provided_val
-                .through
-                .answers(symbols)
-                .find(|ans| sigs.of(*ans).is_ok_and(|sig| sig.op == op))
-                && let Some(callable) = self.model.bodies().sound(Callable::Answer(answer))
-            {
-                let first_term = *first_term;
-                let provider_ty = callable
-                    .params()
-                    .first()
-                    .map_or(first_term.ty(), |param| param.ty());
-                lowered[0] = (
-                    first_term,
-                    Meant::known(Interim::from(*provided_val.value), provider_ty),
-                );
-                let of = Callable::Answer(answer);
-                let (value, _) = self.called(t, CallTarget::Callable(of), of, &lowered, w)?;
+        let lowered = self.call_args(args, w)?;
+        let callee = ReadBy::Op(op);
+        let answered = (lowered.first()).and_then(|(_, first)| self.answered_by(op, first));
+        let value = if let Some((answer, provider)) = answered {
+            let (of, is_known) = (Callable::Answer(answer), provider.whole().is_some());
+            let mut head = self.head().clone();
+            head.answers = Some((answer, provider.ty));
+            let mut passed = lowered.clone();
+            passed[0].1 = provider;
+            let (value, _) = self.reheaded(head, |session| {
+                session.called(t, CallTarget::Callable(of), of, &passed, w)
+            })?;
+            if is_known {
                 return Ok(value);
             }
-        }
-        let values = self.call_values(&lowered, w)?;
-        let callee = ReadBy::Op(op);
-        let value = self.contract_applied(t, callee, &lowered, &values, w)?;
+            if self.may_rest_on(callee) {
+                self.give_type((callee, t), &lowered, &value, w);
+            }
+            value
+        } else {
+            let values = self.call_values(&lowered, w)?;
+            self.contract_applied(t, callee, &lowered, &values, w)?
+        };
         let states = !self.gives_contract(callee) && self.may_rest_on(callee);
         if !self.in_law() && states && self.std_only().is_some() {
             let model = self.model;
@@ -1397,7 +1453,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let asked = |(nth, reach): &(usize, Reach<W::Truth>)| {
             matches!(reach, Reach::Asked(_)) && rests.reach.contains(nth)
         };
-        !rests.in_a_circle && !self.reach.iter().any(asked)
+        !rests.is_unshown && !self.reach.iter().any(asked)
     }
 
     /// Gives `holds`, which is so of the call read now where each of `rests`, the numbers
@@ -1636,7 +1692,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(body) = by_body else {
             return Some(w.truth_of(true));
         };
-        self.is_stated_of(Generic::from(body), t).ok()?;
+        if !self.model.shows_type_at_optional(body) {
+            self.is_stated_of(Generic::from(body), t).ok()?;
+        }
         let taken = self.is_taken((of, t), args, w)?;
         match self.has_unique_members((of, t), args, w) {
             Some(unique) => Some(truths::all(vec![unique.ok()?, taken], w)),
@@ -1782,8 +1840,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let calling_of = self.calling_of(of, Some(t), t.ty());
         let value = self.application(t, of, args, values, w)?;
         let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
+        let gives_at = self.gives_at(of.callee(), &self.types_read_at(of, t));
         self.innermost_mut().applied.push(Applied {
-            of,
+            gives_at: gives_at.map(|_| of),
             calling_of,
             at: t.at(),
             args: args.iter().map(|(_, arg)| arg.clone()).collect(),
@@ -1840,7 +1899,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// That `applied`, what the call `t` of `of` gives for `args`, is what
     /// the question holds it to: the first that says something of `args`,
-    /// where several do. None where it holds `of` to nothing.
+    /// where several do. None where it holds `of` to nothing at the types of the call.
     fn pinned(
         &mut self,
         t: TermRef<'m>,
@@ -1849,7 +1908,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         applied: &Meant<'m, W>,
         w: &mut W,
     ) -> Option<Truthful<'m, W>> {
-        let pins = self.pins.iter().filter(|(by, _)| *by == of);
+        if !self.is_held(of) {
+            return None;
+        }
+        let types = self.types_read_at(of, t);
+        let gives_at = self.gives_at(of.callee(), &types).map(|_| of);
+        let pins = self.pins.iter().filter(|(by, _)| by.covers(&gives_at));
         let pins: Vec<Pin> = pins.map(|(_, pin)| pin.clone()).collect();
         if pins.is_empty() {
             return None;
@@ -1880,7 +1944,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
                         let ty = s.truth_ty()?;
                         let one = Meant::known(Interim::from(EvalValue::Truth(*answer)), ty);
-                        let meets = s.meets_all(&call, &given, &one, t.at(), w)?;
+                        let mut head = s.head().under(Opens::Callee);
+                        head.types.clone_from(&types);
+                        let meets = s.framed(head, Vec::new(), |s| {
+                            s.meets_all(&call, &given, &one, t.at(), w)
+                        })?;
                         let holds = if *answer { meets } else { w.not(meets) };
                         let value = Meant::answer_truth(holds, ty, w)?;
                         Held {
@@ -1890,7 +1958,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     }
                     Pin::Stated => {
                         let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
-                        let Some(value) = s.answer_at(of, &given, w)? else {
+                        let Some(value) = s.answer_at((of, types.clone()), &given, w)? else {
                             continue;
                         };
                         Held {
@@ -1984,7 +2052,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let args: Vec<Value> = one.args.iter().cloned().map(Value::from).collect();
         let stated = (self.outer.applied.iter()).any(|call| {
-            call.of == of
+            call.gives_at.of == of
                 && call.at == at
                 && call.args.iter().map(Meant::whole).eq(args.iter().map(Some))
         });
@@ -1999,7 +2067,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 )
             })
             .collect();
-        self.call_at(called.t, (called.target, called.of), &lowered, w)?;
+        // The frames that the readback read it in are gone, and what they say of its types.
+        let mut head = self.head().clone();
+        head.rests.is_unshown |= one.at.is_unshown();
+        self.reheaded(head, |s| {
+            s.call_at(called.t, (called.target, called.of), &lowered, w)
+        })?;
         Ok(true)
     }
 
@@ -2026,8 +2099,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The calling key of `of`, which gives a `gives`, at the current frame, called at `t` or
-    /// else as the frame is of it: computed where the checker computes it, moment-indexed where
-    /// it reads state, else its contract key.
+    /// else as the frame is of it: computed where the checker computes it, or evaluates the
+    /// body of one that reaches itself, moment-indexed where it reads state, else its contract
+    /// key.
     pub(super) fn calling_of(&self, of: ReadBy, t: Option<TermRef<'_>>, gives: TyId) -> CallingOf {
         let model = self.model;
         let laws = self.std_only().is_some();
@@ -2038,12 +2112,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let types = model.signed().types();
         let is_at = |op: Op| op.computes_at(types, self.resolved(gives));
-        let computes = of.fn_id().filter(|one| {
-            (model.vocab().computes(*one) && model.vocab().fn_op(*one).is_none_or(is_at))
+        let is_native =
+            |one: FnId| model.vocab().computes(one) && model.vocab().fn_op(one).is_none_or(is_at);
+        let computes = of.callable().filter(|one| {
+            of.fn_id().is_some_and(is_native)
                 || (laws
-                    && self.stays_a_call(Callable::Fn(*one))
-                    && !self.within.laws().reads_state(Callable::Fn(*one))
-                    && model.bodies().sound(Callable::Fn(*one)).is_some())
+                    && self.stays_a_call(*one)
+                    && !self.within.laws().reads_state(*one)
+                    && model.bodies().sound(*one).is_some())
         });
         computes.map_or(named, |of| CallingOf::Computed(read.map(|_| of)))
     }
@@ -2066,11 +2142,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<(W::Func, CallAt<'m>), Why> {
         let model = self.model;
         let named = self.calling_of(of, Some(t), t.ty());
-        let takes: Vec<TyId> = (args.iter())
+        let mut takes: Vec<TyId> = (args.iter())
             .map(|(arg, _)| self.resolved(arg.ty()))
             .collect();
+        if let Some(Callable::Answer(answer)) = of.callable()
+            && let Some(at) = self.provider_of(answer)
+            && let Some(first) = takes.first_mut()
+        {
+            *first = at;
+        }
         let func = self.func(named, &takes, self.resolved(t.ty()), w)?;
-        Ok((func, CallAt::new(Calling::new(named, model), t.at())))
+        let calling = CallAt::new(Calling::new(named, model), t.at());
+        Ok((func, calling.read_where(!self.is_read_as_shown())))
     }
 
     /// The application of the function of `of` at `values`, with no
@@ -2313,7 +2396,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(())
     }
 
-    /// The call of `of` (a function or inherent op) at the known `args`, with no
+    /// The call of `of` at the known `args`, a definition's first the value it is of, with no
     /// term: what the check computes, else the meaning of its body with each parameter bound.
     pub(super) fn call_known(
         &mut self,
@@ -2322,38 +2405,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let model = self.model;
-        let sigs = model.signed().sigs();
-        let sig_parts: Option<(Vec<fair_names::symbols::ParamId>, Option<TyId>)> = match of {
-            Callable::Fn(id) => sigs.of(id).ok().map(|sig| (sig.params.clone(), sig.result)),
-            Callable::Method(id) => sigs.of(id).ok().map(|sig| (sig.params.clone(), sig.result)),
-            Callable::Answer(_) => None,
-        };
-        // A function or pure inherent op with no result says whether something holds.
-        let result = sig_parts
-            .as_ref()
-            .and_then(|(_, res)| res.or_else(|| model.signed().types().truth_ty()));
+        let none = || Why::Fault(fair_value::CheckerFault::MalformedTerm);
+        let call = self.promised_call(of).ok_or_else(none)?;
         let wholes: Option<Vec<Value>> = args
             .iter()
             .map(|arg| arg.clone().into_whole().ok())
             .collect();
-        let none = Why::Fault(fair_value::CheckerFault::MalformedTerm);
-        let (params, root) = match self.known_callable_target(of, wholes.as_deref(), result, at, w)
-        {
-            Some(KnownTarget::Direct(meaning)) => return meaning,
-            Some(KnownTarget::Body(params, root)) => (params, root),
-            None => return Err(none),
+        let target = self.known_callable_target(of, wholes.as_deref(), Some(call.gives), at, w);
+        let (params, root) = match target.ok_or_else(none)? {
+            KnownTarget::Direct(meaning) => return meaning,
+            KnownTarget::Body(params, root) => (params, root),
         };
-        let Some((sig_params, _)) = sig_parts else {
-            return Err(none);
-        };
-        let mut bound: BoundLocals<'m, W> = Vec::with_capacity(args.len());
-        for ((local, param), arg) in params.iter().zip(&sig_params).zip(args) {
-            let Some(ty) = sigs.of(*param).ok().copied() else {
-                return Err(none);
-            };
-            bound.push((*local, LocalBound::Value(Meant::known(arg.clone(), ty))));
-        }
+        let bound = (params.into_iter().zip(args).zip(call.takes))
+            .map(|((local, arg), ty)| (local, LocalBound::Value(Meant::known(arg.clone(), ty))))
+            .collect();
         self.known_body((of, None), (root, at), bound, w)
     }
 
@@ -2510,7 +2575,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = t.at();
         self.call_reads += 1;
         let written = self.call_args(args, w)?;
-        let calling = CallAt::new(calling_of(self.model, callee), at);
+        let calling = CallAt::new(calling_of(self.model, AtTypes::any(callee)), at);
         let values = self.sorted_values(&written, w)?;
         // Read of no step, a call made is any truth.
         if self.plan().is_none() {
@@ -2541,11 +2606,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let mut reached: Vec<W::Truth> = around.collect();
                         reached.push(own.clone().into_truth(w)?);
                         let holds = truths::all(reached, w);
+                        let at_types = self.call_types(callee, t);
                         let made = MadeAt {
                             callee,
                             taken: Some(holds.clone()),
                             args: written.iter().cloned().map(Ok).collect(),
                             types,
+                            gives_at: self.gives_at(callee, &at_types).types,
                             site,
                         };
                         let places = args.iter().map(|arg| {
@@ -2553,8 +2620,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             self.place_at(&place, now)
                         });
                         let places = places.collect();
-                        let types = self.call_types(callee, t);
-                        let named = self.named_call(made, (holds, types), places, (now, next));
+                        let named = self.named_call(made, (holds, at_types), places, (now, next));
                         let layer = self.innermost_mut();
                         layer.made.push(named.made.clone());
                         layer.named.push(named);

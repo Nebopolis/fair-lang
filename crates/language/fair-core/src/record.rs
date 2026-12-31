@@ -9,7 +9,8 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::{Bodies, Interpreting, OverDesign, Trusted};
 use fair_interp::interp::theory::Theory as _;
 use fair_names::symbols::{Callable, Group as _};
-use fair_prove::{Asks, Followed, Part, Posed, Reach, Stated};
+use fair_prove::{Asks, Followed, ForInputs, Part, Posed, Reach, Stated};
+use fair_sema::model::declared::kind;
 use fair_sema::model::handles::MachineRef;
 use fair_value::EvalValue;
 
@@ -17,6 +18,13 @@ use crate::question::{
     Asked, AtState, Case, Fact, Family, Function, Goal, Machine, Question, Questions, Shared,
 };
 use crate::write::{Writer, Written};
+
+/// What `lean/` proves of std: of each function with no body, that some answer meets all
+/// that is stated of it, and each rule under a function.
+const SHOWN_IN_LEAN: &[&str] = &[
+    "std.sets.values",
+    "std.strings.opens_with.is_so_where_it_starts_with_it",
+];
 
 /// Where a goal stands in its design, in a reader's words.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -227,15 +235,47 @@ impl<'m> Recorder<'m> {
         self.known(symbols.show(of.symbol()), "calls", domain, claim);
     }
 
-    /// Writes the laws of std a goal may be given, each a fact that a claim
-    /// which is true is given.
+    /// Writes the laws of std a goal may be given, and what std states of each
+    /// function of [`SHOWN_IN_LEAN`], each as a fact that a claim which is true is given.
+    /// Then writes each rule of that list as the goal the check asks.
     pub fn std_laws(&mut self) {
+        let model = self.within.model();
+        let is_shown = |path: &str| SHOWN_IN_LEAN.contains(&path);
+        let functions = (model.every::<kind::Fn>()).filter(|of| is_shown(&of.path().to_string()));
+        let functions: Vec<Callable> = functions.map(|of| Callable::Fn(of.id())).collect();
+        self.given("std", "laws", |s, w| s.give_std_laws(w));
+        self.given("std.promises", "promises", |s, w| {
+            for of in functions {
+                s.give_promise(of, w);
+            }
+        });
+        for rule in model.every::<kind::Rule>() {
+            let about = rule.path().to_string();
+            if is_shown(&about)
+                && let Some(under) = rule.for_inputs()
+            {
+                let place = Place {
+                    about,
+                    form: "rule".to_owned(),
+                    ..Place::default()
+                };
+                self.goal(&ForInputs::from(under).into(), place);
+            }
+        }
+    }
+
+    /// Writes the goal `about` of a claim which is true, given what `give` gives.
+    fn given(
+        &mut self,
+        about: &str,
+        form: &str,
+        give: impl FnOnce(&mut Interpreting<'m, Writer<'m>, OverDesign>, &mut Writer<'m>),
+    ) {
         let mut domain = Writer::over(self.within);
-        let mut s: Interpreting<'m, Writer<'m>, OverDesign> =
-            Interpreting::over(self.within, Trusted::All);
-        s.give_std_laws(&mut domain);
+        let mut s = Interpreting::over(self.within, Trusted::All);
+        give(&mut s, &mut domain);
         let claim = domain.truth_of(true);
-        self.known("std".to_owned(), "laws", domain, claim);
+        self.known(about.to_owned(), form, domain, claim);
     }
 
     /// Writes the goal `about` whose claim is known to hold, as the one

@@ -33,7 +33,7 @@ pub opaque record MemberPath { steps: list[Sym] } where steps ≠ []
 pub enum OpaqueKind = ty { of: Sym } | `interface`
 pub opaque record Opaque { of: OpaqueKind, nth: NonNeg }
 pub type Provisions
-pub record ProvidedValue[T] { through: Provisions, value: ValueOf[T] }
+pub record ProvidedValue[T] { through: Provisions, at: TyId?, value: ValueOf[T] }
 
 section readers_of_a_value
 

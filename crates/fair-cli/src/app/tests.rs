@@ -385,6 +385,17 @@ fn a_function_no_answer_is_shown_for_is_counted_and_listed_and_fails_no_check() 
     assert!(said.contains("\"unanswered\":1"), "{said}");
     let (_, said) = fair(&["check", "@", "told"], &design).unwrap();
     assert!(!said.contains("unanswered"), "{said}");
+    let mut in_parts = ["1/3", "2/3", "3/3"].map(|part| {
+        let (passed, said) = fair(&["check", "@", "--part", part], &design).unwrap();
+        assert!(passed, "{said}");
+        let counted = said.lines().find(|line| line.starts_with("unanswered: "));
+        counted.expect(&said).to_owned()
+    });
+    in_parts.sort();
+    let counts = ["0 functions", "0 functions", "1 function"];
+    for (line, count) in in_parts.iter().zip(counts) {
+        assert!(line.contains(&format!(": {count} with")), "{line}");
+    }
 }
 
 #[test]

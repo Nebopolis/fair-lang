@@ -27,7 +27,7 @@ use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
+use fair_terms::{Callee, CalleeSig, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
@@ -202,15 +202,23 @@ pub(super) enum TypeIs<'m, W: Theory<'m>> {
 /// Type parameters, each with what it stands for.
 pub(super) type TypesAre<'m, W> = Vec<(TypeParamId, TypeIs<'m, W>)>;
 
+/// Each type parameter of `types` that stands for a type, with that type.
+fn types_given<'m, W: Theory<'m>>(
+    types: &[(TypeParamId, TypeIs<'m, W>)],
+) -> impl Iterator<Item = (TypeParamId, TyId)> {
+    types.iter().filter_map(|(param, is)| match is {
+        TypeIs::Ty(ty) => Some((*param, *ty)),
+        TypeIs::Sort(_) => None,
+    })
+}
+
 /// The type that `each` gives for `param`.
 fn given<'m, W: Theory<'m>>(
     each: &[(TypeParamId, TypeIs<'m, W>)],
     param: TypeParamId,
 ) -> Option<TyId> {
-    each.iter().find_map(|(one, is)| match is {
-        TypeIs::Ty(ty) if *one == param => Some(*ty),
-        TypeIs::Ty(_) | TypeIs::Sort(_) => None,
-    })
+    let given = types_given(each).find(|(one, _)| *one == param);
+    given.map(|(_, ty)| ty)
 }
 
 /// The type parameters of the interface that the provision of the definition
@@ -298,6 +306,9 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) reading: CallReading<'m>,
     /// The function, definition or op whose contract the frame gives.
     pub(super) gives: Option<ReadBy>,
+    /// The definition that a value which knows its provider's type, this one, answers the
+    /// call read here by.
+    pub(super) answers: Option<(AnswerId, TyId)>,
     /// What its type parameters' sorts are, where it binds them to sorts.
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
     /// Whether it reads what a law or a rule states, so no body makes a call in it.
@@ -313,14 +324,16 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
 pub(super) struct Rests {
     /// The number of each truth that reaches them and shows it.
     pub(super) reach: Vec<usize>,
-    /// Whether a goal that shows it may rest on what the goal asked shows.
-    pub(super) in_a_circle: bool,
+    /// Whether the goal asked may not take it as shown elsewhere: a goal that shows it may rest
+    /// on what this one shows, or it is read where a type parameter that tells `none` apart
+    /// stands for an optional.
+    pub(super) is_unshown: bool,
 }
 
 impl Rests {
     /// Whether it is so wherever the values are read, whatever the goal asked shows.
     pub(super) const fn on_nothing(&self) -> bool {
-        self.reach.is_empty() && !self.in_a_circle
+        self.reach.is_empty() && !self.is_unshown
     }
 }
 
@@ -335,6 +348,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             run: self.run.clone(),
             reading: self.reading,
             gives: self.gives,
+            answers: self.answers,
             sorts_by: self.sorts_by,
             mentions: self.mentions,
             rests: self.rests.clone(),
@@ -355,6 +369,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             run: Run::Step,
             reading: CallReading::Make,
             gives: None,
+            answers: None,
             sorts_by: None,
             mentions: false,
             rests: Rests::default(),
@@ -374,6 +389,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             run: self.run.clone(),
             reading: self.reading,
             gives: None,
+            answers: None,
             sorts_by: None,
             mentions: self.mentions || opens == Opens::Law,
             rests: self.rests.clone(),
@@ -384,6 +400,16 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
     /// A frame over this one that opens as `opens` says, read at its moments.
     pub(super) fn under(&self, opens: Opens) -> Self {
         self.over(opens, (self.now, self.next))
+    }
+
+    /// The goal's own frame, where each type parameter of `types` stands for the type beside it.
+    /// A goal is asked in no law, so its frame has no sort of a law that `types` replaces.
+    pub(super) fn at_types(&self, types: &[(TypeParamId, TyId)]) -> Self {
+        let types = types.iter().map(|(param, ty)| (*param, TypeIs::Ty(*ty)));
+        Opening {
+            types: types.collect(),
+            ..self.clone()
+        }
     }
 
     /// The call the node `at` names in the frame's run.
@@ -842,8 +868,20 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
     pub(super) args: Vec<Meaning<'m, W>>,
     /// The type of each argument as written.
     pub(super) types: Vec<TyId>,
+    /// The types it is made at, as [`Session::gives_at`] says.
+    pub(super) gives_at: Option<TyId>,
     /// Which call it is.
     pub(super) site: Site,
+}
+
+impl<'m, W: Theory<'m>> MadeAt<'m, W> {
+    /// Whether what a read of `read` gave may be what this call gave, by what is called.
+    pub(super) fn may_give(&self, read: AtTypes<Callee>) -> bool {
+        read.covers(&AtTypes {
+            of: self.callee,
+            types: self.gives_at,
+        })
+    }
 }
 
 impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
@@ -853,6 +891,7 @@ impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
             taken: self.taken.clone(),
             args: self.args.clone(),
             types: self.types.clone(),
+            gives_at: self.gives_at,
             site: self.site.clone(),
         }
     }
@@ -893,9 +932,10 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
 }
 
 /// A read of what a call of `callee` with `args` gave, at `at`, which is
-/// the result of each call the step makes with those arguments.
+/// the result of each call the step makes with those arguments, at the same
+/// types where what it gives is of one.
 pub(super) struct GaveRead<'m, W: Theory<'m>> {
-    pub(super) callee: Callee,
+    pub(super) callee: AtTypes<Callee>,
     pub(super) args: Vec<Meant<'m, W>>,
     pub(super) value: Meant<'m, W>,
     pub(super) at: NodeRef,
@@ -993,6 +1033,14 @@ pub(super) struct MadeFunc<'m, W: World<'m>> {
     pub(super) func: W::Func,
 }
 
+/// A value of an interface the domain made of a provider's: the value made, the
+/// provider's, of the provider's type, and the provisions it is read through.
+pub(super) struct Provider<'m, W: World<'m>> {
+    pub(super) made: W::Value,
+    pub(super) value: Meant<'m, W>,
+    pub(super) through: Provisions,
+}
+
 /// One value declared of a record, by a value line or a const, with its
 /// value or why it has none.
 pub(super) type DeclaredOf = (Sym, Result<Interim, Why>);
@@ -1013,6 +1061,10 @@ pub(super) struct Memo<'m, W: World<'m>> {
     /// Each data family made, once, with the failure of its first part
     /// whose sort failed or the domain's refusal where one did.
     pub(super) families: Vec<(super::sorts::FamilyOf, FamilyMemo<'m, W>)>,
+    /// The same of each family of one type alone.
+    pub(super) alone: Vec<(super::sorts::SortKey, FamilyMemo<'m, W>)>,
+    /// Whether each record and enum read at arguments has a part of another form there.
+    pub(super) folds: HashMap<TyId, bool>,
     /// Each opaque sort, once.
     pub(super) opaque: Vec<(super::handles::OpaqueOf, W::Sort)>,
     /// Each enum's finite sort, once, whatever type reaches it.
@@ -1034,6 +1086,9 @@ pub(super) struct Memo<'m, W: World<'m>> {
     pub(super) callees: Vec<(super::handles::CallingOf, W::Callee)>,
     /// Each function of the domain made.
     pub(super) funcs: Vec<MadeFunc<'m, W>>,
+    /// Each value of an interface made of a provider's, where one of its definitions leads
+    /// to one that comes back to itself.
+    pub(super) providers: Vec<Provider<'m, W>>,
     /// Each function, definition and op that the goal, or a law given,
     /// applies.
     pub(super) applied: HashSet<Sym>,
@@ -1058,6 +1113,8 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             of_text: HashMap::new(),
             sorts: HashMap::new(),
             families: Vec::new(),
+            alone: Vec::new(),
+            folds: HashMap::new(),
             opaque: Vec::new(),
             finite: Vec::new(),
             fresh: HashMap::new(),
@@ -1067,6 +1124,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             records: HashMap::new(),
             callees: Vec::new(),
             funcs: Vec::new(),
+            providers: Vec::new(),
             applied: HashSet::new(),
             met: HashSet::new(),
             laws: HashSet::new(),
@@ -1254,7 +1312,7 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
     /// What each call of what is known by its contract alone is held to, by
     /// what is called.
-    pub(super) pins: Vec<(ReadBy, Pin)>,
+    pub(super) pins: Vec<(AtTypes<ReadBy>, Pin)>,
     /// The place of the one thing asked, of those the refinement of the goal says.
     pub(super) alone: Option<usize>,
     /// The rules that bodies and contracts show, so that one the goal is not
@@ -1716,7 +1774,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// is a doubt of the goal, which the domain is handed failed.
     pub(super) fn assume(&mut self, holds: Truthful<'m, W>, from: Given<'m>, w: &mut W) {
         let holds = self.truth_or_failed(holds, w);
-        let pinned = (from.stated_of()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
+        let pinned = (from.stated_of()).is_some_and(|of| self.is_held(of));
         if pinned && let Some(diverted) = &mut self.diverted {
             diverted.push(w.where_taken(holds));
             return;
@@ -1881,11 +1939,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// # Errors
     /// The type parameter by which it may be false.
     pub(super) fn is_stated_at(&self, of: Generic, types: &TypesAre<'m, W>) -> Result<(), Why> {
-        let given = types.iter().filter_map(|(param, is)| match is {
-            TypeIs::Ty(ty) => Some((*param, *ty)),
-            TypeIs::Sort(_) => None,
-        });
-        let unshown = self.model.unshown(of, given);
+        let unshown = self.model.unshown(of, types_given(types));
         unshown.map_or(Ok(()), |param| Err(Why::MayBeNone(param)))
     }
 
@@ -1898,8 +1952,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             _ => t.rests_on_facts(),
         };
         let mut rests = self.rests_here(inside);
-        rests.in_a_circle |= !self.takes_passed_in(t.body().owner());
+        rests.is_unshown |= !self.takes_passed_in(t.body().owner()) || !self.is_read_as_shown();
         rests
+    }
+
+    /// Whether no type parameter that tells `none` apart stands for an optional here, in the
+    /// text read now or in one around it that reads it.
+    pub(super) fn is_read_as_shown(&self) -> bool {
+        (self.env.heads()).all(|head| self.model.unshown_at(types_given(&head.types)).is_none())
     }
 
     /// What shows that the values the frame binds are of their types, with each truth
@@ -1911,7 +1971,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |nth: &usize| head.rests.reach.contains(nth) || (inside && *nth >= head.entered);
         Rests {
             reach: around.filter(rests).collect(),
-            in_a_circle: head.rests.in_a_circle,
+            is_unshown: head.rests.is_unshown,
         }
     }
 
@@ -1929,13 +1989,32 @@ impl<'m, W: World<'m>> Session<'m, W> {
         head
     }
 
+    /// What each type parameter of `of` stands for at the call `t` of it.
+    pub(super) fn types_read_at(&self, of: ReadBy, t: TermRef<'_>) -> TypesAre<'m, W> {
+        let generic = of.callee().generic(self.model.signed().names().symbols());
+        let types = generic.map(|generic| self.types_of_call(generic, t));
+        types.unwrap_or_default()
+    }
+
     /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
     /// that it answers.
     fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
+        if let Generic::Answer(answer) = of
+            && let Some(at) = self.provider_of(answer)
+        {
+            return self.types_provided(answer, at);
+        }
         match t.form() {
             Form::Call(callee, ..) => self.call_types(callee, t),
             _ => self.type_args(of, t),
         }
+    }
+
+    /// The type of the value that the call read here is on, where it is a call of the op
+    /// that `answer` answers. Its term says the interface's type alone.
+    pub(super) fn provider_of(&self, answer: AnswerId) -> Option<TyId> {
+        let answers = self.head().answers.filter(|(one, _)| *one == answer);
+        answers.map(|(_, at)| at)
     }
 
     /// Whether the goal may rest here on what `of` promises of the value it gives.
@@ -2039,7 +2118,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// The functions each call of which the session reads as the answer stated of it.
     pub(super) fn answers_asked(&self) -> BTreeSet<Sym> {
         let stated = self.pins.iter().filter(|(_, pin)| *pin == Pin::Stated);
-        stated.map(|(by, _)| Sym::from(*by)).collect()
+        stated.map(|(by, _)| by.of.symbol()).collect()
     }
 
     /// Whether what `callee` promises is what the session asks of a stated answer, or is
@@ -2219,6 +2298,32 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// `callee` at `types`, what its type parameters stand for at a call of it, where what one
+    /// call gives is no value of a call at other types: its value rests on them, or the type of
+    /// what it gives names one.
+    pub(super) fn gives_at(
+        &self,
+        callee: Callee,
+        types: &[(TypeParamId, TypeIs<'m, W>)],
+    ) -> AtTypes<Callee> {
+        let signed = self.model.signed();
+        let symbols = signed.names().symbols();
+        let rests = |of| self.within.laws().reads_its_types(of);
+        let gives = (callee.sig(signed.sigs()).ok()).and_then(CalleeSig::gives);
+        let is_of_types =
+            callee.callable().is_some_and(rests) || gives.is_some_and(|ty| self.generic(ty));
+        let Some(generic) = callee.generic(symbols).filter(|_| is_of_types) else {
+            return AtTypes::any(callee);
+        };
+        let own = |param| signed.types().own_param(param);
+        let params = symbols.type_params_of(generic).into_iter();
+        let each = params.map(|param| given(types, param).unwrap_or_else(|| own(param)));
+        AtTypes {
+            of: callee,
+            types: Some(signed.types().as_one(each.collect())),
+        }
+    }
+
     /// What each type parameter of `of` stands for at the types it is called at: nothing said
     /// where it is of none.
     pub(super) fn types_at(&self, of: AtTypes<Callable>) -> TypesAre<'m, W> {
@@ -2246,6 +2351,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let args = of.types.and_then(|at| types.ty(at).as_tuple());
         let params = symbols.type_params_of(Generic::from(of.of));
         self.resolved(args.map_or(ty, |args| types.filled(ty, &params, args)))
+    }
+
+    /// What each type parameter that the definition `answer` reads stands for where a value of
+    /// the provider's type `at` answers by it.
+    pub(super) fn types_provided(&self, answer: AnswerId, at: TyId) -> TypesAre<'m, W> {
+        let provider = self.model.signed().answers_at(answer, at);
+        let mut types: TypesAre<'m, W> = (provider.into_iter().flatten())
+            .map(|(param, ty)| (param, TypeIs::Ty(ty)))
+            .collect();
+        types.extend(self.interface_types(answer, &types));
+        types
     }
 
     /// What each type parameter of the interface that the provision of the
@@ -2429,8 +2545,11 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         self.alone = alone;
         self.shows = Some(GoalOf::Types(owed.owner().sym()));
         self.hold_where_given(given, w);
-        let holds = self.met(owed.owed(), w);
-        self.truth_or_failed(holds, w)
+        let head = self.head().at_types(owed.types());
+        self.reheaded(head, |session| {
+            let holds = session.met(owed.owed(), w);
+            session.truth_or_failed(holds, w)
+        })
     }
 
     /// That the rule of `trial`, or `part` of it where that is some, holds of

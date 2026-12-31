@@ -263,6 +263,36 @@ theorem rows_of {vs : List Value} {x : String} {ρ : Env} {c : Env → Value} {t
       simp [this.1, this.2, hp, ih]
     | false => simp [hp, ih]
 
+section
+variable {S : Sem} {θ : TyEnv} {ρ : Env}
+
+/-- That every member has the body hold. -/
+theorem den_every_of {x : String} {t b : Term} {vs : List Value}
+    (h : members? (den S θ t ρ) = some vs) :
+    den S θ (.loop .every [x] (.members t) [] [b] []) ρ = tt ↔
+      ∀ v ∈ vs, den S θ b ((x, v) :: ρ) = tt := by
+  simp [den, denL, denOver, allN, h, Range.all, allV_tt, impliesV_tt]
+
+/-- That some member has the body hold. -/
+theorem den_some_of {x : String} {t b : Term} {vs : List Value}
+    (h : members? (den S θ t ρ) = some vs) :
+    den S θ (.loop .some [x] (.members t) [] [b] []) ρ = tt ↔
+      ∃ v ∈ vs, den S θ b ((x, v) :: ρ) = tt := by
+  simp [den, denL, denOver, allN, h, Range.all, notV_tt, allV_ff, notV_ff, andV_tt]
+
+/-- The list a loop makes of what it reads of each member. -/
+theorem den_list_of {x : String} {t b : Term} {down : List Bool} {vs : List Value}
+    {g : Value → Value} (h : members? (den S θ t ρ) = some vs)
+    (hb : ∀ v ∈ vs, den S θ b ((x, v) :: ρ) = g v ∧ g v ≠ .bad) :
+    den S θ (.loop .list [x] (.members t) [] [b] down) ρ = .list (vs.map g) := by
+  have r := rows_of (ρ := ρ) (x := x) (c := fun _ => tt) (t := fun ρ => [den S θ b ρ])
+    (p := fun _ => true) (g := fun v => [g v]) (vs := vs) (fun _ _ => rfl)
+    (fun v hv _ => by simp [hb v hv, Ne.symm (hb v hv).2])
+  rw [List.filter_eq_self.2 (by simp)] at r
+  simp only [den, denL, denOver, h, Option.elim, List.headD_nil] at r ⊢
+  simp [r, aggregate, Function.comp_def]
+end
+
 /-! ### Collections -/
 
 theorem lookupV_mem {k v : Value} {ks vs : List Value} (h : lookupV k ks vs = some v) :
@@ -289,6 +319,22 @@ theorem lookupV_none {k : Value} {ks vs : List Value} (hl : ks.length = vs.lengt
       split
       · simp_all
       · rename_i h; simp [h, ih (vs := vs) (by simpa using hl)]
+/-- A value a map holds is what it holds at some key. -/
+theorem lookupV_of {ks vs : List Value} (hs : Sorted ks) (hl : ks.length = vs.length) {v : Value}
+    (h : v ∈ vs) : ∃ k ∈ ks, lookupV k ks vs = some v := by
+  induction ks generalizing vs with
+  | nil => cases vs <;> simp_all
+  | cons x ks ih =>
+    cases vs with
+    | nil => simp at h
+    | cons w vs =>
+      have hx := List.pairwise_cons.1 hs
+      rcases List.mem_cons.1 h with rfl | h
+      · exact ⟨x, by simp, by simp [lookupV]⟩
+      · obtain ⟨k, hk, e⟩ := ih hx.2 (by simpa using hl) h
+        refine ⟨k, by simp [hk], ?_⟩
+        have : k ≠ x := fun e => Value.lt_irrefl x (by simpa [e] using hx.1 k hk)
+        simp [lookupV, this, e]
 
 theorem length_insertV {v : Value} {xs : List Value} : (insertV v xs).length ≤ xs.length + 1 := by
   induction xs with

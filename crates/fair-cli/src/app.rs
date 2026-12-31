@@ -182,7 +182,7 @@ struct CheckJson<'a> {
     errors: usize,
     warnings: usize,
     notes: usize,
-    /// How many functions have no answer shown, none where only a part was checked.
+    /// How many functions have no answer shown, as [`fair_lang::Checked::unanswered`] says it.
     #[serde(skip_serializing_if = "Option::is_none")]
     unanswered: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -544,15 +544,8 @@ fn run_check(
     let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
     let notes = count(Severity::Note);
     let ok = errors == 0 && warnings == 0;
-    // A check of a part, or with limits of its own, says nothing of the whole design's.
-    let is_whole = limits.is_default()
-        && args.part.is_none()
-        && args.scope.as_deref().is_none_or(|scope| scope == ".");
-    let unanswered: Vec<_> = if is_whole {
-        design.ledger().unanswered().collect()
-    } else {
-        Vec::new()
-    };
+    let is_scoped = args.scope.as_deref().is_some_and(|scope| scope != ".");
+    let unanswered = checked.unanswered().filter(|_| !is_scoped);
 
     if args.printed.json {
         let report = CheckJson {
@@ -561,7 +554,7 @@ fn run_check(
             errors,
             warnings,
             notes,
-            unanswered: is_whole.then_some(unanswered.len()),
+            unanswered,
             unregistered_deliverables: design
                 .unregistered_deliverables()
                 .iter()
@@ -584,7 +577,7 @@ fn run_check(
             writeln!(out, "{finding}")?;
         }
         if args.printed.unanswered {
-            for row in &unanswered {
+            for row in design.ledger().unanswered() {
                 writeln!(out, "unanswered {row}")?;
             }
         }
@@ -593,12 +586,15 @@ fn run_check(
             "summary: {errors} errors, {warnings} warnings, {notes} notes in {}",
             files_read(&design)
         )?;
-        if !unanswered.is_empty() {
+        // A part says it of none too, since whoever adds the parts up cannot tell silence from none.
+        if let Some(count) = unanswered.filter(|count| *count > 0 || args.part.is_some()) {
             writeln!(
                 out,
                 "unanswered: {} with no body, where no answer is shown to meet all that is stated{}",
-                functions(unanswered.len()),
-                if args.printed.unanswered {
+                functions(count),
+                if args.part.is_some() {
+                    ", in this part"
+                } else if args.printed.unanswered {
                     ""
                 } else {
                     " (`--unanswered` lists them)"

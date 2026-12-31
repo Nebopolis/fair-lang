@@ -23,7 +23,7 @@ use crate::eval::Eval;
 use crate::growth::{Factor, Growth, Monomial};
 use crate::interp::handles::{
     ArmAt, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given, OpaqueSort, PartAt,
-    ReadOpen, Token, Unmeant,
+    ProvidedAt, ReadOpen, Token, Unmeant,
 };
 use crate::interp::interpreted::Interpreted;
 use crate::interp::session::Interpreting;
@@ -1807,6 +1807,10 @@ impl<'m> Theory<'m> for Gauge<'m> {
     }
 
     fn inject(&mut self, v: Box<Gauged>, (): &(), (): &()) -> Box<Gauged> {
+        v
+    }
+
+    fn provide(&mut self, v: Box<Gauged>, (): &(), (): &(), _: ProvidedAt) -> Box<Gauged> {
         v
     }
 

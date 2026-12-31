@@ -38,21 +38,35 @@ fn why_unasked(route: language.sema.Route, untaken: list[Node]) → Skip? = (
 
 record Draft { found: map[Key, Finding], entries: list[Entry], costs: list[CommandCost] }
 
-fn drafted(design: Delivered) → Result[Draft, StdError] ∈ Result[Draft, StdError] where (
-  match self
-  | Result.ok { value = @draft } → (
-    owed_by(draft.entries) = design.owed
-    ∧ (∀ at ∈ design.seen · ∀ owed ∈ found_of(at.1) · says(draft.found, at.0, owed))
-    ∧ (∀ key ∈ sets.keys(draft.found) · is_of_what_was_seen(design, key, lookup(draft.found, key)))
-    ∧ (∀ at ∈ design.seen · is_listed(draft.costs, at.1))
-    ∧ draft.costs = ranked(draft.costs)
-    ∧ (
-      kept_limits(design.proposed_limits, design.steps) = design.proposed_limits
-      ⇒ (∀ at ∈ design.seen · ¬ has_regime(at.1))
-    )
+fn drafted(design: Delivered) → Result[Draft, StdError]
+  rule asks_all_that_is_owed must then (
+    match result | Result.ok { value = @draft } → owed_by(draft.entries) = design.owed | _ → true
   )
-  | _ → true
-)
+  rule says_only_what_was_seen_wrong must then (
+    match result
+    | Result.ok { value = @draft } → (
+      ∀ key ∈ sets.keys(draft.found) · is_of_what_was_seen(design, key, lookup(draft.found, key))
+    )
+    | _ → true
+  )
+  rule lists_each_cost_by_rank must then (
+    match result
+    | Result.ok { value = @draft } → (
+      (∀ at ∈ design.seen · is_listed(draft.costs, at.1)) ∧ draft.costs = ranked(draft.costs)
+    )
+    | _ → true
+  )
+  rule sees_no_regime_where_each_limit_is_kept must then (
+    result is ok ∧ kept_limits(design.proposed_limits, design.steps) = design.proposed_limits
+    ⇒ (∀ at ∈ design.seen · ¬ has_regime(at.1))
+  )
+  rule says_all_that_was_seen_wrong must then (
+    match result
+    | Result.ok { value = @draft } → (
+      ∀ at ∈ design.seen · ∀ said ∈ found_of(at.1) · says(draft.found, at.0, said)
+    )
+    | _ → true
+  )
 
 fn owed_by(entries: list[Entry]) → list[Owed] = each entry ∈ entries · entry.owed
 

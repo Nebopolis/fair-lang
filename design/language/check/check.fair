@@ -128,7 +128,9 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
     )
     | _ → true
   )
-    via holds_by { rules = { checked.keeps_what_the_draft_found } }
+    via holds_by {
+      rules = { drafted.says_all_that_was_seen_wrong, checked.keeps_what_the_draft_found }
+    }
   rule a_broken_must_rule_is_an_error must then (
     match result
     | Result.ok { @value } → (
@@ -192,7 +194,9 @@ pub fn check_part(
     )
     | _ → true
   )
-    via holds_by { rules = { checked.keeps_what_the_draft_found } }
+    via holds_by {
+      rules = { drafted.says_all_that_was_seen_wrong, checked.keeps_what_the_draft_found }
+    }
 
 pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
   match drafted(design.delivered())

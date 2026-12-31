@@ -210,5 +210,15 @@ fn reached_value(found: Reached) → Term
   | Reached.two_ways { @why } → broken(why, [])
   | Reached.missed { @why } → broken(why, [])
   | _ → value_of(found)
-fn value_of(found: Reached) → Term ∈ Term
-fn type_given(gives_what: Gives, member: OpenTy) → OpenTy ∈ OpenTy
+fn value_of(found: Reached) → Term ∈ Term where self.under = {}
+fn type_given(gives_what: Gives, member: OpenTy) → OpenTy ∈ OpenTy where (
+  ∀ v ∈ self · is_given(v, gives_what, member)
+)
+  via met_by { answer = {} }
+fn is_given(v: Val, gives_what: Gives, member: OpenTy) → bool
+  | Val.truth, Gives.truth, _ → true
+  | Val.number, Gives.number, _ → true
+  | Val.set_of { @members }, Gives.set_of_members, _ → members ⊆ member
+  | Val.list_of { @members }, Gives.list_of_members, _ → sets.set_of(members) ⊆ member
+  | Val.map_of { @pairs }, Gives.map_of_pairs, _ → pairs ⊆ member
+  | _, _, _ → false
