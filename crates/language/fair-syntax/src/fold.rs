@@ -169,6 +169,61 @@ pub trait TypeFold<'p> {
     fn untyped(&mut self, whole: Node<'p, Expr>) -> Self::Out;
 }
 
+/// What an expression has to be told by what stands beside it. Of values written
+/// side by side, one that needs less is read before one that needs more.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Needs {
+    /// Its type, as a `none`, a text and an empty list do.
+    of_type: bool,
+    /// Whether a name in it is the value it declares or the name itself.
+    of_name: bool,
+    /// Nothing for being written out, yet it is read by a type that is known.
+    is_written: bool,
+}
+
+impl Needs {
+    /// Nothing: it reads as one type.
+    pub const NOTHING: Self = Self {
+        of_type: false,
+        of_name: false,
+        is_written: false,
+    };
+    /// Its type.
+    pub const TYPE: Self = Self {
+        of_type: true,
+        ..Self::NOTHING
+    };
+    /// Whether it is a value or the name of one.
+    pub const NAME: Self = Self {
+        of_name: true,
+        ..Self::NOTHING
+    };
+    const WRITTEN: Self = Self {
+        is_written: true,
+        ..Self::NOTHING
+    };
+
+    /// Whether what stands beside it says how it is read.
+    #[must_use]
+    pub const fn is_to_be_told(self) -> bool {
+        self.of_type || self.of_name
+    }
+
+    /// Whether what stands beside it says if a name in it is a value or the name.
+    #[must_use]
+    pub const fn is_of_name(self) -> bool {
+        self.of_name
+    }
+
+    const fn and(self, other: Self) -> Self {
+        Self {
+            of_type: self.of_type || other.of_type,
+            of_name: self.of_name || other.of_name,
+            is_written: self.is_written || other.is_written,
+        }
+    }
+}
+
 /// What an expression that is no type is, as the words of an error say.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ExprForm(&'static str);
@@ -624,25 +679,27 @@ impl<'p> Node<'p, Expr> {
         }
     }
 
-    /// Whether the expression waits for the other side's type, by its form:
-    /// a `none`, a text and a collection do, and a name does where
-    /// `name_waits` says so.
-    pub fn waits(self, mut name_waits: impl FnMut(Node<'p, Name>) -> bool) -> bool {
-        self.waits_with(&mut name_waits)
-    }
-
-    fn waits_with(self, name_waits: &mut dyn FnMut(Node<'p, Name>) -> bool) -> bool {
+    /// What the expression has to be told by what stands beside it, by its form
+    /// and the parts of a literal. `of_path` says it of a path.
+    pub fn needs(self, of_path: &mut dyn FnMut(Steps<'p>) -> Needs) -> Needs {
+        if let Some(path) = self.path() {
+            return of_path(path);
+        }
+        let mut all_of = |parts: &[Id<Expr>]| {
+            let each = parts.iter().map(|part| self.tree().node(*part));
+            let needs = each.map(|part| part.needs(of_path));
+            needs.reduce(Needs::and).unwrap_or(Needs::TYPE)
+        };
         match &self.get().0 {
-            ExprKind::Name(name) => name_waits(self.tree().node(*name)),
-            ExprKind::None | ExprKind::Text(_) | ExprKind::Collection(_) | ExprKind::Map(_) => true,
-            ExprKind::Tuple(tuple) => {
-                let tree = self.tree();
-                tuple
-                    .items
-                    .iter()
-                    .any(|item| tree.node(*item).waits_with(name_waits))
+            ExprKind::None | ExprKind::Text(_) => Needs::TYPE,
+            ExprKind::Collection(of) => all_of(&of.items).and(Needs::WRITTEN),
+            ExprKind::Map(of) => {
+                let parts = of.entries.iter().flat_map(|one| [one.key, one.value]);
+                all_of(&parts.collect::<Vec<_>>()).and(Needs::WRITTEN)
             }
-            ExprKind::Truth(_)
+            ExprKind::Tuple(of) => all_of(&of.items),
+            ExprKind::Name(_)
+            | ExprKind::Truth(_)
             | ExprKind::Number(_)
             | ExprKind::Refine(_)
             | ExprKind::Field(_)
@@ -660,14 +717,8 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Keyed(_)
             | ExprKind::Ordered(_)
             | ExprKind::The(_)
-            | ExprKind::Match(_) => false,
+            | ExprKind::Match(_) => Needs::NOTHING,
         }
-    }
-
-    /// Whether this expression is a binder (`each`, `sum`, `∀`, `∃`, etc.).
-    #[must_use]
-    pub fn is_binder(self) -> bool {
-        matches!(self.get().0, ExprKind::Binder(_))
     }
 
     /// What the expression is, as an error that it is no type says.
@@ -922,6 +973,19 @@ impl<'p> InStore<'p, Item> {
             ItemIs::Field(given) => Some(tree.node(given.name).name()),
             ItemIs::Pun(name) => Some(tree.node(*name).name()),
             ItemIs::Spread(_) | ItemIs::Bound(_) => None,
+        }
+    }
+
+    /// What the value it gives a field has to be told by the other fields.
+    pub fn needs(self, of_path: &mut dyn FnMut(Steps<'p>) -> Needs) -> Needs {
+        let tree = self.tree();
+        match &self.value().0 {
+            ItemIs::Field(given) => tree.node(given.value).needs(of_path),
+            ItemIs::Pun(name) => {
+                let name = tree.node(*name);
+                of_path(Steps::of(tree, (name.at(), name.name()), Vec::new()))
+            }
+            ItemIs::Spread(_) | ItemIs::Bound(_) => Needs::NOTHING,
         }
     }
 }

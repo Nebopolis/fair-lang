@@ -3,10 +3,15 @@
 //! what stands after `∈` is told a type or a collection by the one
 //! reader of types.
 
-use fair_base::{Cited, CitedText};
+use fair_base::{Cited, CitedText, Name};
 use fair_lang_base::{Reported, error_code};
 use fair_names::layout::LaidOut;
-use fair_syntax::{Expr, InfixFold, InfixOp, Node, NodeRef, PrefixFold, PrefixOp};
+use fair_names::scope::{Resolution, Wants};
+use fair_names::symbols::Group as _;
+use fair_names::symbols::forms::{StatedId, ValueForm};
+use fair_syntax::{
+    Expr, InfixFold, InfixOp, Needs, Node, NodeRef, PrefixFold, PrefixOp, Steps,
+};
 use fair_terms::{Arith, Arose, AskHow, Domain, Logic, MemberIn, Modal, Ordered, SetMade, Timed};
 use fair_types::codes::TypesCode;
 use fair_types::fit::compare::{Comparable, Compared};
@@ -134,18 +139,37 @@ impl<'a> Elab<'_, 'a> {
         })
     }
 
-    pub(super) fn waits(&self, expr: Node<'a, Expr>) -> bool {
-        expr.waits(|name| {
-            let written = name.name();
-            if self.local_named(written).is_some() {
-                return false;
-            }
-            self.types
-                .tables()
-                .0
-                .names()
-                .beside(self.draft.scope, written)
-        })
+    /// What `expr` has to be told by what stands beside it.
+    pub(super) fn needs(&mut self, expr: Node<'a, Expr>) -> Needs {
+        expr.needs(&mut |path| self.path_needs(path))
+    }
+
+    /// A variant's name alone needs the enum that is asked. The name of a record's
+    /// declared value, or of what has no value, needs to be told whether it is the
+    /// name that is meant.
+    pub(super) fn path_needs(&mut self, mut path: Steps<'a>) -> Needs {
+        let Some((_, head)) = path.next() else {
+            return Needs::NOTHING;
+        };
+        if self.local_named(head).is_some() {
+            return Needs::NOTHING;
+        }
+        let tail: Vec<&Name> = path.map(|(_, name)| name).collect();
+        let names = self.types.tables().0.names();
+        match names.resolve(self.draft.scope, head, &tail, Wants::Any) {
+            Resolution::Is(found) => match ValueForm::of(found) {
+                Some(ValueForm::Variant(_)) if tail.is_empty() => Needs::TYPE,
+                Some(ValueForm::Stated(StatedId::Const(_) | StatedId::Value(_)))
+                    if self.named_record(found).is_some() =>
+                {
+                    Needs::NAME
+                }
+                Some(_) => Needs::NOTHING,
+                None => Needs::NAME,
+            },
+            Resolution::Missed(_) if tail.is_empty() => Needs::TYPE,
+            Resolution::Missed(_) | Resolution::Later => Needs::NOTHING,
+        }
     }
 
     fn sides(
@@ -154,7 +178,7 @@ impl<'a> Elab<'_, 'a> {
         right: Node<'a, Expr>,
         hint: Option<OpenTy>,
     ) -> (DraftTerm, DraftTerm) {
-        if self.waits(left) && !self.waits(right) {
+        if self.needs(left) > self.needs(right) {
             let right = self.infer(right, hint);
             let asked = self.ty_of(right);
             (self.infer(left, Some(asked)), right)
@@ -567,6 +591,16 @@ impl<'a> Elab<'_, 'a> {
         right: Node<'a, Expr>,
         hint: Option<OpenTy>,
     ) -> DraftTerm {
+        if self.needs(left).is_of_name() {
+            let (left, right) = self.sides(left, right, hint);
+            let ty = self.ty_of(left);
+            let inner = self.types.peel_refined(ty);
+            let joins = self.types.tables().1.ty(inner).concat();
+            return match (self.cause(&[left]), joins) {
+                (Some(_), _) | (None, Some(Concat::List)) => self.concat_lists(at, left, right),
+                (None, _) => self.no_concat(left, right),
+            };
+        }
         let left = self.infer(left, hint);
         if let Some(why) = self.cause(&[left]) {
             let right = self.infer(right, None);
@@ -594,13 +628,7 @@ impl<'a> Elab<'_, 'a> {
             }
             Some(Concat::List) => {
                 let right = self.infer(right, Some(ty));
-                match self.common(at, left, right) {
-                    Ok((left, right, common, _)) => {
-                        let joined = common.ty();
-                        self.lower_concat(left, right, joined, at)
-                    }
-                    Err(failed) => failed,
-                }
+                self.concat_lists(at, left, right)
             }
             Some(Concat::Template) => {
                 let asked = hint.map(|hint| self.types.peel_refined(hint));
@@ -612,19 +640,31 @@ impl<'a> Elab<'_, 'a> {
             }
             None => {
                 let right = self.infer(right, None);
-                let said = self.types.said(ty);
-                let what = CitedText::new()
-                    .text("`++` joins two texts, two lists, or a path and a text, and this is a ")
-                    .then(&said);
-                let at = self.node_of(left);
-                self.fail(
-                    error_code!(TypesCode::Mismatch),
-                    at,
-                    what,
-                    vec![left, right],
-                )
+                self.no_concat(left, right)
             }
         }
+    }
+
+    fn concat_lists(&mut self, at: NodeRef, left: DraftTerm, right: DraftTerm) -> DraftTerm {
+        match self.common(at, left, right) {
+            Ok((left, right, common, _)) => self.lower_concat(left, right, common.ty(), at),
+            Err(failed) => failed,
+        }
+    }
+
+    fn no_concat(&mut self, left: DraftTerm, right: DraftTerm) -> DraftTerm {
+        let ty = self.ty_of(left);
+        let said = self.types.said(ty);
+        let what = CitedText::new()
+            .text("`++` joins two texts, two lists, or a path and a text, and this is a ")
+            .then(&said);
+        let at = self.node_of(left);
+        self.fail(
+            error_code!(TypesCode::Mismatch),
+            at,
+            what,
+            vec![left, right],
+        )
     }
 
     fn member_of(

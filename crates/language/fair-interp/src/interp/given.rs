@@ -577,15 +577,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let signed = self.model.signed();
         let unread = || Why::from(NoValue::Model(of));
         let at = signed.names().symbols().node(of).ok_or_else(unread)?;
-        let ty = signed.declared_ty(of).ok_or_else(unread)?;
+        let meant = self.declared_at(of, at, w)?;
+        let known = meant.known_part().cloned();
+        let known = known.ok_or(Why::from(NoValue::Undecided(at)))?;
+        let record = (signed.types().ty(meant.ty).laid_out_by()).ok_or_else(unread)?;
+        Ok(known.upcast(record, signed.names().layouts())?)
+    }
+
+    /// The value that `of`, a value line or a const, declares, of the type it
+    /// declares it at, read at `at`.
+    pub(super) fn declared_at(&mut self, of: Sym, at: NodeRef, w: &mut W) -> Meaning<'m, W> {
+        let unread = || Why::from(NoValue::Model(of));
+        let ty = self.model.signed().declared_ty(of).ok_or_else(unread)?;
         let meant = match (ValueId::of(of), ConstId::of(of)) {
             (Some(value), _) => self.declared_value(value, ty, at, w)?,
             (_, Some(constant)) => self.constant_value(constant, ty, at, w)?,
             (None, None) => return Err(unread()),
         };
-        let known = meant.known_part().cloned();
-        let known = known.ok_or(Why::from(NoValue::Undecided(at)))?;
-        let record = (signed.types().ty(ty).laid_out_by()).ok_or_else(unread)?;
-        Ok(known.upcast(record, signed.names().layouts())?)
+        Ok(meant.retyped(ty))
     }
 }
