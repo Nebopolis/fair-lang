@@ -243,7 +243,9 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             let reads_state = |of| within.laws().reads_state(of);
             // An op may give one value before a step and another after it.
             let gave_another = |other: &Gave| {
-                other.of == one.of && other.args == one.args && other.value != one.value
+                (other.of, other.gives_at) == (one.of, one.gives_at)
+                    && other.args == one.args
+                    && other.value != one.value
             };
             one.of.of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
         };
@@ -285,9 +287,11 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let model = self.session.model;
         let mut each: Vec<&Gave> = Vec::new();
         for one in &self.gave {
-            let is_same = |known: &&Gave| (known.of, &known.args) == (one.of, &one.args);
-            // Calls at two types that read alike are named once.
-            if !(each.iter()).any(|known| is_same(known) && known.value == one.value) {
+            // What a call is named does not say at which types it gave its value.
+            let is_said = |known: &&Gave| {
+                (known.of, &known.args, &known.value) == (one.of, &one.args, &one.value)
+            };
+            if !each.iter().any(is_said) {
                 each.push(one);
             }
         }
