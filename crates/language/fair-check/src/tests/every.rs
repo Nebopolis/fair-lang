@@ -103,6 +103,68 @@ fn of_any[T](xs: list[T], ys: list[T]) → bool = make(xs) = make(ys)
     assert_eq!(found(text), breaking(&breaks));
 }
 
+/// `own` tests for a type of its record. That of `pair` and `wide` calls it on what they
+/// hold, and that of `deep` and `whole` comes back to itself at another type.
+#[test]
+fn a_value_read_as_an_interface_gives_what_its_definitions_say_at_its_types() {
+    let text = "\
+type low = int where self ≤ 10
+type high = int where self ≥ 20
+interface known
+  op own() → bool
+record box[T, U] { v: (T ∪ U) }
+  provides known
+    op own = this.v ∈ T
+type three = box[low, int] where self.v = 3
+record pair[A, B] { a: box[A, int], b: box[B, int] }
+  provides known
+    op own = asks(this.a) ∧ asks(this.b)
+fn asks(k: known) → bool = k.own()
+fn alike(a: box[low, int], b: box[high, int]) → bool = asks(a) ⇔ asks(b)
+  rule r_alike must when a.v = b.v then result
+  rule r_at_five must when a.v = b.v ∧ a.v = 5 then ¬ result
+fn alike_in(a: pair[low, high], b: pair[high, low]) → bool = asks(a) ⇔ asks(b)
+  rule r_alike_in must when a.a.v = b.a.v ∧ a.b.v = b.b.v then result
+fn as_known[T, U](b: box[T, U]) → known = b
+fn at_low(v: int) → box[low, int] = box { v = v }
+fn at_high(v: int) → box[high, int] = box { v = v }
+fn written(n: int) → bool = asks(as_known(at_low(5))) ∧ ¬ asks(as_known(at_high(5)))
+  rule r_written must then result
+fn of_three(b: three) → bool = asks(b)
+  rule r_three must then result
+record held { k: known }
+fn hold[T, U](b: box[T, U]) → held = held { k = b }
+fn held_alike(n: int) → bool = hold(at_low(5)) = hold(at_high(5))
+  rule r_apart must then ¬ result
+record deep[T] { v: (T ∪ int), more: list[deep[int]] }
+  provides known
+    op own = this.v ∈ T ∨ (∃ n ∈ this.more · n.own())
+fn open_not(d: deep[low]) → bool = asks(d)
+  rule r_open_false must when d.v = 50 then ¬ result
+  rule r_open_true must when d.v = 50 ∧ d.more = [] then ¬ result
+record whole[T] { v: (T ∪ int), more: list[whole[int]] }
+  provides known
+    op own = this.v ∈ T ∧ (∀ n ∈ this.more · asks(n))
+fn whole_not(d: whole[low]) → bool = asks(d)
+  rule r_whole_false must when d.v = 5 then ¬ result
+  rule r_whole_true must when d.v = 50 then ¬ result
+record wide { of: deep[low] }
+  provides known
+    op own = asks(this.of)
+fn wide_not(w: wide) → bool = asks(w)
+  rule r_wide_false must when w.of.v = 50 then ¬ result
+  rule r_wide_true must when w.of.v = 5 then result
+";
+    let breaks = [
+        "r_alike",
+        "r_alike_in",
+        "r_open_false",
+        "r_whole_false",
+        "r_wide_false",
+    ];
+    assert_eq!(found(text), breaking(&breaks));
+}
+
 /// `fresh` is computed at `int`. At `high` and at `bool`, what it states says what it gives.
 #[test]
 fn a_value_that_a_set_lacks_is_of_the_type_it_is_asked_at() {

@@ -1,7 +1,9 @@
 # fair
 use std.sets
 use language.base { NonNeg, Severity }
+use language.names { FieldId }
 use language.prove { Decision, Goal, GoalForm, Prover }
+use language.syntax { NodeRef }
 
 section cost_listing
 
@@ -133,10 +135,13 @@ fn ranked(costs: list[CommandCost]) → list[CommandCost] = (
 
 section cost_limits_guards_keep
 
-type Limit
-type StepOfMachine
+record Limit { at: NodeRef, reads: set[FieldId] }
+record StepOfMachine { at: NodeRef, writes: set[FieldId] }
 
-fn writes_what_it_reads(step: StepOfMachine, limit: Limit) → bool ∈ bool
+fn writes_what_it_reads(step: StepOfMachine, limit: Limit) → bool = ¬ sets.disjoint(
+  step.writes,
+  limit.reads
+)
 fn limit_goal(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → Goal ∈ Goal where (
   self.form = GoalForm.keeps_limit ∧ (self.unwritten ⇒ ¬ writes_what_it_reads(step, limit))
 )
@@ -151,6 +156,9 @@ fn kept_beside_the_others(limits: set[Limit], steps: set[StepOfMachine]) → set
   each limit ∈ limits where (∀ step ∈ steps · is_kept(step, limit, limits ∖ { limit })) · limit
 )
   rule holds_no_other must then result ⊆ limits
+  rule leaves_out_only_what_a_step_breaks must then (
+    ∀ limit ∈ limits ∖ result · ∃ step ∈ steps · ¬ is_kept(step, limit, limits ∖ { limit })
+  )
 fn kept_in_rounds(limits: set[Limit], steps: set[StepOfMachine], rounds: NonNeg) → set[Limit] = (
   match rounds > 0 ∧ sets.is_part_of(kept_beside_the_others(limits, steps), limits)
   | true → kept_in_rounds(kept_beside_the_others(limits, steps), steps, rounds - 1)
@@ -168,6 +176,13 @@ fn kept_in_rounds(limits: set[Limit], steps: set[StepOfMachine], rounds: NonNeg)
       · result ⊆ others ∧ limit ∉ others ∧ (∃ step ∈ steps · ¬ is_kept(step, limit, others))
     )
   )
+    via holds_by {
+      rules = {
+        kept_beside_the_others.holds_no_other,
+        kept_beside_the_others.leaves_out_only_what_a_step_breaks,
+        kept_in_rounds.holds_no_other
+      }
+    }
 fn kept_limits(proposed: set[Limit], steps: set[StepOfMachine]) → set[Limit] = kept_in_rounds(
   proposed,
   steps,

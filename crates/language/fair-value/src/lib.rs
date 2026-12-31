@@ -91,11 +91,15 @@ impl Opaque {
 
 /// A value of a type that provides an interface, read as a value of
 /// the interface through the provisions it was made from: equal to
-/// another where the provisions and the values are each one.
+/// another where the provisions, the types they are read at and the values
+/// are each one.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ProvidedValue<T> {
     /// The provisions the value was made from.
     pub through: Provisions,
+    /// The provider's type, where a definition of the provisions rests on
+    /// what its type parameters stand for.
+    pub at: Option<TyId>,
     /// The provider's value.
     pub value: Box<ValueOf<T>>,
 }
@@ -615,6 +619,7 @@ impl<T> ValueOf<T> {
             ValueOf::Opaque(opaque) => ValueOf::Opaque(opaque),
             ValueOf::Provided(provided) => ValueOf::Provided(ProvidedValue {
                 through: provided.through,
+                at: provided.at,
                 value: Box::new(provided.value.texts(each)?),
             }),
         })
@@ -2312,7 +2317,8 @@ impl Value {
             (ValueOf::Set(l), ValueOf::Set(r)) => same_set(l, r),
             (ValueOf::Map(l), ValueOf::Map(r)) => same_map(l, r),
             (ValueOf::Provided(l), ValueOf::Provided(r)) => {
-                Ok(l.through == r.through && l.value.same_value(&r.value)?)
+                let same = l.through == r.through && l.at == r.at;
+                Ok(same && l.value.same_value(&r.value)?)
             }
             (ValueOf::Truth(l), ValueOf::Truth(r)) => Ok(l == r),
             (ValueOf::Num(l), ValueOf::Num(r)) => Ok(l == r),

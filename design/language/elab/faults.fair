@@ -26,7 +26,13 @@ enum Fault =
   | no_one_arm { of: set[OpenTy], fits: set[OpenTy] }
   | call { why: CallFault }
 
-type Val
+enum Val =
+  | truth { value: bool }
+  | number { value: ratio }
+  | set_of { members: set[Val] }
+  | list_of { members: list[Val] }
+  | map_of { pairs: set[Val] }
+  | other { id: int }
 type OpenTy = set[Val]
 record Ty { holds: OpenTy, error: Fault? }
 record Term {

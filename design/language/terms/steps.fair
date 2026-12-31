@@ -116,7 +116,7 @@ pub fn local_of(t: TermRef) → PartOf? = (
   ) → held_of(local_of(inner), below)
   | _ → none
 )
-fn gives_an_element(native: Op) → bool ∈ bool
+fn gives_an_element(native: Op) = native ∈ { Op.first, Op.nth }
 fn held_of(part: PartOf?, how: ArgRelation) → PartOf? = (
   match part | none → none | @one → PartOf { local = one.local, held = held_through(how, one.held) }
 )
