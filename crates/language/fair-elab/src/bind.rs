@@ -696,9 +696,9 @@ impl<'a> Elab<'_, 'a> {
         let length = self.lower_computed(Op::Length, types, &[list], int, at);
         let [first, step] =
             [0, 1].map(|number| self.lower_number(Decimal::whole(number), None, int, at));
-        let last = self.reckoned(at, Arith::Sub, (length, step));
-        let (first, last, kind) = self.ends(at, first, last)?;
-        Ok((Domain::range(first, last, kind), int, vec![first, last]))
+        let end = self.reckoned(at, Arith::Sub, (length, step));
+        let (first, end, kind) = self.ends(at, first, end)?;
+        Ok((Domain::range(first, end, kind), int, vec![first, end]))
     }
 
     /// The element of `list` at `place`, one of its places.
