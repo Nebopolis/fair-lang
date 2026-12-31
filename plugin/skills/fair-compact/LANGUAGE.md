@@ -742,7 +742,7 @@ std's names, each module's in the order it writes them:
 - `std.markdown`: records `piece`; functions `pieces`, `with_headings`, `is_headed_anew`, `is_heading`; components `markdown`.
 - `std.num`: functions `product_order`, `product_positive`, `product_opposite`, `product_negatives`, `quotient_order`, `quotient_sign`, `abs_bounds`, `round`, `floor`, `ceil`, `is_whole`, `denominator`, `numerator`, `percent_of`, `micros`; computed `median`.
 - `std.observed`: records `observed`, `outside`, `fact`; enums `reporter`.
-- `std.process`: records `own_group`, `detached`, `holds_pipes`, `exec`; functions `own_exe`, `started`, `start_ticks`, `wrapped`, `shell_words`, `shell_quote`; effects `run`.
+- `std.process`: records `own_group`, `detached`, `holds_pipes`, `exec`; functions `own_exe`, `started`, `start_ticks`, `wrapped`, `shell_words`, `shell_quote`; effects `run`; components `shell`.
 - `std.proto`: records `source`, `refusal`, `number`, `reserved`; enums `status_code`.
 - `std.secret`: records `secret`.
 - `std.sets`: functions `disjoint`, `sym_diff`, `with_one`, `is_part_of`, `is_an_order`, `tops`, `without_place`, `at_places`, `distinct`, `repeated`, `precedes`, `in_order_of`, `same_entries`, `listed`, `one_of`, `some_of`, `rank`, `stands_before`, `least_free`, `least`, `least_up_to`, `union_bounds`, `inter_bounds`, `without_bounds`, `empty_least`, `subset_size`, `set_of_size`, `key_member`, `member_key`, `sum_floor`; computed `set_of`, `dedupe`, `ordered_union`, `keys`, `values`, `entries`, `fresh`, `union_all`.
