@@ -603,6 +603,26 @@ fn a_value_that_the_type_of_an_input_does_not_admit_breaks_nothing() {
 }
 
 #[test]
+fn what_an_operator_makes_is_asked_the_condition_that_both_its_sides_meet() {
+    let codes = |ty: &str, op: &str| -> Vec<String> {
+        let found = found(&format!(
+            "type few = set[int] where length(self) ≤ 2\n\
+             type some = set[int] where length(self) ≥ 1\n\
+             type short = list[int] where length(self) ≤ 2\n\
+             type large = list[int] where ∀ x ∈ self · x > 3\n\
+             fn made(a: {ty}, b: {ty}) → {ty} = a {op} b\n"
+        ));
+        found.iter().map(|(code, _)| code.to_string()).collect()
+    };
+    for (ty, op) in [("few", "∪"), ("some", "∩"), ("some", "∖"), ("short", "++")] {
+        assert_eq!(codes(ty, op), ["types.refinement"], "{ty} {op}");
+    }
+    for (ty, op) in [("some", "∪"), ("few", "∩"), ("few", "∖"), ("large", "++")] {
+        assert_eq!(codes(ty, op), Vec::<String>::new(), "{ty} {op}");
+    }
+}
+
+#[test]
 fn a_break_is_named_beside_a_part_whose_type_asks_what_the_design_says_nothing_of() {
     let found = found(
         "fn is_known(n: int) → bool\nrecord part { m: (int where is_known(self)) }\n\

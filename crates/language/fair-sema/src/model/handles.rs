@@ -31,7 +31,7 @@ use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
-    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Within, clock, stood,
+    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, clock, stood,
 };
 use super::place::{Place, Reach, ReachAt, ReachesAll};
 use super::reach::Times;
@@ -2656,13 +2656,10 @@ impl<'m> Declared<'m, kind::Component> {
 impl Modelled {
     /// Each rule of the own layer the steps check asks in any state.
     pub fn unheld_rules(&self) -> impl Iterator<Item = Declared<'_, kind::Rule>> {
-        let held: BTreeSet<RuleId> = (self.machines().modelled(Within::Own))
-            .flat_map(|(_, model)| model.rules.iter().map(|held| held.rule))
-            .collect();
         let bodies = self.bodies();
         (bodies.each::<RuleId>())
             .map(move |(rule, viewed)| (rule, bodies.route(viewed)))
-            .filter(move |(rule, route)| route.in_any_state(held.contains(rule)))
+            .filter(move |(rule, route)| route.in_any_state(self.is_held(*rule)))
             .map(|(rule, _)| Declared::of(self, rule.symbol()))
     }
 

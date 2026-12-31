@@ -36,9 +36,7 @@ use super::calls::{by_theory, called_bounds};
 use super::case::Case;
 use super::courses::Course;
 use super::forms::undecided_limits;
-use super::handles::{
-    AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, ProvidedAt, Why,
-};
+use super::handles::{AtTypes, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
@@ -684,13 +682,12 @@ impl Linked<'_> {
 }
 
 /// How a provider's values are put in the one sort of every interface
-/// value: of the provider's type `from`, read at `at` as the interface type
-/// `to`. One injection's values answer each op by one definition.
+/// value: of the provider's type `from`, as the interface type `to`. One
+/// injection's values answer each op by one definition.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Injection {
     pub(super) from: TyId,
     pub(super) to: TyId,
-    pub(super) at: ProvidedAt,
 }
 
 /// The moment a frame's reads read, and the one its primed reads read.
@@ -864,7 +861,7 @@ impl LawTable {
         let called_again = (recursive.iter().copied())
             .filter(|of| !back.contains(of))
             .collect();
-        let reading = layer.resting_on_a_place();
+        let reading = layer.resting_on_a_place().clone();
         let declarative = declarative(layer, &reading, &observed);
         let typed = typed(layer);
         LawTable {
@@ -2386,7 +2383,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
         };
         let this_sort = self.sort_of(*this_ty, w)?;
-        let injected = w.provide(this.clone(), &this_sort, &interface, through.at);
+        let provisions = (self.model.signed().provided(through.from, through.to))
+            .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+        let read_at = self.provider_at(through.from, &provisions)?;
+        let injected = w.provide(this.clone(), &this_sort, &interface, read_at);
         let mut takes = vec![through.to];
         takes.extend(rest_tys);
         let by = self.calling_of(ReadBy::Op(op), None, result);
