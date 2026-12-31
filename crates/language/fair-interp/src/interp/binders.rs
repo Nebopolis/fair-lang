@@ -2890,7 +2890,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether values of the types `a` and `b` are of one sort, held there
     /// alike: of one shape, and of one family and arguments where it is
-    /// data.
+    /// data, which either both or neither has a sort of its own for, as
+    /// [`Self::folds`] says.
     pub(super) fn one_sort(&mut self, a: TyId, b: TyId) -> Result<bool, Why> {
         let (a, b) = (self.resolved(a), self.resolved(b));
         if a == b {

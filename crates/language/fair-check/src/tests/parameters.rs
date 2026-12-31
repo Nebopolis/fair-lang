@@ -102,10 +102,9 @@ fn a_part_is_written_and_read_at_the_type_the_arguments_give_it() {
             rule is_put for m must when state = idle then held'.v = x\n\
             rule is_kept for m must when state = idle then held'.v = held.v\n"
         );
-        let mut found = found(&text);
-        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
-        let breaks = StepsCode::Breaks.declared();
-        assert_eq!(found, [(breaks, "is_kept".to_owned())], "{text}");
+        let brings = (FlowsCode::Unbrought.declared(), "m".to_owned());
+        let breaks = (StepsCode::Breaks.declared(), "is_kept".to_owned());
+        assert_eq!(found(&text), [brings, breaks], "{text}");
     }
 }
 
