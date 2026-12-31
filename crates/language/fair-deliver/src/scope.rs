@@ -139,6 +139,14 @@ impl Deliverable {
         self.fields.get(name).and_then(FieldValue::variant).cloned()
     }
 
+    /// Each of its fields that takes one of a few words, with the word it holds.
+    #[must_use]
+    pub fn choices(&self) -> BTreeMap<Name, Name> {
+        let held = self.fields.iter();
+        held.filter_map(|(name, value)| Some((name.clone(), value.variant()?.clone())))
+            .collect()
+    }
+
     /// The text string its field `field` holds, else empty.
     #[must_use]
     pub fn text(&self, field: &KindField) -> &str {
