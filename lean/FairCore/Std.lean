@@ -1,16 +1,13 @@
-import FairCore.Load
-import FairCore.Proof
 import FairCore.Path
-import FairCore.Texts
+import FairCore.Promises
 /-!
-The laws of std a question may be given, and what std states of functions with no
-body, each shown once of what the operations mean, for every design, and rules under
-functions of std. `std.json` holds them as `fair questions --laws` writes them.
+The laws of std a question may be given, each shown once of what the operations mean,
+for every design, and rules under functions of std. `std.json` holds them, and what
+`Promises.lean` shows, as `fair questions --laws` writes them.
 -/
 
 namespace FairCore
 set_option maxRecDepth 100000
-load_questions std "std.json"
 
 namespace std
 variable {D : Design} {F : Fns} {ρ : Env}
@@ -346,31 +343,6 @@ theorem join_lies_under : fact.«law(std.core.join_lies_under)».Holds D F ρ :=
   · right; exact under_join (by simpa using h.1) h.2
   · left; grind
 
-/-! ### What functions with no body promise -/
-
-theorem values : fact.«promise(std.sets.values)».Holds D F ρ := by
-  intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_map]
-  rintro _ ⟨ks, vs, rfl, hs, hl, hk, hv⟩
-  right
-  have hk : ∀ k ∈ ks, k ≠ .bad := fun k h => not_bad (hk k h)
-  have hv : ∀ v ∈ vs, v ≠ .bad := fun v h => not_bad (hv v h)
-  fair [lengthV, members?, andV_tt]
-  refine ⟨⟨hl.symm, ?_⟩, ?_⟩
-  · rw [den_every_of (vs := ks) (by fair [members?])]
-    intro k h
-    obtain ⟨v, e⟩ : ∃ v, lookupV k ks vs = some v :=
-      Option.ne_none_iff_exists'.1 (fun e => (lookupV_none hl).1 e h)
-    fair [members?, e, optV, Ne.symm (hk k h)]
-    rw [den_list_of (vs := vs) (g := someV) (by fair [members?])
-      (fun v h => by fair [Ne.symm (hv v h)])]
-    simpa [members?] using (lookupV_mem e).2
-  · rw [den_every_of (vs := vs) (by fair [members?])]
-    intro v h
-    rw [den_some_of (vs := ks) (by fair [members?])]
-    obtain ⟨k, m, e⟩ := lookupV_of hs hl h
-    exact ⟨k, m, by fair [e, optV, Ne.symm (hk k m), Ne.symm (hv v h)]⟩
-
 /-! ### Rules under functions -/
 
 /-- The two values of a question of two texts. -/
@@ -395,6 +367,43 @@ theorem opens_with_is_so_where_it_starts_with_it :
     rw [← Bool.not_eq_true, List.isPrefixOf_iff_prefix]
     grind
 
+theorem decimal_is_written_in_digits :
+    ask.«std.strings.decimal.is_written_in_digits».Yes design := by
+  show Question.Always _ _
+  intro F gives args typed given
+  obtain ⟨_, _, rfl, hs, hw⟩ := ofTyZ_cons.1 typed
+  obtain ⟨_, _, rfl, hn, hw⟩ := ofTyZ_cons.1 hw
+  obtain rfl := ofTyZ_nil.1 hw
+  obtain ⟨s, rfl⟩ := ofTy_text.1 hs
+  obtain ⟨n, rfl⟩ := ofTy_int.1 hn
+  have m (l : String) : F "std.strings.made_of" [] [.text s, .text l] =
+      .bool (decide (∀ c ∈ s.toList, c ∈ l.toList)) :=
+    (gives _ (List.mem_append_left _ fn_mem.«std.strings.made_of»)).eq rfl [] _ rfl
+      (ofTyZ_cons.2 ⟨_, _, rfl, hs, ofTyZ_cons.2 ⟨_, _, rfl, ofTy_text.2 ⟨_, rfl⟩, ofTyZ_nil.2 rfl⟩⟩)
+      (made_of_body rfl) (by simp)
+  have g := given _ (List.mem_cons_self ..) [] rfl
+  revert g
+  fair [textOp, textOp2, optV, m]
+  by_cases z : 0 ≤ n
+  · cases p : parseDecimalC s.toList with
+    | none => fair [z, noneV, andV]
+    | some q =>
+      fair [z, someV, andV]
+      intro _ h _
+      obtain ⟨dot, e, E, first⟩ := h (by exact_mod_cast z)
+      have no {c : Char} (h : cutC [c] s.toList = none) : c ∉ s.toList := fun m => by
+        simpa [h] using cutC_one.2 m
+      have first : ∃ c ∈ s.toList.head?, c.isDigit = true := by
+        cases l : s.toList with
+        | nil => simp [l] at first
+        | cons c cs =>
+          simp only [l, List.isPrefixOf, Bool.and_true, beq_eq_false_iff_ne, List.cons_prefix_cons,
+            List.nil_prefix, and_true] at first
+          exact ⟨c, rfl, digit_cases.2 (by grind)⟩
+      refine .inr ⟨?_, fun c m => digit_cases.1 (digits_of_read p ⟨no dot, no e, no E⟩ first c m)⟩
+      rintro rfl; simp at first
+  · intro _; left; exact_mod_cast z
+
 /-! ### Every law -/
 
 /-- What std says of functions no body gives, which nothing here shows. -/
@@ -402,24 +411,32 @@ def assumed : List String :=
   ["law(std.git.one_ref_per_branch)", "law(std.view.fields_lines)", "law(std.view.fields_none)",
     "law(std.view.table_lines)", "promise(std.git.branch_ref)"]
 
-/-- Each law of std and each promise holds of every design, but for the laws assumed and
-what those read. A promise the goal `std.promises` lists is never assumed. -/
+/-- Each law of std holds of every design, whatever its functions give, but for the laws
+assumed. A promise holds where the functions give what `Answers` says, as those of `answer`
+do. One the goal `std.promises` lists is never assumed. -/
 theorem laws : ∀ f ∈ facts, (f.2.from_ ∈ assumed ∧ f.1 ∉ ask.«std.promises».shares) ∨
-    ∀ D F ρ, f.2.Holds D F ρ := by
+    ∀ D F ρ, (f.1 ∉ ask.«std».shares → Answers D F) → f.2.Holds D F ρ := by
   simp only [facts, List.forall_mem_cons]
-  exact ⟨.inr fun _ _ _ => base_is_one_step, .inr fun _ _ _ => join_ends_in_base,
-    .inr fun _ _ _ => join_keeps_absolute, .inr fun _ _ _ => join_lies_under,
-    .inr fun _ _ _ => joined_starts_with, .inr fun _ _ _ => parent_and_base_join,
-    .inr fun _ _ _ => under_itself, .inr fun _ _ _ => under_passes_on,
-    .inr fun _ _ _ => unlike_lists_have_an_unlike_pair, .inl (by decide),
-    .inr fun _ _ _ => abs_bounds, .inr fun _ _ _ => product_negatives,
-    .inr fun _ _ _ => product_opposite, .inr fun _ _ _ => product_order,
-    .inr fun _ _ _ => product_positive, .inr fun _ _ _ => quotient_order,
-    .inr fun _ _ _ => quotient_share, .inr fun _ _ _ => quotient_sign,
-    .inr fun _ _ _ => inter_bounds, .inr fun _ _ _ => key_member,
-    .inr fun _ _ _ => member_key, .inr fun _ _ _ => set_of_size,
-    .inr fun _ _ _ => union_bounds, .inr fun _ _ _ => without_bounds, .inl (by decide),
-    .inl (by decide), .inl (by decide), .inl (by decide), .inr fun _ _ _ => values, by simp⟩
+  exact ⟨.inr fun _ _ _ _ => base_is_one_step, .inr fun _ _ _ _ => join_ends_in_base,
+    .inr fun _ _ _ _ => join_keeps_absolute, .inr fun _ _ _ _ => join_lies_under,
+    .inr fun _ _ _ _ => joined_starts_with, .inr fun _ _ _ _ => parent_and_base_join,
+    .inr fun _ _ _ _ => under_itself, .inr fun _ _ _ _ => under_passes_on,
+    .inr fun _ _ _ _ => unlike_lists_have_an_unlike_pair, .inl (by decide),
+    .inr fun _ _ _ _ => abs_bounds, .inr fun _ _ _ _ => product_negatives,
+    .inr fun _ _ _ _ => product_opposite, .inr fun _ _ _ _ => product_order,
+    .inr fun _ _ _ _ => product_positive, .inr fun _ _ _ _ => quotient_order,
+    .inr fun _ _ _ _ => quotient_share, .inr fun _ _ _ _ => quotient_sign,
+    .inr fun _ _ _ _ => inter_bounds,
+    .inr fun _ _ _ _ => key_member, .inr fun _ _ _ _ => member_key, .inr fun _ _ _ _ => set_of_size,
+    .inr fun _ _ _ _ => union_bounds, .inr fun _ _ _ _ => without_bounds, .inl (by decide),
+    .inl (by decide), .inl (by decide), .inr fun _ _ _ a => read_stored (a (by decide)),
+    .inr fun _ _ _ a => stored (a (by decide)), .inl (by decide),
+    .inr fun _ _ _ a => reach (a (by decide)), .inr fun _ _ _ a => denominator (a (by decide)),
+    .inr fun _ _ _ a => floor (a (by decide)), .inr fun _ _ _ a => dedupe (a (by decide)),
+    .inr fun _ _ _ _ => entries, .inr fun _ _ _ a => ordered_union (a (by decide)),
+    .inr fun _ _ _ a => rank (a (by decide)), .inr fun _ _ _ _ => values,
+    .inr fun _ _ _ a => chars (a (by decide)), .inr fun _ _ _ _ => decimal,
+    .inr fun _ _ _ a => split (a (by decide)), by simp⟩
 
 /-- The answer to each question of `std.json` is yes, so each rule it holds is shown. -/
 theorem yes : design.Yes := by
@@ -428,7 +445,8 @@ theorem yes : design.Yes := by
     simp [Question.Yes, a, Question.Always, c, den_lit]
   simp only [design, List.forall_mem_cons]
   exact ⟨⟨by simp, given rfl rfl, by simp⟩, ⟨by simp, given rfl rfl, by simp⟩,
-    ⟨by simp, opens_with_is_so_where_it_starts_with_it, by simp⟩, by simp⟩
+    ⟨by simp, opens_with_is_so_where_it_starts_with_it, by simp⟩,
+    ⟨by simp, decimal_is_written_in_digits, by simp⟩, by simp⟩
 
 end std
 end FairCore
@@ -440,3 +458,7 @@ end FairCore
 /-- info: 'FairCore.std.yes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms FairCore.std.yes
+
+/-- info: 'FairCore.std.answers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms FairCore.std.answers
