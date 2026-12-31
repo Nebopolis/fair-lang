@@ -342,8 +342,8 @@ impl Modelled {
         {
             let parts = viewed.parts();
             let cases = parts.cases.iter().flat_map(|case| {
-                let does = case.does.iter().filter_map(Does::call);
-                case.guard.into_iter().chain(case.answer).chain(does)
+                let read = case.guard.into_iter().chain(case.answer);
+                read.chain(case.does.iter().filter_map(Does::call))
             });
             let terms = parts.when.into_iter().chain(cases);
             add(effects::said(
