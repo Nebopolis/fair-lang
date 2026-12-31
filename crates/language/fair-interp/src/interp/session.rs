@@ -306,6 +306,9 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) reading: CallReading<'m>,
     /// The function, definition or op whose contract the frame gives.
     pub(super) gives: Option<ReadBy>,
+    /// The definition that a value which knows its provider's type, this one, answers the
+    /// call read here by.
+    pub(super) answers: Option<(AnswerId, TyId)>,
     /// What its type parameters' sorts are, where it binds them to sorts.
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
     /// Whether it reads what a law or a rule states, so no body makes a call in it.
@@ -345,6 +348,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             run: self.run.clone(),
             reading: self.reading,
             gives: self.gives,
+            answers: self.answers,
             sorts_by: self.sorts_by,
             mentions: self.mentions,
             rests: self.rests.clone(),
@@ -365,6 +369,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             run: Run::Step,
             reading: CallReading::Make,
             gives: None,
+            answers: None,
             sorts_by: None,
             mentions: false,
             rests: Rests::default(),
@@ -384,6 +389,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             run: self.run.clone(),
             reading: self.reading,
             gives: None,
+            answers: None,
             sorts_by: None,
             mentions: self.mentions || opens == Opens::Law,
             rests: self.rests.clone(),
@@ -1027,6 +1033,14 @@ pub(super) struct MadeFunc<'m, W: World<'m>> {
     pub(super) func: W::Func,
 }
 
+/// A value of an interface the domain made of a provider's: the value made, the
+/// provider's, of the provider's type, and the provisions it is read through.
+pub(super) struct Provider<'m, W: World<'m>> {
+    pub(super) made: W::Value,
+    pub(super) value: Meant<'m, W>,
+    pub(super) through: Provisions,
+}
+
 /// One value declared of a record, by a value line or a const, with its
 /// value or why it has none.
 pub(super) type DeclaredOf = (Sym, Result<Interim, Why>);
@@ -1047,6 +1061,10 @@ pub(super) struct Memo<'m, W: World<'m>> {
     /// Each data family made, once, with the failure of its first part
     /// whose sort failed or the domain's refusal where one did.
     pub(super) families: Vec<(super::sorts::FamilyOf, FamilyMemo<'m, W>)>,
+    /// The same of each family of one type alone.
+    pub(super) alone: Vec<(super::sorts::SortKey, FamilyMemo<'m, W>)>,
+    /// Whether each record and enum read at arguments has a part of another form there.
+    pub(super) folds: HashMap<TyId, bool>,
     /// Each opaque sort, once.
     pub(super) opaque: Vec<(super::handles::OpaqueOf, W::Sort)>,
     /// Each enum's finite sort, once, whatever type reaches it.
@@ -1068,6 +1086,9 @@ pub(super) struct Memo<'m, W: World<'m>> {
     pub(super) callees: Vec<(super::handles::CallingOf, W::Callee)>,
     /// Each function of the domain made.
     pub(super) funcs: Vec<MadeFunc<'m, W>>,
+    /// Each value of an interface made of a provider's, where one of its definitions leads
+    /// to one that comes back to itself.
+    pub(super) providers: Vec<Provider<'m, W>>,
     /// Each function, definition and op that the goal, or a law given,
     /// applies.
     pub(super) applied: HashSet<Sym>,
@@ -1092,6 +1113,8 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             of_text: HashMap::new(),
             sorts: HashMap::new(),
             families: Vec::new(),
+            alone: Vec::new(),
+            folds: HashMap::new(),
             opaque: Vec::new(),
             finite: Vec::new(),
             fresh: HashMap::new(),
@@ -1101,6 +1124,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             records: HashMap::new(),
             callees: Vec::new(),
             funcs: Vec::new(),
+            providers: Vec::new(),
             applied: HashSet::new(),
             met: HashSet::new(),
             laws: HashSet::new(),
@@ -1975,10 +1999,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// What each type parameter that `of` reads stands for at `t`, a call of it or of an op
     /// that it answers.
     fn types_of_call(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
+        if let Generic::Answer(answer) = of
+            && let Some(at) = self.provider_of(answer)
+        {
+            return self.types_provided(answer, at);
+        }
         match t.form() {
             Form::Call(callee, ..) => self.call_types(callee, t),
             _ => self.type_args(of, t),
         }
+    }
+
+    /// The type of the value that the call read here is on, where it is a call of the op
+    /// that `answer` answers. Its term says the interface's type alone.
+    pub(super) fn provider_of(&self, answer: AnswerId) -> Option<TyId> {
+        let answers = self.head().answers.filter(|(one, _)| *one == answer);
+        answers.map(|(_, at)| at)
     }
 
     /// Whether the goal may rest here on what `of` promises of the value it gives.
@@ -2315,6 +2351,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let args = of.types.and_then(|at| types.ty(at).as_tuple());
         let params = symbols.type_params_of(Generic::from(of.of));
         self.resolved(args.map_or(ty, |args| types.filled(ty, &params, args)))
+    }
+
+    /// What each type parameter that the definition `answer` reads stands for where a value of
+    /// the provider's type `at` answers by it.
+    pub(super) fn types_provided(&self, answer: AnswerId, at: TyId) -> TypesAre<'m, W> {
+        let provider = self.model.signed().answers_at(answer, at);
+        let mut types: TypesAre<'m, W> = (provider.into_iter().flatten())
+            .map(|(param, ty)| (param, TypeIs::Ty(ty)))
+            .collect();
+        types.extend(self.interface_types(answer, &types));
+        types
     }
 
     /// What each type parameter of the interface that the provision of the
