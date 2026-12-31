@@ -2111,6 +2111,14 @@ impl<V> Coercion<V> {
         found
     }
 
+    /// The provisions that a value so read, or a part of it, is read through.
+    #[must_use]
+    pub fn provided(&self) -> Vec<&Provisions> {
+        let mut found = Vec::new();
+        self.walk(&mut |how| found.extend(how.provides()));
+        found
+    }
+
     /// Each record that a name is read as, where the value is one or a part
     /// of it is, once.
     #[must_use]
@@ -2127,7 +2135,7 @@ impl<V> Coercion<V> {
     }
 
     /// Hands `each` how the value is read, and how each part of it is.
-    fn walk(&self, each: &mut dyn FnMut(&Coercion<V>)) {
+    fn walk<'a>(&'a self, each: &mut dyn FnMut(&'a Coercion<V>)) {
         each(self);
         match self {
             Coercion::Same(_)
