@@ -112,7 +112,7 @@ Define a function over the declared state when its condition matters to correctn
 - If several answers are right, write a contract, `∈ T where P` or `∈ SET`, and say in it only what others rely on.
 - State what else has to be so of the answer as a rule under the definition. The check then proves it, where a contract would only assume it.
 - Write what reads back the text of another function, or looks one thing up, as `the s ∈ slot_id where word(s) = raw`. The check then asks what matters, whether two can be so.
-- Write a map as the map it is, `each k ∈ S · (k, V)`, `sets.with_entry(m, key, value)` or `sets.without_keys(m, gone)`, and not as a condition on `lookup` at each key. An effect's rule says so of the map after it: `held' = sets.with_entry(held, key, value)`.
+- Write a map as the map it is, `each k ∈ S · (k, V)`, `sets.with_entry(m, k, v)` or `sets.without_keys(m, gone)`, and not as a condition on `lookup` at each key. An effect's rule says so of the map after it: `held' = sets.with_entry(held, k, v)`.
 - List a set in order with `each x ∈ S by k · x`, and not as a condition on which member comes before which.
 - State a text made of parts, such as a path, a dotted name or a line of cells, by its parts, `∀ step ∈ strings.cut_at(raw, "/") · is_step(step)`, and not by what the whole text may start with, hold and end in.
 - A function whose answer the outside world gives, and a step may change, is `via observed`. One whose answer never changes, such as the bytes a text is written as, carries its facts alone. Do not describe the world's algorithm.
