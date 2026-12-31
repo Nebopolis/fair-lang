@@ -256,6 +256,20 @@ impl<'m> Eval<'m> {
         self.session.is_of((value, at), ty, &mut self.domain)
     }
 
+    /// Whether `value`, read at `at`, is one of `ty`: each thing the type says of it and
+    /// of each part of it holds.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub(crate) fn tests(
+        &mut self,
+        value: EvalValue,
+        at: NodeRef,
+        ty: TyId,
+    ) -> Result<bool, NoValue> {
+        self.session.tests((value, at), ty, &mut self.domain)
+    }
+
     /// Each value declared of the record `of`, by a value line or a const,
     /// in the order declared, as far as it computes, or why it has none.
     pub(crate) fn declared(

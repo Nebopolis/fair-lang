@@ -446,6 +446,35 @@ impl<'a> Records<'a> {
         }
         says && (is_held || of == Tested::Named)
     }
+
+    /// Whether a value of `ty` may be or hold the name of a node.
+    pub(crate) fn may_hold_a_name(self, types: &Types, ty: TyId) -> bool {
+        let mut seen = BTreeSet::new();
+        // Each type to read, and whether a declaration writes it: its type parameters then
+        // stand for its arguments, which are read beside it.
+        let mut open = vec![(ty, false)];
+        while let Some((ty, is_written)) = open.pop() {
+            if !seen.insert((ty, is_written)) {
+                continue;
+            }
+            let form = types.kind(ty);
+            let held = match form {
+                TyForm::Ref(RefTy::Name(_) | RefTy::Kind(_)) | TyForm::Met(_) => return true,
+                TyForm::Param(_) if !is_written => return true,
+                TyForm::Record(form) => self.held_by(form.of.into()),
+                TyForm::Enum(form) => self.held_by(form.of.into()),
+                TyForm::Arm(kinds::ArmOf(of)) => {
+                    let payload = self.sigs.payload(*of).into_iter().flatten();
+                    payload.map(|(_, held)| held).collect()
+                }
+                _ => Vec::new(),
+            };
+            open.extend(held.into_iter().map(|held| (held, true)));
+            let parts: Vec<TyId> = form.all_parts();
+            open.extend(parts.into_iter().map(|part| (part, is_written)));
+        }
+        false
+    }
 }
 
 /// The parts of a value where what a type says of it stops, each a value of a record or an
@@ -474,6 +503,8 @@ pub(crate) struct Asking<'a> {
     /// The parts it stops at, where it stops at more than one that stands inside another
     /// of its type.
     tested: Option<Tested>,
+    /// The interfaces it has gone on from to the types that provide them, where it does.
+    provided: Option<BTreeSet<InterfaceId>>,
 }
 
 /// Writes to `out` what `ty` is where `env` reads it: the type, and what each
@@ -509,6 +540,7 @@ impl<'a> Asking<'a> {
             found: Said::default(),
             again: None,
             tested: None,
+            provided: None,
         }
     }
 
@@ -532,6 +564,17 @@ impl<'a> Asking<'a> {
             }
         }
         asks
+    }
+
+    /// Each refinement that a value is asked for `ty` to range over it: those of `ty`, and
+    /// those of each type that provides an interface a value of it holds.
+    pub(crate) fn of_each(records: Records<'a>, types: &'a Types, ty: TyId) -> BTreeSet<RefineId> {
+        let mut walk = Asking::over(records, types);
+        walk.provided = Some(BTreeSet::new());
+        walk.ty(ty, None);
+        (walk.found.refines.into_iter())
+            .map(|ask| ask.refine)
+            .collect()
     }
 
     /// What `ty` says of a value of it up to each part that `tested` takes, and those
@@ -613,13 +656,15 @@ impl Asking<'_> {
                     self.again(ty, env);
                 }
             }
-            TyForm::Enum(kinds::Enum { of, args, held: only }) => {
-                self.found
-                    .among
-                    .extend(only.only().map(|variants| Among {
-                        variants: variants.into(),
-                        path: self.path.clone(),
-                    }));
+            TyForm::Enum(kinds::Enum {
+                of,
+                args,
+                held: only,
+            }) => {
+                self.found.among.extend(only.only().map(|variants| Among {
+                    variants: variants.into(),
+                    path: self.path.clone(),
+                }));
                 if !self.enters(Generic::Enum(*of), args, env) {
                     self.again(ty, env);
                     return;
@@ -660,10 +705,25 @@ impl Asking<'_> {
             | TyForm::None(_)
             | TyForm::Param(kinds::Param::Own(_) | kinds::Param::Unshown)
             | TyForm::Var(kinds::Var(_))
-            | TyForm::Error(kinds::Error(_))
+            | TyForm::Error(kinds::Error(_)) => {}
             // What an interface's value holds is its provider's, which no
             // type of the interface states.
-            | TyForm::Met(_) => {}
+            TyForm::Met(kinds::Met(each)) => {
+                for (interface, _) in each {
+                    self.providers(*interface);
+                }
+            }
+        }
+    }
+
+    /// Goes on to each type that provides `interface`, once, where it is to.
+    fn providers(&mut self, interface: InterfaceId) {
+        if (self.provided.as_mut()).is_some_and(|gone| gone.insert(interface)) {
+            for provision in self.records.shapes.provisions_of(interface) {
+                if let Ok(sig) = self.records.sigs.of(provision) {
+                    self.ty(sig.provider, None);
+                }
+            }
         }
     }
 
