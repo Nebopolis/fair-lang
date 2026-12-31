@@ -2407,36 +2407,33 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
 
 /// Each callable of `layer` with a type parameter whose value rests on what that stands for:
 /// what says what it gives, or what a callable it calls gives, tests a value for a type that
-/// reads one, ranges over every value of such a type or gives it to a call.
+/// reads one, ranges over every value of such a type or gives it to a call. One that no body
+/// gives is one of these too, since its contract promises no more than it says.
 fn typed(layer: &Modelled) -> BTreeSet<Callable> {
     let bodies = layer.bodies();
     let types = layer.signed().types();
     let symbols = layer.signed().names().symbols();
-    let asked = |of: Callable| -> Vec<TyId> {
-        let body = bodies.sound(of).map(|body| body.root());
-        // The rules of one that a body gives are shown of what the body gives.
-        let rules = layer.promised(ReadBy::from(of));
-        let rules = rules.filter(|_| !gives_value(bodies, of));
-        let rules = rules.filter_map(|(rule, _)| bodies.sound(rule));
-        let said = body.into_iter().chain(rules.map(|rule| rule.then()));
-        let said = said.map(TermRef::body);
-        let asked = said.flat_map(|said| said.types_tested().chain(said.types_written()));
-        // A limit to the type that the line gives says no more than the line.
-        let gives = stated_types(layer, of).and_then(|(_, gives)| gives);
-        let limit = match body.and_then(undecided_limits).and_then(|of| of.domain) {
-            Some(Domain::Type(ty)) if Some(ty) != gives => Some(ty),
-            _ => None,
+    let is_generic = |of: &Callable| !symbols.type_params_of(Generic::from(*of)).is_empty();
+    let asks = |of: Callable| {
+        if let Callable::Fn(of) = of
+            && layer.vocab().gives_at_any_type(of)
+        {
+            return false;
+        }
+        let Some(body) = bodies.sound(of).filter(|_| gives_value(bodies, of)) else {
+            return is_generic(&of);
         };
-        asked.chain(limit).collect()
+        let said = body.root().body();
+        let mut asked = said.types_tested().chain(said.types_written());
+        asked.any(|ty| types.ty(ty).reads_param())
     };
-    let asks = |of: Callable| asked(of).into_iter().any(|ty| types.ty(ty).reads_param());
     let functions = (layer.every::<kind::Fn>()).map(|of| Callable::Fn(of.id()));
     let methods = (layer.every::<kind::Method>()).map(|of| Callable::Method(of.id()));
     let answers = (symbols.ids())
         .filter_map(AnswerId::of)
         .map(Callable::Answer);
     (functions.chain(methods).chain(answers))
-        .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
+        .filter(is_generic)
         .filter(|of| layer.callables_reached(*of).any(asks))
         .collect()
 }
