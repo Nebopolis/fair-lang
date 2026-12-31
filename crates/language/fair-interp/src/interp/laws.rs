@@ -1674,7 +1674,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     self.assume(Err(Why::Grows(Generic::from(of.of))), given, w);
                 }
                 // A call held to a value keeps its promise or not: it is asked, not given.
-                Defined::Promised(of) if w.reads_by_law() && !self.is_held(of.of) => {
+                Defined::Promised(of) if w.reads_by_law() && !self.is_held(of.of.into()) => {
                     self.promise_given(of, w);
                 }
                 Defined::Promised(of) => {
@@ -1781,9 +1781,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         ))
     }
 
-    /// Whether each call of `of` is held to one value.
-    fn is_held(&self, of: Callable) -> bool {
-        self.pins.iter().any(|(by, _)| *by == ReadBy::from(of))
+    /// Whether calls of `of` are held to something.
+    pub(super) fn is_held(&self, of: ReadBy) -> bool {
+        self.pins.iter().any(|(by, _)| by.of == of)
     }
 
     /// Asks that the goal be given the law `defined`, once.
