@@ -188,6 +188,46 @@ fn a_check_starts_from_what_an_earlier_one_of_nearly_the_same_text_showed() {
 }
 
 #[test]
+fn the_parts_of_a_check_find_each_broken_goal_once_between_them_and_keep_nothing() {
+    let scratch = Scratch::new().unwrap();
+    let records = scratch.path().join("kept");
+    let design = scratch.path().join("design");
+    let rules = (0..7).map(|n| {
+        let least = if n % 3 == 0 { n + 1 } else { n - 1 };
+        format!("rule r_{n} must then ∀ a ∈ int · a > {n} ⇒ a > {least}\n")
+    });
+    let text: Vec<String> = std::iter::once("# fair\n".to_owned())
+        .chain(rules)
+        .collect();
+    write(&design.join("x.fair"), &text.concat());
+    fair(&["fmt", "@"], &design).unwrap();
+    let broken = |words: &[&str]| {
+        let kept = KeptChecks::in_dir(records.clone()).unwrap();
+        let (passed, said) = fair_from(kept, words, &design).unwrap();
+        let lines = said.lines().filter(|line| line.starts_with("error["));
+        let found: Vec<String> = lines.map(str::to_owned).collect();
+        assert_eq!(passed, found.is_empty(), "{words:?}: {said}");
+        found
+    };
+    for count in 1..=8 {
+        let parts = (1..=count).map(|nth| format!("{nth}/{count}"));
+        let mut found: Vec<String> = parts
+            .flat_map(|part| broken(&["check", "@", "--part", &part]))
+            .collect();
+        assert!(!fair_os::Disk::exists(&records), "{count}");
+        found.sort();
+        let mut whole = broken(&["check", "@", "--fresh"]);
+        whole.sort();
+        assert_eq!(whole.len(), 3, "{whole:?}");
+        assert_eq!(found, whole, "{count}");
+    }
+    for part in ["0/4", "5/4", "1/0", "4", "a/4"] {
+        let words = ["fair", "check", "design", "--part", part];
+        assert!(Cli::try_parse_from(words).is_err(), "{part}");
+    }
+}
+
+#[test]
 fn a_kept_check_stands_for_each_program_of_its_source_alone() {
     let scratch = Scratch::new().unwrap();
     let (records, design) = (scratch.path().join("kept"), scratch.path().join("design"));

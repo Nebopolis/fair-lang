@@ -1,6 +1,9 @@
 //! The checks run over a design, or over std's own text.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::num::NonZeroUsize;
+use std::str::FromStr;
 use std::sync::OnceLock;
 
 use fair_interp::interp::interpreted::Interpreted;
@@ -108,10 +111,56 @@ impl ImpactSelection {
     }
 }
 
+/// One of the parts that the goals of a design's check are decided in, each by a
+/// run of its own: the goal at `first`, and each `step` goals later. The parts
+/// of one step ask each goal once between them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CheckPart {
+    first: usize,
+    step: NonZeroUsize,
+}
+
+impl CheckPart {
+    /// Whether the goal at `turn`, counted from 0, is in it.
+    fn holds(self, turn: usize) -> bool {
+        turn % self.step == self.first
+    }
+}
+
+/// Words that name no [`CheckPart`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct NoSuchPart;
+
+impl fmt::Display for NoSuchPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a part is written `1/4`, the first of four")
+    }
+}
+
+impl std::error::Error for NoSuchPart {}
+
+impl FromStr for CheckPart {
+    type Err = NoSuchPart;
+
+    fn from_str(written: &str) -> Result<CheckPart, NoSuchPart> {
+        let (nth, count) = written.split_once('/').ok_or(NoSuchPart)?;
+        let number = |word: &str| word.parse::<NonZeroUsize>().map_err(|_| NoSuchPart);
+        let (nth, step) = (number(nth)?, number(count)?);
+        if nth > step {
+            return Err(NoSuchPart);
+        }
+        Ok(CheckPart {
+            first: nth.get() - 1,
+            step,
+        })
+    }
+}
+
 /// Internal policy governing which prover goals are retained in [`Drafted::of`].
 #[derive(Clone, Copy)]
 pub(crate) enum GoalFilter<'a> {
     All,
+    Part(CheckPart),
     /// The goals about a node that it keeps.
     About(&'a dyn Fn(NodeRef) -> bool),
     Selection(&'a GoalSelection),
@@ -185,6 +234,26 @@ pub fn check_with_limits<D: HoldsDelivered + ?Sized>(
     each: EachBelow,
 ) -> Result<ModelCheck<'_, D>, StdError> {
     check_with(design, Proving::within(limits, each), GoalFilter::All)
+}
+
+/// Runs the checks of `design` as [`check_with_limits`] does, and decides the
+/// goals of `part` alone. What the checks find with no goal is found in every
+/// part, so between them the parts find what the whole check does.
+///
+/// # Errors
+/// The model's std marks no declaration for a role the checks read, which
+/// the load of std rules out.
+pub fn check_part<D: HoldsDelivered + ?Sized>(
+    design: &D,
+    limits: ProverLimits,
+    each: EachBelow,
+    part: CheckPart,
+) -> Result<ModelCheck<'_, D>, StdError> {
+    check_with(
+        design,
+        Proving::within(limits, each),
+        GoalFilter::Part(part),
+    )
 }
 
 /// Runs the checks of each design of `asked`, all their goals decided by one
@@ -388,6 +457,10 @@ impl<'m> Drafted<'m> {
 pub(crate) fn apply_filter(draft: &mut GoalDraft<'_>, model: &Modelled, filter: GoalFilter<'_>) {
     match filter {
         GoalFilter::All | GoalFilter::Selection(GoalSelection::All) => {}
+        GoalFilter::Part(part) => {
+            let mut turns = 0..;
+            (draft.entries).retain(|_| turns.next().is_some_and(|turn| part.holds(turn)));
+        }
         GoalFilter::About(keep) => {
             draft.entries.retain(|entry| keep(entry.meta.about.node));
         }
