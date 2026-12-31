@@ -259,12 +259,7 @@ impl<'m> Eval<'m> {
     ///
     /// # Errors
     /// Why it does not compute.
-    pub fn is_of(
-        &mut self,
-        value: EvalValue,
-        at: NodeRef,
-        ty: TyId,
-    ) -> Result<bool, NoValue> {
+    pub fn is_of(&mut self, value: EvalValue, at: NodeRef, ty: TyId) -> Result<bool, NoValue> {
         self.session.is_of((value, at), ty, &mut self.domain)
     }
 
