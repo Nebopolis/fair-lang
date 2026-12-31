@@ -383,6 +383,37 @@ fn what_is_called_at_two_types_is_asked_as_a_function_for_each() {
     assert!(!is_shown(".r_not_told"));
 }
 
+/// Functions that test for their types: one called at two types in turn, and one that calls
+/// itself at a type that grows each time.
+const TESTS_FOR_ITS_TYPES: &str = r"# fair
+type small = int where self ≤ 10
+type big = int where self ≥ 5
+fn tells[T, U](x: (T ∪ U)) → bool ∈ bool where self ⇒ x ∈ T
+fn same(x: (small ∪ big)) → bool = tells[small, big](x) = tells[big, small](x)
+  rule r_same must then result
+fn both(x: (small ∪ big)) → bool = tells[small, big](x) ∧ tells[big, small](x)
+  rule r_both must then result ⇒ x ∈ small ∧ x ∈ big
+
+fn level(n: int) → int ∈ int
+fn deep[T](x: T, n: int) → bool ∈ bool where self ⇒ x ∈ T ∧ level(n) ≥ 0 ∧ deep([x], n)
+fn claims(n: int) → int = level(n)
+  rule r_level must then result ≥ 0 ∨ result < 5
+";
+
+#[test]
+fn a_function_that_tests_for_its_types_is_asked_as_another_at_each() {
+    let questions = questions_of(TESTS_FOR_ITS_TYPES);
+    assert_eq!(questions.clashes, [""; 0]);
+    let is_shown = |of: &str| {
+        let mut of_it = goals(&questions).filter(|(goal, _)| goal.about == of);
+        let (_, each) = of_it.next().expect("the rule is asked by questions");
+        each.iter().all(|one| is_shown(&questions, one))
+    };
+    assert!(!is_shown("zz.same"));
+    assert!(is_shown("zz.both"));
+    assert!(is_shown("zz.claims"));
+}
+
 /// Claims of any values: what they are of, one that holds, and one much like
 /// it that does not.
 const CLAIMS: &[(&str, &str, &str)] = &[

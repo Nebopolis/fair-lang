@@ -1898,6 +1898,22 @@ fn a_type_that_grows_each_time_it_holds_itself_ends_the_check() {
     assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
 }
 
+#[test]
+fn a_function_that_tests_for_a_type_that_grows_at_each_call_ends_the_check() {
+    let found = told(
+        "type nat = int where self ≥ 0\n\
+         fn deep[T](x: T, n: nat) → int = \
+         (match n > 0 | true → deep([x], n - 1) | false → (match x ∈ T | true → 0 | false → 1))\n\
+         fn claims(x: text, n: nat) → int = deep(x, n)\n  rule r_none_left must then result = 0\n",
+    );
+    let [(code, words)] = &found[..] else {
+        panic!("one finding, not {found:?}");
+    };
+    assert_eq!(code, "steps.undecided");
+    let grows = "deep` calls itself at a type that grows each time";
+    assert!(words.contains(grows), "{words}");
+}
+
 /// A type of texts by what each letter is, which many texts meet.
 const ID: &str = "use std.strings\ntype id = text where length(self) = 8 \
     ∧ (∀ c ∈ strings.chars(self) · strings.contains(\"0123456789abcdef\", c))\n";

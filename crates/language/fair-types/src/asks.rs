@@ -270,6 +270,48 @@ impl Shapes {
     }
 }
 
+/// The types that the lines of declarations give the type parameters of others: each parameter
+/// that stands in the type given for another, and whether that type is more than it.
+#[derive(Default, Debug)]
+pub struct ParamsGiven(Vec<(TypeParamId, TypeParamId, bool)>);
+
+impl ParamsGiven {
+    /// Notes that a line gives `param` the type `ty`.
+    pub fn give(&mut self, types: &Types, param: TypeParamId, ty: TyId) {
+        let ty = types.ty(ty);
+        let is_more = ty.as_param().is_none();
+        let within = ty.params().into_iter();
+        self.0.extend(within.map(|from| (from, param, is_more)));
+    }
+
+    /// Each type parameter whose types grow without end: it is one of a circle that stand
+    /// for one another, and a type given on the way is more than the one that stands in it.
+    #[must_use]
+    pub fn growing(&self) -> BTreeSet<TypeParamId> {
+        let mut growing = BTreeSet::new();
+        for &(from, to, _) in self.0.iter().filter(|(.., is_more)| *is_more) {
+            let led_to = self.led_to(to);
+            growing.extend((led_to.into_iter()).filter(|one| self.led_to(*one).contains(&from)));
+        }
+        growing
+    }
+
+    /// `param`, and each parameter in the types of which it stands.
+    fn led_to(&self, param: TypeParamId) -> Vec<TypeParamId> {
+        let mut met = vec![param];
+        let mut at = 0;
+        while let Some(one) = met.get(at).copied() {
+            at += 1;
+            for &(from, to, _) in &self.0 {
+                if from == one && !met.contains(&to) {
+                    met.push(to);
+                }
+            }
+        }
+        met
+    }
+}
+
 /// What the declarations say a record or a variant holds: the fields a
 /// record lays out and the records it takes them from, the type each
 /// field states, and what holds of every value of a record.
@@ -337,12 +379,9 @@ impl<'a> Records<'a> {
 
     /// Whether the record or enum `of` holds itself, or another that does,
     /// at types that grow without end, as `nest[T]` with a field of type
-    /// `nest[list[T]]`. Its type parameters then stand for one another in a
-    /// circle, and one of them stands inside the type given for the next.
+    /// `nest[list[T]]`.
     pub(crate) fn grows(self, types: &Types, of: Generic) -> bool {
-        // Each parameter that stands in the type given for another, and
-        // whether that type is more than the parameter.
-        let mut given: Vec<(TypeParamId, TypeParamId, bool)> = Vec::new();
+        let mut given = ParamsGiven::default();
         let mut seen = vec![of];
         let mut at = 0;
         while let Some(holder) = seen.get(at).copied() {
@@ -359,26 +398,11 @@ impl<'a> Records<'a> {
                 }
                 let params = self.sigs.symbols.under::<TypeParamId>(of);
                 for (param, arg) in params.iter().zip(args) {
-                    let arg = types.ty(*arg);
-                    let wrapped = arg.as_param().is_none();
-                    let within = arg.params().into_iter();
-                    given.extend(within.map(|from| (from, *param, wrapped)));
+                    given.give(types, *param, *arg);
                 }
             }
         }
-        (given.iter()).any(|&(from, to, wrapped)| {
-            let mut met = vec![to];
-            let mut at = 0;
-            while let Some(one) = met.get(at).copied() {
-                at += 1;
-                for &(had, next, _) in &given {
-                    if had == one && !met.contains(&next) {
-                        met.push(next);
-                    }
-                }
-            }
-            wrapped && met.contains(&from)
-        })
+        !given.growing().is_empty()
     }
 
     /// Whether `ty` is a record or an enum that says something of a value of it or of a
