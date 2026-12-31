@@ -2290,27 +2290,27 @@ fn a_written_name_is_the_name_wherever_a_name_stands_beside_it() {
         "alike(pair { a = x, b = one })",
         "lookup({ one: 1, two: 2 }, x) = 1",
     ];
-    let mut text = "record row { at: int }\nrow one { at = 4 }\nrow two { at = 4 }\n\
-         record pair[T] { a: T, b: T }\n\
-         fn same[T](a: T, b: T) → bool = a = b\n\
-         fn alike[T](both: pair[T]) → bool = both.a = both.b\n\
-         fn holds[K, V](key: K, all: list[(K, V)]) → bool = ∃ one_of ∈ all · one_of.0 = key\n"
-        .to_owned();
-    let mut wrong = Vec::new();
-    for (at, place) in places.iter().enumerate() {
-        text += &format!(
+    let asked = places.iter().enumerate().map(|(at, place)| {
+        format!(
             "fn at_{at}(x: NAME[row], xs: list[NAME[row]], n: int) → bool = {place}\n  \
              rule r_same_{at} must when n = 0 ∧ x = one then result\n  \
              rule r_other_{at} must when n = 0 ∧ x = two then ¬ result\n  \
              rule r_wrong_{at} must when n = 0 ∧ x = two then result\n"
-        );
-        wrong.push(format!("r_wrong_{at}"));
-    }
+        )
+    });
+    let found = super::binders::found(&format!(
+        "record row {{ at: int }}\nrow one {{ at = 4 }}\nrow two {{ at = 4 }}\n\
+         record pair[T] {{ a: T, b: T }}\n\
+         fn same[T](a: T, b: T) → bool = a = b\n\
+         fn alike[T](both: pair[T]) → bool = both.a = both.b\n\
+         fn holds[K, V](key: K, all: list[(K, V)]) → bool = ∃ one_of ∈ all · one_of.0 = key\n{}",
+        asked.collect::<String>()
+    ));
+    let wrong: Vec<String> = (0..places.len())
+        .map(|at| format!("r_wrong_{at}"))
+        .collect();
     let wrong: Vec<&str> = wrong.iter().map(String::as_str).collect();
-    assert_eq!(
-        super::binders::found(&text),
-        super::binders::breaking(&wrong)
-    );
+    assert_eq!(found, super::binders::breaking(&wrong));
 }
 
 /// Where a sum is asked of which an arm is a name, a written name is the name if no arm takes
