@@ -139,6 +139,11 @@ impl<'m> Source<'m> {
         }
     }
 
+    /// Whether it is what a type asks of the value it is of.
+    const fn is_asked(&self) -> bool {
+        matches!(self, Source::Given(given) if given.asked())
+    }
+
     /// The function of std or the design whose law it is.
     pub(crate) fn law_of(&self) -> Option<Declared<'m, kind::Fn>> {
         match self {
@@ -1359,7 +1364,10 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
             SolverKey::Own(*next - 1)
         };
         let inputs = |key: &SolverKey| is_input(entities, key, gives.term());
-        let said: Vec<_> = self.goal.givens.iter().map(|(_, holds)| *holds).collect();
+        // What a type asks of the value is so of that one alone.
+        let all = self.goal.givens.iter();
+        let said = all.filter(|(from, _)| !from.is_asked());
+        let said: Vec<_> = said.map(|(_, holds)| *holds).collect();
         let wanted = (gives.term(), asked, said.as_slice());
         let made = (self.engine).term_for(model, wanted, rest, (&inputs, &mut name))?;
         Ok(made.map(|(term, facts)| {

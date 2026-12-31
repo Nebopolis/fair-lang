@@ -28,7 +28,7 @@ use super::session::{
     BoundLocals, Interpreting, LocalBound, Meaning, Meant, Opens, OverMachine, Session, Truthful,
 };
 use super::theory::{Theory, World};
-use super::truths::{self, Reach, all_truthful, both};
+use super::truths::{self, all_truthful, both};
 
 /// That a step is taken on one pair of a state and an event: it leaves
 /// the state, and its guard holds with what the event carries. It keeps
@@ -95,39 +95,43 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
     }
 
     /// That the event of `taker` may bring `values`, one for each of [`Self::brought`],
-    /// and that the step is taken on its pair where it does.
+    /// and that the step is taken on its pair where it does. What is stated of a call at
+    /// them is given only where they are of their types.
     pub fn taken_by(
         &mut self,
         taker: Own<'b, Taker<'m>>,
         values: &[W::Value],
         w: &mut W,
-    ) -> W::Truth {
-        let holds = self.may_bring(*taker, values, w).and_then(|may_bring| {
-            let event = taker.pair().event().id();
-            let mut brought = values.to_vec();
-            self.swap_brought(event, &mut brought);
-            // What a call gives at values the event cannot bring is no fact.
-            let reach = Reach::Case(may_bring.clone());
-            let guarded = self.reached_by(reach, w, |s, w| s.pair_taken(*taker, w));
-            self.swap_brought(event, &mut brought);
-            let (is_taken, _) = guarded?;
-            Ok(both(may_bring, &is_taken, w))
-        });
-        self.truth_or_failed(holds, w)
-    }
-
-    /// That the event of `taker` may bring `values`.
-    fn may_bring(&mut self, taker: Taker<'m>, values: &[W::Value], w: &mut W) -> Truthful<'m, W> {
+    ) -> (W::Truth, W::Truth) {
         let (event, at) = (taker.pair().event().id(), taker.step().at());
         let atoms = self.innermost().atoms.iter();
         let own = atoms.filter(|(atom, ..)| atom.is_brought_by(event));
         let types: Vec<TyId> = own.map(|(.., ty)| *ty).collect();
-        let mut all = Vec::with_capacity(values.len());
-        for (value, ty) in values.iter().zip(types) {
-            let value = Meant::answer(value.clone(), ty, w)?;
-            all.push(self.may_be_brought(event, value, at, w)?);
+        let read = self.where_stated((values, &types), &[], at, w, |s, w| {
+            let mut brought = values.to_vec();
+            s.swap_brought(event, &mut brought);
+            let held = s.pair_taken(*taker, w);
+            s.swap_brought(event, &mut brought);
+            Ok(held?.0)
+        });
+        let read = read.and_then(|(are_typed, is_taken)| {
+            let mut all = vec![are_typed];
+            for (value, ty) in values.iter().zip(types) {
+                let value = Meant::answer(value.clone(), ty, w)?;
+                all.extend(self.unique_in(value.clone(), ty, at, w).transpose()?);
+                if let Event::Variant(variant) = event {
+                    all.push(self.is_variant(value, variant, ty, w)?.into_truth(w)?);
+                }
+            }
+            Ok((truths::all(all, w), is_taken))
+        });
+        match read {
+            Ok(read) => read,
+            Err(why) => {
+                let failed = self.truth_or_failed(Err(why), w);
+                (failed.clone(), failed)
+            }
         }
-        Ok(truths::all(all, w))
     }
 
     /// The truth of `term` before the step, with each local the guard of
@@ -210,24 +214,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for ((_, own, _), value) in own.zip(values) {
             std::mem::swap(own, value);
         }
-    }
-
-    /// That `event` may bring `value`, as far as the one it brings is given to be: of its
-    /// type, with no two members that share what each has alone, and of the variant.
-    fn may_be_brought(
-        &mut self,
-        event: Event,
-        value: Meant<'m, W>,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let ty = value.ty;
-        let mut all = vec![self.of_type(&value, ty, at, w)?.into_truth(w)?];
-        all.extend(self.unique_in(value.clone(), ty, at, w).transpose()?);
-        if let Event::Variant(variant) = event {
-            all.push(self.is_variant(value, variant, ty, w)?.into_truth(w)?);
-        }
-        Ok(truths::all(all, w))
     }
 
     /// That the case `case` of `step` is taken on `event` where the step

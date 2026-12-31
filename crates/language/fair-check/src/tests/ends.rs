@@ -228,12 +228,14 @@ fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
         let desk = desk.replace("told { n: int }", &format!("told {{ {brought} }}"));
         ends(&desk.replace("enum ev", &format!("{declared}enum ev")))
     };
-    let opened = "fn opens(n: int) → bool\ntype opened = int where opens(self)\n";
+    let opened = "fn opens(n: int) → bool\ntype opened = int where self ≥ 0 ∧ opens(self)\n";
     assert_eq!(brings("n = own.n", "n: int, by: opened", opened), []);
     // A value that is not of the field's type is none it brings, though a contract speaks
     // of a call of it.
     assert_ne!(brings("n = own.n", "n: (int where self > 0)", ""), []);
     let few = "type few = int where self > 0\nfn same_few(n: few) → few\n  \
-               rule few_is_same must then result = n\n";
+               rule few_is_same must then result = n\n\
+               fn by_body(n: few) → int = same_few(n)\n";
     assert_ne!(brings("same_few(n) = own.n", "n: few", few), []);
+    assert_ne!(brings("by_body(n) = own.n", "n: few", few), []);
 }

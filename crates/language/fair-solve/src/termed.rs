@@ -45,7 +45,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     /// does of the value `of` has there: one that reads variables whose key `inputs`
     /// holds of alone, and names of the keys `name` gives, but where `rest` keeps what
     /// `of` has. None where no term gives that, or `rest` keeps all of it. What a call of
-    /// the variable gives is as `said`, which holds in `model`, has it.
+    /// the variable gives is as `said` has it, which is so in `model` whatever `of` is.
     ///
     /// # Errors
     /// A number is out of range, or the solver's own fault.

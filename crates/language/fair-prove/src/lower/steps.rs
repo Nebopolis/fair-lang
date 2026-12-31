@@ -735,17 +735,18 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         for taker in takers {
             s.taken(taker, w.domain());
             let own = s.brought(taker);
-            let taken = s.taken_by(taker, &own, w.domain());
+            let (may_be, leads) = s.taken_by(taker, &own, w.domain());
+            let any = w.domain().and(may_be, leads);
             // One that does not read says nothing of the others.
-            if taken.is_ok() {
-                each.push((taker, own, taken));
+            if any.is_ok() {
+                each.push((taker, own, any));
             }
         }
         // Where no event brings anything, each case is taken by any or by none.
         if each.iter().all(|(_, own, _)| own.is_empty()) {
             return Err(NoTerm::NO_TACTIC);
         }
-        let held: Vec<_> = each.iter().map(|(.., taken)| taken.clone()).collect();
+        let held: Vec<_> = each.iter().map(|(.., any)| any.clone()).collect();
         let can_be = any_of(w.domain(), &held);
         let mut ways = Vec::new();
         let mut said = Err(NoTerm::NO_TACTIC);
@@ -753,6 +754,7 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
             // A way that keeps a part reads it of the very event looked for, so those
             // written whole are looked for without it.
             let before = ways.len();
+            let mut is_new = false;
             for _ in 0..ANSWERS {
                 let is_taken = any_of(w.domain(), &ways[before..]);
                 let there = in_state(*s, state, is_taken, w.domain());
@@ -763,28 +765,37 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
                 };
                 let found = {
                     let read = ModelRead::of(w.domain(), &model);
-                    (each.iter()).find(|(.., taken)| read.holds(taken) == Some(true))
+                    (each.iter()).find(|(.., any)| read.holds(any) == Some(true))
                 };
-                let Some((taker, own, _)) = found else {
+                let Some((taker, own, any)) = found else {
                     break;
                 };
-                let mut is_new = false;
                 let mut brings: Vec<Value<'m, 's>> = Vec::with_capacity(own.len());
                 for value in own {
                     let left = own.iter().skip(brings.len());
                     let each: Vec<_> = brings.iter().chain(left).cloned().collect();
-                    let asked = s.taken_by(*taker, &each, w.domain());
+                    let (may_be, leads) = s.taken_by(*taker, &each, w.domain());
+                    let asked = match rest {
+                        // What its type asks of a part sets nothing beside one that is kept.
+                        Rest::Kept => leads,
+                        Rest::Written(..) => w.domain().and(may_be, leads),
+                    };
                     let one = (w.domain()).answer_with(&model, (value, &asked), rest)?;
-                    is_new |= one.is_some();
                     brings.push(one.unwrap_or_else(|| value.clone()));
                 }
-                let way = s.taken_by(*taker, &brings, w.domain());
-                if !is_new || way.is_err() {
-                    break;
+                let (may_be, leads) = s.taken_by(*taker, &brings, w.domain());
+                let way = w.domain().and(may_be, leads);
+                let is_known =
+                    |of: &Truth<'m, 's>| of.is_err() || way.as_ref().ok() == of.as_ref().ok();
+                // One that leads no further leaves the case to any event that takes it.
+                if way.is_err() || ways[before..].iter().chain([any]).any(is_known) {
+                    ways.push(any.clone());
+                } else {
+                    is_new = true;
+                    ways.push(way);
                 }
-                ways.push(way);
             }
-            if ways.len() > before {
+            if is_new {
                 let is_taken = any_of(w.domain(), &ways);
                 let asked = in_state(*s, state, is_taken, w.domain());
                 said = w.decide(s, asked, |_, _| Err(NoTerm::NO_TACTIC));

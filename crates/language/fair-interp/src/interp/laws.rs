@@ -1602,7 +1602,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         })
     }
 
-    /// What `read` gives of what a law states of `vars`, where each is of its type of `tys` and
+    /// What `read` gives of what is stated of `vars`, where each is of its type of `tys` and
     /// each of `guards` holds, and that this is so. What is stated of a call made there is
     /// given where that holds which shows that its arguments are of their types.
     pub(super) fn where_stated<T>(
