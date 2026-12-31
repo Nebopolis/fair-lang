@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
+# A push to a branch cancels its older run. Each landing on main has a run of its own, which keeps the landing's build.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -87,7 +88,7 @@ jobs:
     if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     strategy:
       matrix:
-        slice: [1, 2, 3]
+        slice: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -159,7 +160,7 @@ jobs:
       # One run shows what every part finds.
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
