@@ -664,6 +664,7 @@
 25ynm5rh	rule	language/syntax	v5c71h29	knowing_more_takes_nothing_away	cbe003a7
 25zab5st	op	language/base	8wwdkdt2	join	48beeb95
 261w3dhn	op	language/interp	8rebaqqn	reads_design	745702ed
+261zf9j9	rule	language/interp	fe77m9th	has_each_that_calls_one	1d205782
 2637fszp	section	language/lang_base		arenas	a2facb69
 265ngfm6	rule	language/edits	1avgxe5g	pick_by_path_takes_the_whole_path	82705268
 26bwefz4	enum	language/value		NoValue	84bd8b5e
@@ -2165,6 +2166,7 @@
 7gd6vxr3	rule	language/sema		r_an_answer_with_no_content_has_no_body	feaa263d
 7gnka4pm	rule	language/interp		what_comes_in_turn_never_passes_one_sent_before_it	951dfe23
 7gp42f1x	fn	language		node_at	94d2b26c
+7grb85k7	rule	language/interp	xf1y31qv	what_rests_on_a_place_may_give_another_at_each_moment	5ffd5157
 7gtt3wsa	record	language/interp		Limit	1fc80734
 7gtzh6b8	rule	foundation/os	42c5t0g1	is_a_stop_there	22abfdc5
 7gwyq66y	fn	foundation/os		is_listing_of	68537fec
@@ -3199,6 +3201,7 @@ b3gqp4k3	rule	language/types	cy5h0152	hold_no_solved_variable	df24a7fc
 b3z38kts	rule	language/terms	a1jswzex	only_a_wrapper_is_peeled	485e720d
 b414qa56	rule	model		r_a_probe_waits_a_second_at_least_and_an_hour_at_most	7ce6714d
 b47x2cdg	op	language/sema	5gjq6t7y	is_no_step	61dfb17f
+b48r4h0f	record	language/interp		ValueOf	0832166b
 b4b3sbng	op	language/derive	ksne9fm2	read	7bf00e1f
 b4bxgc8n	rule	language/terms	k87764ty	are_those_noted_and_those_met	9ecd60ec
 b4m1t2y4	fn	language/std_lib		held_under	263beb53
@@ -4294,6 +4297,7 @@ ez0pgjjn	case	language/names	j5nvkj5b		7c30de39
 ez1k9yhc	fn	language/prove		wait_stall	dad0d3d3
 ez5n3mzw	rule	language/interp/stepping	4ta4ddqn	a_settled_session_stays_so_only_on_a_model_that_meets_what_it_tells_of	1d15811e
 eza6y0xy	fn	language/interp		wrote	f61104dd
+ezaz232y	section	language/interp		what_a_call_gives_at_a_moment	a2facb69
 ezbq4w15	fn	language/elab		reading	acfcced1
 eze7qc7h	op	language/sema	cmk286th	many	0e025d01
 ezw80cmr	provided	language/base	emcgwwye		893ae2c9
@@ -4438,6 +4442,7 @@ fdwd7rwq	transition	foundation/os	zjta5656		4bbc2244
 fdzq03ns	rule	language/lang_base		a_number_lies_between_its_two_roundings	69d6d6f9
 fe2jqrx9	op	language/sema	s050svyv	reads_design	bac85139
 fe6gzeth	rule	language/edits		r_fmt_again_writes_no_file	35918f18
+fe77m9th	fn	language/interp		resting_on_a_place	2853ba9b
 febhzj4w	case	language/edits	4zy5m022		9bb6cff7
 fee5gtba	section	language/sema		laws_of_what_is_left_silent_otherwise	a2facb69
 feecy3ya	case	language/core	hb5q5b0y		e486ad2f
@@ -5303,6 +5308,7 @@ jcyaz2h7	fn	language/interp		may_rest_on	a98754c9
 jd2691wq	rule	foundation/os	zcgs33wf	reads_as_the_path_with_it	33883a39
 jd4pafyq	op	language/base	femkwhqx	dashed	564c89a2
 jd7wgphp	const	language/base		alpha_two	49ea1111
+jdahh6ft	record	language/interp		SaidOfValue	d1e295ca
 jdb39ezw	type	language/edits		Meaning	d3e07f56
 jde76zgc	case	language/types	3c4y5mvw		af34dfab
 jdfftzts	op	language/base	k0f4w5y4	held_in	fc2e6cfe
@@ -5741,6 +5747,7 @@ kztpvzbc	op	language/lang_derive	n8myvrk7	asks_map_var	3ed4b057
 m01fb2ca	op	language	x4t569z6	poking_since	41bda447
 m06657wa	enum	language/base		FoundPath	cadef7e5
 m0jebfq8	fn	language/derive		codes	a10297aa
+m0m82hy1	rule	language/interp	fe77m9th	has_each_whose_value_a_place_says	1c9b8052
 m0mqdd2s	op	language	wg9dpyp8	takes_a_design	004e7854
 m0px9029	fn	language/types		apart_by_form	56a05952
 m0q7h7cm	rule	foundation/os	sxv5tk6x	r_a_file_goes	4f96d47a
@@ -7098,6 +7105,7 @@ rkf3zrgy	record	foundation/os		Processes	20b56a7a
 rkhzpmep	fn	language/types		unit_counts	f371488d
 rkq09sxb	enum	language/elab		Binding	a45b1a88
 rkx0yjae	section	language/interp		domain	a2facb69
+rm0c1nr6	rule	language/interp	xf1y31qv	what_rests_on_no_place_gives_one_value_all_through_a_step	328830f0
 rm1zg268	rule	language/edits	pzzwfsjc	keys_of_two_nodes_differ	3f98337d
 rm3dhnv9	fn	language/check		arcs_into	42fd55fb
 rm3j0fr3	fn	language/prove		parts_of	0c4734c7
@@ -8460,6 +8468,7 @@ xem2dy26	rule	language/interp	h6ymtvhb	a_factor_alone_has_power_one	dc1ec4a4
 xer80gnf	const	language/base		beside_it	eb422ec4
 xetcqx56	fn	language/syntax		item_reads	5c83b4ef
 xezdpah2	case	language/types	y1s3jgc1		077af7b0
+xf1y31qv	fn	language/interp		value_of	5cfce394
 xf3y6mpx	provided	foundation/form	ypf5djgv		be082041
 xfdx6z59	rule	foundation/os		r_a_refusal_is_told_from_a_fault_of_the_disk	0dcd1678
 xfn57x75	transition	foundation/os	2e860xs6		aa926125

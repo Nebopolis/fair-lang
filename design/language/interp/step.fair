@@ -1,5 +1,8 @@
 # fair
 use language.sema { Place, Reach, Root, Whose, joined, no_place }
+use language.terms { ReadBy }
+use std.graph
+use std.sets
 
 section step_plan
 
@@ -110,6 +113,38 @@ fn writer(moments: list[Stretch], now: Moment, place: Place) → Moment = (
   rule a_place_no_call_writes_reads_as_before_the_step must when (
     ∀ part ∈ moments · part.changes(place) = language.sema.Frame.kept
   ) then result = 0
+
+section what_a_call_gives_at_a_moment
+
+record SaidOfValue { of: ReadBy, reads_a_place: bool, calls: set[ReadBy] }
+
+fn resting_on_a_place(said: set[SaidOfValue]) → set[ReadBy] = graph.reach(
+  sets.union_all(
+    each one ∈ said · each callee ∈ one.calls · graph.edge { from = callee, to = one.of }
+  ),
+  each one ∈ said where one.reads_a_place · one.of
+)
+  rule has_each_whose_value_a_place_says must then (
+    ∀ one ∈ said where one.reads_a_place · one.of ∈ result
+  )
+    via holds_by { rules = { graph.reach.is_what_its_edges_lead_to } }
+  rule has_each_that_calls_one must then (
+    ∀ one ∈ said · (∃ callee ∈ one.calls · callee ∈ result) ⇒ one.of ∈ result
+  )
+    via holds_by { rules = { graph.reach.follows_each_edge } }
+
+record ValueOf { of: ReadBy, at: Moment? }
+
+fn value_of(said: set[SaidOfValue], `of`: ReadBy, now: Moment) → ValueOf = ValueOf {
+  `of`,
+  at = match `of` ∈ resting_on_a_place(said) | true → now | false → none
+}
+  rule what_rests_on_no_place_gives_one_value_all_through_a_step must when (
+    `of` ∉ resting_on_a_place(said)
+  ) then ∀ later ∈ Moment · value_of(said, `of`, later) = result
+  rule what_rests_on_a_place_may_give_another_at_each_moment must when (
+    `of` ∈ resting_on_a_place(said)
+  ) then ∀ later ∈ Moment · value_of(said, `of`, later) = result ⇔ later = now
 
 section what_a_step_leaves_of_the_many
 
