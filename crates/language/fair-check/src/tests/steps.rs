@@ -1,8 +1,9 @@
 //! The steps check: rules and refinements across a machine's steps, and
 //! the calls a step makes.
 
+use super::binders::{breaking, found};
 use super::{Decided, Decision, Design, Goal, Outcome, Read, decided_of};
-use crate::codes::StepsCode;
+use crate::codes::{FlowsCode, StepsCode};
 use fair_base::{Plainly, Severity};
 use fair_prove::{CanTake, Keeps, Taken};
 use fair_sema::model::Modelled;
@@ -1106,6 +1107,39 @@ fn a_rule_over_two_calls_of_one_effect_reads_what_each_gave() {
     // The step on `go` breaks `r_alike` alone, and the step that stays breaks neither.
     let (held, broken) = (count(Decision::Holds), count(Decision::Breaks));
     assert_eq!((held, broken, keeps.len()), (3, 1, 4), "{keeps:?}");
+}
+
+/// What a call of a generic effect or op gave is of the types the call gives, and is nothing
+/// that a call with the same arguments gave at other types.
+#[test]
+fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
+    let fill = "effect fill[T](x: T) → T?\n  rule r_is must then result = x\n";
+    let make = "effect make[T](n: int) → T?\n  rule r_is must then result = none\n";
+    let add = "record bag[T] { items: list[T] }\n  op add(self, item: T) → T? writes self.items\n\
+        \x20   rule r_is must then result = item\n";
+    let push = "interface stack[T]\n  op push(item: T) → T? writes this\n\
+        rule r_is must when stack.push then answer = item\n";
+    let twice = "make[text](x) ∧ make[int](x) ∧ seen' = make[int](x).result";
+    let rows = [
+        ("fill(x) ∧ seen' = fill(x).result", "x", "int", "", fill),
+        (twice, "none", "int", "", make),
+        ("of.add(x) ∧ seen' = of.add(x).result", "x", "bag[int]", ", of.items", add),
+        ("of.push(x) ∧ seen' = of.push(x).answer", "x", "stack[int]", ", of", push),
+    ];
+    for (then, is, of, writes, called) in rows {
+        let text = format!(
+            "enum state = idle | busy\nenum event = go\n\
+            record task {{ state: state, seen: int?, x: int, of: {of} }}\n\
+            machine m over task.state on event initial idle terminal busy otherwise stay\n\
+            \x20 idle on go → busy do uses(x)\n\
+            effect uses(x: int) writes seen{writes}\n  rule r_seen must then {then}\n\
+            {called}rule is_so for m must when state = idle then seen' = {is}\n\
+            rule is_not_so for m must when state = idle then seen' ≠ {is}\n"
+        );
+        let mut found = found(&text);
+        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
+        assert_eq!(found, breaking(&["is_not_so"]), "{text}");
+    }
 }
 
 #[test]

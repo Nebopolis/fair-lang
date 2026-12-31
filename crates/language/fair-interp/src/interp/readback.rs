@@ -25,7 +25,7 @@ use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::case::Gave;
-use super::handles::{AtTypes, CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
+use super::handles::{AtTypes, CallAt, CallCheck, CallingOf, Entity, HeldRule, Unmeant, Why};
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
@@ -1336,10 +1336,13 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
         args: &[EvalValue],
     ) -> Result<Option<&'r MadeAt<'m, W>>, NoValue> {
         let session = self.session;
-        let callee = at.callee().ok_or_else(|| at.unrun())?;
+        let callee = match at.calling_of() {
+            CallingOf::Step(callee) => callee,
+            _ => AtTypes::any(at.callee().ok_or_else(|| at.unrun())?),
+        };
         let mut unknown = false;
         let made = session.layers().flat_map(|layer| layer.made.iter());
-        for one in made.filter(|one| one.callee == callee) {
+        for one in made.filter(|one| one.may_give(callee)) {
             if let Some(taken) = &one.taken {
                 match self.model.truth(taken) {
                     Some(true) => {}

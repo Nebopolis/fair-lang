@@ -830,8 +830,17 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
     pub(super) args: Vec<Meaning<'m, W>>,
     /// The type of each argument as written.
     pub(super) types: Vec<TyId>,
+    /// The types it is made at, as [`Session::gives_at`] says.
+    pub(super) gives_at: Option<TyId>,
     /// Which call it is.
     pub(super) site: Site,
+}
+
+impl<'m, W: Theory<'m>> MadeAt<'m, W> {
+    /// Whether what a read of `read` gave may be what this call gave, by what is called.
+    pub(super) fn may_give(&self, read: AtTypes<Callee>) -> bool {
+        self.callee == read.of && (read.types.is_none() || self.gives_at == read.types)
+    }
 }
 
 impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
@@ -841,6 +850,7 @@ impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
             taken: self.taken.clone(),
             args: self.args.clone(),
             types: self.types.clone(),
+            gives_at: self.gives_at,
             site: self.site.clone(),
         }
     }
@@ -881,9 +891,10 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
 }
 
 /// A read of what a call of `callee` with `args` gave, at `at`, which is
-/// the result of each call the step makes with those arguments.
+/// the result of each call the step makes with those arguments, at the same
+/// types where what it gives is of one.
 pub(super) struct GaveRead<'m, W: Theory<'m>> {
-    pub(super) callee: Callee,
+    pub(super) callee: AtTypes<Callee>,
     pub(super) args: Vec<Meant<'m, W>>,
     pub(super) value: Meant<'m, W>,
     pub(super) at: NodeRef,
@@ -2179,6 +2190,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         AtTypes {
             of,
             types: Some(types.as_one(each)),
+        }
+    }
+
+    /// `callee` at `types`, what its type parameters stand for at a call of it, where the type
+    /// of what it gives names one: what one call gives is no value of a call at other types.
+    pub(super) fn gives_at(&self, callee: Callee, types: &TypesAre<'m, W>) -> AtTypes<Callee> {
+        let signed = self.model.signed();
+        let symbols = signed.names().symbols();
+        let gives = (callee.sig(signed.sigs()).ok()).and_then(|sig| sig.gives());
+        let generic = callee.generic(symbols);
+        let Some(generic) = generic.filter(|_| gives.is_some_and(|ty| self.generic(ty))) else {
+            return AtTypes::any(callee);
+        };
+        let each = symbols.type_params_of(generic).into_iter().map(|param| {
+            match types.iter().find(|(one, _)| *one == param) {
+                Some((_, TypeIs::Ty(ty))) => *ty,
+                Some((_, TypeIs::Sort(_))) | None => signed.types().of_param(param),
+            }
+        });
+        AtTypes {
+            of: callee,
+            types: Some(signed.types().as_one(each.collect())),
         }
     }
 

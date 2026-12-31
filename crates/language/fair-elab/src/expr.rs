@@ -81,6 +81,8 @@ struct CallSig {
     given: Vec<OpenTy>,
     params: Vec<ParamId>,
     result: Option<OpenTy>,
+    /// What `result` or `answer` of the call is, where a step makes it.
+    step_gives: Option<OpenTy>,
 }
 
 /// Whether an expression that has a type's form is headed by the name of a
@@ -1349,7 +1351,7 @@ impl<'a> Elab<'_, 'a> {
         if let Some(gave) = self.draft.build.term_ref(base).gave_member(written, signed) {
             return match gave {
                 Ok((result, named)) => {
-                    let ty = self.types.lift(result);
+                    let ty = self.gives(base, result);
                     let term = self.lower_gave(base, ty, at);
                     self.named(term, vec![(at, Named::Names(named))]);
                     term
@@ -1383,6 +1385,13 @@ impl<'a> Elab<'_, 'a> {
                 term
             }
         }
+    }
+
+    /// The type of what the step's call `made` gives, where its callee's line
+    /// states `stated`.
+    fn gives(&mut self, made: DraftTerm, stated: TyId) -> OpenTy {
+        let gives = self.draft.step_gives.get(&made).copied();
+        gives.unwrap_or_else(|| self.types.lift(stated))
     }
 
     pub(super) fn field_named(&mut self, base: DraftTerm, found: Sym, at: NodeRef) -> DraftTerm {
@@ -1934,11 +1943,11 @@ impl<'a> Elab<'_, 'a> {
             return self.op_arity_error((at, member), op, inputs.len(), given.len(), parts);
         }
         let callee = Provided::through(op, answer).callee(sig.made());
-        let ty = match result {
-            Some(result) if !sig.made() => result,
-            _ => self.types.open_mut().base(Base::Bool),
-        };
+        let (ty, step_gives) = self.or_made(result, sig.made());
         let term = self.lower_call(callee, types, &terms, ty, at);
+        self.draft
+            .step_gives
+            .extend(step_gives.map(|ty| (term, ty)));
         self.named(term, vec![(member, Named::Names(op.symbol()))]);
         term
     }
@@ -2215,21 +2224,33 @@ impl<'a> Elab<'_, 'a> {
             };
             return Err(self.fail(error_code!(TypesCode::Arity), at, what, parts));
         }
-        let result = match (result, !callee.makes_step()) {
-            (Some(result), true) => {
-                let result = self.types.lift(result);
-                Some(self.types.open_mut().subst(result, &of, &given))
-            }
-            (None, _) | (_, false) => Some(self.types.open_mut().base(Base::Bool)),
-        };
+        let result = result.map(|result| self.at_types(result, &of, &given));
+        let (result, step_gives) = self.or_made(result, callee.makes_step());
         Ok(CallSig {
             callee,
             path,
             of,
             given,
             params,
-            result,
+            result: Some(result),
+            step_gives,
         })
+    }
+
+    /// The type `stated` on a declaration's line, where its type parameters `of`
+    /// are the types `given`.
+    fn at_types(&mut self, stated: TyId, of: &[TypeParamId], given: &[OpenTy]) -> OpenTy {
+        let stated = self.types.lift(stated);
+        self.types.open_mut().subst(stated, of, given)
+    }
+
+    /// The type of a call whose line gives `result`, and what the call gives
+    /// where a step makes it, since the call itself is then a truth.
+    fn or_made(&mut self, result: Option<OpenTy>, made: bool) -> (OpenTy, Option<OpenTy>) {
+        match result {
+            Some(result) if !made => (result, None),
+            gives => (self.types.open_mut().base(Base::Bool), gives),
+        }
     }
 
     fn with_bound<T>(
@@ -2448,10 +2469,14 @@ impl<'a> Elab<'_, 'a> {
                 .text(" are given");
             return fail_named(self, error_code!(TypesCode::Arity), what);
         }
+        let result = (sig.result).map(|result| self.at_types(result, &of, &given));
+        let (result, step_gives) = self.or_made(result, sig.framed);
         if args.is_none() && sig.framed {
-            let truth = self.types.open_mut().base(Base::Bool);
             let types: Box<[TypeArg<Building>]> = given.iter().map(|ty| TypeArg::Is(*ty)).collect();
-            let term = self.lower_call(target, types, &[value], truth, at);
+            let term = self.lower_call(target, types, &[value], result, at);
+            self.draft
+                .step_gives
+                .extend(step_gives.map(|ty| (term, ty)));
             self.named(term, vec![(member, Named::Names(method.symbol()))]);
             return term;
         }
@@ -2466,20 +2491,14 @@ impl<'a> Elab<'_, 'a> {
                 .text(" are given");
             return fail_named(self, error_code!(TypesCode::Arity), what);
         }
-        let result = match (sig.result, !sig.framed) {
-            (Some(result), true) => {
-                let result = self.types.lift(result);
-                Some(self.types.open_mut().subst(result, &of, &given))
-            }
-            (None, _) | (_, false) => Some(self.types.open_mut().base(Base::Bool)),
-        };
         let call_sig = CallSig {
             callee: target,
             path,
             of,
             given,
             params: sig.params,
-            result,
+            result: Some(result),
+            step_gives,
         };
         let term = self.apply_inner(at, call_sig, Some(value), given_args, hint);
         self.named(term, vec![(member, Named::Names(method.symbol()))]);
@@ -2507,10 +2526,7 @@ impl<'a> Elab<'_, 'a> {
         let generic = callee.generic(symbols);
         let of = generic.map_or_else(Vec::new, |of| symbols.type_params_of(of));
         let given = generic.map_or_else(Vec::new, |generic| self.types.args_of(generic));
-        let result = result.map(|result| {
-            let result = self.types.lift(result);
-            self.types.open_mut().subst(result, &of, &given)
-        });
+        let result = result.map(|result| self.at_types(result, &of, &given));
         let sig = CallSig {
             callee,
             path,
@@ -2518,6 +2534,7 @@ impl<'a> Elab<'_, 'a> {
             given,
             params,
             result,
+            step_gives: None,
         };
         self.apply_inner(at, sig, Some(value), &[], hint)
     }
@@ -2547,6 +2564,7 @@ impl<'a> Elab<'_, 'a> {
             given,
             params,
             result,
+            step_gives,
         } = called;
         let mut asked = Vec::new();
         for param in &params {
@@ -2622,13 +2640,16 @@ impl<'a> Elab<'_, 'a> {
                 Some(op) => self.lower_computed(op, types, &terms, result, at),
                 None => self.lower_call(callee, types, &terms, result, at),
             };
+            self.draft
+                .step_gives
+                .extend(step_gives.map(|ty| (term, ty)));
             if !of.is_empty() {
                 (self.draft.calls).push(OpenCall {
                     term,
                     path,
                     of,
                     given,
-                    result,
+                    result: step_gives.unwrap_or(result),
                 });
             }
             term

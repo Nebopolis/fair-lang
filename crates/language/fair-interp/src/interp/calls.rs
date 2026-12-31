@@ -99,8 +99,8 @@ pub(super) fn interface_of(model: &Modelled, op: OpId) -> Generic {
 
 /// The call of `callee` as the domain names it: a function, a
 /// definition or an op by what reads it, and a step's call by what it calls.
-fn calling_of(model: &Modelled, callee: Callee) -> Calling<'_> {
-    let of = callee
+fn calling_of(model: &Modelled, callee: AtTypes<Callee>) -> Calling<'_> {
+    let of = (callee.of)
         .read_by(model.signed().sigs())
         .map_or(CallingOf::Step(callee), |of| {
             CallingOf::By(AtTypes::any(of))
@@ -231,6 +231,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let sort = self.sort_of(t.ty(), w)?;
         let values = self.sorted_values(&written, w)?;
         let written: Vec<Meant<'m, W>> = written.into_iter().map(|(_, one)| one).collect();
+        let callee = self.gives_at(callee, &self.call_types(callee, call_t));
         let calling = CallAt::new(calling_of(self.model, callee), at);
         let value = w.gave(calling, values, &sort);
         let gave = Meant::answer(value, self.resolved(t.ty()), w)?;
@@ -252,7 +253,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let made: Vec<MadeAt<'m, W>> = (self.layers())
             .flat_map(|layer| layer.made.iter())
-            .filter(|made| made.callee == callee)
+            .filter(|made| made.may_give(callee))
             .cloned()
             .collect();
         let mut all = Vec::with_capacity(made.len());
@@ -285,7 +286,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let layer = self.innermost();
             let calls: Vec<(usize, MadeAt<'m, W>)> = (layer.made.iter().enumerate())
                 .filter(|(made, call)| {
-                    call.callee == read.callee && !layer.tied.contains(&(nth, *made))
+                    call.may_give(read.callee) && !layer.tied.contains(&(nth, *made))
                 })
                 .map(|(made, call)| (made, call.clone()))
                 .collect();
@@ -2478,7 +2479,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = t.at();
         self.call_reads += 1;
         let written = self.call_args(args, w)?;
-        let calling = CallAt::new(calling_of(self.model, callee), at);
+        let calling = CallAt::new(calling_of(self.model, AtTypes::any(callee)), at);
         let values = self.sorted_values(&written, w)?;
         // Read of no step, a call made is any truth.
         if self.plan().is_none() {
@@ -2509,11 +2510,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let mut reached: Vec<W::Truth> = around.collect();
                         reached.push(own.clone().into_truth(w)?);
                         let holds = truths::all(reached, w);
+                        let at_types = self.call_types(callee, t);
                         let made = MadeAt {
                             callee,
                             taken: Some(holds.clone()),
                             args: written.iter().cloned().map(Ok).collect(),
                             types,
+                            gives_at: self.gives_at(callee, &at_types).types,
                             site,
                         };
                         let places = args.iter().map(|arg| {
@@ -2521,8 +2524,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             self.place_at(&place, now)
                         });
                         let places = places.collect();
-                        let types = self.call_types(callee, t);
-                        let named = self.named_call(made, (holds, types), places, (now, next));
+                        let named = self.named_call(made, (holds, at_types), places, (now, next));
                         let layer = self.innermost_mut();
                         layer.made.push(named.made.clone());
                         layer.named.push(named);

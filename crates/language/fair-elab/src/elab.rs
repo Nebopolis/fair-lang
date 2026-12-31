@@ -808,6 +808,8 @@ pub(crate) struct DraftBody {
     pub(crate) gives: Option<OpenTy>,
     pub(crate) value: Option<decl::BuiltValue>,
     pub(crate) calls: Vec<expr::OpenCall>,
+    /// What each call that a step makes gives, at the types of the call.
+    pub(crate) step_gives: BTreeMap<Built, OpenTy>,
     pub(crate) members: Vec<(FieldId, Sym)>,
     pub(crate) type_terms: BTreeMap<Built, OpenTy>,
     pub(crate) name_terms: BTreeMap<Built, Sym>,
@@ -844,6 +846,7 @@ impl DraftBody {
             gives: None,
             value: None,
             calls: Vec::new(),
+            step_gives: BTreeMap::new(),
             members: Vec::new(),
             type_terms: BTreeMap::new(),
             name_terms: BTreeMap::new(),
