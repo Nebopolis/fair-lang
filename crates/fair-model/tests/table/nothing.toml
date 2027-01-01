@@ -1,0 +1,6 @@
+# Parts of the language with which a design says nothing that can be false, so
+# that no pair of designs differs in one. Each gives the guide's words for it.
+
+[[nothing]]
+of = "rule: [\"by\" NAME]"
+why = "13, Rules: the name after `by` is `check`, which is what a rule without it is held by."

@@ -244,11 +244,13 @@ pub(crate) struct Parts {
     pub(crate) cannot: Vec<Cannot>,
 }
 
-fn folder() -> std::path::PathBuf {
+/// The folder of the parts.
+pub(crate) fn folder() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/table")
 }
 
-fn file<T: serde::de::DeserializeOwned>(at: &Path) -> T {
+/// What the file `at` holds.
+pub(crate) fn file<T: serde::de::DeserializeOwned>(at: &Path) -> T {
     let read = Disk::read::<Toml<T>>(at).expect("a part reads");
     let read = read
         .present()
@@ -257,7 +259,8 @@ fn file<T: serde::de::DeserializeOwned>(at: &Path) -> T {
         .0
 }
 
-fn each<T: serde::de::DeserializeOwned>(kind: &str) -> BTreeMap<String, T> {
+/// The parts of the folder `kind`, each by the name of its file.
+pub(crate) fn each<T: serde::de::DeserializeOwned>(kind: &str) -> BTreeMap<String, T> {
     let listed = Disk::list(&folder().join(kind)).expect("the parts read");
     let parts = listed.expect("the parts are there").into_iter().map(|one| {
         let name = one.path().file_stem().expect("a part has a name");

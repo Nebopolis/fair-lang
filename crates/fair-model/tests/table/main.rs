@@ -7,6 +7,7 @@
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
 mod cell;
+mod pairs;
 mod parts;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -91,11 +92,14 @@ fn std() -> Std {
     Std::load(&declarations).expect("std loads")
 }
 
-fn said(std: &Std, design: &str, stand: Stand) -> Said {
-    let file: DesignFile = "a.fair".parse().expect("a design file's path");
-    let text = DesignText::read_bytes(design.as_bytes()).expect("a design is text");
-    let design = Design::load(std, [(file, text)].into_iter().collect());
-    Said::of(&design.check(Vec::new()), stand)
+/// What the check of `files` says, each a path and its text.
+fn check<'f>(std: &Std, files: impl Iterator<Item = (&'f str, &'f str)>) -> Checked {
+    let files = files.map(|(path, text)| {
+        let file: DesignFile = path.parse().expect("a design file's path");
+        let text = DesignText::read_bytes(text.as_bytes()).expect("a design is text");
+        (file, text)
+    });
+    Design::load(std, files.collect()).check(Vec::new())
 }
 
 /// `of` each of `all`, several at once.
@@ -222,7 +226,8 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
     let truths = truths(&designs);
     let std = std();
     let found = each(&designs, |(cell, design)| {
-        said(&std, &design.text, cell.stand)
+        let files = std::iter::once(("a.fair", design.text.as_str()));
+        Said::of(&check(&std, files), cell.stand)
     });
     let (mut report, mut counts) = (String::new(), BTreeMap::new());
     let mut both: BTreeMap<(&str, &str), BTreeSet<bool>> = BTreeMap::new();

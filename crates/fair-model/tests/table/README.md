@@ -178,6 +178,43 @@ A process can stop and start at any time, in every design. Only the steps named 
 
 `cannot.toml` lists parts that no design has together where no hole shows it. Each entry leaves cells out of the table, so each gives the guide's words for it.
 
+## Pairs
+
+Some of what a design says is of no one step and no one place, such as a budget, a machine that refines another, a visibility or an attribute. Each such part of the language has a file in `pairs/`, with two designs that differ in one thing. In the right one all that it states is true. In the wrong one something is false, and the checker has to find it.
+
+```toml
+of = "unit: [\"=\" QUANTITY]"
+says = "The rule compares two units, and one of them is another size than the rule needs."
+guide = "6, Units"
+
+[both]
+"b.fair" = """
+# fair
+unit penny
+rule r must then 2pound = 200penny
+"""
+
+[right]
+"a.fair" = """
+# fair
+unit pound = 100penny
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+unit pound = 90penny
+"""
+```
+
+- `of` is the part of the grammar or the attribute, and for an attribute the field too: `cost.budget within`.
+- `says` says what is false in the wrong design, and `guide` where the guide says so.
+- `both`, `right` and `wrong` give files by their paths. `both` may be left out.
+- The right design has no error. The wrong one has an error or a warning that the right one has not.
+- The two differ in that one part alone, and nothing else in the designs rests on it.
+
+`nothing.toml` lists each part with which a design says nothing that can be false, with the guide's words for it.
+
 ## Is a part right?
 
 1. Its formula comes from the guide, at the place `guide` names. Write it before you run the checker.

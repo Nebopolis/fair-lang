@@ -1,0 +1,22 @@
+of = "unit: [\"=\" QUANTITY]"
+says = "The rule compares two units, and one of them is another size than the rule needs."
+guide = "6, Units"
+
+[both]
+"b.fair" = """
+# fair
+unit penny
+rule r must then 2pound = 200penny
+"""
+
+[right]
+"a.fair" = """
+# fair
+unit pound = 100penny
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+unit pound = 90penny
+"""
