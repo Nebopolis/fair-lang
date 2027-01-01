@@ -223,9 +223,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             TyForm::Ref(form) => match form.value() {
                 RefValue::Text => Shape::Text,
                 RefValue::Truth => Shape::Truth,
-                RefValue::Node | RefValue::Member | RefValue::Type | RefValue::Check => {
-                    Shape::Opaque(OpaqueOf::Ref)
-                }
+                RefValue::Node | RefValue::Member => Shape::Opaque(OpaqueOf::Ref),
+                RefValue::Type => Shape::Opaque(OpaqueOf::Type),
+                RefValue::Check => Shape::Opaque(OpaqueOf::Check),
             },
             TyForm::Opaque(kinds::OpaqueTy(alias)) => Shape::Opaque(OpaqueOf::Alias(*alias)),
             TyForm::Met(_) => Shape::Opaque(OpaqueOf::Interface),

@@ -1210,21 +1210,167 @@ impl<'a> Elab<'_, 'a> {
             Some(alias) => {
                 (self.types.tables().0.sigs().of(alias).ok().copied()).map(|ty| self.types.lift(ty))
             }
-            None => StatedId::of(symbol).and_then(|of| self.stated(of)),
+            None => match StatedId::of(symbol) {
+                Some(of @ (StatedId::Const(_) | StatedId::Value(_))) => self.stated(of),
+                Some(StatedId::Var(_)) | None => None,
+            },
         };
         let record = stated.and_then(|ty| self.types.tables().1.ty(ty).named_record());
         record.or_else(|| self.line_record(ValueId::of(symbol)?))
     }
 
-    fn node_name(&mut self, at: NodeRef, symbol: Sym) -> DraftTerm {
+    fn node_name_ty(&mut self, symbol: Sym) -> OpenTy {
         let record = self.named_record(symbol);
         let kind = fair_names::symbols::Holder::Decl(symbol).kind();
-        let ty = match (record, kind) {
+        match (record, kind) {
             (Some(record), _) => self.types.names_of(vec![record]),
             (None, Some(kind)) => self.types.open_mut().of_kind(kind),
             (None, None) => self.types.open_mut().any_name(),
-        };
+        }
+    }
+
+    fn node_name(&mut self, at: NodeRef, symbol: Sym) -> DraftTerm {
+        let ty = self.node_name_ty(symbol);
         self.lower_node_name(symbol, ty, at)
+    }
+
+    fn fits_asked(&mut self, had: OpenTy, asked: OpenTy) -> bool {
+        self.trial(|elab| {
+            let fit = elab.types.fit(had, asked);
+            (
+                matches!(fit, Fit::Fits(_) | Fit::Owed(_)),
+                fair_types::Trial::Discard,
+            )
+        })
+    }
+
+    fn no_node_named(&mut self, at: NodeRef, symbol: Sym, ty: OpenTy) -> DraftTerm {
+        let (said, of) = (self.types.said(ty), self.types.tables().0.names().symbols());
+        let what = CitedText::new()
+            .cite(of.path(symbol))
+            .text(" is a ")
+            .then(&said)
+            .text(
+                ", which names no node, and a name is asked here: name the node, or a value of a \
+                 node or member reference",
+            );
+        self.fail(error_code!(TypesCode::Mismatch), at, what, Vec::new())
+    }
+
+    fn instance_prefix(&self) -> Option<String> {
+        if self.draft.itself.is_some() {
+            return Some("self".to_owned());
+        }
+        let instance = self.draft.instance?;
+        let place = self.place(instance)?;
+        let symbols = self.types.tables().0.names().symbols();
+        let mut parts = Vec::new();
+        match place.root {
+            PlaceRoot::Held(StatePlace::Var(var)) => {
+                parts.push(symbols.get(var.symbol()).name().as_str().to_owned());
+            }
+            PlaceRoot::Held(StatePlace::Instance(machine)) => {
+                parts.push(symbols.get(machine.symbol()).name().as_str().to_owned());
+            }
+            PlaceRoot::Local(local) => {
+                let sym = self.draft.build.local_symbol(local);
+                if EachId::of(sym).is_some() {
+                    parts.push(symbols.get(sym).name().as_str().to_owned());
+                } else {
+                    let machine = MachineId::of(self.draft.owner).or_else(|| {
+                        fair_names::symbols::Holder::Decl(self.draft.owner)
+                            .parent(symbols)
+                            .and_then(MachineId::of)
+                    })?;
+                    parts.push(symbols.get(machine.symbol()).name().as_str().to_owned());
+                }
+            }
+            PlaceRoot::Held(StatePlace::Store(_)) => return None,
+        }
+        for field in place.fields {
+            parts.push(symbols.get(field.symbol()).name().as_str().to_owned());
+        }
+        Some(parts.join("."))
+    }
+
+    fn place_and_node(&mut self, at: NodeRef, symbol: Sym, value_ty: OpenTy) -> DraftTerm {
+        let said = self.types.said(value_ty);
+        let symbols = self.types.tables().0.names().symbols();
+        let name = symbols.get(symbol).name().as_str().to_owned();
+        let path = symbols.path(symbol);
+        let kind = symbol.kind().text();
+        let mut what = CitedText::new()
+            .text("`")
+            .text(&name)
+            .text("` fits here as both the ")
+            .text(kind)
+            .text(" ")
+            .cite(path.clone())
+            .text(" and its value of type ")
+            .then(&said);
+        if FieldId::of(symbol).is_some() {
+            what = match self.instance_prefix() {
+                Some(prefix) => what
+                    .text(": write `")
+                    .text(&prefix)
+                    .text(".")
+                    .text(&name)
+                    .text("` for its value, or ")
+                    .cite(path)
+                    .text(" for the field"),
+                None => what
+                    .text(": bind its value with `match` for its value, or write ")
+                    .cite(path)
+                    .text(" for the field"),
+            };
+        } else {
+            what = what
+                .text(": bind its value with `match ")
+                .text(&name)
+                .text(" | @x → …` for its value, or narrow the reference type asked for the ")
+                .text(kind);
+        }
+        self.fail(error_code!(NamesCode::Ambiguous), at, what, Vec::new())
+    }
+
+    /// Where `hint` asks a reference, chooses between reading `place` as its
+    /// value and naming `symbol` as a node: where one fits what is asked, that
+    /// one stands; where both fit, reports an ambiguity error that says how to
+    /// write each.
+    fn place_or_node(
+        &mut self,
+        at: NodeRef,
+        symbol: Sym,
+        hint: Option<OpenTy>,
+        place: impl FnOnce(&mut Self) -> DraftTerm,
+    ) -> DraftTerm {
+        if !self.asks_name(hint) {
+            return place(self);
+        }
+        let Some(asked) = hint else {
+            return place(self);
+        };
+        let value = place(self);
+        if self.cause(&[value]).is_some() {
+            return value;
+        }
+        let value_ty = self.ty_of(value);
+        let node_ty = self.node_name_ty(symbol);
+        let value_fits = self.fits_asked(value_ty, asked);
+        let node_fits = self.fits_asked(node_ty, asked);
+        match (value_fits, node_fits) {
+            (true, false) => value,
+            (false, true) => self.lower_node_name(symbol, node_ty, at),
+            (true, true) => self.place_and_node(at, symbol, value_ty),
+            (false, false) => {
+                let peeled = self.peel(value_ty);
+                match self.types.tables().1.ty(peeled).naming() {
+                    Naming::Node => value,
+                    Naming::NoNode => self.no_node_named(at, symbol, value_ty),
+                    Naming::Plain => self.lower_node_name(symbol, node_ty, at),
+                }
+            }
+        }
     }
 
     fn line_record(&self, of: ValueId) -> Option<RecordId> {
@@ -1281,6 +1427,16 @@ impl<'a> Elab<'_, 'a> {
         symbol: Sym,
         hint: Option<OpenTy>,
     ) -> DraftTerm {
+        self.of_symbol_named(at, symbol, hint, false)
+    }
+
+    fn of_symbol_named(
+        &mut self,
+        at: NodeRef,
+        symbol: Sym,
+        hint: Option<OpenTy>,
+        bare: bool,
+    ) -> DraftTerm {
         let symbols = self.types.tables().0.names().symbols();
         if let Some(why) = symbols.broken(symbol) {
             let why = why.clone();
@@ -1292,6 +1448,7 @@ impl<'a> Elab<'_, 'a> {
                 at,
                 symbol,
                 hint,
+                bare,
             }
             .of(form),
             None => self.no_value(at, symbol, hint),
@@ -2844,6 +3001,7 @@ struct OfValue<'f, 'e, 'a> {
     at: NodeRef,
     symbol: Sym,
     hint: Option<OpenTy>,
+    bare: bool,
 }
 
 impl OfValue<'_, '_, '_> {
@@ -2875,6 +3033,18 @@ impl OfValue<'_, '_, '_> {
 
     fn stated(&mut self, read: StatedId) -> DraftTerm {
         let (elab, at) = (&mut *self.elab, self.at);
+        if let StatedId::Var(id) = read {
+            let (symbol, hint) = (self.symbol, self.hint);
+            return elab.place_or_node(at, symbol, hint, |elab| {
+                match elab.stated(StatedId::Var(id)) {
+                    Some(ty) => {
+                        let term = elab.lower_read(StatePlace::Var(id), ty, at);
+                        elab.narrowed(term)
+                    }
+                    None => elab.lost(at, symbol),
+                }
+            });
+        }
         let stated = elab.stated(read);
         let names = stated.map(|ty| {
             let ty = elab.peel(ty);
@@ -2884,16 +3054,7 @@ impl OfValue<'_, '_, '_> {
             match (names, stated) {
                 (None | Some(Naming::Plain), _) => return elab.node_name(at, self.symbol),
                 (Some(Naming::NoNode), Some(ty)) => {
-                    let (said, of) = (elab.types.said(ty), elab.types.tables().0.names().symbols());
-                    let what = CitedText::new()
-                        .cite(of.path(self.symbol))
-                        .text(" is a ")
-                        .then(&said)
-                        .text(
-                            ", which names no node, and a name is asked here: name the node, or a \
-                             value of a node or member reference",
-                        );
-                    return elab.fail(error_code!(TypesCode::Mismatch), at, what, Vec::new());
+                    return elab.no_node_named(at, self.symbol, ty);
                 }
                 (Some(Naming::Node | Naming::NoNode), _) => {}
             }
@@ -2927,6 +3088,12 @@ impl OfValue<'_, '_, '_> {
     }
 
     fn field(&mut self, field: FieldId) -> DraftTerm {
+        if self.bare && self.elab.whole(self.at).is_some() {
+            let (at, symbol, hint) = (self.at, self.symbol, self.hint);
+            return self
+                .elab
+                .place_or_node(at, symbol, hint, |elab| elab.own(at, field));
+        }
         if self.elab.asks_name(self.hint) {
             return self.elab.node_name(self.at, self.symbol);
         }
@@ -3283,10 +3450,11 @@ impl ReachedTerm<'_, '_, '_> {
         match reached {
             Reached::Symbol(found) => {
                 let (elab, at, hint) = (&mut *self.elab, self.at, self.hint);
+                let bare = self.path.alone().is_some();
                 let subset = SubsetId::of(*found);
                 let term = match subset.and_then(|subset| elab.subset_set(at, subset, hint)) {
                     Some(set) => set,
-                    None => elab.of_symbol(at, *found, hint),
+                    None => elab.of_symbol_named(at, *found, hint, bare),
                 };
                 elab.named(term, std::mem::take(&mut self.names));
                 term
@@ -3306,7 +3474,14 @@ impl ReachedTerm<'_, '_, '_> {
             }
             Reached::Own(field) => {
                 let here = self.here();
-                let term = self.elab.own(here, *field);
+                let term = if self.path.alone().is_some() {
+                    self.elab
+                        .place_or_node(here, field.symbol(), self.hint, |elab| {
+                            elab.own(here, *field)
+                        })
+                } else {
+                    self.elab.own(here, *field)
+                };
                 self.members(term, self.path.members())
             }
             Reached::Instance => self.instance(),
@@ -3329,7 +3504,13 @@ impl ReachedTerm<'_, '_, '_> {
             return elab.fail(error_code!(TypesCode::Field), at, what, Vec::new());
         };
         let here = elab.at(head_slot);
-        let term = elab.own(here, field);
+        let term = if path.alone().is_some() {
+            elab.place_or_node(here, field.symbol(), self.hint, |elab| {
+                elab.own(here, field)
+            })
+        } else {
+            elab.own(here, field)
+        };
         self.names = vec![(here, Named::Names(field.symbol()))];
         self.members(term, self.path.members())
     }

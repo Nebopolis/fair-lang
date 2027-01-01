@@ -564,12 +564,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(value);
         }
         let said = self.callee(Vec::new(), |session| {
-            let said = session.bounded(
-                root.at(),
-                (value.clone(), ty),
-                (limits.domain, limits.holds),
-                w,
-            );
+            let said = session.bounded(root.at(), (value.clone(), ty), limits, w);
             all_truthful(said, w)
         });
         let given = Given::new(GivenOf::Bound, Some(atom), self.model);

@@ -422,8 +422,12 @@ impl<'m, S> DataShape<'m, S> {
 pub(super) enum OpaqueOf {
     /// A type parameter no frame binds: every one is of the one sort.
     Param(fair_types::kind::kinds::Param),
-    /// The design's own nodes, types, conditions and check codes as values.
+    /// The design's own nodes and members as values (`NAME`, `KIND`, `member`).
     Ref,
+    /// Types as values (`TYPE`).
+    Type,
+    /// Check kinds and codes as values (`check`, `check_kind`).
+    Check,
     /// The values of every interface, whatever provides them.
     Interface,
     /// `none` alone.
@@ -482,7 +486,7 @@ impl<'m> OpaqueSort<'m> {
         let symbols = self.model.signed().names().symbols();
         match self.of {
             OpaqueOf::Param(_) => "any".to_owned(),
-            OpaqueOf::Ref => "reference".to_owned(),
+            OpaqueOf::Ref | OpaqueOf::Type | OpaqueOf::Check => "reference".to_owned(),
             OpaqueOf::Interface => "provider".to_owned(),
             OpaqueOf::None => "none".to_owned(),
             OpaqueOf::Alias(of) => symbols.show(of),
@@ -504,10 +508,12 @@ impl<'m> OpaqueSort<'m> {
         match self.of {
             OpaqueOf::Alias(of) => opaque(OpaqueKind::Type(of)),
             OpaqueOf::Interface => opaque(OpaqueKind::Interface),
+            OpaqueOf::Ref => opaque(OpaqueKind::Reference),
             OpaqueOf::None => Some(EvalValue::None),
             // Its values only equal or differ, so numbers stand for them, as in a trial.
             OpaqueOf::Param(_) => Some(EvalValue::Num(Rational::from(i128::from(nth)))),
-            OpaqueOf::Ref
+            OpaqueOf::Type
+            | OpaqueOf::Check
             | OpaqueOf::Empty(_)
             | OpaqueOf::DataParam(..)
             | OpaqueOf::LawParam(..) => None,
