@@ -336,29 +336,18 @@ impl<'m> Row<'m> {
             },
             Outcome::Held { by, .. } => held(by, findings),
             Outcome::NotAsked(skip @ Skip(skipped)) => match skipped {
+                // A std model rule resting only on a design error says nothing: the error shows itself.
+                Skipped::Failed(_) | Skipped::NoModel(_) if self.meta.about.node.file.is_std() => {
+                    None
+                }
                 // A goal an error keeps from being asked is not decided, where it is about.
-                // When a std rule rests on a design error, place it at that error's span so
-                // files with parse errors suppress cascaded `model.undecided` findings.
                 Skipped::Failed(error) | Skipped::NoModel(error) => {
-                    let at = if self.meta.about.node.file.is_std()
-                        && let Some(diag) = fair_lang_base::Diags::of(error).into_iter().next()
-                    {
-                        FoundAt::Staged(diag.at())
-                    } else {
-                        FoundAt::Node(self.about())
-                    };
                     let payload = Payload::Unasked {
                         step: self.meta.step,
                         error: error.clone(),
                     };
                     let found = ModelFinding::new(self.meta.undecided, None, payload);
-                    findings.put(
-                        ModelKey {
-                            code: self.meta.undecided,
-                            at,
-                        },
-                        found,
-                    );
+                    findings.put(key(self.meta.undecided), found);
                     None
                 }
                 Skipped::Contract | Skipped::OfCall => None,

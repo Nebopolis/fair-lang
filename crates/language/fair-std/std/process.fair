@@ -3,7 +3,7 @@ use std.observed { observed, fact, outside }
 use std.clock { blocking, limit, responsive }
 use std.formats { utf8_bytes }
 use std.graph
-use std.model { calls_of, ends_machine, inside, owner_of, steps_of }
+use std.model { calls_of, ends_machine, owner_of, steps_of }
 use std.sets
 enum process_event = restarted | crashed
 record runs {}
@@ -52,6 +52,9 @@ fn waited_from(called: KIND[`effect` ∪ `op` ∪ provided]) → set[NAME] = (
   | true → {}
   | false → graph.reach(waited_call_edges, { called })
 )
+fn reaches_exec(called: KIND[`effect` ∪ `op` ∪ provided]) → bool = (
+  ∃ o ∈ waited_from(called) · o ∈ KIND[`op`] ∧ attr_of(o, exec) ≠ none
+)
 rule responsive_step_never_waits must then (
   ∀ c ∈ KIND[`component`] ·
     attr_of(c, responsive) ≠ none ⇒ (
@@ -61,22 +64,16 @@ rule responsive_step_never_waits must then (
     )
 )
 rule exec_is_last_call must then (
-  (∃ o ∈ KIND[`op`] · attr_of(o, exec) ≠ none) ⇒ (
-    ∀ m ∈ KIND[`machine`] ·
-      ∀ s ∈ inside(m, KIND[transition]) ·
-        ∀ o ∈ calls_of(s) ·
-          o ∈ KIND[`op`] ∧ attr_of(o, exec) ≠ none ⇒ (
-            match index(calls_of(s), o)
-            | none → true
-            | @i → i + 1 = length(calls_of(s))
-          )
-  )
+  ∀ s ∈ KIND[transition ∪ `effect` ∪ `op` ∪ provided] ·
+    ∀ c ∈ calls_of(s) ·
+      reaches_exec(c) ⇒ (
+        match index(calls_of(s), c)
+        | none → true
+        | @i → i + 1 = length(calls_of(s))
+      )
 )
 rule exec_ends_machine must then (
-  (∃ o ∈ KIND[`op`] · attr_of(o, exec) ≠ none) ⇒ (
-    ∀ m ∈ KIND[`machine`] ·
-      ∀ s ∈ inside(m, KIND[transition]) ·
-        ∀ o ∈ calls_of(s) ·
-          o ∈ KIND[`op`] ∧ attr_of(o, exec) ≠ none ⇒ ends_machine(s)
-  )
+  ∀ s ∈ KIND[transition] ·
+    ∀ c ∈ calls_of(s) ·
+      reaches_exec(c) ⇒ ends_machine(s)
 )

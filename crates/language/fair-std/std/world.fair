@@ -2,7 +2,7 @@
 use std.model { imports_of, inside }
 use std.observed { fact, outside }
 use std.sets
-use std.strings { contains, ends_with, head }
+use std.strings { contains, ends_with, tail }
 enum design_level = world | overview | detail
   given design_level
 record level {
@@ -47,19 +47,24 @@ fn world_components → set[KIND[`component`]] = (
       sets.union_all(each imp ∈ imports_of(f) · inside(imp, KIND[`component`]))
   )
 )
-fn trim_slash(p: text) → text = (
-  match ends_with(p, "/")
-  | true → head(p, length(p) - 1)
-  | false → p
+fn folder_of(p: text) → text = (
+  match (match starts_with(p, "./") | true → tail(p, length(p) - 2) | false → p)
+  | "" → ""
+  | "." → ""
+  | @q → (
+    match ends_with(q, "/")
+    | true → q
+    | false → q ++ "/"
+  )
 )
-fn path_under(a: text, b: text) → bool = (
-  a = b
-  ∨ starts_with(a, b ++ "/")
-  ∨ (¬ starts_with(b, "/") ∧ (ends_with(a, "/" ++ b) ∨ contains(a, "/" ++ b ++ "/")))
+fn path_holds(a: text, b: text) → bool = (
+  match folder_of(a)
+  | "/" → true
+  | "" → ¬ starts_with(b, "/") ∧ ¬ starts_with(b, "~") ∧ ¬ starts_with(b, "..")
+  | @f → starts_with(folder_of(b), f) ∨ contains(folder_of(b), "/" ++ f)
 )
 fn path_overlaps(a: text, b: text) → bool = (
-  a ≠ "" ∧ b ≠ ""
-  ∧ (path_under(trim_slash(a), trim_slash(b)) ∨ path_under(trim_slash(b), trim_slash(a)))
+  a ≠ "" ∧ b ≠ "" ∧ (path_holds(a, b) ∨ path_holds(b, a))
 )
 rule touches_no_owned_path must then (
   ∀ n ∈ KIND[`component` ∪ `op` ∪ `fn` ∪ `machine` ∪ `rule`] · (

@@ -23,7 +23,7 @@ use super::place::{Place, QueryRoot, Reach};
 use super::value::ModelValue;
 use super::{HasMachines as _, Modelled, machine};
 use crate::flow::FlowItem;
-use crate::form::Valued;
+use crate::form::{StepLine, Valued};
 
 /// Why a design query has no answer.
 #[derive(Clone, Debug)]
@@ -194,6 +194,7 @@ impl Modelled {
         let sym = match node {
             Holder::Line(line) => {
                 let step = self.step_of_line(line)?;
+                step.step.guard.as_ref()?;
                 let sites = step.step.calls.iter().map(super::effects::CallReach::site);
                 return collect_sites(sites, step.machine.of.machine.symbol());
             }
@@ -621,19 +622,18 @@ impl Modelled {
             .parent(self.signed().names().symbols())
             .and_then(MachineId::of)
             .ok_or(QueryErr::Invalid)?;
-        let model = match self.machine(machine) {
-            Some(Ok(model)) => model,
-            Some(Err(why)) => return Err(why.into()),
-            None => return Err(QueryErr::Model(machine.symbol())),
+        let Some(model) = self.machine(machine) else {
+            return Err(QueryErr::Model(machine.symbol()));
         };
         let target = NodeRef::from(trans);
-        model
-            .steps()
-            .find(|s| {
-                s.step.line.as_ref().is_some_and(|c| c.step.0 == target)
-                    && s.step.by.as_case() == Some(nth)
-            })
-            .ok_or(QueryErr::Model(machine.symbol()))
+        if let Some(step) = model?.steps().find(|s| {
+            s.step.line.as_ref().is_some_and(|c| c.step.0 == target)
+                && s.step.by.as_case() == Some(nth)
+        }) {
+            return Ok(step);
+        }
+        self.bodies().open(StepLine(target))?;
+        Err(QueryErr::Model(machine.symbol()))
     }
 
     fn check_not_broken(&self, sym: Sym) -> Result<(), QueryErr> {
@@ -701,7 +701,13 @@ impl HoldWalk {
                     self.interface(model, of)?;
                 }
             }
-            _ => {}
+            TyForm::Base(_)
+            | TyForm::Quantity(_)
+            | TyForm::Opaque(_)
+            | TyForm::None(_)
+            | TyForm::Param(_)
+            | TyForm::Ref(_)
+            | TyForm::Var(_) => {}
         }
         Ok(())
     }
@@ -718,12 +724,10 @@ impl HoldWalk {
         if !self.seen_records.insert(of) {
             return Ok(());
         }
-        let layout = match LaidOut::found(model.signed().names().layouts(), of) {
-            Some(Ok(layout)) => layout,
-            Some(Err(why)) => return Err(why.into()),
-            None => return Err(QueryErr::Model(of.symbol())),
+        let Some(laid) = LaidOut::found(model.signed().names().layouts(), of) else {
+            return Err(QueryErr::Model(of.symbol()));
         };
-        for m in layout.members() {
+        for m in laid.as_ref()?.members() {
             self.found.insert(Holder::Decl(m.member.symbol()));
             self.ty(model, *model.signed().sigs().of(m.member)?)?;
         }
