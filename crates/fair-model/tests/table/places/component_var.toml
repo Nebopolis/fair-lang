@@ -1,0 +1,16 @@
+says = "A var of the component itself."
+guide = "12, Components, interfaces, ops and flows: a var indented under a component"
+kept = false
+path = "p"
+
+[fills]
+component = "var p: {type}"
+
+[read]
+folder = "worker.p{'}"
+component = "p{'}"
+machine = "p{'}"
+call = "p{'}"
+
+[lacks]
+record = "No record holds it."
