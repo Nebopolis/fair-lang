@@ -73,6 +73,7 @@ kind	unshown-answer	Right in the new core: what is stated of a function with no 
 kind	lone-step	Right in the new core: an effect no step calls, an op that rules alone serve and a definition that writes are each asked as a step of their own (LANGUAGE.md section 14, Steps no machine takes): that their rules can all hold, and that they keep the rules and the types of what they write. Where one rests on an error, it is not asked, and that names the error. The old core asked no such thing. A row that counts the same code of a machine's step holds that too.
 kind	no-step	Right in the new core: a step rule for which the design states no step is `steps.undecided`, and the message says what to state (LANGUAGE.md section 13, Scope). The old core asked it of any two states, and one it could meet between some two of them passed.
 kind	stated-outcome	Right in the new core: the rules of a call state what it leaves and what it gives, and the check looks for no other outcome (LANGUAGE.md section 14, Stated outcomes). Here a rule limits a place or a result and none states it, or what the rules state breaks another rule. The old core searched for an outcome that fits. A row that counts the same code of another kind counts these too.
+kind	reads-exact	Right in the new core: an effect that states a `reads` list names each place it reads before the step and no other (LANGUAGE.md section 10, The frame is whole). Here `print_usage` lists `inv` in `reads` and does not read it.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -575,6 +576,7 @@ rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	error[types.r
 rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[names.no_row]	18	new-case
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[steps.undecided]	2	stated-outcome
+rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[types.writes]	1	reads-exact
 rules__a_step_written_with_a_spread_states_the_other_fields_unchanged__01	+	note[flows.unbrought]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[steps.breaks]	2	call-precondition
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[types.refinement]	1	baseline

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codes::OpenCode;
 use fair_names::cycle::said;
 use fair_names::symbols::{Group as _, OpId, Routine};
-use fair_sema::model::declared::{Declared, kind};
+use fair_sema::model::declared::{Declared, ReadFinding, kind};
 use fair_sema::model::recursion::{Leads, LeadsTo, Recurring};
 use fair_sema::term::ArgRelation;
 use fair_types::codes::TypesCode;
@@ -58,6 +58,20 @@ pub(crate) enum Owed {
     },
     /// A rule of an effect that states an after-value its `writes` omits.
     Writes { place: CitedText<Cited> },
+    /// A rule of an effect that reads a place its `reads` and `writes` omit.
+    Reads { place: CitedText<Cited> },
+    /// An argument of a call that reads a place its effect's `reads` and `writes` omit.
+    ReadsArg {
+        callee: NodePath,
+        place: CitedText<Cited>,
+    },
+    /// A call an effect makes that reads a place its `reads` and `writes` omit.
+    ReadsCall {
+        callee: NodePath,
+        place: CitedText<Cited>,
+    },
+    /// A place an effect lists in `reads` that it does not read.
+    UnusedRead { place: CitedText<Cited> },
     /// A rule that says a call happened which the `do` of its effect or
     /// definition does not make.
     Unlisted {
@@ -75,7 +89,11 @@ impl Found for Owed {
             | Owed::Framed { .. }
             | Owed::Outside { .. }
             | Owed::Unwritable { .. }
-            | Owed::Writes { .. } => TypesCode::Writes,
+            | Owed::Writes { .. }
+            | Owed::Reads { .. }
+            | Owed::ReadsArg { .. }
+            | Owed::ReadsCall { .. }
+            | Owed::UnusedRead { .. } => TypesCode::Writes,
             Owed::Servers { .. } => TypesCode::Servers,
             Owed::Recursion { .. } => TypesCode::Recursion,
             Owed::Unlisted { .. } => TypesCode::Calls,
@@ -120,6 +138,20 @@ fair_base::words!(Owed: fair_deliver::FindingCites {
     ],
     Owed::Writes { place } => [
         "this rule states what ", then(place), " holds after the effect, which its `writes` omits",
+    ],
+    Owed::Reads { place } => [
+        "this rule reads ", then(place), ", which the effect's `reads` omits",
+    ],
+    Owed::ReadsArg { callee, place } => [
+        "an argument of ", cite(callee), " reads ", then(place),
+        ", which the effect's `reads` omits",
+    ],
+    Owed::ReadsCall { callee, place } => [
+        "this call of ", cite(callee), " reads ", then(place),
+        ", which the `reads` of its caller omits: a caller reads what each call it makes reads",
+    ],
+    Owed::UnusedRead { place } => [
+        "this effect lists ", then(place), " in `reads`, which it does not read",
     ],
     Owed::Unlisted { of, callee } => [
         "this rule says that ", cite(callee), " was called, and the `do` of ", then(of),
@@ -167,6 +199,55 @@ fn frames<'a>(
         primed.extend(writes.primed);
     }
     primed
+}
+
+/// Each effect with a `reads` list whose rules, call arguments, or calls read
+/// a place neither `reads` nor `writes` covers, or whose `reads` lists a place
+/// the effect does not read.
+fn read_frames(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
+    for effect in cx.declared::<kind::Effect>() {
+        for finding in effect.frame_reads() {
+            let (at, said) = match finding {
+                ReadFinding::Rule { rule, place } => (
+                    (rule, Subject::WHOLE),
+                    Owed::Reads {
+                        place: place.said(),
+                    },
+                ),
+                ReadFinding::Argument {
+                    line,
+                    at,
+                    callee,
+                    place,
+                } => (
+                    (line, Subject::node(at)),
+                    Owed::ReadsArg {
+                        callee: callee.path(),
+                        place: place.said(),
+                    },
+                ),
+                ReadFinding::Call {
+                    line,
+                    at,
+                    callee,
+                    place,
+                } => (
+                    (line, Subject::node(at)),
+                    Owed::ReadsCall {
+                        callee: callee.path(),
+                        place: place.said(),
+                    },
+                ),
+                ReadFinding::Unused { effect, at, place } => (
+                    (effect, Subject::node(at)),
+                    Owed::UnusedRead {
+                        place: place.said(),
+                    },
+                ),
+            };
+            out.say(at, &said);
+        }
+    }
 }
 
 /// Each call that a rule under an effect or a definition with a `do` says
@@ -416,6 +497,7 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     unwritable(cx, out);
     definitions(cx, out);
     let primed = frames(cx, out);
+    read_frames(cx, out);
     unlisted(cx, out);
     stepped_laws(cx, out);
 
