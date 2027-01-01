@@ -1200,9 +1200,9 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
                 match form.value() {
                     RefValue::Node => matches!(value, ValueOf::Node(_)) || opaque_ref,
                     RefValue::Member => matches!(value, ValueOf::Member(_)) || opaque_ref,
-                    RefValue::Type => matches!(value, ValueOf::Type(_)) || opaque_ref,
+                    RefValue::Type => matches!(value, ValueOf::Type(_)),
                     RefValue::Text => matches!(value, ValueOf::Text(_)),
-                    RefValue::Check => matches!(value, ValueOf::Check(_)) || opaque_ref,
+                    RefValue::Check => matches!(value, ValueOf::Check(_)),
                     RefValue::Truth => matches!(value, ValueOf::Truth(_)),
                 }
             }

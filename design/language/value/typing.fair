@@ -64,13 +64,7 @@ fn is_of_form[T](v: ValueOf[T], form: FormOfTy) → Result[bool, NoValue]
     value = held_as.of = OpaqueKind.reference
   }
   | ValueOf.ty { etc }, types_as_values → Result.ok { value = true }
-  | ValueOf.opaque { of = @held_as }, types_as_values → Result.ok {
-    value = held_as.of = OpaqueKind.reference
-  }
   | ValueOf.check { etc }, checks → Result.ok { value = true }
-  | ValueOf.opaque { of = @held_as }, checks → Result.ok {
-    value = held_as.of = OpaqueKind.reference
-  }
   | provided { etc }, interfaces → Result.ok { value = true }
   | ValueOf.opaque { of = @held_as }, interfaces → Result.ok {
     value = held_as.of = OpaqueKind.interface
