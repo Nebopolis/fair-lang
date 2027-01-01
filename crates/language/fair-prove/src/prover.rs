@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 
 use fair_lang_base::Reported;
 
-use fair_interp::eval::{Eval, Met, ModelBreak, ModelBreaks};
+use fair_interp::eval::{Eval, Met, ModelBreak, ModelBreaks, ModelUndecided};
 use fair_interp::interp::courses::Course;
 use fair_interp::interp::handles::{CallCheck, Given};
 use fair_interp::interp::interpreted::{Interpreted, Told};
@@ -143,19 +143,21 @@ impl<'a> ByEval<'a> {
         let contract = contract(goal.rule)?;
         match self.eval.model_breaks(contract) {
             ModelBreaks::Holds => Ok(Concluded::Holds(Evidence::Computed)),
-            ModelBreaks::Breaks(breaks) => Ok(Concluded::Breaks(Witness::ModelBreaks(breaks))),
-            ModelBreaks::Undecided(why, bindings) => Err(NoTerm::from_bindings(why, bindings)),
+            ModelBreaks::Breaks { breaks, undecided } => {
+                let uncomputed = collect_uncomputed(undecided)?;
+                Ok(Concluded::Breaks(Witness::ModelBreaks(breaks, uncomputed)))
+            }
+            ModelBreaks::Undecided(undecided) => Err(undecided_no_term(undecided)),
         }
     }
 
     /// The rule over a record's declared values, for each tuple of
     /// them whose latest-declared member is `goal.at`'s last: collects all
-    /// breaking assignments, else is not decided on the first that does not
-    /// compute, else rests on the error of the first member whose line
-    /// holds one, else holds.
+    /// breaking and undecided assignments, else rests on the error of the
+    /// first member whose line holds one, else holds.
     fn over_declared(&mut self, goal: &OverDeclared<'a>) -> Concluding<'a> {
         let mut breaks: Vec<ModelBreak<'a>> = Vec::new();
-        let mut undecided = None;
+        let mut undecided: Vec<ModelUndecided<'a>> = Vec::new();
         let mut failed: Option<ModelNoValue<'a>> = None;
         for tuple in goal.at.tuples() {
             // A value whose own line holds an error shows that error, and the goal rests on it.
@@ -163,33 +165,88 @@ impl<'a> ByEval<'a> {
                 if why.error().is_some() {
                     failed.get_or_insert(why);
                 } else {
-                    undecided.get_or_insert((why, Box::default()));
+                    undecided.push(ModelUndecided {
+                        why,
+                        bindings: Box::default(),
+                    });
                 }
                 continue;
             }
             match self.eval.breaks_over(&tuple) {
                 ModelBreaks::Holds => {}
-                ModelBreaks::Breaks(found) => breaks.extend(found),
-                ModelBreaks::Undecided(why, bindings) => {
-                    if why.error().is_some() {
-                        failed.get_or_insert(why);
-                    } else {
-                        undecided.get_or_insert((why, bindings));
+                ModelBreaks::Breaks {
+                    breaks: found,
+                    undecided: more,
+                } => {
+                    breaks.extend(found);
+                    undecided.extend(more);
+                }
+                ModelBreaks::Undecided(more) => {
+                    for one in more {
+                        if one.why.error().is_some() {
+                            failed.get_or_insert(one.why);
+                        } else {
+                            undecided.push(one);
+                        }
                     }
                 }
             }
         }
         if !breaks.is_empty() {
-            return Ok(Concluded::Breaks(Witness::ModelBreaks(breaks.into())));
+            let uncomputed = collect_uncomputed(undecided.into())?;
+            return Ok(Concluded::Breaks(Witness::ModelBreaks(
+                breaks.into(),
+                uncomputed,
+            )));
         }
-        if let Some((why, bindings)) = undecided {
-            return Err(NoTerm::from_bindings(why, bindings));
+        if !undecided.is_empty() {
+            return Err(undecided_no_term(undecided.into()));
         }
         match failed {
             Some(why) => Err(NoTerm::from(why)),
             None => Ok(Concluded::Holds(Evidence::Computed)),
         }
     }
+}
+
+fn collect_uncomputed<'a>(
+    undecided: Box<[ModelUndecided<'a>]>,
+) -> Result<Box<[crate::verdict::Uncomputed<'a>]>, NoTerm<'a>> {
+    let mut out = Vec::new();
+    for one in undecided {
+        match crate::verdict::Uncomputed::of_bindings(
+            one.why,
+            crate::verdict::What::Goal,
+            one.bindings,
+        ) {
+            Ok(u) => out.push(u),
+            Err(NoTerm::Faulted(f)) => return Err(NoTerm::Faulted(f)),
+            Err(NoTerm::Failed(_) | NoTerm::Undecided(_)) => {}
+        }
+    }
+    Ok(out.into())
+}
+
+fn undecided_no_term<'a>(undecided: Box<[ModelUndecided<'a>]>) -> NoTerm<'a> {
+    let mut items = Vec::new();
+    let mut err: Option<NoTerm<'a>> = None;
+    for one in undecided {
+        match crate::verdict::Uncomputed::of_bindings(
+            one.why,
+            crate::verdict::What::Goal,
+            one.bindings,
+        ) {
+            Ok(u) => items.push(u),
+            Err(e) => {
+                err.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(first) = items.first().cloned() {
+        let rest: Box<[_]> = items.into_iter().skip(1).collect();
+        return NoTerm::Undecided(Blocker::Uncomputed(first.with_rest(rest)));
+    }
+    err.unwrap_or(NoTerm::UNCONFIRMED)
 }
 
 /// What the search for values where a law of ops with no body cannot hold

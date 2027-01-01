@@ -84,18 +84,6 @@ impl<'m> NoTerm<'m> {
         }
     }
 
-    /// Evaluation's reason a model goal did not compute, with the active
-    /// bindings where evaluation stopped.
-    pub(crate) fn from_bindings(
-        why: ModelNoValue<'m>,
-        bindings: Box<[(fair_base::Name, fair_sema::model::value::ModelValue<'m>)]>,
-    ) -> NoTerm<'m> {
-        match Uncomputed::of_bindings(why, What::Goal, bindings) {
-            Ok(why) => NoTerm::Undecided(Blocker::Uncomputed(why)),
-            Err(other) => other,
-        }
-    }
-
     /// The body `opened` gives of the declaration `of`, or why a goal
     /// cannot read it: it has none, or it holds an error.
     pub(crate) fn opened<'b, P: ?Sized>(

@@ -9,7 +9,8 @@ use fair_syntax::NodeRef;
 
 use crate::env::Binds;
 use crate::eval::{
-    Evaluator, Locals, Met, ModelBreak, ModelBreaks, ReckonedTruth, UnreadFact, Vocabulary,
+    Evaluator, Locals, Met, ModelBreak, ModelBreaks, ModelUndecided, ReckonedTruth, UnreadFact,
+    Vocabulary,
 };
 use crate::moment::Moment;
 use fair_names::symbols::{RecordId, Sym};
@@ -33,17 +34,18 @@ type Trail = Box<[(Name, EvalValue)]>;
 #[derive(Default)]
 struct BreakState {
     breaks: Vec<Trail>,
-    undecided: Option<(NoValue, Trail)>,
+    undecided: Vec<(NoValue, Trail)>,
     error: Option<(NoValue, Trail)>,
 }
 
 impl BreakState {
     fn record(&mut self, why: NoValue, trail: &[(Name, EvalValue)]) {
-        let slot = match why {
-            NoValue::Error(_) => &mut self.error,
-            _ => &mut self.undecided,
-        };
-        slot.get_or_insert_with(|| (why, trail.into()));
+        match why {
+            NoValue::Error(_) => {
+                self.error.get_or_insert_with(|| (why, trail.into()));
+            }
+            _ => self.undecided.push((why, trail.into())),
+        }
     }
 
     fn finish(self, model: &fair_sema::model::Modelled) -> ModelBreaks<'_> {
@@ -53,16 +55,32 @@ impl BreakState {
                 .map(|(n, v)| (n, ModelValue::new(model, v)))
                 .collect()
         };
+        let undecided: Box<[ModelUndecided<'_>]> = self
+            .undecided
+            .into_iter()
+            .map(|(why, b)| ModelUndecided {
+                why: ModelNoValue::new(model, why),
+                bindings: bind(b),
+            })
+            .collect();
         if !self.breaks.is_empty() {
-            return ModelBreaks::Breaks(
-                self.breaks
+            return ModelBreaks::Breaks {
+                breaks: self
+                    .breaks
                     .into_iter()
                     .map(|b| ModelBreak { bindings: bind(b) })
                     .collect(),
-            );
+                undecided,
+            };
         }
-        match self.undecided.or(self.error) {
-            Some((why, b)) => ModelBreaks::Undecided(ModelNoValue::new(model, why), bind(b)),
+        if !undecided.is_empty() {
+            return ModelBreaks::Undecided(undecided);
+        }
+        match self.error {
+            Some((why, b)) => ModelBreaks::Undecided(Box::from([ModelUndecided {
+                why: ModelNoValue::new(model, why),
+                bindings: bind(b),
+            }])),
             None => ModelBreaks::Holds,
         }
     }

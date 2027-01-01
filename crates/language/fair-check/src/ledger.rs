@@ -288,6 +288,33 @@ impl<'m> Row<'m> {
         }
     }
 
+    fn render_undecided_items(
+        &self,
+        model: &'m fair_sema::model::Modelled,
+        items: Vec<(
+            Box<[(fair_base::Name, fair_sema::model::value::ModelValue<'m>)]>,
+            Decided<'m>,
+        )>,
+        findings: &mut Findings<'m>,
+    ) {
+        for (bindings, one) in items {
+            let about = model.place_model_bindings(&bindings).map_or_else(
+                || self.about(),
+                |node| About {
+                    node,
+                    subject: self.meta.about.subject.clone(),
+                },
+            );
+            let key = ModelKey {
+                code: self.meta.undecided,
+                at: FoundAt::Node(about),
+            };
+            let found =
+                ModelFinding::new(self.meta.undecided, None, Payload::Verdict(Box::new(one)));
+            findings.put(key, found);
+        }
+    }
+
     /// What the row gives: from what was decided where it was asked, or
     /// from why it was not.
     fn render(&self, findings: &mut Findings<'m>, open: &mut OpenItems<'m>, unproved: &[NodePath]) {
@@ -317,13 +344,20 @@ impl<'m> Row<'m> {
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     self.render_breaks(decided, breaks, findings);
+                    if let Some((model, items)) = decided.undecided_items() {
+                        self.render_undecided_items(model, items, findings);
+                    }
                     None
                 }
                 // An undecided row is a finding and an open item.
                 Decision::Undecided => {
-                    let payload = Payload::Verdict(Box::new(decided.clone()));
-                    let found = ModelFinding::new(self.meta.undecided, None, payload);
-                    findings.put(key(self.meta.undecided), found);
+                    if let Some((model, items)) = decided.undecided_items() {
+                        self.render_undecided_items(model, items, findings);
+                    } else {
+                        let payload = Payload::Verdict(Box::new(decided.clone()));
+                        let found = ModelFinding::new(self.meta.undecided, None, payload);
+                        findings.put(key(self.meta.undecided), found);
+                    }
                     Some(OpenWhy::Undecided(Box::new(decided.clone())))
                 }
                 // A fault of the checker's own joins no open item.
