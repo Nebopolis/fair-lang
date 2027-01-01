@@ -303,7 +303,7 @@ attr      = "via" QNAME [ITEMS]
 attr_decl = record R { … } with the part  via attr { on = SET, repeatable = BOOL, conflicts = SET, reaches = BOOL }
 ```
 
-- An attribute is a value of a record, written as a record literal after `via`. A record with no fields is written as its name alone, `via unique`.
+- An attribute is a value of a record, written as a record literal after `via`. A record with no fields is written as its name alone, `via unique`. The record's `where` invariant is asked of the value in effect at each attribute, with its inherited fields and defaults, and an error stands at the attribute written there.
 - On a node, an attribute is a part line under it. On a field or a variant, it follows inline.
 - An attribute's values read in its node's scope: on a function or an effect they may name its parameters, and on an op its `input`, as in `fn run_scip(run: scip_run) → bytes` with the part `via clock.limit { most = run.timeout }`.
 - `attr_of(n, R)` (std.core) is the attribute of type R that the node n carries in effect, its own or one it inherits, as a value, and none when it carries none. So `const claude_code_min: text? = match attr_of(claude_code, observed.outside) | none → none | observed.outside { version = @v } → v` states the version once. Every check computes `attr_of`: each field is the nearest attribute's in effect that gives it, else the field's default.

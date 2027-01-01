@@ -8,7 +8,9 @@ use std::convert::Infallible;
 
 use fair_base::OutOfRange;
 use fair_lang_base::{NumError, Rational};
-use fair_names::symbols::{ConstId, FieldId, Group as _, RecordId, Sym, ValueId, VariantId};
+use fair_names::symbols::{
+    ConstId, FieldId, Group as _, Holder, RecordId, Sym, ValueId, VariantId,
+};
 use fair_syntax::{LiteralPart, NodeRef};
 use fair_terms::{
     Arith, Atom as TermAtom, Binder, Binding, CallRef, Cond, Constructed, Domain, Fact,
@@ -856,12 +858,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Constructed::Record(record) if partial => {
                         self.partial_record(t, record, &spreads, &fields, w)
                     }
-                    Constructed::Record(_) => {
-                        let fields = self.inits(t, &spreads, &fields, w)?;
+                    Constructed::Record(record) => {
+                        let fields = self.inits(t, Some(record), &spreads, &fields, w)?;
                         self.record_made(t.ty(), fields, w)
                     }
                     Constructed::Variant(variant) => {
-                        let fields = self.inits(t, &spreads, &fields, w)?;
+                        let fields = self.inits(t, None, &spreads, &fields, w)?;
                         self.variant_made(variant, t.ty(), fields, w)
                     }
                 }
@@ -1215,11 +1217,31 @@ impl<'m, W: World<'m>> Session<'m, W> {
         )
     }
 
+    /// The value of `field` omitted on an attribute of `record` written on
+    /// `on`: from the nearest inherited attribute on a strict ancestor that
+    /// sets `field`, else `field`'s default.
+    fn inherited_field(
+        &mut self,
+        on: Holder,
+        record: RecordId,
+        field: FieldId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        if let Some(inherited) = self.model.inherited_attr_field(on, record, field) {
+            let root = inherited.map_err(|why| Why::Error(why.clone()))?;
+            return self.callee(Vec::new(), |session| session.meant(root, w));
+        }
+        let opened = self.model.bodies().open(Valued::Default(field));
+        let opened = opened_body(opened, field.symbol())?;
+        self.callee(Vec::new(), |session| session.meant(opened.root(), w))
+    }
+
     /// Each field of a record or a variant built in `t`, from what gives
     /// it, each as a value of the type its line gives the field.
     fn inits(
         &mut self,
         t: TermRef<'m>,
+        record: Option<RecordId>,
         spread_terms: &[TermRef<'m>],
         fields: &[(FieldId, FieldSource<Viewed<'m>>)],
         w: &mut W,
@@ -1247,6 +1269,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     let opened = self.model.bodies().open(Valued::Default(*field));
                     let opened = opened_body(opened, field.symbol())?;
                     self.callee(Vec::new(), |session| session.meant(opened.root(), w))?
+                }
+                FieldSource::Inherited(on) => {
+                    let Some(of) = record else {
+                        return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
+                    };
+                    self.inherited_field(on, of, *field, w)?
                 }
             };
             // A field is held at the type its line gives it.
@@ -1312,6 +1340,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         Err(why) => Err(why),
                     }
                 }
+                FieldSource::Inherited(on) => self.inherited_field(on, of, *field, w),
             };
             let part = match value {
                 Ok(meant) => match &meant.held {

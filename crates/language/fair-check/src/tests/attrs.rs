@@ -66,3 +66,148 @@ fn a_value_that_widens_the_one_it_inherits_breaks_with_both_values() {
     let words = "{2, 5} neither equals nor narrows {1, 2, 3}, the value it inherits";
     assert_eq!(shown, [words]);
 }
+
+fn refinement_codes(text: &str) -> Vec<&'static DeclaredCode> {
+    with(text, |design| {
+        let checked = design.checked();
+        checked
+            .findings()
+            .filter_map(|shown| {
+                let code = shown.code();
+                (code == fair_types::codes::TypesCode::Refinement.declared()
+                    || code == fair_types::codes::TypesCode::Undecided.declared()
+                    || code == crate::codes::StepsCode::Breaks.declared()
+                    || code == crate::codes::StepsCode::Undecided.declared()
+                    || AttrsCode::DECLARED.contains(&code))
+                .then_some(code)
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn attribute_record_invariant_checks_literal_default_param_and_inherited_fields() {
+    let ref_code = fair_types::codes::TypesCode::Refinement.declared();
+    // Literal breaking where
+    assert_eq!(
+        refinement_codes(
+            "record size_is { n: int } where n > 0\n  via attr { on = { `fn` } }\n\
+             fn f(x: int) → int = x\n  via size_is { n = 0 }\n"
+        ),
+        [ref_code]
+    );
+    // Default breaking where
+    assert_eq!(
+        refinement_codes(
+            "record level { n: int = 0 } where n > 0\n  via attr { on = { `fn` } }\n\
+             fn f(x: int) → int = x\n  via level\n"
+        ),
+        [ref_code]
+    );
+    // Unconstrained parameter breaks where; refined parameter satisfies where
+    assert_eq!(
+        refinement_codes(
+            "record level { n: int } where n > 0\n  via attr { on = { `fn` } }\n\
+             fn f(x: int) → int = x\n  via level { n = x }\n"
+        ),
+        [ref_code]
+    );
+    assert_eq!(
+        refinement_codes(
+            "record level { n: int } where n > 0\n  via attr { on = { `fn` } }\n\
+             fn f(x: (int where self > 0)) → int = x\n  via level { n = x }\n"
+        ),
+        Vec::<&DeclaredCode>::new()
+    );
+    // Inherited field used in effect: parent sets high = 20 (overriding default 10),
+    // child writes low = 15 -> effective { low = 15, high = 20 } holds.
+    assert_eq!(
+        refinement_codes(
+            "record bounds { low: int = 0, high: int = 10 } where low ≤ high\n  \
+             via attr { on = { `fn`, folder } }\n\
+             via bounds { high = 20 }\n\
+             fn f(x: int) → int = x\n  via bounds { low = 15 }\n"
+        ),
+        Vec::<&DeclaredCode>::new()
+    );
+    // Inherited field breaks invariant when child narrows another field; error stands on child's via.
+    let inherited_break = "record allowed { xs: set[int], ys: set[int] } where xs ⊆ ys\n  \
+         via attr { on = { `fn`, folder } }\n\
+         via allowed { xs = { 1, 2 }, ys = { 1, 2, 3 } }\n\
+         fn f(x: int) → int = x\n  via allowed { ys = { 1 } }\n";
+    with(inherited_break, |design| {
+        let checked = design.checked();
+        let findings: Vec<_> = checked.findings().collect();
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].code(), ref_code);
+        let span = findings[0].span();
+        // `Design::load` prepends `# fair\n`, so locate the span relative to the whole file text.
+        let full = format!("# fair\n{inherited_break}");
+        let line = &full[span.start() as usize..span.end() as usize];
+        assert_eq!(line, "allowed");
+        assert!(span.start() as usize > full.find("fn f").expect("fn f"));
+    });
+}
+
+#[test]
+fn variant_spread_invariant_holds_when_read_and_breaks_when_violated_in_value_or_step() {
+    let ref_code = fair_types::codes::TypesCode::Refinement.declared();
+    // Reading a variant value assumes its spread record's invariant.
+    with(
+        "record parcel { w: int } where w > 0\n\
+         enum delivery = boxed { ...parcel } | loose\n\
+         fn weight(d: delivery) → int = match d | boxed { @w } → w | loose → 1\n  \
+         rule r_pos must then result > 0\n",
+        |design| {
+            let checked = design.checked();
+            let msgs: Vec<_> = checked
+                .findings()
+                .map(|f| format!("{}: {:?}", f.code(), f.message()))
+                .collect();
+            assert_eq!(msgs, Vec::<String>::new());
+        },
+    );
+    // Spread record invariant referencing `self` as a whole record works on a variant.
+    with(
+        "record parcel { w: int } where ok(self)\n\
+         fn ok(p: parcel) → bool = p.w > 0\n\
+         enum delivery = boxed { ...parcel } | loose\n\
+         fn weight(d: delivery) → int = match d | boxed { @w } → w | loose → 1\n  \
+         rule r_pos must then result > 0\n",
+        |design| {
+            let checked = design.checked();
+            let msgs: Vec<_> = checked
+                .findings()
+                .map(|f| format!("{}: {:?}", f.code(), f.message()))
+                .collect();
+            assert_eq!(msgs, Vec::<String>::new());
+        },
+    );
+    // A generic record spread in two variants at different type arguments checks its invariant.
+    assert_eq!(
+        refinement_codes(
+            "record wrap[T] { v: T, n: int } where n > 0\n\
+             enum patch[T] = put { ...wrap[T] } | fixed { ...wrap[int] }\n\
+             const ok: patch[text] = patch.put { v = \"a\", n = 1 }\n\
+             const bad: patch[text] = patch.fixed { v = 1, n = 0 }\n"
+        ),
+        [ref_code]
+    );
+    // A step writing a variant payload that breaks its spread record's invariant fails.
+    let step_breaks = refinement_codes(
+        "record parcel { w: int } where w > 0\n\
+         enum delivery = boxed { ...parcel } | loose\n\
+         enum phase = idle | sent\n\
+         enum ev = go { n: int }\n\
+         record job { state: phase, item: delivery }\n\
+         component worker\n  var j: job\n  effect pack(n: int) writes j.item\n    \
+           rule r_pack must then j.item' := delivery.boxed { w = n }\n  \
+         machine m over j.state on ev initial idle\n    \
+           idle on go { @n } → sent do pack(n)\n",
+    );
+    assert!(
+        step_breaks.contains(&ref_code)
+            || step_breaks.contains(&crate::codes::StepsCode::Breaks.declared()),
+        "expected step writing invalid variant payload to fail, got {step_breaks:?}"
+    );
+}

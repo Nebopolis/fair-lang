@@ -423,9 +423,18 @@ impl<'a> Records<'a> {
             Generic::Enum(of) => {
                 let variants = self.sigs.symbols.variants(of).iter();
                 variants
-                    .filter_map(|variant| self.sigs.payload(*variant).ok())
-                    .flatten()
-                    .map(|(_, ty)| ty)
+                    .filter_map(|variant| self.layouts.payload(*variant)?.ok())
+                    .flat_map(|laid| {
+                        let own = (laid.members().iter())
+                            .filter(|member| member.is_own())
+                            .filter_map(|member| self.sigs.of(member.member).ok().copied());
+                        let taken = laid
+                            .takes()
+                            .iter()
+                            .filter_map(Taken::direct)
+                            .filter_map(|spread| self.sigs.spread(spread));
+                        own.chain(taken)
+                    })
                     .collect()
             }
             Generic::Alias(_)
@@ -741,13 +750,24 @@ impl Asking<'_> {
         if !self.path.is_empty() && self.tested.is_some_and(is_tested) {
             return self.again(ty, env);
         }
+        self.ty_inner(ty, env);
+    }
+
+    /// Reads a type inlined through a spread without stopping at `again`,
+    /// because the value at `self.path` is the enclosing record or variant
+    /// rather than a standalone value of the spread record.
+    fn ty_spread(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+        self.ty_inner(ty, env);
+    }
+
+    fn ty_inner(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
         match self.types.kind(ty) {
             TyForm::Refined(kinds::Refined { of, by: refine }) => {
                 self.found.refines.push(Ask {
                     refine: *refine,
                     path: self.path.clone(),
                 });
-                self.ty(*of, env);
+                self.ty_inner(*of, env);
             }
             TyForm::Param(kinds::Param::Given(param)) => {
                 if let Some((bound, outer)) = env.and_then(|frame| frame.bound(*param)) {
@@ -792,18 +812,16 @@ impl Asking<'_> {
                 };
                 // A variant whose line did not read asks nothing: that line's error stands.
                 for variant in only.variants(*of, symbols) {
-                    if let Ok(fields) = self.records.sigs.payload(*variant) {
+                    if matches!(self.records.layouts.payload(*variant), Some(Ok(_))) {
                         self.path.push(PartStep::Variant(*variant));
-                        self.fields(&fields, &frame);
+                        self.payload(*variant, Some(&frame));
                         self.path.pop();
                     }
                 }
                 self.within.pop();
             }
             TyForm::Arm(kinds::ArmOf(variant)) => {
-                for (field, ty) in self.records.sigs.payload(*variant).into_iter().flatten() {
-                    self.part(PartStep::Field(field), ty, env);
-                }
+                self.payload(*variant, env);
             }
             TyForm::Ref(
                 RefTy::Name(NameTarget::Any | NameTarget::Values(_))
@@ -889,9 +907,24 @@ impl Asking<'_> {
         true
     }
 
-    fn fields(&mut self, fields: &[(FieldId, TyId)], frame: &TypeFrame<'_, crate::kind::NoVar>) {
-        for (field, ty) in fields {
-            self.part(PartStep::Field(*field), *ty, Some(frame));
+    /// A variant asks its own fields' refinements and what each record it
+    /// spreads asks, of the same value.
+    fn payload(&mut self, variant: VariantId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+        let Some(Ok(laid)) = self.records.layouts.payload(variant) else {
+            return;
+        };
+        for member in laid.members() {
+            if let (Ok(ty), true) = (self.records.sigs.of(member.member), member.is_own()) {
+                self.part(PartStep::Field(member.member), *ty, env);
+            }
+        }
+        for taken in laid.takes() {
+            if let Some(ty) = taken
+                .direct()
+                .and_then(|spread| self.records.sigs.spread(spread))
+            {
+                self.ty_spread(ty, env);
+            }
         }
     }
 
@@ -940,7 +973,7 @@ impl Asking<'_> {
                 .direct()
                 .and_then(|spread| records.sigs.spread(spread))
             {
-                self.ty(ty, Some(&frame));
+                self.ty_spread(ty, Some(&frame));
             }
         }
         self.within.pop();

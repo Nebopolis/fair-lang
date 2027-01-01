@@ -22,7 +22,10 @@ use fair_names::symbols::{
     ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, TypeParamId, VariantId,
 };
 use fair_names::with_kinds;
-use fair_terms::{Arose, Atom, CallRef, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
+use fair_terms::{
+    Arose, Atom, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
+    ReadBy, Terms,
+};
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId};
 use fair_types::kind::TyId;
@@ -2465,6 +2468,27 @@ impl<'m> ObligationRef<'m> {
                 Some((param, given))
             });
             model.unshown(callee, given)?;
+        }
+        // An attribute that lacks a required field in effect already reports
+        // `attrs.missing` (or its misuse error) and is asked no `where` whole.
+        if let BodyKey::Attribute(_) = of
+            && matches!(owed.arose, Arose::Built(_))
+            && let Form::Op(Operation::Make {
+                of: Constructed::Record(record),
+                fields,
+                ..
+            }) = owed.value.form()
+        {
+            let missing = fields.iter().any(|(field, source)| {
+                let FieldSource::Inherited(on) = *source else {
+                    return false;
+                };
+                model.bodies().view(Valued::Default(*field)).is_none()
+                    && model.inherited_attr_field(on, record, *field).is_none()
+            });
+            if missing {
+                return None;
+            }
         }
         Some(ObligationRef {
             model,

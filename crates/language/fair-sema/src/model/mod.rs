@@ -57,7 +57,7 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
+    AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId, Walks};
@@ -634,6 +634,37 @@ impl Modelled {
     #[must_use]
     pub fn attr_chain(&self, node: Holder, record: RecordId) -> Vec<AttrSite> {
         self.model.attrs.chain(node, record)
+    }
+
+    /// The term given to `field` by the nearest attribute of `record` inherited
+    /// by `on` from a strict ancestor, or that ancestor attribute's body error
+    /// if its body failed to elaborate; none where no ancestor sets `field`.
+    #[must_use]
+    pub fn inherited_attr_field(
+        &self,
+        on: Holder,
+        record: RecordId,
+        field: FieldId,
+    ) -> Option<Result<fair_terms::TermRef<'_>, &fair_lang_base::Reported>> {
+        let bodies = self.bodies();
+        for site in self.attr_chain(on, record) {
+            if site.on == on {
+                continue;
+            }
+            let sets = bodies
+                .view(site)
+                .and_then(|v| v.parts().of())
+                .is_some_and(|of| of.given.iter().any(|(one, _)| *one == field));
+            if !sets {
+                continue;
+            }
+            return match bodies.open(site) {
+                Ok(Some(opened)) => opened.given(field).map(Ok),
+                Ok(None) => None,
+                Err(why) => Some(Err(why)),
+            };
+        }
+        None
     }
 
     /// Functions marked with the optional `observed` attribute.
