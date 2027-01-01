@@ -120,14 +120,28 @@ pub struct Ctx {
     pub owner: Sym,
 }
 
+/// Whether a reading stage reads declaration signatures or body expressions.
+pub(crate) trait ReadStage {
+    /// True during signing of declarations, false while typing expressions.
+    const DECLARED: bool;
+}
+
 /// The stage that reads each declaration's own types. Only it reads a
 /// signature that may not be stated yet.
 pub(crate) enum Signing {}
+
+impl ReadStage for Signing {
+    const DECLARED: bool = true;
+}
 
 /// The stage that types expressions, once signing has read every line.
 /// It reads each signature signing settles, and solves the declared
 /// values signing left.
 pub enum Solving {}
+
+impl ReadStage for Solving {
+    const DECLARED: bool = false;
+}
 
 /// The one reader of types, in the stage `S`. It reads every layer of
 /// the names and types of the stages before its own, and writes only
@@ -137,6 +151,8 @@ pub struct Reader<'a, S = Solving> {
     pub(super) signed: &'a mut SignedFiles,
     /// The files, as a copy the handles read while the names are written.
     pub(super) files: &'a Files,
+    /// Whether this reader is reading declaration signatures rather than expressions.
+    pub(super) declared: bool,
     pub(super) stage: PhantomData<S>,
 }
 
@@ -226,7 +242,18 @@ impl<'a, S> TypeFold<'a> for AsWritten<'_, 'a, S> {
                 stated_by: ctx.owner,
                 apart_by: Box::default(),
             });
-        reader.signed.typing.types.refined(of, refine)
+        let ty = reader.signed.typing.types.refined(of, refine);
+        if reader.declared {
+            reader
+                .signed
+                .typing
+                .shapes
+                .0
+                .own_mut()
+                .declared_refines
+                .insert(refine, ty);
+        }
+        ty
     }
 
     fn type_union(&mut self, left: Node<'a, Expr>, right: Node<'a, Expr>) -> TyId {
@@ -1565,6 +1592,7 @@ impl<'a> Reader<'a, Signing> {
                 apart_by: Box::default(),
             });
             shapes.invariants.insert(of, refine);
+            shapes.declared_refines.insert(refine, whole);
         }
     }
 

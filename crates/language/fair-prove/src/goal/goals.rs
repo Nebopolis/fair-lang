@@ -135,7 +135,7 @@ impl<'m> Goal<'m> {
             GoalForms::ForInputs(inputs) => inputs.function().open().err(),
             GoalForms::KeepsAlone(asked) => asked.rule.step().failure(),
             GoalForms::LeftWithin(left) => left.refinement.step().failure(),
-            GoalForms::CanGive(asked) => asked.of.open().err(),
+            GoalForms::CanGive(asked) => asked.open_err(),
             GoalForms::CanTake(calls) => calls.failure(),
             GoalForms::Narrows(narrows) => narrows.narrowing.failure(),
             GoalForms::Disjoint(disjoint) => disjoint.overlap.failure(),
@@ -263,7 +263,7 @@ impl<'m> Goal<'m> {
             GoalForms::OverModel(asked) => [Some(asked.rule.any()), None],
             GoalForms::OverDeclared(_) => [None, None],
             GoalForms::Answers(asked) => [Some(asked.op.any()), None],
-            GoalForms::CanGive(asked) => [Some(asked.of.any()), None],
+            GoalForms::CanGive(asked) => [Some(asked.decl()), None],
             GoalForms::Ends(asked) => [Some(asked.machine.declared().any()), None],
             GoalForms::Reach(asked) => [Some(asked.state().machine().declared().any()), None],
             GoalForms::Step(asked) => {

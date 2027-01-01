@@ -639,10 +639,11 @@ impl SignedFiles {
     }
 
     /// The one reader of types in the stage `S` over the layer.
-    fn reading<'a, S>(&'a mut self, files: &'a Files) -> Reader<'a, S> {
+    fn reading<'a, S: read::ReadStage>(&'a mut self, files: &'a Files) -> Reader<'a, S> {
         Reader {
             signed: self,
             files,
+            declared: S::DECLARED,
             stage: PhantomData,
         }
     }

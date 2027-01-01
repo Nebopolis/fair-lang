@@ -24,8 +24,8 @@ use fair_names::symbols::{
 use fair_names::with_kinds;
 use fair_terms::{Arose, Atom, CallRef, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
 use fair_types::OpSig;
-use fair_types::asks::{Ask, RefineId};
-use fair_types::kind::TyId;
+use fair_types::asks::{Ask, RefineId, Shapes};
+use fair_types::kind::{TyForm, TyId, Types};
 use fair_types::taken::Headed as _;
 use fair_value::{EvalValue, ValueOf};
 
@@ -643,6 +643,82 @@ impl Modelled {
         self.of_kind(self.signed().names().symbols().design_ids())
     }
 
+    /// Each refinement written on a declaration's type or record invariant in
+    /// this design that is reached from a declaration that is to have a value
+    /// (`const`, `var`, field, parameter, or effect/op/function result, or an
+    /// arm of a sum in any of those).
+    pub fn declared_refinements(&self) -> impl Iterator<Item = RefinedDecl<'_>> {
+        let signed = self.signed();
+        let sigs = signed.sigs();
+        let types = signed.types();
+        let shapes = signed.shapes();
+        let mut visited = BTreeSet::new();
+        let mut reached = BTreeSet::new();
+        let mut visit = |ty: TyId| {
+            collect_valued_refines(ty, types, shapes, &mut visited, &mut reached);
+        };
+        for decl in self.declared_by_design::<kind::Const>() {
+            if let Ok(&ty) = sigs.of(decl.id()) {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Var>() {
+            if let Ok(&ty) = sigs.of(decl.id()) {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Field>() {
+            if let Ok(&ty) = sigs.of(decl.id()) {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Param>() {
+            if let Ok(&ty) = sigs.of(decl.id()) {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Fn>() {
+            if let Ok(sig) = sigs.of(decl.id())
+                && let Some(ty) = sig.result
+            {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Effect>() {
+            if let Ok(sig) = sigs.of(decl.id())
+                && let Some(ty) = sig.result
+            {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Method>() {
+            if let Ok(sig) = sigs.of(decl.id())
+                && let Some(ty) = sig.result
+            {
+                visit(ty);
+            }
+        }
+        for decl in self.declared_by_design::<kind::Op>() {
+            if let Ok(sig) = sigs.of(decl.id()) {
+                for input in &sig.inputs {
+                    visit(input.value.ty);
+                }
+                if let Some(res) = sig.result {
+                    visit(res.ty);
+                }
+            }
+        }
+        let kept: Vec<(RefineId, TyId)> = shapes
+            .declared_refines()
+            .filter(|(refine, _)| reached.contains(refine))
+            .collect();
+        kept.into_iter().map(|(refine, ty)| RefinedDecl {
+            model: self,
+            refine,
+            ty,
+        })
+    }
+
     fn rules_under(&self) -> &RulesUnder {
         self.rules_under.get_or_init(|| {
             let mut routines = BTreeSet::new();
@@ -774,11 +850,206 @@ impl Declared<'_, kind::Record> {
     }
 }
 
-impl Declared<'_, kind::Const> {
+impl<'m> Declared<'m, kind::Const> {
     /// Whether this `const`'s value expression contains a `?` hole.
     #[must_use]
     pub fn has_hole(&self) -> bool {
         self.sound().is_some_and(|opened| opened.root().has_hole())
+    }
+
+    /// This `const` as a valued declaration where its body states a free set or
+    /// bounded hole, so some value must meet what is stated of it.
+    #[must_use]
+    pub fn stated_value(self) -> Option<ValuedDecl<'m>> {
+        is_undecided_limit(self.sound().map(|opened| opened.root())).then_some(ValuedDecl {
+            model: self.model,
+            of: Valued::Const(self.id()),
+        })
+    }
+}
+
+/// Collects every refinement (and record invariant) that must hold for a value
+/// of `ty` to exist, walking into sums and tuples so an empty arm is caught too.
+fn collect_valued_refines(
+    ty: TyId,
+    types: &Types,
+    shapes: &Shapes,
+    visited: &mut BTreeSet<TyId>,
+    reached: &mut BTreeSet<RefineId>,
+) {
+    if !visited.insert(ty) {
+        return;
+    }
+    match types.kind(ty) {
+        TyForm::Refined(refined) => {
+            reached.insert(refined.by);
+            collect_valued_refines(refined.of, types, shapes, visited, reached);
+        }
+        TyForm::Sum(sum) => {
+            for &arm in &sum.0 {
+                collect_valued_refines(arm, types, shapes, visited, reached);
+            }
+        }
+        TyForm::Tuple(tuple) => {
+            for &item in &tuple.0 {
+                collect_valued_refines(item, types, shapes, visited, reached);
+            }
+        }
+        TyForm::Record(rec) => {
+            if let Some(inv) = shapes.invariant(rec.of) {
+                reached.insert(inv);
+            }
+        }
+        TyForm::Base(_)
+        | TyForm::Quantity(_)
+        | TyForm::Opaque(_)
+        | TyForm::Enum(_)
+        | TyForm::Arm(_)
+        | TyForm::None(_)
+        | TyForm::Optional(_)
+        | TyForm::Listed(_)
+        | TyForm::Map(_)
+        | TyForm::Param(_)
+        | TyForm::Ref(_)
+        | TyForm::Met(_)
+        | TyForm::Var(_)
+        | TyForm::Error(_) => {}
+    }
+}
+
+/// Whether a body root states a free set or a bounded hole.
+fn is_undecided_limit(root: Option<fair_terms::TermRef<'_>>) -> bool {
+    let Some(Form::Undecided(undecided)) = root.map(fair_terms::TermRef::form) else {
+        return false;
+    };
+    match undecided {
+        fair_terms::Undecided::Hole { bound, .. } => bound.is_some(),
+        fair_terms::Undecided::Among { .. } => true,
+        fair_terms::Undecided::Extreme(_) => false,
+    }
+}
+
+/// A valued declaration (`const` or field default) whose body states a free
+/// set or a bounded hole.
+#[derive(Clone, Copy)]
+pub struct ValuedDecl<'m> {
+    model: &'m Modelled,
+    of: Valued,
+}
+
+impl std::fmt::Debug for ValuedDecl<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ValuedDecl").field(&self.of).finish()
+    }
+}
+
+impl PartialEq for ValuedDecl<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.of == other.of
+    }
+}
+
+impl Eq for ValuedDecl<'_> {}
+
+impl<'m> ValuedDecl<'m> {
+    /// Its underlying valued key.
+    #[must_use]
+    pub const fn of(self) -> Valued {
+        self.of
+    }
+
+    /// The node where this value is written: the declaration's node for a
+    /// `const`, or the default expression's node for a field.
+    #[must_use]
+    pub fn at(self) -> Option<NodeRef> {
+        self.declared().at().or_else(|| {
+            self.model
+                .bodies()
+                .open(self.of)
+                .ok()
+                .flatten()
+                .map(|opened| opened.root().at())
+        })
+    }
+
+    /// The declaration itself.
+    #[must_use]
+    pub fn declared(self) -> Declared<'m, Any> {
+        Declared::of(self.model, self.of.symbol())
+    }
+
+    /// How a message names it.
+    #[must_use]
+    pub fn said(self) -> CitedText<Cited> {
+        CitedText::new().cite(self.declared().path())
+    }
+
+    /// The error its body holds, if elaboration failed.
+    #[must_use]
+    pub fn open_err(self) -> Option<&'m Reported> {
+        self.model.bodies().open(self.of).err()
+    }
+}
+
+/// A refinement written on a declaration's type or record invariant, asked
+/// whether any value meets it.
+#[derive(Clone, Copy)]
+pub struct RefinedDecl<'m> {
+    model: &'m Modelled,
+    refine: RefineId,
+    ty: TyId,
+}
+
+impl std::fmt::Debug for RefinedDecl<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RefinedDecl").field(&self.refine).finish()
+    }
+}
+
+impl PartialEq for RefinedDecl<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.refine == other.refine && self.ty == other.ty
+    }
+}
+
+impl Eq for RefinedDecl<'_> {}
+
+impl<'m> RefinedDecl<'m> {
+    /// The refinement id.
+    #[must_use]
+    pub const fn refine(self) -> RefineId {
+        self.refine
+    }
+
+    /// The type carrying this refinement.
+    #[must_use]
+    pub const fn ty(self) -> TyId {
+        self.ty
+    }
+
+    /// The predicate node where this refinement is written.
+    #[must_use]
+    pub fn at(self) -> NodeRef {
+        self.model.signed().shapes().refine_site(self.refine).0
+    }
+
+    /// The declaration on whose line this refinement is written.
+    #[must_use]
+    pub fn stated_by(self) -> Declared<'m, Any> {
+        let sym = self.model.signed().shapes().refine_site(self.refine).2;
+        Declared::of(self.model, sym)
+    }
+
+    /// How a message names the declaration that states this type.
+    #[must_use]
+    pub fn said(self) -> CitedText<Cited> {
+        CitedText::new().cite(self.stated_by().path())
+    }
+
+    /// The error its predicate holds, if elaboration failed.
+    #[must_use]
+    pub fn open_err(self) -> Option<&'m Reported> {
+        self.model.bodies().open(self.refine).err()
     }
 }
 
@@ -865,11 +1136,21 @@ impl<'m> Declared<'m, kind::Op> {
     }
 }
 
-impl Declared<'_, kind::Field> {
+impl<'m> Declared<'m, kind::Field> {
     /// The field's value in `value`, a record or a variant, where it has one.
     #[must_use]
     pub fn read(self, value: &EvalValue) -> Option<&EvalValue> {
         value.field(self.id())
+    }
+
+    /// This field's default as a valued declaration where it states a bounded
+    /// hole, so some value must meet it.
+    #[must_use]
+    pub fn stated_value(self) -> Option<ValuedDecl<'m>> {
+        is_undecided_limit(self.sound().map(|opened| opened.root())).then_some(ValuedDecl {
+            model: self.model,
+            of: Valued::Default(self.id()),
+        })
     }
 }
 

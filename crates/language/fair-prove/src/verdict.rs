@@ -183,7 +183,7 @@ impl<'m> Decided<'m> {
                 | GoalForms::Reach(_) => CitedText::new().text("not decided: ").then(&why.reason()),
             }
             .text(match &self.goal.0 {
-                GoalForms::CanGive(asked) if !asked.states_an_answer() => why.hint_of_an_answer(),
+                GoalForms::CanGive(asked) if asked.can_state_an_answer() => why.hint_of_an_answer(),
                 GoalForms::LeftWithin(_) | GoalForms::Step(StepGoal::StillMeets(_)) => {
                     why.hint_of_a_place()
                 }
@@ -543,9 +543,7 @@ impl<'m> Witness<'m> {
             GoalForms::OverDeclared(asked) => (of.text("breaks "))
                 .cite(asked.at.rule().path())
                 .then(&shown),
-            GoalForms::CanGive(asked) => {
-                (of.text(asked.unmet())).then(&asked.of.said()).then(&shown)
-            }
+            GoalForms::CanGive(asked) => (of.text(asked.unmet())).then(&asked.said()).then(&shown),
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())
                 .text(" that its server takes may answer after its limit: ")
