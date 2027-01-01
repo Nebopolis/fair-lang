@@ -258,9 +258,11 @@ impl Modelled {
     /// Each pair of conflicting attribute types in effect on one node where at
     /// least one is written on that node: the attribute on the node, the
     /// conflicting record, and the nearest attribute of that record in effect.
+    /// A second lifespan attribute on one node also conflicts with the first.
     pub fn attr_conflicts(
         &self,
     ) -> impl Iterator<Item = (AttrRef<'_>, Declared<'_, kind::Record>, AttrRef<'_>)> {
+        let lifespan = self.vocab().lifespan.record;
         let mut found = Vec::new();
         for (node, effects) in self.effects() {
             for (record, chain) in &effects {
@@ -281,6 +283,21 @@ impl Modelled {
                         (theirs, *record, first)
                     };
                     found.push((at, with, from));
+                }
+            }
+            let mut own_lifespans = effects.iter().filter_map(|(record, chain)| {
+                let at = chain.first().copied().filter(|attr| attr.stands_on(node))?;
+                let is_lifespan = self
+                    .applied()
+                    .carries(Holder::Decl(record.id().symbol()), lifespan);
+                is_lifespan.then_some((*record, at))
+            });
+            if let Some((first_record, first_attr)) = own_lifespans.next() {
+                for (record, at) in own_lifespans {
+                    if !record.conflicts_with(first_record) && !first_record.conflicts_with(record)
+                    {
+                        found.push((at, first_record, first_attr));
+                    }
                 }
             }
         }
