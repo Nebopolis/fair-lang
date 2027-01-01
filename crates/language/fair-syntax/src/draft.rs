@@ -5,9 +5,9 @@
 //! node an edit makes is made as nodes.
 
 use fair_base::{FolderPath, Name};
-use fair_lang_base::{Diag, Diags, Id, Reported};
+use fair_lang_base::{Diag, Diags, Id, Reported, Span};
 
-use crate::expression::{Expr, ExprKind, ExprRule, ValueExpr, ValueRule, Valued, exprs};
+use crate::expression::{Bounding, Expr, ExprKind, ExprRule, ValueExpr, ValueRule, Valued, exprs};
 use crate::file::{Language, Pragma, sections};
 use crate::forms::{
     AliasDecl, BoundExpr, ComponentChild, ComponentDecl, ComponentLine, ConstDecl, Decl, DeclIs,
@@ -186,11 +186,66 @@ impl<'l> Draft<'l> {
         Ok(())
     }
 
-    /// Puts `value` in place of the value the const `node` binds.
+    /// Makes `value` the `interim` of the first hole the node `node` binds and
+    /// takes that of each other one, so a check says whether that hole takes it.
+    /// Gives where the hole names its values and the word written before them,
+    /// or none, the draft unchanged, where it names none.
     ///
     /// # Errors
-    /// The node is no const that binds a value with `=`, its head did not
-    /// read, its value is a hole, or `value` does not read as one value.
+    /// The node binds no hole, or `value` does not read as one value.
+    pub fn try_value(
+        &mut self,
+        node: NodeRef,
+        value: &str,
+    ) -> Result<Option<(&'static str, Span)>, EditRefused> {
+        (self.trying(node, value)).map_err(|why| Edit::resolve(value).refused(why))
+    }
+
+    fn trying(
+        &mut self,
+        node: NodeRef,
+        value: &str,
+    ) -> Result<Option<(&'static str, Span)>, Error> {
+        let node = self.own(node)?;
+        let first =
+            (values_mut(&mut self.tree.store, node).into_iter()).find_map(|bound| match &bound.0 {
+                Valued::Hole(hole) => Some(hole.bound.clone()),
+                Valued::Expr(_) => None,
+            });
+        let Some(bound) = first.ok_or(Error::NO_HOLE)? else {
+            return Ok(None);
+        };
+        let (word, id) = match bound.0 {
+            Bounding::In(among) => ("", among.0),
+            Bounding::Where(pred) => ("where ", pred.0),
+        };
+        let Some(at) = self.tree.store.origin(Slot::from(id)).span() else {
+            return Ok(None);
+        };
+        let interim = match self.one::<ValueRule>(value)?.0 {
+            Valued::Expr(interim) => Some(interim),
+            Valued::Hole(_) => None,
+        };
+        let mut holes =
+            (values_mut(&mut self.tree.store, node).into_iter()).filter_map(
+                |bound| match &mut bound.0 {
+                    Valued::Hole(hole) => Some(hole),
+                    Valued::Expr(_) => None,
+                },
+            );
+        if let Some(hole) = holes.next() {
+            hole.interim = interim;
+        }
+        holes.for_each(|hole| hole.interim = None);
+        Ok(Some((word, at)))
+    }
+
+    /// Puts `value` in place of the value the const `node` binds, or of the
+    /// hole it binds.
+    ///
+    /// # Errors
+    /// The node is no const that binds a value or a hole with `=`, its head did
+    /// not read, or `value` does not read as one value.
     pub fn set(&mut self, node: NodeRef, value: &str) -> Result<(), EditRefused> {
         (self.setting(node, value)).map_err(|why| Edit::set(value).refused(why))
     }
@@ -205,7 +260,6 @@ impl<'l> Draft<'l> {
             .is
             .0
         {
-            BoundExpr::Is(ValueExpr(Valued::Hole(_))) => return Err(Error::HOLE),
             BoundExpr::Is(_) => {}
             BoundExpr::Free(_) => return Err(Error::FORM),
         }
@@ -213,7 +267,6 @@ impl<'l> Draft<'l> {
         let node = Grows::<ConstDecl>::nodes_mut(&mut self.tree.store).get_mut(id);
         let head = node.head.as_mut().map_err(|_| Error::HEAD_UNREAD)?;
         match &mut head.is.0 {
-            BoundExpr::Is(ValueExpr(Valued::Hole(_))) => Err(Error::HOLE),
             BoundExpr::Is(bound) => {
                 *bound = value;
                 Ok(())
