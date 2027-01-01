@@ -130,13 +130,8 @@ section text_a_writer_wrote
 record WrittenIds { over: text?, now: text? }
 pub opaque record WrittenText { fair: DesignChange, ids: WrittenIds? }
 pub enum Taken = edit { edit: Edit } | refused { why: Untaken }
-pub enum Untaken =
-  | unread { paths: (set[path] where self ≠ {}) }
-  | unminted { keys: (set[NodeKey] where self ≠ {}) }
+pub enum Untaken = unread { paths: (set[path] where self ≠ {}) }
 
-fn unminted_keys(design: Design, written: WrittenText) → set[NodeKey] ∈ set[NodeKey] where (
-  written.ids = none ⇒ self = {}
-)
 fn unread_of(design: Design, written: WrittenText) → set[path] = (
   Design { std = design.std, files = written.fair.onto(design.files) }.unread()
   ∩ sets.keys(written.fair.written)
@@ -146,22 +141,14 @@ fn tables_read(design: Design, ids: WrittenIds) → bool = (
 )
 fn with_table(table: text?) → DesignFiles = match table | none → {} | @raw → { ids_table: raw }
 fn taken_text(design: Design, written: WrittenText) → Result[Taken, Error] = (
-  match (
-    written.ids,
-    unread_of(design, written),
-    unminted_keys(design, written),
-    ids_read(design.files)
-  )
-  | (@ids, _, _, _) when ids ≠ none ∧ ¬ tables_read(design, ids) → Result.ok {
+  match (written.ids, unread_of(design, written), ids_read(design.files))
+  | (@ids, _, _) when ids ≠ none ∧ ¬ tables_read(design, ids) → Result.ok {
     value = Taken.refused { why = Untaken.unread { paths = { ids_table } } }
   }
-  | (_, @paths, _, _) when paths ≠ {} → Result.ok {
+  | (_, @paths, _) when paths ≠ {} → Result.ok {
     value = Taken.refused { why = Untaken.unread { paths } }
   }
-  | (_, _, @keys, _) when keys ≠ {} → Result.ok {
-    value = Taken.refused { why = Untaken.unminted { keys } }
-  }
-  | (_, _, _, false) → Result.err { error = Error.unread { paths = { ids_table } } }
+  | (_, _, false) → Result.err { error = Error.unread { paths = { ids_table } } }
   | _ → Result.ok {
     value = Taken.edit {
       edit = Edit {

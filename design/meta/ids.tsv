@@ -453,7 +453,7 @@
 1dxemn4j	fn	language/edits		part_of_key	b3b2891f
 1e0dpacb	rule	language/types		r_two_types_with_nothing_in_common_join_to_none	c34e53e7
 1e15jncy	transition	foundation/os	24jzeeag		cd7b6e08
-1e3jtx42	enum	language		Untaken	75e094e0
+1e3jtx42	enum	language		Untaken	a4b0efbe
 1e6h6fdb	fn	language		file_at	f124648d
 1e75ypzj	op	language/syntax	cyesde7x	kind	f264f5e1
 1ehzz88h	section	language/derive		one_dispatch_over_payloads	a2facb69
@@ -3670,7 +3670,6 @@ csttfec7	op	language/sema	h7f7e9g5	is_between_steps_for	3104b2f2
 csxbgd1d	rule	language	6fjrdw18	have_a_key_each	8880632a
 csxvekry	rule	language/core		r_naming_a_value_makes_a_term_deeper_than_it	ac094f4c
 ct0htkpt	op	language/base	1jsfr6bh	reference	fb5f1aa4
-ct358c3d	op	language/edits	stg67ejk	unminted	36176d7a
 ct40shr1	interface	language/base		OwnWords	b7974fe4
 ct4nvp2w	op	foundation/form	qk2hxqzt	torn	23085331
 ct537tps	rule	language/interp	5s1ts3wz	a_read_within_both_bounds_is_never_refused	69834977
@@ -4654,6 +4653,7 @@ g6r8dj2q	record	language/prove		TimerArm	56809de7
 g6vts730	op	language	n842cyas	is_test_nameable	6646cc5a
 g6wp8djp	fn	foundation/os		end_words	608a4dba
 g6x29gf6	rule	language/sema		r_a_rule_of_what_a_rule_calls_is_reached	30e39397
+g70340gs	op	language/edits	stg67ejk	put_back	09acf097
 g73ce7mf	fn	foundation/os		whole_lines	723275fe
 g760s3g9	rule	foundation/form		r_an_input_not_there_or_never_handed_is_absent	a77b0c86
 g7ev6p7j	rule	language/interp	6a7hse3n	stand_for_each	a2f1a061
@@ -5777,7 +5777,6 @@ m3hdwvq8	fn	model		action_faults	b2992f94
 m3kbq18j	rule	language/base		r_a_marker_stands_alone_or_before_a_label	4dd69df6
 m3mhv9nz	case	docs/crates_map	6vaeye98		e5c70239
 m3neh6z0	enum	language/solve		RunEnd	4bf3b2dc
-m3rdr5mj	fn	language		unminted_keys	a4dbe2d6
 m3ymj3dd	case	foundation/os	781wge16		a929557b
 m4525q48	op	language/interp	vce5enns	turn_after	fa54fee6
 m470tv9c	fn	language/prove		is_short	8e79caab
@@ -7329,7 +7328,7 @@ scvbhszy	section	language/value		a_value_is_of_a_type	a2facb69
 scz4dfcn	fn	language/deliverables		shipped_as	98f9db29
 sczzdpte	case	language/terms	vcr97qz2		badc9195
 sd798180	rule	language/interp	qj5f9964	are_an_order	4379b73d
-sd8b8q6t	fn	language		taken_text	41dd3f78
+sd8b8q6t	fn	language		taken_text	d00a7c2a
 sd8fpngx	transition	language/interp/stepping	4ta4ddqn		8df2fd36
 sd9trsf8	section	language		text_a_writer_wrote	a2facb69
 sdmbhtw5	transition	language/names	c0xpjnj1		3bfe7a9a

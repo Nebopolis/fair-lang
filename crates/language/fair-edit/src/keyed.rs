@@ -721,22 +721,33 @@ impl Keyed {
             .map_err(|why| Error(Refusal::Unformattable(why)))
     }
 
-    /// The keys its ids table gives that `base`'s lacks, each on a node
-    /// that `base`'s table, followed to these files, already keys: a key
-    /// that was not minted for a node the files add, written by hand.
+    /// Its ids table with each key of `base` back on the node that `base`'s
+    /// table, followed to these files, gives it, where this table has that key
+    /// on no node and keys that node by one `base` lacks. None where no key
+    /// goes back. An unnamed node that a writer's table followed in several
+    /// passes can have another key than one pass gives it, so a key that is on
+    /// another node here stays there.
     #[must_use]
-    pub fn unminted(&self, base: &Keyed) -> Vec<NodeKey> {
-        let had: BTreeSet<NodeKey> = base.rows.iter().map(|row| row.id).collect();
+    pub fn put_back(&self, base: &Keyed) -> Option<DesignText> {
+        let ids =
+            |rows: &[IdsRow]| -> BTreeSet<NodeKey> { rows.iter().map(|row| row.id).collect() };
+        let (had, has) = (ids(&base.rows), ids(&self.rows));
         let (now, was) = (keys::folders(self.sheets()), keys::folders(base.sheets()));
-        let paired: BTreeSet<KeyedRef> = (ids::follow_since(&base.rows, &now, &was, None, None)
-            .nodes)
-            .iter()
-            .map(|(node, _)| node.at())
+        let followed = ids::follow_since(&base.rows, &now, &was, None, None);
+        let back: BTreeMap<NodeKey, NodeKey> = (followed.nodes.iter())
+            .filter(|(_, was)| !has.contains(was))
+            .filter_map(|(node, was)| Some((*self.keys.get(&node.at())?, *was)))
+            .filter(|(key, _)| !had.contains(key))
             .collect();
-        (self.keys.iter())
-            .filter(|(at, key)| !had.contains(key) && paired.contains(at))
-            .map(|(_, key)| *key)
-            .collect()
+        let own = |key: NodeKey| back.get(&key).copied().unwrap_or(key);
+        (!back.is_empty()).then(|| {
+            let mut rows = self.rows.clone();
+            for row in &mut rows {
+                row.id = own(row.id);
+                row.meta.parent = row.meta.parent.map(own);
+            }
+            DesignText::from_written(ids::write(&rows))
+        })
     }
 
     /// Whether its ids table is `base`'s, read over the same files, as fmt
