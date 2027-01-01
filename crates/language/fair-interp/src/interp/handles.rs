@@ -486,9 +486,7 @@ impl<'m> OpaqueSort<'m> {
         let symbols = self.model.signed().names().symbols();
         match self.of {
             OpaqueOf::Param(_) => "any".to_owned(),
-            OpaqueOf::Ref => "reference".to_owned(),
-            OpaqueOf::Type => "type".to_owned(),
-            OpaqueOf::Check => "check".to_owned(),
+            OpaqueOf::Ref | OpaqueOf::Type | OpaqueOf::Check => "reference".to_owned(),
             OpaqueOf::Interface => "provider".to_owned(),
             OpaqueOf::None => "none".to_owned(),
             OpaqueOf::Alias(of) => symbols.show(of),
