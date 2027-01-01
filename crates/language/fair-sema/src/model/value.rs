@@ -83,6 +83,9 @@ impl<'m> ModelValue<'m> {
     /// The value as a message says it, each design name cited.
     #[must_use]
     pub fn said(&self) -> CitedText<Cited> {
+        if let EvalValue::Node(holder) = self.value {
+            return self.model.format_holder(holder);
+        }
         self.value.said_of(self.model.signed(), self.ty)
     }
 
@@ -176,6 +179,9 @@ impl<'m> ModelPartial<'m> {
     /// The value as a message says it, each design name cited.
     #[must_use]
     pub fn said(&self) -> CitedText<Cited> {
+        if let Partial::Whole(EvalValue::Node(holder)) = self.value {
+            return self.model.format_holder(holder);
+        }
         self.value.said_of(self.model.signed(), self.ty)
     }
 

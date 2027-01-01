@@ -119,12 +119,6 @@ impl Calls {
         Graph::reach(self, from)
     }
 
-    /// Each function `from` reaches through calls, `from` first.
-    pub(crate) fn functions_reached(&self, from: FnId) -> impl Iterator<Item = FnId> + '_ {
-        let reached = self.reach(Caller::Body(Routine::Fn(from))).into_iter();
-        reached.filter_map(|caller| FnId::of(caller.symbol()))
-    }
-
     /// Each callable (`fn`, inherent `op`, or `provides` answer) `from` reaches
     /// through calls, `from` first.
     pub(crate) fn callables_reached(&self, from: Callable) -> impl Iterator<Item = Callable> + '_ {

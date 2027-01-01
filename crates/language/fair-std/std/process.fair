@@ -1,7 +1,10 @@
 # fair
 use std.observed { observed, fact, outside }
-use std.clock { blocking, limit }
+use std.clock { blocking, limit, responsive }
 use std.formats { utf8_bytes }
+use std.graph
+use std.model { calls_of, ends_machine, owner_of, steps_of }
+use std.sets
 enum process_event = restarted | crashed
 record runs {}
   via attr { on = { `component`, folder } }
@@ -30,6 +33,47 @@ record detached {}
 record holds_pipes {}
   via attr { on = { `interface`, `op`, `effect`, `fn` } }
 record exec {}
-  given exec
   via attr { on = { `op` } }
-const execs: check_kind = _ {}
+fn is_interface_op(n: NAME) → bool = (
+  n ∈ KIND[`op`]
+  ∧ (match owner_of(n) | none → false | @o → o ∈ KIND[`interface`])
+)
+fn waits_when_called(n: NAME) → bool = (
+  attr_of(n, detached) = none
+  ∧ (attr_of(n, blocking) ≠ none ∨ is_interface_op(n))
+)
+fn waited_call_edges → set[graph.edge[NAME]] = sets.union_all(
+  each caller ∈ KIND[`effect` ∪ `op` ∪ provided] where attr_of(caller, detached) = none ·
+    each callee ∈ calls_of(caller) where attr_of(callee, detached) = none ·
+      graph.edge { from = caller, to = callee }
+)
+fn waited_from(called: KIND[`effect` ∪ `op` ∪ provided]) → set[NAME] = (
+  match attr_of(called, detached) ≠ none
+  | true → {}
+  | false → graph.reach(waited_call_edges, { called })
+)
+fn reaches_exec(called: KIND[`effect` ∪ `op` ∪ provided]) → bool = (
+  ∃ o ∈ waited_from(called) · o ∈ KIND[`op`] ∧ attr_of(o, exec) ≠ none
+)
+rule responsive_step_never_waits must then (
+  ∀ c ∈ KIND[`component`] ·
+    attr_of(c, responsive) ≠ none ⇒ (
+      ∀ s ∈ steps_of(c) ·
+        ∀ called ∈ calls_of(s) ·
+          ∀ target ∈ waited_from(called) · ¬ waits_when_called(target)
+    )
+)
+rule exec_is_last_call must then (
+  ∀ s ∈ KIND[transition ∪ `effect` ∪ `op` ∪ provided] ·
+    ∀ c ∈ calls_of(s) ·
+      reaches_exec(c) ⇒ (
+        match index(calls_of(s), c)
+        | none → true
+        | @i → i + 1 = length(calls_of(s))
+      )
+)
+rule exec_ends_machine must then (
+  ∀ s ∈ KIND[transition] ·
+    ∀ c ∈ calls_of(s) ·
+      reaches_exec(c) ⇒ ends_machine(s)
+)

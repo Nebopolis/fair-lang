@@ -22,8 +22,7 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 use fair_terms::{
-    Arose, Atom, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot, ReadBy,
-    TermRef, Terms,
+    Arose, Atom, Callee, Constructed, FieldSource, Form, Operation, Owed, ReadBy, TermRef, Terms,
 };
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId, Shapes};
@@ -32,7 +31,6 @@ use fair_types::taken::Headed as _;
 use fair_value::{EvalValue, ValueOf};
 
 use super::applied::HasAttrs as _;
-use super::effects::Waiting;
 use super::flow::HasFlows as _;
 use super::handles::{Blocking, Graded};
 use super::lines::AttrRef;
@@ -40,7 +38,6 @@ use super::place::{Place, PlaceAt, Reach, ReachAt};
 use super::reach::Reaching;
 use super::value::ModelValue;
 use super::{HasMachines as _, Modelled};
-use fair_names::symbols::forms::StatePlace;
 
 /// The kind of a declaration that is any kind.
 #[derive(Debug)]
@@ -2441,45 +2438,6 @@ impl<'m> Declared<'m, kind::Rule> {
         self.route().is_some_and(|route| route.assumed().is_some())
     }
 
-    /// Whether it says something of what the design leaves to others: what an op or
-    /// a step does, a function, an op or a const with no body, std's too, or what
-    /// a component that `is_outside` holds. True of one whose body is an error.
-    #[must_use]
-    pub fn says_of_outside(
-        &self,
-        is_outside: impl Fn(Declared<'m, kind::Component>) -> bool,
-    ) -> bool {
-        let Some(rule) = self.sound() else {
-            return true;
-        };
-        let parts = &rule.parts.parts;
-        let under = (parts.callable()).is_some_and(|under| self.model.is_open(under));
-        if parts.doer().is_some() || parts.names_steps() || under {
-            return true;
-        }
-        let terms = || rule.when().into_iter().chain([rule.then()]);
-        if !self.model.given_reads(terms(), true).is_empty() {
-            return true;
-        }
-        let symbols = self.model.signed().names().symbols();
-        let is_held_outside = |place: StatePlace| {
-            let component = symbols.component_of(place.symbol());
-            component.is_some_and(|of| is_outside(Declared::of(self.model, of.symbol())))
-        };
-        let mut terms = terms().flat_map(fair_terms::TermRef::descendants);
-        terms.any(|term| match term.form() {
-            Form::Held(place)
-            | Form::Primed(fair_terms::Place {
-                root: PlaceRoot::Held(place),
-                ..
-            }) => is_held_outside(place),
-            Form::Atom(Atom::Const(of)) => Declared::<kind::Const>::of(self.model, of.symbol())
-                .view()
-                .is_none(),
-            _ => false,
-        })
-    }
-
     /// Each function and op no body gives that it says something of, where
     /// goals are given it: std's too, for a fact of the outside world.
     #[must_use]
@@ -2925,25 +2883,6 @@ impl<'m> CalleeRef<'m> {
         Some(ReachAt::borrowed(model, footprint.declared_writes()))
     }
 
-    /// How a call of it waits: not at all where it, or an effect on its path, is `via
-    /// process.detached`; for the answer of an op; or blocked by an effect `blocking` marks,
-    /// at any depth, with what it reaches that waits.
-    #[must_use]
-    pub fn waits(&self) -> CallWait {
-        let reached = self.model.reaching().of(self.callee);
-        let Some(&(waited, blocks, _)) = reached.waits.first() else {
-            return CallWait::NotWaited;
-        };
-        let symbols = self.model.signed().names().symbols();
-        let through = (waited != self.callee.symbol()).then(|| symbols.path(waited));
-        let waiting = Waiting::through_path(through);
-        if blocks {
-            CallWait::Blocks(waiting)
-        } else {
-            CallWait::Answer(waiting)
-        }
-    }
-
     /// Each effect `via clock.blocking` a call of it waits for, at any depth, that no
     /// `process.detached` on the path cuts off, with how many calls wait on it and the callee
     /// where that is another effect. A blocking effect is one call, so what it calls is not
@@ -2952,39 +2891,17 @@ impl<'m> CalleeRef<'m> {
     pub(super) fn blocks(&self, reaching: &mut Reaching<'m>) -> Vec<Blocking<'m>> {
         let model = self.model;
         let reached = reaching.of(self.callee);
-        let waits = reached.waits.iter().filter(|(_, blocks, _)| *blocks);
         let called = || self.declared().path();
-        let blocking = waits.filter_map(|&(effect, _, times)| {
-            let through = (effect != self.callee.symbol()).then(called);
-            Some((
-                Declared::of(model, effect),
-                through,
-                NonZeroU32::new(times)?,
-            ))
-        });
-        blocking.collect()
-    }
-}
-
-/// How a call waits.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum CallWait {
-    /// It is not waited for.
-    NotWaited,
-    /// It waits for the answer of an op.
-    Answer(Waiting),
-    /// It blocks: an effect `via clock.blocking` is on its path.
-    Blocks(Waiting),
-}
-
-impl CallWait {
-    /// What this call waits on, whether an op's answer or a blocking effect.
-    #[must_use]
-    pub const fn waiting(&self) -> Option<&Waiting> {
-        match self {
-            CallWait::NotWaited => None,
-            CallWait::Answer(waiting) | CallWait::Blocks(waiting) => Some(waiting),
-        }
+        (reached.blocks.iter())
+            .filter_map(|&(effect, times)| {
+                let through = (effect != self.callee.symbol()).then(called);
+                Some((
+                    Declared::of(model, effect),
+                    through,
+                    NonZeroU32::new(times)?,
+                ))
+            })
+            .collect()
     }
 }
 
@@ -3327,28 +3244,12 @@ impl Modelled {
             .map(|record| Declared::of(self, record.symbol()))
     }
 
-    /// The `of` field of std's observed record, where the library fills it.
-    #[must_use]
-    pub fn observed_of(&self) -> Option<Declared<'_, kind::Field>> {
-        self.vocab()
-            .observed_of
-            .map(|field| Declared::of(self, field.symbol()))
-    }
-
     /// The record the library fills the outside role with, the outside's mark.
     #[must_use]
     pub fn outside_mark(&self) -> Option<Declared<'_, kind::Record>> {
         self.vocab()
             .outside
             .map(|record| Declared::of(self, record.symbol()))
-    }
-
-    /// The `version` field of std's outside record, where the library fills it.
-    #[must_use]
-    pub fn outside_version(&self) -> Option<Declared<'_, kind::Field>> {
-        self.vocab()
-            .outside_version
-            .map(|field| Declared::of(self, field.symbol()))
     }
 
     /// Std's `observed.fact` record, where the library fills it.
@@ -3383,7 +3284,6 @@ impl Modelled {
 #[derive(Debug)]
 pub(crate) struct Declarations {
     declared: HashMap<NodeRef, Sym>,
-    unnamed: HashMap<NodeRef, Sym>,
     named: HashMap<Sym, Vec<NameWritten>>,
 }
 
@@ -3393,18 +3293,9 @@ impl Declarations {
         self.declared.get(&node).copied()
     }
 
-    /// Any symbol declared at `node`, including unnamed declarations (`provides` and its `op` answers).
-    pub(super) fn any_declared_at(&self, node: NodeRef) -> Option<Sym> {
-        self.declared
-            .get(&node)
-            .or_else(|| self.unnamed.get(&node))
-            .copied()
-    }
-
     pub(crate) fn of(model: &Modelled) -> Declarations {
         let symbols = model.signed().names().symbols();
         let mut declared = HashMap::new();
-        let mut unnamed = HashMap::new();
         let mut named: HashMap<Sym, Vec<(Span, NameWritten)>> = HashMap::new();
         for (sym, here) in model.signed().names().names_written() {
             if here.declares
@@ -3415,13 +3306,6 @@ impl Declarations {
             let span = model.span(here.node);
             named.entry(sym).or_default().push((span, here));
         }
-        for sym in symbols.ids() {
-            if let Some(at) = symbols.node(sym)
-                && !declared.contains_key(&at)
-            {
-                unnamed.entry(at).or_insert(sym);
-            }
-        }
         let named = named
             .into_iter()
             .map(|(sym, mut written)| {
@@ -3429,10 +3313,6 @@ impl Declarations {
                 (sym, written.into_iter().map(|(_, one)| one).collect())
             })
             .collect();
-        Declarations {
-            declared,
-            unnamed,
-            named,
-        }
+        Declarations { declared, named }
     }
 }

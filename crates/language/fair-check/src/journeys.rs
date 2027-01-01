@@ -11,9 +11,8 @@ use crate::check::Report;
 use crate::codes::JourneysCode;
 use crate::finding::Found;
 use crate::layer::Cx;
-use crate::unread::{Looking, Unread};
+use crate::unread::{Looking, Unread, of_on};
 use crate::within::Subject;
-use crate::world::of_on;
 
 /// A declared journey whose `to` target is unreachable from its `from` start.
 #[derive(Clone, PartialEq, Eq, Debug)]

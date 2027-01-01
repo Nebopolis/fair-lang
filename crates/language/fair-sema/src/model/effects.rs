@@ -11,7 +11,6 @@ use crate::elaborated::HasTerms;
 use crate::form::{Does, EffectParts, KeptRule, stands::RuleStands};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
-use fair_base::NodePath;
 use fair_lang_base::{Diagnosed, Diags};
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
@@ -188,25 +187,6 @@ impl Footprint {
     #[must_use]
     pub(crate) fn lists_calls(&self) -> bool {
         !self.does.is_empty()
-    }
-}
-
-/// What a call waits on without bound.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Waiting {
-    through: Option<NodePath>,
-}
-
-impl Waiting {
-    pub(super) const fn through_path(through: Option<NodePath>) -> Waiting {
-        Waiting { through }
-    }
-
-    /// What the call reaches that waits, none where what it calls waits
-    /// itself.
-    #[must_use]
-    pub const fn through(&self) -> Option<&NodePath> {
-        self.through.as_ref()
     }
 }
 
@@ -1505,6 +1485,12 @@ impl CallSite {
             CallSiteOf::Call(call) => Some(call),
             CallSiteOf::Unwind | CallSiteOf::Failed(_) => None,
         }
+    }
+
+    /// Whether this entry is `unwind`.
+    #[must_use]
+    pub(crate) const fn is_unwind(&self) -> bool {
+        matches!(self.0, CallSiteOf::Unwind)
     }
 
     /// The call's callee and term, or why an unwind or a failed entry of the

@@ -482,6 +482,9 @@ fn filter_places_only(draft: &mut GoalDraft<'_>, model: &Modelled, changed_spans
         let Ok(obliged) = &entry.asked else {
             return true;
         };
+        if obliged.goal.is_fast_eval() {
+            return true;
+        }
         collect_entry_nodes(entry, &mut nodes_buf);
         if nodes_buf
             .iter()

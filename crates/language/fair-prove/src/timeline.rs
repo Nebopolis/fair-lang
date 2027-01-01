@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_base::{NodePath, OutOfRange};
 use fair_interp::eval::Eval;
 use fair_lang_base::{Rational, Reported};
-use fair_sema::model::declared::{CallWait, Declared, kind};
+use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{State, StepRef, StepTaking};
 use fair_sema::model::lines::{Arrival, Crossing, Reply};
 use fair_solve::{Answer, BoolS, Engine, Sx, TimeS, TimeUnit, Unanswered};
@@ -537,7 +537,7 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
             if let Some(reply) = reply {
                 hit |= reply.is(&row)?;
             }
-            if !matches!(row.waits(), CallWait::Answer(_)) {
+            if !row.waits() {
                 continue;
             }
             if row.deferred()? {
@@ -694,7 +694,7 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
             let (mut made, mut limits) = (ran.made.clone(), ran.limits.clone());
             for (row, _) in step.crossings()? {
                 made.push(row);
-                if matches!(row.waits(), CallWait::Answer(_)) && row.deferred()? {
+                if row.waits() && row.deferred()? {
                     limits.extend(self.cap(&row)?);
                 }
             }

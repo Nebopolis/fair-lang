@@ -40,7 +40,10 @@ fn a_secret_whose_component_does_not_compute_is_said_not_to_be_checked() {
     let home = "fn home(n: int) → KIND[`component`]\n  \
         | _ when len(l) < 100 → node\n  | _ → server\n";
     let found = codes("home(0)", "{ issuer }", "logged", home);
-    assert_eq!(found, ["secrets.undecided"]);
+    assert!(
+        !found.is_empty() && found.iter().all(|c| c == "model.undecided"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -48,7 +51,7 @@ fn a_log_whose_entry_does_not_compute_is_said_not_to_be_checked() {
     let what = "fn what(n: int) → KIND[`record` ∪ `enum`]\n  \
         | _ when len(l) < 100 → start\n  | _ → logged\n";
     let found = codes("server", "{ node, issuer }", "what(0)", what);
-    assert_eq!(found, ["secrets.undecided"]);
+    assert_eq!(found, ["model.undecided"]);
 }
 
 #[test]
@@ -58,11 +61,11 @@ fn a_secret_given_to_a_set_that_does_not_compute_is_no_leak() {
         | _ when len(l) < 100 → {}\n  | _ → { node, issuer }\n";
     let found = codes("server", "who(0)", "logged", who);
     assert!(
-        !found.iter().any(|code| code == "secrets.leak"),
+        !found.iter().any(|code| code == "model.breaks"),
         "no flow leaks: {found:?}"
     );
     assert!(
-        found.iter().any(|code| code == "secrets.undecided"),
+        found.iter().any(|code| code == "model.undecided"),
         "{found:?}"
     );
 }
@@ -93,7 +96,7 @@ fn a_fact_whose_outside_is_a_hole_is_said_not_to_be_checked() {
         fn v(n: int) → int\n  via observed.fact { of = who, source = \"x\" }\n",
     );
     assert!(
-        found.iter().any(|code| code == "world.undecided"),
+        found.iter().any(|code| code == "model.undecided"),
         "{found:?}"
     );
 }

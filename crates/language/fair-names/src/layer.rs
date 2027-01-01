@@ -730,6 +730,19 @@ impl DeclaredFiles {
             .collect()
     }
 
+    /// The modules (design folders and `extra.*` modules) that a file of
+    /// `module` imports by a `use` line.
+    #[must_use]
+    pub fn imported_modules(&self, module: ModuleId) -> Vec<ModuleId> {
+        self.names
+            .imports
+            .get(&module)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect()
+    }
+
     /// The declarations that fill each role of `R`.
     ///
     /// # Errors

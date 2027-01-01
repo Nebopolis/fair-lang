@@ -25,30 +25,6 @@ impl LibraryEnum for DesignLevel {}
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 #[role(field, find)]
 pub(crate) enum CheckRole {
-    /// The outside a fact is of.
-    FactOf,
-    /// The version of the outside a fact holds from.
-    FactSince,
-    /// The mark of a component whose steps make no call that waits.
-    #[role(record)]
-    Responsive,
-    /// The mark of a component whose steps write only what it names.
-    #[role(record)]
-    Frame,
-    /// What a framed component's steps may write.
-    FrameWrites,
-    /// The mark of an op its caller makes by replacing its own process.
-    #[role(record)]
-    Exec,
-    /// The mark of a record or a field whose values stay in one component.
-    #[role(record)]
-    Secret,
-    /// The component a secret stays in.
-    SecretStays,
-    /// The components a secret is given to.
-    SecretTo,
-    /// The type of a log's entries.
-    LogEntry,
     /// The mark of a flow that carries at most a number of items in a span.
     #[role(record)]
     Rate,
@@ -133,16 +109,6 @@ pub(crate) enum CheckRole {
     /// Marks a node defined at a lower design level (`std.world.below`).
     #[role(record)]
     BelowAttr,
-    /// Paths owned by an outside component (`std.world.owns`).
-    #[role(record)]
-    WorldOwns,
-    /// The owned path set on `std.world.owns`.
-    OwnsPaths,
-    /// Paths written by a project node (`std.world.writes`).
-    #[role(record)]
-    WorldWrites,
-    /// The written path set on `std.world.writes`.
-    WritesPaths,
     /// An end-to-end journey record (`std.world.journey`).
     #[role(record)]
     JourneyRecord,

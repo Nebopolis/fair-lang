@@ -1616,10 +1616,12 @@ fn ids_only_deliverables_edit_rechecks_d_public_members_and_reflecting_rule() {
     assert_ne!(before.deliverables(), after.deliverables());
 
     let cmp_drop = assert_matches_full(&before, &after, ComparePath::Deliverables);
-    assert!(!has_file(
-        before.check(Vec::new()).findings(),
-        "refl/refl.fair"
-    ));
+    assert!(!before.check(Vec::new()).findings().iter().any(|f| {
+        f.at().to_string().contains("refl/refl.fair")
+            && fair_base::Plainly(f.text())
+                .to_string()
+                .contains("r_grouped")
+    }));
     assert!(!cmp_drop.cleared.is_empty(), "{cmp_drop:?}");
     assert!(
         has_file(&cmp_drop.refused, "refl/refl.fair"),

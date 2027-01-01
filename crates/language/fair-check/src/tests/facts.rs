@@ -48,11 +48,11 @@ fn a_fact_of_the_outside_about_what_the_design_defines_is_an_error() {
         )
     };
     assert_eq!(codes(&pure("∈ int")), Vec::<String>::new());
-    assert_eq!(codes(&pure("= n × n")), ["world.own"]);
+    assert_eq!(codes(&pure("= n × n")), ["model.breaks"]);
     let held =
         |place: &str| format!("{BANK}var fees: int\nrule r_held must then {place} ≥ 0\n{FACT}");
     assert_eq!(codes(&held("bank.rate")), Vec::<String>::new());
-    assert_eq!(codes(&held("fees")), ["world.own"]);
+    assert_eq!(codes(&held("fees")), ["model.breaks"]);
 }
 
 #[test]

@@ -1,18 +1,19 @@
 //! Design levels (`std.world.level`: `world`, `overview`, `detail`) and the
 //! form and cross-level reach constraints each folder level enforces.
 
+use std::collections::BTreeMap;
+
 use fair_base::{CitedText, DeclaredCode, NodePath};
 use fair_interp::eval::Eval;
-use fair_sema::model::declared::{Declared, kind};
+use fair_sema::model::declared::{Any, Declared, kind};
 
 use crate::check::Report;
 use crate::codes::LevelsCode;
 use crate::finding::Found;
 use crate::items::DesignLevel;
 use crate::layer::Cx;
-use crate::unread::{Looking, Unread};
+use crate::unread::{Looking, Unread, of_on};
 use crate::within::Subject;
-use crate::world::of_on;
 
 /// What the design-level check finds.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -27,6 +28,12 @@ pub(crate) enum LevelGap {
         target: NodePath,
         target_level: DesignLevel,
     },
+    /// Two `must` guarantees in a `world` folder sharing an occasion with no `when` guard.
+    Overlap {
+        rule: NodePath,
+        other: NodePath,
+        occasion: NodePath,
+    },
 }
 
 impl Found for LevelGap {
@@ -34,6 +41,7 @@ impl Found for LevelGap {
         match self {
             LevelGap::Form { .. } => LevelsCode::Form,
             LevelGap::Reach { .. } => LevelsCode::Reach,
+            LevelGap::Overlap { .. } => LevelsCode::Overlap,
         }
         .declared()
     }
@@ -54,6 +62,10 @@ fair_base::words!(LevelGap: fair_deliver::FindingCites {
     LevelGap::Reach { target, target_level } => [
         "a `world` folder cannot reference ", cite(target), " from a `",
         text(level_word(*target_level)), "` folder",
+    ],
+    LevelGap::Overlap { rule, other, occasion } => [
+        cite(rule), " and ", cite(other), " are both unguarded `must` guarantees on ",
+        cite(occasion), " in a `world` folder",
     ],
 });
 
@@ -151,6 +163,34 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
                     },
                 );
             }
+        }
+    }
+
+    // Two unguarded `must` guarantees in a `world` folder on one occasion warn.
+    let mut by_occasion: BTreeMap<Declared<'_, Any>, Vec<Declared<'_, kind::Rule>>> =
+        BTreeMap::new();
+    for rule in cx.declared::<kind::Rule>() {
+        if module_level(cx, rule.module()) != DesignLevel::World || !rule.is_must() {
+            continue;
+        }
+        for occasion in rule.unguarded_events() {
+            by_occasion.entry(occasion).or_default().push(rule);
+        }
+    }
+    for (occasion, rules) in by_occasion {
+        let Some((&first, rest)) = rules.split_first() else {
+            continue;
+        };
+        for &other in rest {
+            let Some(at) = other.at() else { continue };
+            out.say(
+                (at, Subject::declared(occasion)),
+                &LevelGap::Overlap {
+                    rule: first.path(),
+                    other: other.path(),
+                    occasion: occasion.path(),
+                },
+            );
         }
     }
 }

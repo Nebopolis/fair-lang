@@ -25,6 +25,7 @@ mod named;
 mod orders;
 mod parameters;
 mod passes;
+mod queries;
 mod served;
 mod shapes;
 mod small;

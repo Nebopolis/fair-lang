@@ -304,8 +304,8 @@ component builder
 "#,
     )]);
     assert!(
-        clobber.iter().any(|c| c == "world.clobbers"),
-        "expected world.clobbers for .claude.json, got: {clobber:?}"
+        clobber.iter().any(|c| c == "model.breaks"),
+        "expected model.breaks for .claude.json, got: {clobber:?}"
     );
 
     let clean = check_codes(&[(
@@ -320,8 +320,8 @@ component builder
 "#,
     )]);
     assert!(
-        !clean.iter().any(|c| c == "world.clobbers"),
-        "unexpected world.clobbers for safe path: {clean:?}"
+        !clean.iter().any(|c| c == "model.breaks"),
+        "unexpected model.breaks for safe path: {clean:?}"
     );
 }
 
@@ -348,8 +348,8 @@ rule g_two must when Api.Launch then answer ≤ 10
         ),
     ]);
     assert!(
-        overlapping.iter().any(|c| c == "world.overlap"),
-        "expected world.overlap warning, got: {overlapping:?}"
+        overlapping.iter().any(|c| c == "levels.overlap"),
+        "expected levels.overlap warning, got: {overlapping:?}"
     );
 
     let guarded = check_codes(&[
@@ -373,8 +373,8 @@ rule g_two must when Api.Launch ∧ input ≤ 0 then answer ≤ 0
         ),
     ]);
     assert!(
-        !guarded.iter().any(|c| c == "world.overlap"),
-        "unexpected world.overlap for guarded rules: {guarded:?}"
+        !guarded.iter().any(|c| c == "levels.overlap"),
+        "unexpected levels.overlap for guarded rules: {guarded:?}"
     );
 }
 
@@ -407,8 +407,8 @@ fn world_overlap_counts_a_field_pattern_as_a_guard_of_its_event_alone() {
          rule g_two for m must when load { full = false } then state' = idle\n",
     );
     assert!(
-        !patterned.iter().any(|c| c == "world.overlap"),
-        "unexpected world.overlap for rules each guarded by a pattern: {patterned:?}"
+        !patterned.iter().any(|c| c == "levels.overlap"),
+        "unexpected levels.overlap for rules each guarded by a pattern: {patterned:?}"
     );
 
     let other_event = world_machine(
@@ -416,8 +416,8 @@ fn world_overlap_counts_a_field_pattern_as_a_guard_of_its_event_alone() {
          rule g_two for m must when stop then state' = idle\n",
     );
     assert!(
-        other_event.iter().any(|c| c == "world.overlap"),
-        "expected world.overlap on the event no pattern guards: {other_event:?}"
+        other_event.iter().any(|c| c == "levels.overlap"),
+        "expected levels.overlap on the event no pattern guards: {other_event:?}"
     );
 }
 

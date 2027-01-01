@@ -10,9 +10,10 @@ use fair_syntax::NodeRef;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
     ComponentId, ConstId, FieldId, FnId, Group as _, Holder, InterfaceId, MachineId, OfHolder,
-    OpId, RecordId, RuleId, Sym, ValueId,
+    OpId, RecordId, Sym, ValueId,
 };
 use fair_sema::form::{AttrSite, Valued};
+use fair_sema::model::query::QueryErr;
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::model::view::ViewLayout;
 use fair_sema::std_items::WireRoles;
@@ -32,6 +33,21 @@ use super::theory::World;
 fn nodes(each: impl IntoIterator<Item = Sym>) -> Value {
     let node = |sym| Value::Node(Holder::Decl(sym));
     Value::Set(each.into_iter().map(node).collect())
+}
+
+/// The set of the node holders `each`.
+fn holders(each: impl IntoIterator<Item = Holder>) -> Value {
+    Value::Set(each.into_iter().map(Value::Node).collect())
+}
+
+/// Maps a model query error to the interpreter's [`Why`].
+fn query_err(err: QueryErr, of: FnId) -> Why {
+    match err {
+        QueryErr::Error(why) => Why::Error(why),
+        QueryErr::Model(sym) => Why::from(NoValue::Model(sym)),
+        QueryErr::At(at) => Why::from(NoValue::Undecided(at)),
+        QueryErr::Invalid => Why::from(NoValue::Model(of.symbol())),
+    }
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -282,16 +298,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .map(|arg| arg.clone().into_whole().ok())
             .collect();
         let arg = |nth: usize| wholes.get(nth).and_then(Option::as_ref);
+        let node_arg = || match arg(0) {
+            Some(Value::Node(n)) => Ok(*n),
+            _ => Err(unread()),
+        };
+        let query_set = |res: Result<BTreeSet<Holder>, QueryErr>| {
+            res.map(holders).map_err(|e| query_err(e, of))
+        };
         let symbols = layer.signed().names().symbols();
         let value = match model {
             ModelFn::Ops => nodes(symbols.design_ids().filter(|sym| OpId::of(*sym).is_some())),
             ModelFn::OpsOf => self.laid_out_members(arg(0), true, of)?,
             ModelFn::Fields => self.laid_out_members(arg(0), false, of)?,
             ModelFn::States => {
-                let Some(Value::Node(holder)) = arg(0) else {
-                    return Err(unread());
-                };
-                let machine = Sym::of_holder(*holder)
+                let machine = Sym::of_holder(node_arg()?)
                     .and_then(MachineId::of)
                     .ok_or_else(unread)?;
                 let line = match layer.signed().sigs().of(machine) {
@@ -309,37 +329,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let arms: BTreeSet<Value> = arms.map(|arm| Value::Type(arm.id())).collect();
                 Value::Set(arms)
             }
-            ModelFn::Flows => Value::Set(
-                layer
-                    .lines()
-                    .map(|line| Value::Node(line.holder()))
-                    .collect(),
-            ),
-            ModelFn::Components => nodes(
-                symbols
-                    .design_ids()
-                    .filter(|sym| ComponentId::of(*sym).is_some()),
-            ),
-            ModelFn::Machines => nodes(
-                symbols
-                    .design_ids()
-                    .filter(|sym| MachineId::of(*sym).is_some()),
-            ),
-            ModelFn::RefinedBy => {
-                let Some(Value::Node(target)) = arg(0) else {
-                    return Err(unread());
-                };
-                self.refined_by(*target, w)
-            }
-            ModelFn::WorldFacts => {
-                let Some(fact_record) = layer.vocab().fact() else {
-                    return Ok(known_of(Value::Set(BTreeSet::new()), ty));
-                };
-                nodes(symbols.every_id().filter(|sym| {
-                    RuleId::of(*sym).is_some()
-                        && !layer.attr_chain(Holder::Decl(*sym), fact_record).is_empty()
-                }))
-            }
+            ModelFn::Flows => holders(layer.lines().map(|line| line.holder())),
+            ModelFn::RefinedBy => self.refined_by(node_arg()?, w),
             ModelFn::Declared => {
                 let Some(Value::Type(named)) = arg(0) else {
                     return Err(unread());
@@ -356,14 +347,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 };
                 let record =
                     (layer.signed().types().ty(*named).laid_out_by()).ok_or_else(unread)?;
-                let attribute = self.attr_of(*node, record, ty, w)?;
-                return Ok(attribute.retyped(ty));
+                return Ok(self.attr_of(*node, record, ty, w)?.retyped(ty));
             }
-            ModelFn::NameOf => {
-                let named = arg(0).ok_or_else(unread)?;
-                self.name_of_value(named, (ty, at), w)
-                    .ok_or_else(unread)??
-            }
+            ModelFn::NameOf => self
+                .name_of_value(arg(0).ok_or_else(unread)?, (ty, at), w)
+                .ok_or_else(unread)??,
             ModelFn::ViewLines => {
                 let (Some(view), Some(elements)) = (arg(0), arg(1)) else {
                     return Err(unread());
@@ -371,6 +359,31 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let lines = self.view_lines(view, elements, (ty, at), w)?;
                 Value::List(lines.ok_or_else(unread)?)
             }
+            ModelFn::Inside => {
+                let Some(Value::Type(kind)) = arg(1) else {
+                    return Err(unread());
+                };
+                query_set(layer.inside(node_arg()?, self.resolved(*kind)))?
+            }
+            ModelFn::OwnerOf => layer.owner_of(node_arg()?).map_or(Value::None, Value::Node),
+            ModelFn::ImportsOf => query_set(layer.imports_of(node_arg()?))?,
+            ModelFn::StepsOf => query_set(layer.steps_of(node_arg()?))?,
+            ModelFn::CallsOf => {
+                let calls = layer.calls_of(node_arg()?).map_err(|e| query_err(e, of))?;
+                Value::List(calls.into_iter().map(Value::Node).collect())
+            }
+            ModelFn::ReadsOf => query_set(layer.reach_of(node_arg()?, false))?,
+            ModelFn::WritesOf => query_set(layer.reach_of(node_arg()?, true))?,
+            ModelFn::EndsMachine => Value::Truth(
+                layer
+                    .ends_machine(node_arg()?)
+                    .map_err(|e| query_err(e, of))?,
+            ),
+            ModelFn::ServedBy => query_set(layer.served_by(node_arg()?))?,
+            ModelFn::OpenIn => query_set(layer.open_in(node_arg()?))?,
+            ModelFn::CarriedTo => query_set(layer.carried(node_arg()?, false))?,
+            ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
+            ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
         };
         Ok(known_of(value, ty))
     }

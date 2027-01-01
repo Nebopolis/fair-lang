@@ -446,6 +446,17 @@ impl File {
         }
     }
 
+    /// The first top-level node of this file that read, none for an empty file.
+    #[must_use]
+    pub fn first_node(&self) -> Option<NodeRef> {
+        self.tree
+            .lines
+            .iter()
+            .that_read()
+            .find_map(super::forms::Top::slot)
+            .map(|slot| self.node(slot))
+    }
+
     /// The outline spot `spot` of this file, as a design names it across files.
     #[must_use]
     pub fn at(&self, spot: crate::Spot) -> NodeId<crate::Spot> {
