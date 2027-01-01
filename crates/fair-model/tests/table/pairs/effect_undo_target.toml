@@ -1,0 +1,26 @@
+of = "effect: \"undo\" QNAME"
+says = "An effect's `undo` names a function instead of a compensating effect."
+guide = "10, Compensation"
+
+[both]
+"b.fair" = """
+# fair
+var x: int
+effect revert writes x
+  rule r_rev must then x' := 0
+fn helper(n: int) → int = n + 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect set_x writes x undo revert
+  rule r_set must then x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect set_x writes x undo helper
+  rule r_set must then x' := 1
+"""

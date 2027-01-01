@@ -1,0 +1,17 @@
+of = "type: \"type\" NAME (no \"=\")"
+says = "A transparent type alias declares an inherent op, which only a record, enum, or opaque `type` may declare."
+guide = "6, Inherent ops"
+
+[right]
+"a.fair" = """
+# fair
+type token
+  op inc(x: int) → int = x + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type token = text
+  op inc(x: int) → int = x + 1
+"""

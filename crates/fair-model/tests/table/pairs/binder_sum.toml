@@ -1,0 +1,21 @@
+of = "BINDER: \"sum\""
+says = "A `sum` binder over written-out values does not equal the claimed total."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const nums: list[int] = [1, 2, 3]
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (sum x ∈ nums · x) = 6
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (sum x ∈ nums · x) = 5
+"""

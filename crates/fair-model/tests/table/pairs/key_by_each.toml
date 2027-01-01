@@ -1,0 +1,22 @@
+of = "KEY: \"by\" (in each)"
+says = "An `each ... by` builder orders by a key that gives a different list than the rule needs."
+guide = "7, A list in order"
+
+[both]
+"b.fair" = """
+# fair
+record item { a: int, b: int }
+const xs: set[item] = { item { a = 1, b = 20 }, item { a = 2, b = 10 } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (each x ∈ xs by x.a · x.a) = [1, 2]
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (each x ∈ xs by x.b · x.a) = [1, 2]
+"""

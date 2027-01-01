@@ -1,0 +1,16 @@
+of = "use: \"use\" QNAME"
+says = "A file names a module without importing it with `use`."
+guide = "4, Folder interfaces"
+
+[right]
+"a.fair" = """
+# fair
+use std.strings
+rule r must then strings.lower("A") = "a"
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then strings.lower("A") = "a"
+"""

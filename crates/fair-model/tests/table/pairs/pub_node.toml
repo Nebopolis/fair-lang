@@ -1,0 +1,21 @@
+of = "top: \"pub\""
+says = "Another folder names a node that is not marked `pub`."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then sub.n = 1
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub const n: int = 1
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+const n: int = 1
+"""

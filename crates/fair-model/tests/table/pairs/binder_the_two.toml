@@ -1,0 +1,21 @@
+of = "BINDER: \"the\""
+says = "The predicate of `the` holds of two members of the set."
+guide = "7, The one member"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2, 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (the x ∈ nums where x = 2) ≠ none
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (the x ∈ nums where x > 1) ≠ none
+"""

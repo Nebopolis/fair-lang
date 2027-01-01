@@ -1,0 +1,32 @@
+of = "CMP: \"before\""
+says = "A run reaches `done` without `go` occurring before `fin`, breaking `go before fin`."
+guide = "7, Temporal operators; 13, Kind comes from what the rule reads"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | mid | done
+enum ev = go via observed.observed | skip via observed.observed | fin via observed.observed
+record job { state: phase }
+var w: job
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → mid
+  mid on fin → done
+  rule r must when state = done then (state = mid) before (state = done)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → mid
+  idle on skip → done
+  mid on fin → done
+  rule r must when state = done then (state = mid) before (state = done)
+"""

@@ -1,0 +1,30 @@
+of = "machine: \"refines\" QNAME (must to may)"
+says = "A refining machine downgrades a `must` transition of the base machine to `may`."
+guide = "11, Modal transitions"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record job { state: phase }
+var wa: job
+var wb: job
+machine base_m over wa.state on ev initial idle terminal done
+  idle on go → done
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine impl_m refines base_m over wb.state on ev initial idle terminal done
+  idle on go → done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine impl_m refines base_m over wb.state on ev initial idle terminal done
+  may idle on go → done
+"""

@@ -1,0 +1,21 @@
+of = "KEY: \"desc\" (in min)"
+says = "Omitting `desc` in `min ... by` picks the least key instead of the greatest."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (min x ∈ nums by x desc) = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (min x ∈ nums by x) = 2
+"""

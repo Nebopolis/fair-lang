@@ -1,0 +1,34 @@
+of = "machine: \"refines\" QNAME (extra transition)"
+says = "A refining machine adds a transition that the machine it refines does not allow."
+guide = "11, Modal transitions"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy | done
+enum ev = go via observed.observed | fin via observed.observed
+record job { state: phase }
+var wa: job
+var wb: job
+machine base_m over wa.state on ev initial idle terminal done otherwise stay
+  idle on go → busy
+  busy on fin → done
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine impl_m refines base_m over wb.state on ev initial idle terminal done otherwise stay
+  idle on go → busy
+  busy on fin → done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine impl_m refines base_m over wb.state on ev initial idle terminal done otherwise stay
+  idle on go → busy
+  busy on fin → done
+  idle on fin → done
+"""

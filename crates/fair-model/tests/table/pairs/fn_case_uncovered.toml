@@ -1,0 +1,26 @@
+of = "fn: CASE (uncovered)"
+says = "A value of the parameter type is taken by no case of the function."
+guide = "10, Exhaustive"
+
+[both]
+"b.fair" = """
+# fair
+enum color = red | green | blue
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn code(c: color) → int
+  | red → 1
+  | green → 2
+  | blue → 3
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn code(c: color) → int
+  | red → 1
+  | green → 2
+"""

@@ -1,0 +1,24 @@
+of = "unit: \"unit\" NAME"
+says = "A rule compares quantities of two different unrelated units."
+guide = "6, Units"
+
+[both]
+"b.fair" = """
+# fair
+unit penny
+unit gram
+const a: penny = 1penny
+rule r must then a = b
+"""
+
+[right]
+"a.fair" = """
+# fair
+const b: penny = 1penny
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const b: gram = 1gram
+"""

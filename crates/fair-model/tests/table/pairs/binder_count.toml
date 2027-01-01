@@ -1,0 +1,21 @@
+of = "BINDER: \"count\""
+says = "A `count` binder over written-out values does not equal the claimed count."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2, 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (count x ∈ nums · x > 1) = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (count x ∈ nums · x > 1) = 3
+"""

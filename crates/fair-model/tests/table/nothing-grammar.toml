@@ -1,0 +1,14 @@
+# Parts of the grammar with which a design says nothing that can be false, so
+# that no pair of designs differs in one. Each gives the guide's words for it.
+
+[[nothing]]
+of = "record: \"etc\""
+why = "6, Types and values: a trailing `etc` says the record has more than the design reasons about; 7, What the solver reads: two values of a record are one exactly where their fields are."
+
+[[nothing]]
+of = "PATTERN: \"etc\" (record/variant)"
+why = "10, Patterns: `etc` leaves the other fields unmatched, and 6, Spreads writes record and variant patterns that omit fields without `etc` (`job { key }`, `boxed { @label }`), so `etc` in a record or variant pattern states nothing that omitting it does not."
+
+[[nothing]]
+of = "rule: \"then\" PROSE"
+why = "13, Rules: prose in a rule's `then`, in `intent`, in `why` and in `clarify` notes intent and tone for a reader; nothing a check needs goes there."

@@ -1,0 +1,22 @@
+of = "fn: \"∈\" FREE"
+says = "A caller relies on a function's contract `∈ S where P`, which is weakened so the caller's rule breaks."
+guide = "10, Functions; 14, Contracts; 14, Composition"
+
+[both]
+"b.fair" = """
+# fair
+fn use_pick(n: int) → int = pick(n)
+  rule r must then result > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn pick(n: int) → int ∈ int where self > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pick(n: int) → int ∈ int where self ≥ 0
+"""

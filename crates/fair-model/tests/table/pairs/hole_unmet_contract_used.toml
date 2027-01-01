@@ -1,0 +1,21 @@
+of = "HOLE: \"?\" \"where\" IMPL (read by rule)"
+says = "No value meets the contract on a hole read by a rule."
+guide = "14, Holes; 14, What no value meets"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then k > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+const k: int = ? where result > 0 ∧ result < 10
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const k: int = ? where result > 0 ∧ result < 0
+"""

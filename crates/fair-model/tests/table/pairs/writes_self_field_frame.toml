@@ -1,0 +1,19 @@
+of = "method: \"writes\" self.f vs self"
+says = "An inherent op writes `self.b`, which is inside `writes self` but outside `writes self.a`."
+guide = "6, Inherent ops; 10, The frame is whole"
+
+[right]
+"a.fair" = """
+# fair
+record box { a: int, b: int }
+  op bump(self) writes self
+    rule r_set must then self.b' := self.b + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { a: int, b: int }
+  op bump(self) writes self.a
+    rule r_set must then self.b' := self.b + 1
+"""

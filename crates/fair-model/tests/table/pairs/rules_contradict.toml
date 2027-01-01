@@ -1,0 +1,28 @@
+of = "rule: contradicting rules"
+says = "Two state rules over the same place cannot both hold."
+guide = "14, Rules that leave no start"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record job { state: phase, n: int }
+var w: job
+machine m over w.state on ev initial idle terminal done
+  idle on go → done
+rule r1 for m must then n > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r2 for m must then n > 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r2 for m must then n < 0
+"""

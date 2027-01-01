@@ -1,0 +1,37 @@
+of = "TARGET: \"exit\""
+says = "Staying instead of exiting leaves an instance in the collection that breaks the state rule over remaining instances."
+guide = "11, Machines (`exit`)"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = work via observed.observed | back via observed.observed | fin via observed.observed
+record job { state: phase, ok: bool }
+var jobs: set[job]
+effect set_ok(j: job) writes j.ok
+  rule r_set must then j.ok' := true
+effect clear_ok(j: job) writes j.ok
+  rule r_clr must then j.ok' := false
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over job.state on ev initial idle otherwise stay for j ∈ jobs
+  idle on work → busy do set_ok(j)
+  busy on back → idle
+  busy on fin → exit do clear_ok(j)
+  rule r must then ∀ k ∈ jobs · k.state = idle ∨ k.ok
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over job.state on ev initial idle otherwise stay for j ∈ jobs
+  idle on work → busy do set_ok(j)
+  busy on back → idle
+  busy on fin → stay do clear_ok(j)
+  rule r must then ∀ k ∈ jobs · k.state = idle ∨ k.ok
+"""

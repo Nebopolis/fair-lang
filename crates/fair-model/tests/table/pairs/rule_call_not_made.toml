@@ -1,0 +1,30 @@
+of = "rule: negated call in \"then\""
+says = "A transition makes a call that a rule's `then` forbids."
+guide = "13, Calls in `then`"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record job { state: phase, x: int }
+var w: job
+effect mark writes w.x
+  rule r_m must then w.x' := 1
+rule r for m must when go then ¬mark
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done
+  idle on go → done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done
+  idle on go → done do mark
+"""

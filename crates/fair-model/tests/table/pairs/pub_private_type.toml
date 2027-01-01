@@ -1,0 +1,21 @@
+of = "top: \"pub\""
+says = "A `pub` node names a type that its folder does not export."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+pub const c: inner = inner { x = 1 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+pub record inner { x: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record inner { x: int }
+"""

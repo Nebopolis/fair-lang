@@ -1,0 +1,21 @@
+of = "record: \"opaque\""
+says = "Another folder constructs a `pub opaque record` whose fields are not all visible."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+const b: sub.box = sub.box { k = 1 }
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub record box { k: int }
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+pub opaque record box { k: int }
+"""

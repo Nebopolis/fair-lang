@@ -1,0 +1,22 @@
+of = "SLOT: \"...\" TYPE"
+says = "A record value sets a field that only a spread brings in."
+guide = "6, Spreads"
+
+[both]
+"b.fair" = """
+# fair
+record base { x: int }
+const w: wide = wide { x = 1, y = 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record wide { ...base, y: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record wide { y: int }
+"""

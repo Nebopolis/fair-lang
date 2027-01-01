@@ -1,0 +1,31 @@
+of = "flow: uncarried op"
+says = "A component calls an op that no flow carries from it."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record job { state: phase }
+interface Svc
+  op Ping(int) → int
+component client
+  var w: job
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done do Svc.Ping(1)
+component server
+  via observed.outside
+"""
+
+[right]
+"a.fair" = """
+# fair
+flow client → server { Svc.Ping }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""

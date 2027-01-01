@@ -1,0 +1,33 @@
+of = "machine: \"for\" NAME \"∈\" QNAME"
+says = "A per-instance machine lets a second instance become active, breaking a rule over two instances."
+guide = "11, Per-instance machines"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | active | done
+enum ev = claim via observed.observed | release via observed.observed | fin via observed.observed
+record job { id: int, state: phase }
+var jobs: set[job]
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over job.state on ev initial idle terminal done otherwise stay for j ∈ jobs
+  idle on claim when ¬(∃ k ∈ jobs · k.state = active) → active
+  idle on fin → done
+  active on release → idle
+  rule r must then ∀ a, b ∈ jobs · a.state = active ∧ b.state = active ⇒ a = b
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over job.state on ev initial idle terminal done otherwise stay for j ∈ jobs
+  idle on claim → active
+  idle on fin → done
+  active on release → idle
+  rule r must then ∀ a, b ∈ jobs · a.state = active ∧ b.state = active ⇒ a = b
+"""

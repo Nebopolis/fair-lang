@@ -1,0 +1,21 @@
+of = "GRADE: \"should\""
+says = "A `should` rule is false."
+guide = "13, Grades"
+
+[both]
+"b.fair" = """
+# fair
+const n: int = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r should then n > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r should then n > 2
+"""

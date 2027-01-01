@@ -1,0 +1,24 @@
+of = "use: \"{\" NAME {\",\" NAME} \"}\""
+says = "A file uses a bare name that its `use` braces leave out."
+guide = "4, Folder interfaces"
+
+[both]
+"sub/a.fair" = """
+# fair
+pub const x: int = 1
+pub const y: int = 2
+"""
+
+[right]
+"b.fair" = """
+# fair
+use sub { x }
+rule r must then x = 1
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use sub { y }
+rule r must then x = 1
+"""

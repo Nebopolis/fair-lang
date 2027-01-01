@@ -1,0 +1,26 @@
+of = "op: \"writes\" this"
+says = "A provider writes a field of `this` when the interface op does not declare `writes this`."
+guide = "12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op put writes x
+      rule r_put must then x' := input
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op put(int) writes this
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op put(int)
+"""

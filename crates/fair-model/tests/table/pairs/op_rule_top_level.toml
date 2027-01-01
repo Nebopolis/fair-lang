@@ -1,0 +1,35 @@
+of = "rule: op occasion (top-level)"
+says = "A serving component breaks a top-level rule on its op."
+guide = "12, Rules on an op; 13, Scope"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+interface Svc
+  op Ping(int) → int
+record job { state: phase }
+component client
+  via observed.outside
+flow client → server { Svc.Ping }
+rule r_pos must when Svc.Ping then answer > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+component server
+  var w: job
+  machine m over w.state initial idle terminal done otherwise refuse
+    idle on Svc.Ping → done gives abs(input) + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component server
+  var w: job
+  machine m over w.state initial idle terminal done otherwise refuse
+    idle on Svc.Ping → done gives input
+"""

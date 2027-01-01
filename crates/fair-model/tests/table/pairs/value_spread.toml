@@ -1,0 +1,23 @@
+of = "ITEM: \"...\" EXPR"
+says = "A record value spread copies the fields of the wrong record value."
+guide = "6, Spreads in a value"
+
+[both]
+"b.fair" = """
+# fair
+record pair { a: int, b: int }
+const p: pair = pair { a = 1, b = 2 }
+const q: pair = pair { a = 1, b = 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then pair { ...p, a = 10 }.b = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then pair { ...q, a = 10 }.b = 2
+"""

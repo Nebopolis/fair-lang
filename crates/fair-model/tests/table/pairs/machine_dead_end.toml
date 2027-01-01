@@ -1,0 +1,29 @@
+of = "machine: dead-end state"
+says = "A reachable non-terminal state has no transition that leaves it for another state or an exit."
+guide = "11, Reach"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | stuck | done
+enum ev = go via observed.observed | fin via observed.observed
+record job { state: phase }
+var w: job
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → stuck
+  stuck on fin → done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → stuck
+  idle on fin → done
+"""

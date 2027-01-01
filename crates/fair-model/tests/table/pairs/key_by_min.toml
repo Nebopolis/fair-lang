@@ -1,0 +1,22 @@
+of = "KEY: \"by\" (in min)"
+says = "A `min ... by` binder picks by another key than the rule needs."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+record item { a: int, b: int }
+const xs: set[item] = { item { a = 1, b = 20 }, item { a = 2, b = 10 } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (min x ∈ xs by x.a) = item { a = 1, b = 20 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (min x ∈ xs by x.b) = item { a = 1, b = 20 }
+"""
