@@ -1156,3 +1156,76 @@ fn a_call_a_cost_uses_names_is_rows_and_no_call() {
     );
     assert_eq!(worst_of(&text, "a.page", Unit::Calls), None);
 }
+
+#[test]
+fn a_budget_on_a_command_with_no_body_needs_cost_uses_or_runs() {
+    let types = "record card { id: int }\nrecord account { cards: list[card] }\n  \
+        op contract_op(self) → int ∈ int where self = length(self.cards)\n    via cost.budget\n  \
+        op hole_op(self) → int = ? where result = length(self.cards)\n    via cost.budget\n  \
+        op stated_op(self) → int ∈ int where self = length(self.cards)\n    \
+          via cost.uses { rows = self.cards }\n    via cost.budget { within = account }\n  \
+        op over_op(self) → int = ? where result = length(self.cards)\n    \
+          via cost.uses { rows = self.cards }\n    via cost.budget\n";
+    let fns = "fn contract_fn(a: account) → int ∈ int where self = length(a.cards)\n  \
+          via cost.budget\n\
+        fn hole_fn(a: account) → int = ? where result = length(a.cards)\n  \
+          via cost.budget\n\
+        fn stated_fn(a: account) → int ∈ int where self = length(a.cards)\n  \
+          via cost.uses { rows = a.cards }\n  via cost.budget { within = account }\n\
+        fn over_fn(a: account) → int = ? where result = length(a.cards)\n  \
+          via cost.uses { rows = a.cards }\n  via cost.budget\n";
+    let ops = "interface Api\n  \
+        op Mystery(account) → int\n    via cost.budget\n  \
+        op Stated(a: account) → int\n    via cost.uses { rows = a.cards }\n    \
+          via cost.budget { within = account }\n  \
+        op Over(account) → int\n    via cost.uses { rows = input.cards }\n    via cost.budget\n  \
+        op Paged(k: int) → int\n    via cost.uses { n = k }\n\
+        fn call_const(s: Api) → int = s.Paged(10)\n  via cost.budget\n\
+        fn call_param(s: Api, n: int) → int = s.Paged(n)\n  via cost.budget\n";
+    let text = format!("{types}{fns}{ops}");
+    let unknown: Vec<String> = of(&text, CostCode::Unknown)
+        .into_iter()
+        .map(|(_, said)| said)
+        .collect();
+    assert_eq!(unknown.len(), 5, "{unknown:?}");
+    for name in [
+        "`a.account.contract_op`",
+        "`a.account.hole_op`",
+        "`a.contract_fn`",
+        "`a.hole_fn`",
+        "`a.Api.Mystery`",
+    ] {
+        assert!(
+            unknown
+                .iter()
+                .any(|said| said.starts_with(name) && said.contains("has no body")),
+            "expected unknown for {name} in {unknown:?}"
+        );
+    }
+    for ok in [
+        "a.account.stated_op",
+        "a.stated_fn",
+        "a.Api.Stated",
+        "a.call_const",
+    ] {
+        assert_eq!(grade(&text, ok), CostGrade::InBudget, "{ok}");
+    }
+    for over in [
+        "a.account.over_op",
+        "a.over_fn",
+        "a.Api.Over",
+        "a.call_param",
+    ] {
+        assert_eq!(
+            grade(&text, over),
+            CostGrade::Breach(Breach::OverBudget),
+            "{over}"
+        );
+    }
+    // A folder budget covers bodied functions and leaves bodiless contract helpers unbudgeted.
+    let folder = "via cost.budget\nrecord card { id: int }\nrecord account { cards: list[card] }\n\
+        fn helper(a: account) → int ∈ int where self = length(a.cards)\n\
+        fn fast(a: account) → int = 1\n";
+    assert_eq!(of(folder, CostCode::Unknown), Vec::new());
+    assert_eq!(grade(folder, "a.fast"), CostGrade::InBudget);
+}

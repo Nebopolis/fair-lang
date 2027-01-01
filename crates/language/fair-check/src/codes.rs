@@ -462,7 +462,8 @@ pub(crate) enum CostCode {
     /// caller stops waiting: a warning, and expected where it is tolerated.
     #[codes(code = "outlives", graded)]
     Outlives,
-    /// A command that calls a function with no body and no `cost.uses`.
+    /// A command that has no body and no `cost.uses` or `cost.runs`, or calls
+    /// a function or op whose reads are not known.
     #[codes(code = "unknown", severity = Error)]
     Unknown,
     /// A command whose body or budget has no meaning the check reads, a
