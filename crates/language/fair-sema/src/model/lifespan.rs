@@ -22,8 +22,8 @@ use super::applied::{Applied, HasAttrs as _};
 use super::declared::{Any, Declared, kind};
 use super::effects::Site;
 use super::every::{
-    AskedRefinement, AskedRule, Everywhere, Keeps, Unmachined, asks_written, before_rules,
-    every_rule, keep_every,
+    AskedRefinement, AskedRule, Everywhere, Keeps, NotHere, StepAsk, Unmachined, asks_written,
+    before_rules, every_rule, keep_every,
 };
 use super::flow;
 use super::handles::{MachineRef, StepRef, WrittenRefinement, field_ty};
@@ -185,6 +185,7 @@ pub(crate) struct Lifespans {
     start_outcome_rules: BTreeSet<RuleId>,
     unlifespanned: Vec<UnlifespannedWrite>,
     bad_start_targets: Vec<BadStartTarget>,
+    unheld_event_rules: Vec<(RuleId, Vec<VariantId>)>,
     unread_logs: Vec<(ValueId, NodeRef)>,
 }
 
@@ -532,22 +533,39 @@ impl Modelled {
         self.lifespans().events.contains(&variant)
     }
 
-    /// Lifespan end/cut events named in `rule`'s `when`, if any.
+    /// Lifespan end/cut events named in `rule`'s `when` (directly or through a subset), if any.
     #[must_use]
     pub fn lifespan_events_of(&self, rule: RuleId) -> Vec<Declared<'_, kind::Variant>> {
         let Some(viewed) = self.bodies().view(rule) else {
             return Vec::new();
         };
         let events = &self.lifespans().events;
-        viewed
-            .parts()
-            .parts
-            .on
-            .iter()
-            .filter_map(|taken| taken.occasion.as_event())
+        let mut found: Vec<VariantId> = occasion_variants(self, &viewed.parts().parts)
+            .into_iter()
             .filter(|ev| events.contains(ev))
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+            .into_iter()
             .map(|ev| Declared::of(self, ev.symbol()))
             .collect()
+    }
+
+    /// Design rules whose `when` names lifespan event(s) that no attached lifespan supports.
+    pub fn unheld_lifespan_rules(
+        &self,
+    ) -> impl Iterator<Item = (Declared<'_, kind::Rule>, Vec<Declared<'_, kind::Variant>>)> {
+        self.lifespans()
+            .unheld_event_rules
+            .iter()
+            .map(|(rule, evs)| {
+                let evs = evs
+                    .iter()
+                    .map(|ev| Declared::of(self, ev.symbol()))
+                    .collect();
+                (Declared::of(self, rule.symbol()), evs)
+            })
     }
 
     /// Whether `rule` is a start-outcome rule (`:=` / `:∈`) attached to some lifespan.
@@ -648,8 +666,17 @@ impl Lifespans {
         let mut held_rules = BTreeSet::new();
         let mut start_outcome_rules = BTreeSet::new();
         let mut bad_start_targets = Vec::new();
+        let mut supported: Vec<BTreeSet<VariantId>> = vec![BTreeSet::new(); event_rules.len()];
 
         for (idx, lifespan) in lifespans.iter_mut().enumerate() {
+            record_supported(
+                &event_rules,
+                idx,
+                lifespan,
+                true,
+                &Reach::NOTHING,
+                &mut supported,
+            );
             for info in &event_rules {
                 if !info.stated_places.is_empty()
                     && info
@@ -679,6 +706,14 @@ impl Lifespans {
                 .flatten()
                 .cloned();
             for (cut, writes_before) in std::iter::once((None, Reach::NOTHING)).chain(cuts) {
+                record_supported(
+                    &event_rules,
+                    idx,
+                    lifespan,
+                    cut.is_some(),
+                    &writes_before,
+                    &mut supported,
+                );
                 let end = build_end_step(
                     model,
                     idx,
@@ -697,6 +732,7 @@ impl Lifespans {
             }
         }
 
+        let unheld_event_rules = find_unheld_event_rules(model, &event_rules, &supported);
         let unlifespanned = find_unlifespanned_writes(model, &lookup, &mut unread_logs);
         Lifespans {
             kinds,
@@ -707,6 +743,7 @@ impl Lifespans {
             start_outcome_rules,
             unlifespanned,
             bad_start_targets,
+            unheld_event_rules,
             unread_logs: unread_logs.into_iter().collect(),
         }
     }
@@ -1151,7 +1188,29 @@ fn collect_cuts(
     out
 }
 
-/// Collects every rule of the design or std whose `when` names only lifespan events.
+/// All event variants named in `parts.on`, expanding subsets.
+fn occasion_variants(model: &Modelled, parts: &crate::form::RuleParts) -> Vec<VariantId> {
+    let names = model.signed().names();
+    parts
+        .on
+        .iter()
+        .flat_map(|taken| {
+            taken.occasion.events(|subset| {
+                names
+                    .layouts()
+                    .held(names.symbols(), subset)
+                    .map_or(&[][..], |(_, held)| held)
+            })
+        })
+        .filter_map(|event| match event {
+            Event::Variant(v) => Some(v),
+            Event::Op(_) => None,
+        })
+        .collect()
+}
+
+/// Collects every rule of the design or std whose `when` names one or more lifespan
+/// events (directly, via a subset, or alongside another event or op).
 fn collect_event_rules(
     model: &Modelled,
     lookup: &LifespanLookup<'_>,
@@ -1163,24 +1222,20 @@ fn collect_event_rules(
         let Ok(opened) = viewed.opened() else {
             continue;
         };
-        if !parts.names_steps()
-            || parts.ops().next().is_some()
-            || !stood(parts.stands(), |_| true, || true, false)
-        {
+        if !parts.names_steps() || !stood(parts.stands(), |_| true, || true, false) {
             continue;
         }
         let route = model.bodies().route(viewed);
         let Some(read) = route.held_depth() else {
             continue;
         };
-        let named_events: Vec<VariantId> = parts
-            .on
-            .iter()
-            .filter_map(|t| t.occasion.as_event())
+        let mut named_events: Vec<VariantId> = occasion_variants(model, parts)
+            .into_iter()
+            .filter(|ev| events.contains(ev))
             .collect();
-        if named_events.len() != parts.on.len()
-            || named_events.iter().any(|ev| !events.contains(ev))
-        {
+        named_events.sort_unstable();
+        named_events.dedup();
+        if named_events.is_empty() {
             continue;
         }
         let named = named_events.iter().copied().map(Event::Variant).collect();
@@ -1241,14 +1296,98 @@ fn event_rule_attaches(
         || info.reads.meets(writes_before)
 }
 
+fn record_supported(
+    event_rules: &[EventRule],
+    idx: usize,
+    lifespan: &Lifespan,
+    is_cut: bool,
+    writes_before: &Reach,
+    supported: &mut [BTreeSet<VariantId>],
+) {
+    for (info, matched) in event_rules.iter().zip(supported.iter_mut()) {
+        if event_rule_attaches(info, idx, lifespan, writes_before) {
+            for &ev in &info.named_events {
+                if lifespan.kind.matches(ev, is_cut) {
+                    matched.insert(ev);
+                }
+            }
+        }
+    }
+}
+
+fn find_unheld_event_rules(
+    model: &Modelled,
+    event_rules: &[EventRule],
+    supported: &[BTreeSet<VariantId>],
+) -> Vec<(RuleId, Vec<VariantId>)> {
+    let symbols = model.signed().names().symbols();
+    let mut out = Vec::new();
+    for (info, matched) in event_rules.iter().zip(supported) {
+        if !symbols.is_design(info.rule) {
+            continue;
+        }
+        let missing: Vec<VariantId> = info
+            .named_events
+            .iter()
+            .copied()
+            .filter(|ev| !matched.contains(ev))
+            .collect();
+        if !missing.is_empty() {
+            out.push((info.rule, missing));
+        }
+    }
+    out
+}
+
+/// Whether an event rule `info` is asked across this end step, asked elsewhere,
+/// or states a start outcome (`:=` / `:∈`).
+fn end_event_ask(
+    info: &EventRule,
+    idx: usize,
+    lifespan: &Lifespan,
+    is_cut: bool,
+    writes_before: &Reach,
+) -> StepAsk {
+    if !info
+        .named_events
+        .iter()
+        .any(|ev| lifespan.kind.matches(*ev, is_cut))
+    {
+        return StepAsk::Elsewhere(NotHere::OtherOccasion);
+    }
+    if !event_rule_attaches(info, idx, lifespan, writes_before) {
+        return StepAsk::Elsewhere(NotHere::OutOfScope);
+    }
+    if !info.stated_places.is_empty() {
+        StepAsk::Elsewhere(NotHere::StartOutcome)
+    } else if info.is_may {
+        StepAsk::Elsewhere(NotHere::Allowed)
+    } else {
+        StepAsk::Asked
+    }
+}
+
+/// Whether an unnamed design-wide rule reading `reads` is asked across an end step:
+/// it must read a place the end leaves as it was (excluding `now`) and the end or calls
+/// before it must change what it reads.
+fn end_every_ask(reads: &Reach, starts: &Reach, changed: &Reach, clk: &Reach) -> StepAsk {
+    let reads_kept = reads.touches(|place| {
+        matches!(starts.frame(place), Frame::Kept) && !clk.touches(|one| one.meets(place))
+    });
+    if !reads_kept {
+        StepAsk::Elsewhere(NotHere::OneLife)
+    } else if !reads.meets(changed) {
+        StepAsk::Elsewhere(NotHere::Unwritten)
+    } else {
+        StepAsk::Asked
+    }
+}
+
 /// Point 4: a rule or refinement that names no event is asked across an end step where
 /// it reads a place the end leaves as it was (excluding `now`) and the end or calls
 /// before it change what it reads.
 fn point_4_asks(reads: &Reach, starts: &Reach, changed: &Reach, clk: &Reach) -> bool {
-    let reads_kept = reads.touches(|place| {
-        matches!(starts.frame(place), Frame::Kept) && !clk.touches(|one| one.meets(place))
-    });
-    reads_kept && reads.meets(changed)
+    matches!(end_every_ask(reads, starts, changed, clk), StepAsk::Asked)
 }
 
 /// Builds one [`LifespanEnd`] step from design-wide rules (`everywhere`) and lifespan
@@ -1273,34 +1412,33 @@ fn build_end_step(
 
     // 1. Start-outcome rules (`:=` / `:∈`) and explicit event rules.
     for info in event_rules {
-        if !info
-            .named_events
-            .iter()
-            .any(|ev| lifespan.kind.matches(*ev, is_cut))
-            || !event_rule_attaches(info, idx, lifespan, &writes_before)
-        {
-            continue;
-        }
-        if info.reads.places().is_some() {
-            read.join(info.reads.clone());
-        }
-        if !info.stated_places.is_empty() {
-            if info.is_may {
-                allows.push(info.rule);
-            } else {
-                says.push(info.rule);
+        match end_event_ask(info, idx, lifespan, is_cut, &writes_before) {
+            StepAsk::Asked => {
+                if info.reads.places().is_some() {
+                    read.join(info.reads.clone());
+                }
+                keeps.push(Keeps {
+                    rule: info.rule,
+                    is_state: false,
+                    any: None,
+                });
             }
-            for (_, place) in &info.stated_places {
-                if lifespan.starts.touches(|one| one.holds(place)) {
-                    stated.add(place.clone());
+            StepAsk::Elsewhere(NotHere::StartOutcome) => {
+                if info.reads.places().is_some() {
+                    read.join(info.reads.clone());
+                }
+                if info.is_may {
+                    allows.push(info.rule);
+                } else {
+                    says.push(info.rule);
+                }
+                for (_, place) in &info.stated_places {
+                    if lifespan.starts.touches(|one| one.holds(place)) {
+                        stated.add(place.clone());
+                    }
                 }
             }
-        } else if !info.is_may {
-            keeps.push(Keeps {
-                rule: info.rule,
-                is_state: false,
-                any: None,
-            });
+            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => {}
         }
     }
 
@@ -1325,8 +1463,11 @@ fn build_end_step(
         if let Some((_, col)) = &held.many {
             effective.add(col.clone());
         }
-        if point_4_asks(&effective, &lifespan.starts, &changed, &clk) {
-            keep_every(held, cut_member, each.as_ref(), &mut keeps, &mut read);
+        match end_every_ask(&effective, &lifespan.starts, &changed, &clk) {
+            StepAsk::Asked => {
+                keep_every(held, cut_member, each.as_ref(), &mut keeps, &mut read);
+            }
+            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => {}
         }
     }
 

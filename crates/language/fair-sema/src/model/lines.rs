@@ -1089,7 +1089,7 @@ impl<'m> Declared<'m, kind::Component> {
 
     /// Whether it is the outside.
     #[must_use]
-    pub(crate) fn is_outside(&self) -> bool {
+    pub fn is_outside(&self) -> bool {
         let row = self.model.flows().component(self.id());
         row.is_some_and(|row| row.side.is_outside())
     }

@@ -1,0 +1,40 @@
+of = "core.lifespan (mixed event with no lifespan)"
+says = "A rule naming both a lifespan event and a machine event still reports `steps.no_lifespan` when no lifespan in the design has that event."
+guide = "13, Lifespans: a rule whose `when` names a lifespan's end or cut event where none of what it reads lives in a lifespan with that event is a `steps.no_lifespan` error"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+use std.process { process_event }
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase }
+rule r_mixed must when process_event.restarted ∨ ev.go then host.x' = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+use std.process { process_event }
+component host
+  via process.runs
+  var x: int
+  effect set_one writes x
+    rule r_set must then x' := 1
+  machine m over job.state on ev initial idle terminal busy
+    idle on go → busy do set_one
+rule r_start must when process_event.restarted then host.x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component host
+  var x: int
+  effect set_one writes x
+    rule r_set must then x' := 1
+  machine m over job.state on ev initial idle terminal busy
+    idle on go → busy do set_one
+"""
