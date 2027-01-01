@@ -510,10 +510,6 @@ fn wrap_fragment(norm: &str) -> Option<String> {
         Some(format!(
             "{MACHINE_PREAMBLE}machine m over s on ev initial a {norm}\n"
         ))
-    } else if norm.starts_with("refines ") {
-        Some(format!(
-            "{MACHINE_PREAMBLE}machine m {norm} over s on ev initial a\n"
-        ))
     } else if norm == "→ stay" {
         Some(format!(
             "{MACHINE_PREAMBLE}machine m over s on ev initial a\n  a on e {norm}\n"

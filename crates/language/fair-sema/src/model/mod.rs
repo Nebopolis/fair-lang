@@ -1346,8 +1346,8 @@ impl Modelled {
     }
 
     /// The places that what is said of a call of `callee` names, through each
-    /// call it makes or reads. None where no rule names a call of it.
-    fn named_reads(&self, callee: Callee) -> Option<&Reach> {
+    /// call it makes or reads. None where no rule or `reads` effect reaches it.
+    pub(crate) fn named_reads(&self, callee: Callee) -> Option<&Reach> {
         let table = self.named_reads.get_or_init(|| self.every_named_read());
         table.get(&callee)
     }
@@ -1412,11 +1412,17 @@ impl Modelled {
         self.told.get_or_init(|| told::Told::of(self))
     }
 
-    /// What [`Modelled::named_reads`] says of each callee that a rule names a call of.
+    /// What [`Modelled::named_reads`] says of each callee that a rule names a call of,
+    /// and each callee reached from an effect with a `reads` list.
     fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
         let mut named: Vec<Callee> = Vec::new();
         for (_, rule) in self.bodies().every::<RuleId>() {
             named.extend(self.calls_named(rule).map(|call| call.callee));
+        }
+        for effect in self.declared_by_design::<declared::kind::Effect>() {
+            if effect.view().is_some_and(|v| !v.parts().reads.is_empty()) {
+                named.push(Callee::from(Doer::Effect(effect.id())));
+            }
         }
         self.read_through(named, Reading::Named)
     }

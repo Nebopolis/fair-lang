@@ -680,7 +680,7 @@
 2782p7hd	case	language/types	h275wx9y		48f645f6
 279qkxed	section	language/terms		patterns	a2facb69
 27bkgv3a	fn	language/lang_base		sum_of	d21cf7b5
-27fxxkqm	enum	language/sema		MachinesCode	57cf9eaa
+27fxxkqm	enum	language/sema		MachinesCode	667e9c8e
 27jke40w	fn	language/core_ids		kept_of	f9974295
 27jkfgct	rule	language/edits	zwe4jasy	is_a_cell	447b87ed
 27rbz9pw	case	language/terms	qxxwgnrz		bff7d832
@@ -1093,7 +1093,7 @@
 3qfk3yw8	op	language/base	7z7pakeh	write_files	70444135
 3qfp7zma	rule	foundation/os	p0d1wqec	r_a_change_lands_or_names_its_path	8eb5e29a
 3qgdkxsg	fn	language		may_take_each	042cd26f
-3qsaekn2	record	language/syntax		MachineHead	37adb526
+3qsaekn2	record	language/syntax		MachineHead	cd336127
 3qtdyz6c	fn	language/sema		widest	42e4f9e1
 3qw9hk48	rule	language/interp	77thag85	holds_no_two_of_one	5a4fe12a
 3rdrh9az	type	language/names		VariantId	43d644c9
@@ -4042,7 +4042,7 @@ e0tfb86q	case	language/terms	a1jswzex		4bd7328a
 e0vvyk3q	rule	language/types	0rg05q5d	brings_in_no_variable	dceaff9f
 e0y2k46x	case	language/types	rj09xteg		15261c8f
 e0yx2k0n	case	language/lang_base	gh5s8jwk		b3f461cd
-e137eecy	const	language/check		plain_errors	3e79beea
+e137eecy	const	language/check		plain_errors	ed6c860e
 e17764ba	case	language/types	vyy5rd95		45dcae63
 e1adshn9	fn	language/sema		at_rest	d4aa9672
 e1aqrnkt	fn	language/terms		tested_by_each	94aed368
@@ -4569,7 +4569,7 @@ fthx5m1m	rule	language/sema		r_holding_passes_on	ac41f1d8
 ftsdhqdg	case	language/types	gkxa366d		265c449b
 ftt192te	enum	language/terms		Form	1daeb9f3
 ftzrz599	op	language/base	3x3f0qqg	alike	4799b550
-fv0z983p	record	language		MachineSpec	1aa860ef
+fv0z983p	record	language		MachineSpec	da2f868b
 fv3yqvz6	op	language/deliverables	fdatnk8p	entry	2e8449ec
 fv4p2yrn	rule	language/derive	k8zfyjzt	the_words_say_the_whole_text	b345d320
 fv6g5sab	section	language/terms		bodies_that_say_nothing	a2facb69
@@ -7992,7 +7992,7 @@ vg7px68t	op	language/sema	8j506d0j	leads_to	ad347574
 vgf3e56k	rule	language/sema		r_a_rule_of_another_machine_is_not_asked_where_this_one_starts	a6653a11
 vgf5adtz	rule	language		r_what_the_surface_shows_names_no_private_thing	fd19e4e3
 vgj6z94n	fn	language/solve		reading_of	5dd03992
-vgnksryb	record	language/syntax		TransitionHead	c5d530df
+vgnksryb	record	language/syntax		TransitionHead	0581f445
 vgsk5n33	transition	foundation/os	55acap03		508b8019
 vgxr6n1h	case	language/terms	w235v7h0		d6280e32
 vgy03yaf	fn	language/core_ids		diags	acc17fa5
@@ -8838,7 +8838,7 @@ ykpayrtz	case	foundation/form	yag88k4n		8dc34039
 ym64b9sr	via	language/deliverables			a7b295c9
 ym6gxsqz	section	language/sema		what_a_rule_is	a2facb69
 ym7h22dc	record	language/elab		Named	f7dbb544
-ym7mfxj1	enum	language/syntax		Kw	398b5f9a
+ym7mfxj1	enum	language/syntax		Kw	9ee7f248
 ymcg60wx	fn	language/edits		holds_as_written	7122062a
 ymfw6v6r	fn	language/terms		settled_left	2931c9ae
 ymh2jxvt	provision	foundation/os	97v17n09		65a6e77f

@@ -18,7 +18,6 @@ pub record MachineSpec {
   transitions: list[MachineTransition],
   state_fields: list[text],
   phase_field: text?,
-  refines: text?,
   errors: list[text]
 } where phase_field = none ∨ phase_field ∈ state_fields
 fn placed_words(error: Finding) → text ∈ text where strings.contains(self, error.text)
