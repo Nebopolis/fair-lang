@@ -183,31 +183,21 @@ fn pairs(few: (account where length(self.cards) ≤ 5), a: account) → int = (
 }
 
 #[test]
-fn comparing_or_joining_two_growing_collections_reads_both() {
+fn joining_two_growing_collections_reads_both_and_comparing_reads_none() {
     let text = "\
 record card { id: int, tags: list[int] }
 record account { cards: list[card] }
-fn compares(a: account, b: account) → bool = ∀ c ∈ a.cards · a.cards = b.cards
-  via cost.budget { all = true }
 fn joins(a: account, b: account) → list[list[card]] = each c ∈ a.cards · a.cards ++ b.cards
   via cost.budget { all = true }
-fn is_bare(a: account) → bool = ∀ c ∈ a.cards · c.tags = []
-  via cost.budget { within = account.cards }
 fn with_one(a: account) → list[list[int]] = each c ∈ a.cards · c.tags ++ [0]
   via cost.budget { within = account.cards }
-fn same_id(a: account, n: int) → bool = ∀ c ∈ a.cards · c.id = n
+fn is_one(a: account, d: card) → int = count c ∈ a.cards · c = d
   via cost.budget { within = account.cards }
 ";
     let found = model_findings(text);
-    assert_eq!(found.len(), 2, "{found:?}");
-    for name in ["a.compares", "a.joins"] {
-        assert!(
-            found
-                .iter()
-                .any(|(c, m)| c == "model.breaks" && m.contains(name)),
-            "expected break for {name}: {found:?}"
-        );
-    }
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "model.breaks");
+    assert!(found[0].1.contains("a.joins"), "{found:?}");
 }
 
 #[test]

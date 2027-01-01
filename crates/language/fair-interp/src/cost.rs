@@ -438,8 +438,8 @@ fn looped(over: &Over, size: &Walks, each: &Read) -> Read {
     over.read.and(&each.looped(size))
 }
 
-/// What comparing or joining two values of `sort` reads: both whole where they are
-/// collections, and neither where one is of a constant size.
+/// What joining two values of `sort` reads: both whole where they are collections, and
+/// neither where one is of a constant size.
 fn both_read(a: &Walked, b: &Walked, sort: Grown) -> Read {
     let (one, other) = (a.size(), b.size());
     let read = a.read.and(&b.read);
@@ -606,12 +606,14 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Checked::of([&a.read, &b.read]))
     }
 
-    fn equal(&mut self, a: Box<Walked>, b: Box<Walked>, sort: &Grown) -> Box<Checked> {
+    /// Comparing is one step: records are compared by their fields, and a design compares
+    /// two to ask whether they are the same one.
+    fn equal(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Checked> {
         let mut capped = WalkDomain::cap_bound(&a, &b);
         capped.extend(WalkDomain::cap_bound(&b, &a));
         Box::new(Checked {
             capped,
-            ..Checked::of([&both_read(&a, &b, *sort)])
+            ..Checked::of([&a.read, &b.read])
         })
     }
 
