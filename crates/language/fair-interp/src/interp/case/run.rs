@@ -489,7 +489,7 @@ impl Case<'_> {
                     .try_fold(brought.clone(), |value, field| read(&value, field));
             }
             // Whether a rule of a call has the step make the call it names.
-            AtomOf::Event(_) | AtomOf::OpArg(..) | AtomOf::CallArg(..) | AtomOf::Made(_) => {}
+            AtomOf::Event(_) | AtomOf::OpArg(..) | AtomOf::Made(_) => {}
             AtomOf::Temporal(node) if run.tracks.contains(&node) => {
                 return Some(EvalValue::Truth(run.kept.carried.past.contains(&node)));
             }

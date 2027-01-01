@@ -10,7 +10,7 @@ use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, PlaceAt, Reach};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, StepMade};
+use fair_terms::{CallRef, Callee, Passed, StepMade, TermRef};
 use fair_value::EvalValue;
 
 use crate::moment::Moment;
@@ -512,13 +512,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (mut head, bound) = self.callee_frame_of(&one.made.site, &params, argued, moments)?;
         head.types.clone_from(&one.types);
         self.framed(head, bound, |session| {
-            let (argued, arg_types) = session.made_args(call, moments, w)?;
+            let argued = session.made_args(call, moments, w)?;
             let types = session.call_types(call.callee, call.term);
             let made = MadeAt {
                 callee: call.callee,
                 taken: Some(one.holds.clone()),
                 args: argued.iter().map(|one| one.value.clone()).collect(),
-                types: arg_types,
+                types: call.args().map(TermRef::ty).collect(),
                 gives_at: session.gives_at(call.callee, &types).types,
                 site: session.head().site(call.term.at()),
             };

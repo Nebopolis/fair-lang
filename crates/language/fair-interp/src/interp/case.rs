@@ -114,9 +114,7 @@ impl Case<'_> {
         let mut values = self.values.as_ref()?.borrow_mut();
         // What an op a step takes carries is each step's own.
         let input = match (&atom.root, &values.now.run) {
-            (AtomOf::OpArg(..) | AtomOf::CallArg(..), Some(run)) => {
-                Input::At(run.taken(), atom.clone())
-            }
+            (AtomOf::OpArg(..), Some(run)) => Input::At(run.taken(), atom.clone()),
             _ => Input::Atom(atom.clone()),
         };
         values.input(input, ty)

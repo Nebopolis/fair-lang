@@ -871,20 +871,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             values.push(value);
         }
         let types = self.call_types(callee, t);
-        let site = self.head().site(t.at());
-        let mut arg_types: Vec<TyId> = args.iter().map(|arg| arg.ty()).collect();
-        for (one, ty) in self.unwritten_args((callee, &site, &types), values.len(), w)? {
-            values.push(one.value);
-            arg_types.push(ty);
-            places.push(one.place);
-        }
         let made = MadeAt {
             callee,
             taken: None,
             args: values,
-            types: arg_types,
+            types: args.iter().map(|arg| arg.ty()).collect(),
             gives_at: self.gives_at(callee, &types).types,
-            site,
+            site: self.head().site(t.at()),
         };
         let always = w.truth_of(true);
         let one = self.named_call(made, (always, types), places, (now, next));

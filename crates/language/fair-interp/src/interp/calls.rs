@@ -2511,7 +2511,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Meant::answer_truth(answer, t.ty(), w);
         }
         let written: Vec<Meant<'m, W>> = written.into_iter().map(|(_, one)| one).collect();
-        let mut types: Vec<TyId> = args.iter().map(|arg| arg.ty()).collect();
+        let types: Vec<TyId> = args.iter().map(|arg| arg.ty()).collect();
         let recorded = (self.layers())
             .flat_map(|layer| layer.made.iter())
             .any(|made| made.callee == callee);
@@ -2532,30 +2532,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         reached.push(own.clone().into_truth(w)?);
                         let holds = truths::all(reached, w);
                         let at_types = self.call_types(callee, t);
-                        let mut made_args: Vec<Meaning<'m, W>> =
-                            written.iter().cloned().map(Ok).collect();
-                        let mut places: Vec<Option<Atom>> = args
-                            .iter()
-                            .map(|arg| {
-                                let place = arg.place()?;
-                                self.place_at(&place, now)
-                            })
-                            .collect();
-                        for (one, ty) in
-                            self.unwritten_args((callee, &site, &at_types), written.len(), w)?
-                        {
-                            made_args.push(one.value);
-                            types.push(ty);
-                            places.push(one.place);
-                        }
                         let made = MadeAt {
                             callee,
                             taken: Some(holds.clone()),
-                            args: made_args,
+                            args: written.iter().cloned().map(Ok).collect(),
                             types,
                             gives_at: self.gives_at(callee, &at_types).types,
                             site,
                         };
+                        let places = args.iter().map(|arg| {
+                            let place = arg.place()?;
+                            self.place_at(&place, now)
+                        });
+                        let places = places.collect();
                         let named = self.named_call(made, (holds, at_types), places, (now, next));
                         let layer = self.innermost_mut();
                         layer.made.push(named.made.clone());
