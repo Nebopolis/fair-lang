@@ -1,0 +1,32 @@
+says = "An op served by a rule indented under a machine."
+guide = "12, An op is served by its component: rules under its machines serve the op, and that machine stays in its state across it"
+occasion = "Ops.Put"
+does = "(= next value)"
+others = ["(= next now)"]
+sets_at = "component"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = tick
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on tick → stay
+    rule r_serve must when Ops.Put then {becomes} ∧ answer := true
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at call" = "No effect is called."
+to = "No transition takes the op, so no machine moves."

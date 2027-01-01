@@ -1,0 +1,26 @@
+says = "A transition whose FROM state is a subset of the state enum."
+guide = "11, Machines; 6, Enums: a subset names a set of state variants that a transition leaves"
+occasion = "go"
+machine = "turning"
+does = "(and (or (idle now) (= now a)) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+  subset open = idle | busy
+{folder}
+enum event = go | tick
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    phase.open on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

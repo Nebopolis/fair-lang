@@ -1,0 +1,33 @@
+of = "TARGET: \"exit\" (external step rule)"
+says = "A step rule that does not read the exiting instance as the step leaves it is asked across the exit step."
+guide = "11, `exit` as the target: a step rule that does not read the instance as the step leaves it is asked across the step as across any other"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase }
+var work: job
+var flag: int
+rule r for m must when go then flag' = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect set_flag writes flag
+  rule r_set must then flag' := 1
+machine m over work.state on ev initial idle terminal busy
+  idle on go → exit do set_flag
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect set_flag writes flag
+  rule r_set must then flag' := 2
+machine m over work.state on ev initial idle terminal busy
+  idle on go → exit do set_flag
+"""

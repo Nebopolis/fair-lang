@@ -1,0 +1,32 @@
+says = "A transition on an op whose pattern binds a field of the op's input."
+guide = "11, An op as an event: a pattern of the op's input fields binds them in the case's guard and `do`"
+occasion = "Ops.Put"
+does = "(and (idle now) (or (= next value) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+record req { ok: bool }
+interface Ops
+  op Put(req) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} initial idle{runs}
+    idle on Ops.Put { @ok }
+      | ok → {to} do put{args} gives true
+      | else → {to a} do put_a{args} gives true
+    {at machine}
+  {at component}
+{at folder}
+"""

@@ -1,0 +1,39 @@
+of = "TARGET: \"exit\" (per-instance step rule)"
+says = "A step rule reading an instance of a per-instance machine is asked on an exit step whose call writes that field."
+guide = "11, `exit` as the target: a step rule that reads an instance of a machine that runs many is asked where the step's calls write what it reads"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = work via observed.observed | fin via observed.observed
+record job { state: phase, ok: bool }
+var jobs: set[job]
+effect set_ok(j: job) writes j.ok
+  rule r_ok must then j.ok' := true
+effect clear_ok(j: job) writes j.ok
+  rule r_clr must then j.ok' := false
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over job.state on ev initial idle for j ∈ jobs
+  idle on work → busy do set_ok(j)
+  busy on work → stay do set_ok(j)
+  idle on fin → stay do set_ok(j)
+  busy on fin → exit do set_ok(j)
+  rule r must when work ∨ fin then j.ok' = true
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over job.state on ev initial idle for j ∈ jobs
+  idle on work → busy do set_ok(j)
+  busy on work → stay do set_ok(j)
+  idle on fin → stay do set_ok(j)
+  busy on fin → exit do clear_ok(j)
+  rule r must when work ∨ fin then j.ok' = true
+"""

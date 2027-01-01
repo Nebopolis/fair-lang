@@ -1,0 +1,31 @@
+of = "TARGET: \"exit\" (step rule of exits alone)"
+says = "A step rule whose steps are exits alone and that reads the instance as they leave it is a `steps.undecided` error."
+guide = "11, `exit` as the target: a step rule of exits alone that reads the instance as they leave it is a `steps.undecided` error"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase, p: int }
+var work: job
+effect set_p writes work.p
+  rule r_set must then work.p' := 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle terminal busy
+  idle on go → busy do set_p
+  rule r must when go then p' = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle terminal busy
+  idle on go → exit do set_p
+  rule r must when go then p' = 1
+"""

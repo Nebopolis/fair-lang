@@ -1,0 +1,28 @@
+says = "A transition whose event pattern matches a set of values."
+guide = "10, Patterns; 13, Rules: a set `{ 1, 2 }` (any of) pattern; 11, the grammar of `trans`"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go { n: (int where self ∈ 1..3) } | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} on event initial idle{runs}
+    idle on go { n = { 1, 2 } } → {to} do put{args}
+    idle on go { n = 3 } → {to a} do put_a{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
