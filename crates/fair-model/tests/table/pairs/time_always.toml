@@ -1,0 +1,32 @@
+of = "NOT: \"□\""
+says = "A run returns to `idle` after being in `busy`, breaking `□ (state ≠ idle)`."
+guide = "7, Temporal operators; 14, Rules along a run"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy | done
+enum ev = go via observed.observed | back via observed.observed | fin via observed.observed
+record job { state: phase }
+var w: job
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → busy
+  busy on fin → done
+  rule r must when state = busy then □ (state ≠ idle)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → busy
+  busy on back → idle
+  busy on fin → done
+  rule r must when state = busy then □ (state ≠ idle)
+"""

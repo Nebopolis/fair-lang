@@ -1,0 +1,29 @@
+of = "NOT: \"◇\""
+says = "From `b`, no run can reach `a`, breaking `◇ (state = a)`."
+guide = "7, Temporal operators; 14, Rules along a run"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | a | b | done
+enum ev = go via observed.observed | step via observed.observed | fin via observed.observed
+record job { state: phase }
+var w: job
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → a
+  a on step → b
+  b on fin → done
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for m must when state = a then ◇ (state = b)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r for m must when state = b then ◇ (state = a)
+"""

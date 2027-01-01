@@ -1,0 +1,31 @@
+of = "EXPR: \"◇≤\" RANGE \"·\" EXPR"
+says = "A timer transition waits longer than the deadline `◇≤ d` allows."
+guide = "7, Temporal operators; 13, Bounded progress"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+use std.clock
+enum phase = idle | waiting | done
+enum ev = start via observed.observed | tick via clock.timer { after = 5s }
+record job { state: phase }
+var w: job
+machine m over w.state on ev initial idle terminal done
+  idle on start → waiting
+  idle on tick → stay
+  waiting on tick → done
+  waiting on start → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for m must when start then ◇≤ 10s · state = done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r for m must when start then ◇≤ 2s · state = done
+"""

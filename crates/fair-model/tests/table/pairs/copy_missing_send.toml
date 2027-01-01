@@ -1,0 +1,45 @@
+of = "rule: \"◇\" (R.c = v) (missing send)"
+says = "A transition changes a var without sending it over the `latest` flow, breaking `◇ (dst.c = v)`."
+guide = "13, A receiver's copy"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed | sync via observed.observed
+record snap { x: int }
+record job { state: phase }
+component dst
+  var c: snap
+flow src → dst { snap }
+  via latest
+"""
+
+[right]
+"a.fair" = """
+# fair
+component src
+  var w: job
+  var v: snap
+  effect update writes v.x
+    rule r_u must then v.x' := v.x + 1
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done do update, send(v)
+    idle on sync → stay do send(v)
+  rule r must then ◇ (dst.c = v)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component src
+  var w: job
+  var v: snap
+  effect update writes v.x
+    rule r_u must then v.x' := v.x + 1
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done do update
+    idle on sync → stay do send(v)
+  rule r must then ◇ (dst.c = v)
+"""

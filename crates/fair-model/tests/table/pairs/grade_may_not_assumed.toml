@@ -1,0 +1,24 @@
+of = "GRADE: \"may\" (not assumed)"
+says = "A caller cannot assume a `may` rule under a function with no body, unlike a `must` rule."
+guide = "10, Rules under a function; 13, Grades"
+
+[both]
+"b.fair" = """
+# fair
+fn use_f(n: int) → int = f(n)
+  rule r must then result > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn f(n: int) → int
+  rule r_f must then result > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn f(n: int) → int
+  rule r_f may then result > 0
+"""

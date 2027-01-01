@@ -1,0 +1,21 @@
+of = "GRADE: \"may\" (rule)"
+says = "A `may` rule is false."
+guide = "13, Grades"
+
+[both]
+"b.fair" = """
+# fair
+const n: int = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r may then n > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r may then n > 2
+"""
