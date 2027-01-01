@@ -489,7 +489,7 @@ struct PromiseOfOthers {
 }
 
 /// Whether a body of `bodies` says what `of` gives, and not only what is so of it.
-pub(super) fn gives_value(bodies: &Bodies, of: Callable) -> bool {
+pub(crate) fn gives_value(bodies: &Bodies, of: Callable) -> bool {
     (bodies.sound(of)).is_some_and(|body| undecided_limits(body.root()).is_none())
 }
 
