@@ -1,0 +1,31 @@
+of = "TARGET: \"exit\" (one-instance state rule)"
+says = "Moving instead of exiting asks the state rule of a one-instance machine, which breaks after the call."
+guide = "11, `exit` as the target: the state rules of a machine with one instance need not hold after it"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase, p: int }
+var work: job
+effect set_bad writes work.p
+  rule r_bad must then work.p' := 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle terminal busy
+  idle on go → exit do set_bad
+  rule r must then p ≠ 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle terminal busy
+  idle on go → busy do set_bad
+  rule r must then p ≠ 2
+"""
