@@ -342,8 +342,7 @@ theorem join_lies_under : fact.«law(std.core.join_lies_under)».Holds D F ρ :=
 
 /-- What std says of functions no body gives, which nothing here shows. -/
 def assumed : List String :=
-  ["law(std.git.one_ref_per_branch)", "law(std.view.fields_lines)", "law(std.view.fields_none)",
-    "law(std.view.table_lines)", "promise(std.git.branch_ref)"]
+  ["law(std.git.one_ref_per_branch)", "promise(std.git.branch_ref)"]
 
 /-- Each law of std holds of every design, whatever its functions give, but for the laws
 assumed. A promise holds where the functions give what `Answers` says, as those of `answer`
@@ -362,8 +361,8 @@ theorem laws : ∀ f ∈ facts, (f.2.from_ ∈ assumed ∧ f.1 ∉ ask.«std.pro
     .inr fun _ _ _ _ => quotient_share, .inr fun _ _ _ _ => quotient_sign,
     .inr fun _ _ _ _ => inter_bounds,
     .inr fun _ _ _ _ => key_member, .inr fun _ _ _ _ => member_key, .inr fun _ _ _ _ => set_of_size,
-    .inr fun _ _ _ _ => union_bounds, .inr fun _ _ _ _ => without_bounds, .inl (by decide),
-    .inl (by decide), .inl (by decide), .inr fun _ _ _ a => read_stored (a (by decide)),
+    .inr fun _ _ _ _ => union_bounds, .inr fun _ _ _ _ => without_bounds,
+    .inr fun _ _ _ a => read_stored (a (by decide)),
     .inr fun _ _ _ a => stored (a (by decide)), .inl (by decide),
     .inr fun _ _ _ a => reach (a (by decide)), .inr fun _ _ _ a => denominator (a (by decide)),
     .inr fun _ _ _ a => floor (a (by decide)), .inr fun _ _ _ a => dedupe (a (by decide)),

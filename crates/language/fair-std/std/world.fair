@@ -1,14 +1,13 @@
 # fair
-use std.model { imports_of, inside }
+use std.graph
+use std.model
 use std.observed { fact, outside }
 use std.sets
 use std.strings { contains, ends_with, tail }
 enum design_level = world | overview | detail
-  given design_level
 record level {
-  kind: design_level given level_kind
+  kind: design_level
 }
-  given design_level_attr
   via attr { on = { folder }, reaches = false }
 record below {}
   given below_attr
@@ -17,9 +16,8 @@ record below {}
     reaches = false
   }
 record part_of {
-  of: KIND[`component`] given refines_of
+  of: KIND[`component`]
 }
-  given component_refines
   via attr { on = { `component` }, reaches = false }
 record owns {
   paths: set[text] = {}
@@ -30,21 +28,23 @@ record touches {
 }
   via attr { on = { `component`, `op`, `fn`, `machine`, `rule` }, reaches = false }
 record journey {
-  from: KIND[`op` ∪ variant] given journey_from,
-  to: KIND[`op` ∪ variant ∪ `record`] given journey_to
+  from: KIND[`op` ∪ variant],
+  to: KIND[`op` ∪ variant ∪ `record`]
 }
-  given journey_record
 fn components → set[KIND[`component`]] = each c ∈ KIND[`component`] · c
 fn machines → set[KIND[`machine`]] = each m ∈ KIND[`machine`] · m
-fn refined_by(c: KIND[`component`]) → set[KIND[`component`]]
-  given refined_by
+fn refined_by(c: KIND[`component`]) → set[KIND[`component`]] = (
+  each part ∈ KIND[`component`]
+  where (match attr_of(part, part_of) | none → false | @p → p.of = c)
+  · part
+)
 fn world_facts → set[KIND[`rule`]] = each r ∈ KIND[`rule`] where attr_of(r, fact) ≠ none · r
 fn declared[R](r: TYPE[R]) → set[R]
   given declared
 fn world_components → set[KIND[`component`]] = (
   components ∪ sets.union_all(
     each f ∈ KIND[folder] ·
-      sets.union_all(each imp ∈ imports_of(f) · inside(imp, KIND[`component`]))
+      sets.union_all(each imp ∈ model.imports_of(f) · model.inside(imp, KIND[`component`]))
   )
 )
 fn folder_of(p: text) → text = (
@@ -81,6 +81,153 @@ rule touches_no_owned_path must then (
     )
   )
 )
-const levels: check_kind = _ {}
-const refinement: check_kind = _ {}
-const journeys: check_kind = _ {}
+fn is_world_level(n: NAME) → bool = (
+  match attr_of(model.folder_of(n), level)
+  | none → false
+  | @l → l.kind = design_level.world
+)
+fn is_world_or_outside(c: KIND[`component`]) → bool = (
+  attr_of(c, outside) ≠ none ∨ is_world_level(c)
+)
+rule world_has_no_machine_or_effect must then (
+  ∀ n ∈ KIND[`machine` ∪ `effect`] · ¬ is_world_level(n)
+)
+rule world_flow_stays_at_world_or_outside must then (
+  ∀ f ∈ KIND[`flow`] where is_world_level(f) · (
+    (match f.from | @end → is_world_or_outside(end))
+    ∧ (match f.to | @end → is_world_or_outside(end))
+  )
+)
+fn part_edges → set[graph.edge[KIND[`component`]]] = sets.union_all(
+  each c ∈ KIND[`component`] · (
+    match attr_of(c, part_of)
+    | none → {}
+    | @p → { graph.edge { from = c, to = p.of } }
+  )
+)
+fn on_part_cycle(c: KIND[`component`]) → bool = (
+  match attr_of(c, part_of)
+  | none → false
+  | @p → c ∈ graph.reach(part_edges, { p.of })
+)
+fn is_beside(other: KIND[`component`], whole: KIND[`component`]) → bool = (
+  refined_by(whole) ≠ {}
+  ∧ ¬ on_part_cycle(whole)
+  ∧ other ≠ whole
+  ∧ other ∉ refined_by(whole)
+)
+fn goes(item: NAME, from: set[KIND[`component`]], to: set[KIND[`component`]]) → bool = (
+  ∃ g ∈ flows · g.from ∈ from ∧ g.to ∈ to ∧ item ∈ g.items
+)
+fn is_lower_event(whole: KIND[`component`], item: NAME) → bool = (
+  is_world_level(whole) ∧ item ∉ KIND[`op`] ∧ ¬ is_world_level(item)
+)
+rule parts_form_no_cycle must then (
+  ∀ c ∈ KIND[`component`] · (
+    match attr_of(c, part_of)
+    | none → true
+    | @p → (match p.of | @whole → c ∉ graph.reach(part_edges, { whole }))
+  )
+)
+rule whole_ingress_taken_by_part must then (
+  ∀ f ∈ flows where is_beside(f.from, f.to) · (
+    match (f.to, f.from)
+    | (@whole, @other) → (∀ item ∈ f.items · goes(item, { other }, refined_by(whole)))
+  )
+)
+rule whole_egress_sent_by_part must then (
+  ∀ f ∈ flows where is_beside(f.to, f.from) · (
+    match (f.from, f.to)
+    | (@whole, @other) → (∀ item ∈ f.items · goes(item, refined_by(whole), { other }))
+  )
+)
+rule part_takes_no_unlisted_outside_flow must then (
+  ∀ f ∈ flows where attr_of(f.from, outside) ≠ none · (
+    match attr_of(f.to, part_of)
+    | none → true
+    | @p → (
+      match (f.to, p.of, f.from)
+      | (@part, @whole, @other) → (
+        is_beside(other, whole) ⇒ (
+          ∀ item ∈ f.items where ¬ is_lower_event(whole, item) · (
+            goes(item, { other }, { whole })
+          )
+        )
+      )
+    )
+  )
+)
+rule part_sends_no_unlisted_outside_flow must then (
+  ∀ f ∈ flows where attr_of(f.to, outside) ≠ none · (
+    match attr_of(f.from, part_of)
+    | none → true
+    | @p → (
+      match (f.from, p.of, f.to)
+      | (@part, @whole, @other) → (
+        is_beside(other, whole) ⇒ (
+          ∀ item ∈ f.items where ¬ is_lower_event(whole, item) · (
+            goes(item, { whole }, { other })
+          )
+        )
+      )
+    )
+  )
+)
+fn along_flows → set[graph.edge[NAME]] = sets.union_all(
+  each f ∈ flows · sets.union_all(
+    each item ∈ f.items · {
+      graph.edge { from = f.from, to = item },
+      graph.edge { from = item, to = f.to }
+    }
+  )
+)
+fn through_servers → set[graph.edge[NAME]] = sets.union_all(
+  each o ∈ KIND[`op`] · each c ∈ model.served_by(o) · graph.edge { from = o, to = c }
+)
+fn through_steps → set[graph.edge[NAME]] = (
+  sets.union_all(
+    each m ∈ KIND[`machine`] · sets.union_all(
+      each s ∈ model.steps_of(m) · sets.union_all(
+        each ev ∈ model.takes_of(s) · (
+          (
+            match model.owner_of(m)
+            | none → {}
+            | @h → (
+              match h ∈ KIND[`component`]
+              | true → { graph.edge { from = ev, to = h } }
+              | false → {}
+            )
+          )
+          ∪ (match model.runs_over(m) | none → {} | @r → { graph.edge { from = ev, to = r } })
+          ∪ (each sent ∈ model.sends_of(s) · graph.edge { from = ev, to = sent })
+          ∪ sets.set_of(each called ∈ model.calls_of(s) · graph.edge { from = ev, to = called })
+        )
+      )
+    )
+  )
+  ∪ sets.union_all(
+    each c ∈ KIND[`component`] · sets.union_all(
+      each s ∈ model.steps_of(c) where s ∈ KIND[`rule`] · sets.union_all(
+        each ev ∈ model.takes_of(s) · (
+          (each sent ∈ model.sends_of(s) · graph.edge { from = ev, to = sent })
+          ∪ sets.set_of(each called ∈ model.calls_of(s) · graph.edge { from = ev, to = called })
+        )
+      )
+    )
+  )
+)
+fn through_calls → set[graph.edge[NAME]] = sets.union_all(
+  each caller ∈ KIND[`effect` ∪ `op` ∪ provided] · (
+    (each sent ∈ model.sends_of(caller) · graph.edge { from = caller, to = sent })
+    ∪ sets.set_of(each called ∈ model.calls_of(caller) · graph.edge { from = caller, to = called })
+  )
+)
+fn journey_edges → set[graph.edge[NAME]] = (
+  along_flows ∪ through_servers ∪ through_steps ∪ through_calls
+)
+rule journey_reaches_end must then (
+  ∀ j ∈ declared(journey) · (
+    match (j.from, j.to)
+    | (@from, @to) → to ∈ graph.reach(journey_edges, { from })
+  )
+)

@@ -51,6 +51,26 @@ pub(super) enum ArmOf {
 }
 
 impl ArmOf {
+    /// The arm indices in the order they are tried when placing a value:
+    /// sum arms follow [`SignedFiles::arm_order`], and other data shapes keep
+    /// their declared order.
+    pub(super) fn order(
+        arms: impl ExactSizeIterator<Item = ArmOf>,
+        signed: &SignedFiles,
+    ) -> Vec<usize> {
+        let len = arms.len();
+        let sum_tys: Option<Vec<TyId>> = arms
+            .map(|arm| match arm {
+                ArmOf::Arm(_, ty) => ty,
+                _ => None,
+            })
+            .collect();
+        match sum_tys {
+            Some(ref tys) if !tys.is_empty() => signed.arm_order(tys),
+            _ => (0..len).collect(),
+        }
+    }
+
     /// Whether the known `value` is of this arm.
     ///
     /// # Errors
@@ -417,7 +437,15 @@ impl<'m, S> DataShape<'m, S> {
         &'s self,
         value: &'v EvalValue,
     ) -> Result<Option<MatchedArm<'m, 'v, 's, S>>, NoValue> {
-        for (arm, parts) in &self.arms {
+        let Some((first, _)) = self.arms.first() else {
+            return Ok(None);
+        };
+        let order = ArmOf::order(
+            self.arms.iter().map(|(arm, _)| arm.of),
+            first.model.signed(),
+        );
+        for nth in order {
+            let (arm, parts) = &self.arms[nth];
             if !arm.holds(value)? {
                 continue;
             }

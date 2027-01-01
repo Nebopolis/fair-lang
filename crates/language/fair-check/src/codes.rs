@@ -60,60 +60,11 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     StepsCode::DECLARED,
     FlowsCode::DECLARED,
     CompositionCode::DECLARED,
-    LevelsCode::DECLARED,
-    RefinementCode::DECLARED,
-    JourneysCode::DECLARED,
     WaitsCode::DECLARED,
     DeliverCode::DECLARED,
     ShapesCode::DECLARED,
-    SurfaceCode::DECLARED,
     CheckerCode::DECLARED,
 ];
-
-/// The codes of the `surface` kind: a command of a `cli.program`, an op
-/// `via http.route`, a record `via http.headers` or a result variant
-/// `via http.status` written so that a program or a client cannot read it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "surface")]
-pub(crate) enum SurfaceCode {
-    /// Two commands of one program that take the same word, two arguments of
-    /// one command written as one option, or two headers of one request
-    /// written under one name.
-    #[codes(code = "clash", severity = Error)]
-    Clash,
-    /// A field `via cli.group` whose type holds no record.
-    #[codes(code = "ungrouped", severity = Error)]
-    Ungrouped,
-    /// A positional argument after one that may be left out or is a list.
-    #[codes(code = "order", severity = Error)]
-    Order,
-    /// A positional argument among a program's options, or a field of a
-    /// record `via http.headers` that goes in the query or the body.
-    #[codes(code = "global", severity = Error)]
-    Global,
-    /// An argument `via cli.env` written once for each element or entry, or
-    /// two arguments of one command that take one environment variable.
-    #[codes(code = "env", severity = Error)]
-    Env,
-    /// A header whose type is a record or a map.
-    #[codes(code = "header", severity = Error)]
-    Header,
-    /// A query parameter that is also a hole of its route's path, or whose
-    /// type is a record or a map.
-    #[codes(code = "query", severity = Error)]
-    Query,
-    /// A field that is the whole body beside another field of that body, or
-    /// a field left for the body of a get or delete route.
-    #[codes(code = "body", severity = Error)]
-    Body,
-    /// A result variant that carries a field at a status that has no body.
-    #[codes(code = "empty", severity = Error)]
-    Empty,
-    /// An `http.headers` that no request carries: on an interface that is
-    /// no `http.service`, or on a flow that carries no op `via http.route`.
-    #[codes(code = "unsent", severity = Error)]
-    Unsent,
-}
 
 /// The codes of the `checker` kind: what the checker could not ask for a
 /// fault of its own.
@@ -281,66 +232,17 @@ pub(crate) enum CompositionCode {
     Undecided,
 }
 
-/// The codes of the `levels` kind (`std.world.level`): disallowed forms,
-/// cross-level references, or overlapping world-level guarantees.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "levels")]
-pub(crate) enum LevelsCode {
-    /// A form disallowed at this folder's declared abstraction level.
-    #[codes(code = "form", severity = Error)]
-    Form,
-    /// A `world` folder referencing a non-outside component from a lower level.
-    #[codes(code = "reach", severity = Error)]
-    Reach,
-    /// Two `must` guarantees in a `world` folder share an occasion with no disjoint `when` guard.
-    #[codes(code = "overlap", severity = Warning)]
-    Overlap,
-    /// A folder's level that did not compute, so the folder was read as detail.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `refinement` kind (`std.world.part_of`): component boundary flow conservation.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "refinement")]
-pub(crate) enum RefinementCode {
-    /// A component participates in a `world.part_of` cycle.
-    #[codes(code = "cycle", severity = Error)]
-    Cycle,
-    /// An external incoming flow on a refined component is served by no refining part.
-    #[codes(code = "uncovered_ingress", severity = Error)]
-    UncoveredIngress,
-    /// An external outgoing flow on a refined component is emitted by no refining part.
-    #[codes(code = "uncovered_egress", severity = Error)]
-    UncoveredEgress,
-    /// A refining part has an external flow with an outside component unlisted on the refined component.
-    #[codes(code = "unlisted_boundary", severity = Error)]
-    UnlistedBoundary,
-    /// A component whose `world.part_of` did not compute, so what it refines was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `journeys` kind (`std.world.journey`): end-to-end reachability.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "journeys")]
-pub(crate) enum JourneysCode {
-    /// A declared journey has no directed flow or step path from `from` to `to`.
-    #[codes(code = "broken", severity = Error)]
-    Broken,
-    /// A journey that did not compute, so its path was not looked for.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `waits` kind, std.clock's: an op's server answers within
-/// the op's limit.
+/// The codes of the `waits` kind: an op's server answers within its bound,
+/// and wait functions compute for the ops, effects, and events checked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "waits")]
 pub(crate) enum WaitsCode {
     /// A call of an op that its server may answer after the op's limit.
     #[codes(code = "late", severity = Error)]
     Late,
+    /// A wait function did not compute for an op, effect, or event.
+    #[codes(code = "undecided", severity = Error)]
+    Undecided,
 }
 
 /// The codes of the `deliver` kind: what the language reads of the

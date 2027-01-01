@@ -1,5 +1,4 @@
 # fair
-use std.graph
 use std.sets
 use language.base { NonNeg, Severity }
 
@@ -7,16 +6,11 @@ section rulebook_what_the_checks_read
 
 enum Seen =
   | recursion { calls: set[RecursiveCall] }
-  | refined { refined: Refined }
   | transition { events: list[Taken] }
   | op_taken { event: Taken }
-  | folder { folder: Folder }
   | hole { hole: Hole }
   | shape_pair { a: Shape, b: Shape, one_imports_the_other: bool }
   | formula { shapes: set[RuleShape] }
-  | command_line { line: CommandLine }
-  | route { route: Route }
-  | journey { journey: Journey }
   | unread { looking: Looking }
   | sent { sent: Sent }
   | carried_item { is_op: bool, is_taken: bool }
@@ -40,9 +34,7 @@ fn owes_an_interim(hole: Hole) → bool = (
   | _ → false
 )
 
-enum Looking = deliver | levels | refinement | journeys
-record Journey { from: Item, to: Item, hops: set[graph.edge[Item]] }
-fn arrives(journey: Journey) → bool = journey.to ∈ graph.reach(journey.hops, { journey.from })
+enum Looking = deliver | steps | waits
 
 section rulebook_what_each_check_finds
 
@@ -58,27 +50,14 @@ fn warns(when_found: bool, spelled: text) → set[SaidCode] = (
 fn found_of(seen: Seen) → set[SaidCode] = (
   match seen
   | Seen.recursion { @calls } → errs(¬ recursion_ends(calls), "types.recursion")
-  | Seen.refined { @refined } → (
-    each gap ∈ refinement_gaps(refined) · ("refinement." ++ name_of(gap), Severity.error)
-  )
   | Seen.transition { @events } → warns(is_never_taken(events), "composition.unreached")
   | Seen.op_taken { @event } → warns(is_unraised(event), "composition.unraised")
-  | Seen.folder { @folder } → (
-    errs(holds_a_step(folder), "levels.form") ∪ errs(names_a_lower_part(folder), "levels.reach")
-  )
   | Seen.hole { @hole } → errs(owes_an_interim(hole), "open.interim")
   | Seen.shape_pair { @a, @b, @one_imports_the_other } → warns(
     is_copied(a, b, one_imports_the_other),
     "shapes.duplicate"
   )
   | Seen.formula { @shapes } → (each shape ∈ shapes · (shape.code(), Severity.error))
-  | Seen.command_line { @line } → (
-    each fault ∈ command_faults(line) · ("surface." ++ name_of(fault), Severity.error)
-  )
-  | Seen.route { @route } → (
-    each fault ∈ route_faults(route) · ("surface." ++ name_of(fault), Severity.error)
-  )
-  | Seen.journey { @journey } → errs(¬ arrives(journey), "journeys.broken")
   | Seen.unread { @looking } → errs(true, name_of(looking) ++ ".undecided")
   | Seen.sent { @sent } → send_found(sent)
   | Seen.carried_item { is_taken = true, etc } → {}
@@ -108,10 +87,6 @@ const plain_errors: set[text] = {
   "machines.terminal",
   "machines.shape",
   "flows.unnamed",
-  "surface.ungrouped",
-  "surface.global",
-  "surface.empty",
-  "surface.unsent",
   "shapes.degenerate_fn",
   "shapes.bool_table",
   "shapes.prose_comment",
@@ -119,12 +94,7 @@ const plain_errors: set[text] = {
   "deliver.path",
   "deliver.check"
 }
-const plain_warnings: set[text] = {
-  "levels.overlap",
-  "flows.unraised",
-  "shapes.open_record",
-  "shapes.unused_hole"
-}
+const plain_warnings: set[text] = { "flows.unraised", "shapes.open_record", "shapes.unused_hole" }
 const plain_notes: set[text] = { "flows.unsent", "flows.unbrought" }
 
 fn plain_found(code: PlainCode) → SaidCode = (

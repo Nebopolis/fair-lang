@@ -77,7 +77,7 @@ pub trait RefinedType: Kind {
         Self: Sized;
 }
 
-/// A declaration a call is of, which a `clock.limit` may bound: an op or an effect.
+/// A declaration a call is of, which `ends_within` or `not_waited` may answer for: an op or an effect.
 pub trait Limitable: Kind {}
 
 impl Limitable for kind::Op {}
@@ -2585,21 +2585,6 @@ impl<'m> Declared<'m, kind::Rule> {
             .is_some_and(|viewed| super::effects::is_contract_rule(self.model, viewed, op))
     }
 
-    /// The events or ops of the rule's occasion that it holds on with no
-    /// guard: none where its `when` carries a condition, and none it
-    /// matches with a pattern of the event's fields.
-    #[must_use]
-    pub fn unguarded_events(&self) -> Vec<Declared<'m, Any>> {
-        self.view().map_or_default(|viewed| {
-            let parts = &viewed.parts().parts;
-            let unguarded = parts.when.is_none().then_some(&parts.on[..]);
-            (unguarded.into_iter().flatten())
-                .filter(|on| on.fields.is_none())
-                .map(|on| Declared::of(self.model, on.occasion.symbol()))
-                .collect()
-        })
-    }
-
     /// Whether this rule's `then` clause is a trivial tautology (`true`, `x = x`, etc.).
     #[must_use]
     pub fn is_tautology(&self) -> bool {
@@ -2971,12 +2956,12 @@ impl<'m> CalleeRef<'m> {
         Some(ReachAt::borrowed(model, footprint.declared_writes()))
     }
 
-    /// Each effect `via clock.blocking` a call of it waits for, at any depth, that no
-    /// `process.detached` on the path cuts off, with how many calls wait on it and the callee
-    /// where that is another effect. A blocking effect is one call, so what it calls is not
+    /// Each `waits_outside` effect a call of it waits for, at any depth, that no
+    /// `not_waited` on the path cuts off, with how many calls wait on it and the callee
+    /// where that is another effect. A `waits_outside` effect is one call, so what it calls is not
     /// walked.
     #[must_use]
-    pub(super) fn blocks(&self, reaching: &mut Reaching<'m>) -> Vec<Blocking<'m>> {
+    pub(super) fn blocks(&self, reaching: &mut Reaching<'m, '_>) -> Vec<Blocking<'m>> {
         let model = self.model;
         let reached = reaching.of(self.callee);
         let called = || self.declared().path();
@@ -3346,18 +3331,6 @@ impl Modelled {
         self.vocab()
             .fact
             .map(|record| Declared::of(self, record.symbol()))
-    }
-
-    /// Std's `world.part_of` record and its `of` field, where the library fills them.
-    #[must_use]
-    pub fn component_refines_mark(
-        &self,
-    ) -> Option<(Declared<'_, kind::Record>, Declared<'_, kind::Field>)> {
-        let (record, field) = self.vocab().component_refines()?;
-        Some((
-            Declared::of(self, record.symbol()),
-            Declared::of(self, field.symbol()),
-        ))
     }
 
     /// The declaration that states the refinement `ask` asks.

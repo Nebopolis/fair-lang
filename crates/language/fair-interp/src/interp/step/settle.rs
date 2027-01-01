@@ -94,7 +94,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut cursor = CallStop::All;
         let stage0_takings = match settle.root {
             DesignStep::Machine(step) => {
-                let only_own = settle.root.has_sent_event();
+                let only_own = settle.root.has_sent_event(self.within.waits());
                 let (takings, _) = self.take_step_between(
                     plan,
                     &stage0.calls,

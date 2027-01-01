@@ -1799,28 +1799,6 @@ pub enum ArmPattern {
     Tuple(usize),
 }
 
-/// How a type reads on a flat surface, a command line or a query string.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Flat {
-    /// What it holds beside `none`.
-    pub form: FlatForm,
-    /// Whether `none` is a value of it.
-    pub optional: bool,
-}
-
-/// The form of what a flat surface holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FlatForm {
-    /// A single value.
-    Scalar,
-    /// A list or a set.
-    Listed,
-    /// A map.
-    Map,
-    /// The record whose fields lay it out.
-    Record(RecordId),
-}
-
 /// What the holes of a template over a type name.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HolesName<V> {
@@ -2058,24 +2036,6 @@ impl<'t, V: TyVar> Ty<'t, V> {
             Some(record) => HolesName::Fields(record.of, record.args.clone()),
             None => HolesName::Nothing,
         }
-    }
-
-    /// How it reads on a flat surface, a command line or a query string:
-    /// the form of what it holds beside `none`, and whether it may be none.
-    #[must_use]
-    pub fn flat(self) -> Flat {
-        let optional = self.holds_none();
-        let inner = self.without_none();
-        let form = if inner.element().is_some() {
-            FlatForm::Listed
-        } else if inner.as_map().is_some() {
-            FlatForm::Map
-        } else if let Some(record) = inner.laid_out_by() {
-            FlatForm::Record(record)
-        } else {
-            FlatForm::Scalar
-        };
-        Flat { form, optional }
     }
 
     /// What a value of it holds as members, and whether it is a list or a

@@ -24,10 +24,9 @@ pub mod rests;
 pub mod roles;
 pub mod start;
 pub mod steps;
-pub mod surface;
 pub mod told;
+pub use reach::WaitSets;
 pub mod value;
-pub mod view;
 mod whole;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -629,10 +628,16 @@ impl Modelled {
             .map(|result| result.map(|of| MachineRef::of(self, of)))
     }
 
-    /// The walk of what a call reaches, over this model's effects, attributes and bodies.
-    fn reaching(&self) -> reach::Reaching<'_> {
+    /// The walk of every call reachable from a step, ignoring whether waited for.
+    fn reaching_all(&self) -> reach::Reaching<'_, 'static> {
         let model = &self.model;
-        reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
+        reach::Reaching::all_calls(&model.elaborated, &model.effects)
+    }
+
+    /// The walk of what a call reaches, classifying waited calls and `waits_outside` effects.
+    fn reaching_waits<'a, 'w>(&'a self, waits: &'w WaitSets) -> reach::Reaching<'a, 'w> {
+        let model = &self.model;
+        reach::Reaching::with_waits(&model.elaborated, &model.effects, waits)
     }
 
     /// Whether some step is asked to keep `rule`: one of a machine, one no
@@ -708,11 +713,10 @@ impl Modelled {
         None
     }
 
-    /// Whether `sym` carries `process.detached`.
-    pub(super) fn is_detached(&self, sym: Sym) -> bool {
-        self.vocab()
-            .detached
-            .is_some_and(|d| self.applied().carries(Holder::Decl(sym), d))
+    /// Every function in std or the design carrying the wait mark `mark`.
+    pub fn wait_fns(&self, mark: crate::std_items::WaitMark) -> impl Iterator<Item = FnId> + '_ {
+        let record = self.vocab().waits[mark as usize];
+        self.applied().carrying(record).filter_map(FnId::of_holder)
     }
 
     /// Callables (`fn` or inherent `op`) marked with the optional `observed` attribute.
@@ -1026,10 +1030,12 @@ impl Modelled {
     }
 
     /// Whether what `terms` give is known from their locals alone: nothing they
-    /// read, at any depth, may change, is left open or has no body.
+    /// read, nor any refinement of `types` or of a type they test or range over,
+    /// rests on state, an open value, or a function with no body.
     pub(crate) fn turn_on_locals<'t>(
         &self,
         terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+        types: impl IntoIterator<Item = TyId>,
     ) -> bool {
         let deps_of = |of: Sym, body: Option<fair_terms::TermRef<'_>>| {
             if let Some(root) = body {
@@ -1048,29 +1054,52 @@ impl Modelled {
             is_computed.then(fair_terms::PureBodyDeps::default)
         };
         let bodies = self.bodies();
+        let signed = self.signed();
         let valued = |of: Valued| bodies.sound(of).map(|opened| opened.root());
         let mut seen = BTreeSet::new();
+        let mut seen_refines = BTreeSet::new();
+        let mut seen_types = BTreeSet::new();
         let mut open: Vec<_> = terms
             .into_iter()
             .map(fair_terms::TermRef::pure_deps)
             .collect();
-        while let Some(deps) = open.pop() {
-            let Some(deps) = deps else {
-                return false;
-            };
-            let calls = deps.calls.into_iter().map(|of| {
-                let body = bodies.sound(of).map(|opened| opened.root());
-                (of.symbol(), body)
-            });
-            let atoms = deps.atoms.into_iter().map(|atom| match atom {
-                Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
-                Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
-            });
-            let defaults =
-                (deps.defaults.into_iter()).map(|of| (Sym::from(of), valued(Valued::Default(of))));
-            for (of, body) in calls.chain(atoms).chain(defaults) {
-                if seen.insert(of) {
-                    open.push(deps_of(of, body));
+        let mut pending_types: Vec<TyId> = types.into_iter().collect();
+        while !open.is_empty() || !pending_types.is_empty() {
+            while let Some(deps) = open.pop() {
+                let Some(deps) = deps else {
+                    return false;
+                };
+                let calls = deps.calls.into_iter().map(|of| {
+                    let body = bodies.sound(of).map(|opened| opened.root());
+                    (of.symbol(), body)
+                });
+                let atoms = deps.atoms.into_iter().map(|atom| match atom {
+                    Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
+                    Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
+                });
+                let defaults = (deps.defaults.into_iter())
+                    .map(|of| (Sym::from(of), valued(Valued::Default(of))));
+                for (of, body) in calls.chain(atoms).chain(defaults) {
+                    if seen.insert(of) {
+                        open.push(deps_of(of, body));
+                    }
+                }
+                pending_types.extend(deps.types);
+            }
+            while let Some(ty) = pending_types.pop() {
+                if !seen_types.insert(ty) {
+                    continue;
+                }
+                for ask in signed.asks(ty) {
+                    if !seen_refines.insert(ask.refine)
+                        || !signed.shapes().apart_by(ask.refine).is_empty()
+                    {
+                        continue;
+                    }
+                    let Some(opened) = bodies.sound(ask.refine) else {
+                        return false;
+                    };
+                    open.push(opened.root().body().pure_deps());
                 }
             }
         }

@@ -116,65 +116,6 @@ fn made_by_a_binder(from: Member, asked: set[Condition]) → set[MadeCall] = mad
   {}
 )
 
-section walks_flows
-
-type Part
-type Item
-record Line { from: Part, to: Part, items: set[Item] }
-
-record Refined {
-  whole: Part,
-  parts: set[Part],
-  outside: set[Part],
-  lines: set[Line],
-  detail: set[Item],
-  on_a_cycle: bool
-} where whole ∉ parts ∨ on_a_cycle
-
-fn crosses_in(refined: Refined, at: set[Part]) → set[(Part, Item)] = sets.union_all(
-  each line ∈ refined.lines
-  where line.to ∈ at ∧ line.from ∉ refined.parts ∧ line.from ≠ refined.whole
-  · each item ∈ line.items · (line.from, item)
-)
-fn crosses_out(refined: Refined, at: set[Part]) → set[(Part, Item)] = sets.union_all(
-  each line ∈ refined.lines
-  where line.from ∈ at ∧ line.to ∉ refined.parts ∧ line.to ≠ refined.whole
-  · each item ∈ line.items · (line.to, item)
-)
-fn unlisted(refined: Refined, by_parts: set[(Part, Item)], by_whole: set[(Part, Item)]) → set[
-  (Part, Item)
-] = each edge ∈ by_parts ∖ by_whole where edge.0 ∈ refined.outside ∧ edge.1 ∉ refined.detail · edge
-
-fn refinement_gaps(refined: Refined) → set[BoundaryGap] = (
-  match refined.on_a_cycle | true → { BoundaryGap.cycle } | false → boundary_gaps(refined)
-)
-
-fn boundary_gaps(refined: Refined) → set[BoundaryGap] = (
-  match (
-    (crosses_in(refined, { refined.whole }), crosses_in(refined, refined.parts)),
-    (crosses_out(refined, { refined.whole }), crosses_out(refined, refined.parts))
-  )
-  | ((@whole_takes, @parts_take), (@whole_gives, @parts_give)) → (
-    (each gap ∈ { BoundaryGap.uncovered_ingress } where ¬ (whole_takes ⊆ parts_take) · gap)
-    ∪ (each gap ∈ { BoundaryGap.uncovered_egress } where ¬ (whole_gives ⊆ parts_give) · gap)
-    ∪ (
-      each gap ∈ { BoundaryGap.unlisted_boundary }
-      where (
-        unlisted(refined, parts_take, whole_takes) ≠ {}
-        ∨ unlisted(refined, parts_give, whole_gives) ≠ {}
-      )
-      · gap
-    )
-  )
-)
-  rule no_gap_means_the_parts_give_what_the_whole_gives must then (
-    result = {} ⇒ crosses_out(refined, { refined.whole }) ⊆ crosses_out(refined, refined.parts)
-  )
-  rule no_gap_means_the_parts_take_what_the_whole_takes must then (
-    result = {} ⇒ crosses_in(refined, { refined.whole }) ⊆ crosses_in(refined, refined.parts)
-  )
-enum BoundaryGap = cycle | uncovered_ingress | uncovered_egress | unlisted_boundary
-
 section walks_brought
 
 enum Origin = outside_flow | other_folder | own_send | timer | observed

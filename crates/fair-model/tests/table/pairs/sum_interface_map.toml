@@ -1,0 +1,38 @@
+of = "TYPE: TMEET \"∪\" TMEET (map with interface values)"
+says = "A map whose values are a wider interface stands at the arm of the map whose values are the included interface."
+guide = "6, Interfaces as types; 7, What the solver reads"
+
+[both]
+"a.fair" = """
+# fair
+interface Sized
+  op Size() → int
+interface Wider
+  ...Sized
+  op More() → int
+record box { a: int, b: int }
+  provides Sized
+    op Size = a
+  provides Wider
+    op Size = a
+    op More = b
+record named { p: map[int, Wider], q: map[int, Sized] }
+fn wide(x: box) → map[int, Wider] = { 1: x }
+fn less(x: map[int, Wider]) → map[int, Sized] = x
+fn into(x: map[int, Sized]) → map[int, Wider] ∪ map[int, Sized] = x
+fn placed(x: map[int, Wider]) → map[int, Wider] ∪ map[int, Sized] = x
+"""
+
+[right]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then result
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then ¬ result
+"""

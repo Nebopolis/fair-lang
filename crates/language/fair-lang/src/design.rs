@@ -22,7 +22,6 @@ use fair_interp::library::Delivered as _;
 use fair_names::standard::StdError;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelValue};
-use fair_sema::model::view::ViewLayout;
 
 use crate::checked::{LanguageFindings, Unjoined};
 use crate::declares::Declares;
@@ -1147,33 +1146,6 @@ impl Design {
     /// Where it names no node or several.
     pub fn resolve(&self, name: &NodeName) -> Result<NodeKey, Error> {
         self.keyed().named(name).map_err(Error::edit)
-    }
-
-    /// Each line where `output`, the text a command wrote, departs from the
-    /// layout of the view `name` names, in line order; none where it fits.
-    ///
-    /// # Errors
-    /// Where `name` names no node, a node that is no view laid out at a
-    /// command, or a view whose layout does not read.
-    pub fn view_output(
-        &self,
-        name: &NodeName,
-        output: &crate::CommandOutput,
-    ) -> Result<Vec<crate::OutputMisfit>, Error> {
-        use crate::error::Failed;
-        let key = self.resolve(name)?;
-        let record = ViewLayout::record(self.modelled());
-        let read = self
-            .declares()
-            .each(record, |value| Some(ViewLayout::read(value)))
-            .into_iter()
-            .find(|view| view.key == Some(key))
-            .map(|view| view.value);
-        match read {
-            Some(Ok(Some(layout))) => Ok(layout.misfits(&output.0)),
-            Some(Err(why)) => Err(Error(Failed::UnreadLayout(self.node_at(key), why))),
-            Some(Ok(None)) | None => Err(Error(Failed::NotLaidOut(self.node_at(key)))),
-        }
     }
 }
 

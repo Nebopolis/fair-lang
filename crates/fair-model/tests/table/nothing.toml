@@ -27,7 +27,7 @@ why = "14, World facts: prose citation naming where the outside fact comes from;
 
 [[nothing]]
 of = "view.view filter"
-why = "12, Components, interfaces, ops and flows: `view.lines` applies none of the view's `by`, `filter` or `page`, and `std.view` states no rule over `filter` beyond member resolution."
+why = "std.view states no rule over `filter` beyond member resolution."
 
 [[nothing]]
 of = "proto.source"

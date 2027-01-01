@@ -9,20 +9,18 @@ use fair_syntax::NodeRef;
 
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    ComponentId, ConstId, FieldId, FnId, Group as _, Holder, InterfaceId, MachineId, OfHolder,
-    OpId, RecordId, Sym, ValueId,
+    ConstId, FieldId, FnId, Group as _, Holder, InterfaceId, MachineId, OfHolder, OpId, RecordId,
+    Sym, ValueId,
 };
 use fair_sema::form::{AttrSite, Valued};
 use fair_sema::model::query::QueryErr;
-use fair_sema::model::value::{ModelPartial, ModelValue};
-use fair_sema::model::view::ViewLayout;
 use fair_sema::std_items::WireRoles;
 use fair_sema::std_items::role::{CoreNative, ModelFn};
 use fair_terms::{Form, Operation, TermRef};
 use fair_types::fit::Coercion;
 use fair_types::kind::{TyForm, TyId};
 use fair_types::role::NodeRole;
-use fair_value::{Interim, MemberPath, NoValue, Value};
+use fair_value::{Interim, NoValue, Value};
 
 use super::forms::known_of;
 use super::handles::Why;
@@ -258,59 +256,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(Value::text(spelling.to_string()))
     }
 
-    /// The text of the shown `member` of `element` in a view's line: the
-    /// value its path reads of the element, `none` where the path passes
-    /// through `none`, or a function's at the element, spelled as the
-    /// view's layout spells it; none where it has none.
-    fn view_cell(
-        &mut self,
-        member: &MemberPath,
-        element: &fair_value::EvalValue,
-        (ty, at): (TyId, NodeRef),
-        w: &mut W,
-    ) -> Result<Option<String>, Why> {
-        let value = if let [step] = member.steps()
-            && let Some(function) = FnId::of(*step)
-        {
-            let called = self.call_known(
-                fair_names::symbols::Callable::Fn(function),
-                &[Interim::from(element.clone())],
-                at,
-                w,
-            )?;
-            let Some(value) = called.known_part().and_then(Interim::whole) else {
-                return Ok(None);
-            };
-            value.clone().leave()?
-        } else {
-            let mut value = element;
-            for step in member.steps() {
-                // A path through `none` reaches no value, as `none` writes none.
-                if let fair_value::EvalValue::None = value {
-                    break;
-                }
-                let Some(next) = FieldId::of(*step).and_then(|field| value.field(field)) else {
-                    return Ok(None);
-                };
-                value = next;
-            }
-            value.clone()
-        };
-        ViewLayout::spelled(self.model, &value, |variant, mark, name| {
-            let word = self.attr_of(Holder::Decl(variant.symbol()), mark, ty, w)?;
-            let word = (word.known_part())
-                .and_then(|word| word.whole_field(|field| field == name))
-                .cloned()
-                .map(Value::leave)
-                .transpose()?;
-            Ok(word
-                .as_ref()
-                .and_then(fair_value::EvalValue::optional_text)
-                .flatten()
-                .map(str::to_owned))
-        })
-    }
-
     /// `name_of(v)` for a symbolic value of an enum type (including one
     /// coerced to `NAME` via `Coercion::Variant`): chooses each variant's wire
     /// spelling by `is_variant`.
@@ -370,9 +315,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some(Value::Node(n)) => Ok(*n),
             _ => Err(unread()),
         };
-        let query_set = |res: Result<BTreeSet<Holder>, QueryErr>| {
-            res.map(holders).map_err(|e| query_err(e, of))
-        };
         let symbols = layer.signed().names().symbols();
         let value = match model {
             ModelFn::Ops => nodes(symbols.design_ids().filter(|sym| OpId::of(*sym).is_some())),
@@ -398,7 +340,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Value::Set(arms)
             }
             ModelFn::Flows => holders(layer.lines().map(|line| line.holder())),
-            ModelFn::RefinedBy => self.refined_by(node_arg()?, w),
             ModelFn::Declared => {
                 let Some(Value::Type(named)) = arg(0) else {
                     return Err(unread());
@@ -420,13 +361,34 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::NameOf => self
                 .name_of_value(arg(0).ok_or_else(unread)?, (ty, at), w)
                 .ok_or_else(unread)??,
-            ModelFn::ViewLines => {
-                let (Some(view), Some(elements)) = (arg(0), arg(1)) else {
-                    return Err(unread());
-                };
-                let lines = self.view_lines(view, elements, (ty, at), w)?;
-                Value::List(lines.ok_or_else(unread)?)
-            }
+            other => self.model_query_call(of, other, &wholes)?,
+        };
+        Ok(known_of(value, ty))
+    }
+
+    /// Evaluates the `std.model` design-query functions (`Inside` through `Carries`).
+    fn model_query_call(
+        &self,
+        of: FnId,
+        model: ModelFn,
+        wholes: &[Option<Value>],
+    ) -> Result<Value, Why> {
+        let layer = self.model;
+        let unread = || Why::from(NoValue::Model(of.symbol()));
+        let arg = |nth: usize| wholes.get(nth).and_then(Option::as_ref);
+        let node_arg = || match arg(0) {
+            Some(Value::Node(n)) => Ok(*n),
+            _ => Err(unread()),
+        };
+        let type_arg = || match arg(0) {
+            Some(Value::Type(named)) => Ok(self.resolved(*named)),
+            _ => Err(unread()),
+        };
+        let query_set = |res: Result<BTreeSet<Holder>, QueryErr>| {
+            res.map(holders).map_err(|e| query_err(e, of))
+        };
+        let map_err = |e| query_err(e, of);
+        Ok(match model {
             ModelFn::Inside => {
                 let Some(Value::Type(kind)) = arg(1) else {
                     return Err(unread());
@@ -434,54 +396,71 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 query_set(layer.inside(node_arg()?, self.resolved(*kind)))?
             }
             ModelFn::OwnerOf => layer.owner_of(node_arg()?).map_or(Value::None, Value::Node),
+            ModelFn::FolderOf => Value::Node(layer.folder_of(node_arg()?).map_err(map_err)?),
             ModelFn::ImportsOf => query_set(layer.imports_of(node_arg()?))?,
             ModelFn::StepsOf => query_set(layer.steps_of(node_arg()?))?,
+            ModelFn::TakesOf => query_set(layer.takes_of(node_arg()?))?,
             ModelFn::CallsOf => {
-                let calls = layer.calls_of(node_arg()?).map_err(|e| query_err(e, of))?;
+                let calls = layer.calls_of(node_arg()?).map_err(map_err)?;
                 Value::List(calls.into_iter().map(Value::Node).collect())
             }
+            ModelFn::SendsOf => query_set(layer.sends_of(node_arg()?))?,
+            ModelFn::RunsOver => layer
+                .runs_over(node_arg()?)
+                .map_err(map_err)?
+                .map_or(Value::None, Value::Node),
             ModelFn::ReadsOf => query_set(layer.reach_of(node_arg()?, false))?,
             ModelFn::WritesOf => query_set(layer.reach_of(node_arg()?, true))?,
-            ModelFn::EndsMachine => Value::Truth(
-                layer
-                    .ends_machine(node_arg()?)
-                    .map_err(|e| query_err(e, of))?,
-            ),
+            ModelFn::EndsMachine => Value::Truth(layer.ends_machine(node_arg()?).map_err(map_err)?),
             ModelFn::ServedBy => query_set(layer.served_by(node_arg()?))?,
             ModelFn::OpenIn => query_set(layer.open_in(node_arg()?))?,
             ModelFn::CarriedTo => query_set(layer.carried(node_arg()?, false))?,
             ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
             ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
             ModelFn::Carries => query_set(layer.carries(node_arg()?))?,
-            ModelFn::TakesOf => query_set(layer.takes_of(node_arg()?))?,
-            ModelFn::SendsOf => query_set(layer.sends_of(node_arg()?))?,
             ModelFn::WalksOf => walks_value(crate::cost::walks_of(self.within, node_arg()?, of)?),
             ModelFn::ElementsOf => query_set(layer.elements_of(node_arg()?))?,
-        };
-        Ok(known_of(value, ty))
-    }
-
-    /// The lines the layout of `view` writes of the list `elements`; none
-    /// where it states no layout or a cell has no text.
-    fn view_lines(
-        &mut self,
-        view: &Value,
-        elements: &Value,
-        (ty, at): (TyId, NodeRef),
-        w: &mut W,
-    ) -> Result<Option<Box<[Value]>>, Why> {
-        let view = ModelPartial::whole(ModelValue::new(self.model, view.clone().leave()?));
-        let Ok(Some(laid)) = ViewLayout::read(&view) else {
-            return Ok(None);
-        };
-        let elements = elements.clone().leave()?;
-        let Some(elements) = elements.members() else {
-            return Ok(None);
-        };
-        let lines = laid.lines(elements, |member, element| {
-            self.view_cell(member, element, (ty, at), w)
-        })?;
-        Ok(lines.map(|lines| lines.into_iter().map(Value::text).collect()))
+            ModelFn::FieldsOf => {
+                let fields = layer.fields_of(node_arg()?).map_err(map_err)?;
+                Value::List(fields.into_iter().map(Value::Node).collect())
+            }
+            ModelFn::HasDefault => Value::Truth(layer.has_default(node_arg()?).map_err(map_err)?),
+            ModelFn::HolesOf => {
+                let Some(Value::Text(held)) = arg(0) else {
+                    return Err(unread());
+                };
+                Value::Set(
+                    held.holes()
+                        .map(|name| Value::text(name.as_str()))
+                        .collect(),
+                )
+            }
+            ModelFn::WrittenName => Value::text(layer.written_name(node_arg()?).map_err(map_err)?),
+            ModelFn::Precedes => {
+                let (Some(Value::Node(a)), Some(Value::Node(b))) = (arg(0), arg(1)) else {
+                    return Err(unread());
+                };
+                Value::Truth(layer.precedes(*a, *b))
+            }
+            ModelFn::IsOptional => Value::Truth(layer.is_optional(type_arg()?).map_err(map_err)?),
+            ModelFn::IsCollection => {
+                Value::Truth(layer.is_collection(type_arg()?).map_err(map_err)?)
+            }
+            ModelFn::IsMap => Value::Truth(layer.is_map(type_arg()?).map_err(map_err)?),
+            ModelFn::RecordOf => layer
+                .record_of(type_arg()?)
+                .map_err(map_err)?
+                .map_or(Value::None, Value::Node),
+            ModelFn::Ops
+            | ModelFn::OpsOf
+            | ModelFn::Fields
+            | ModelFn::States
+            | ModelFn::Types
+            | ModelFn::Flows
+            | ModelFn::Declared
+            | ModelFn::AttrOf
+            | ModelFn::NameOf => return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm)),
+        })
     }
 
     /// Members of an interface (`is_interface`) or record (`!is_interface`).
@@ -518,39 +497,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some(Err(why)) => Err(Why::Error(why.clone())),
             None => Ok(nodes([])),
         }
-    }
-
-    /// Components of the design carrying `std.world.part_of { of = target }`.
-    fn refined_by(&mut self, target: Holder, w: &mut W) -> Value {
-        let Some((refines_record, of_field)) = self.model.vocab().component_refines() else {
-            return Value::Set(BTreeSet::new());
-        };
-        let candidates: Vec<Sym> = self
-            .model
-            .signed()
-            .names()
-            .symbols()
-            .design_ids()
-            .filter(|sym| ComponentId::of(*sym).is_some())
-            .collect();
-        let mut matched = BTreeSet::new();
-        for candidate in candidates {
-            let holder = Holder::Decl(candidate);
-            let chain = self.model.attr_chain(holder, refines_record);
-            if chain.is_empty() {
-                continue;
-            }
-            let Ok(meant) = self.attribute(&chain, refines_record, w) else {
-                continue;
-            };
-            let target_val = meant
-                .known_part()
-                .and_then(|part| part.whole_field(|f| f == of_field));
-            if target_val == Some(&Value::Node(target)) {
-                matched.insert(Value::Node(holder));
-            }
-        }
-        Value::Set(matched)
     }
 
     /// The member `field` of the node `node` names: an op's

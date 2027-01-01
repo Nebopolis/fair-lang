@@ -15,50 +15,6 @@ pub(crate) struct Cli {
     pub(crate) command: Command,
 }
 
-/// Where `fair view` reads a command's rendered output: `-` for standard input, or a file path.
-#[derive(Clone, Debug)]
-pub(crate) enum OutputFrom {
-    /// Standard input.
-    Stdin,
-    /// File path on disk.
-    File(PathBuf),
-}
-
-impl std::str::FromStr for OutputFrom {
-    type Err = std::convert::Infallible;
-
-    fn from_str(written: &str) -> Result<OutputFrom, Self::Err> {
-        Ok(if written == "-" {
-            OutputFrom::Stdin
-        } else {
-            OutputFrom::File(PathBuf::from(written))
-        })
-    }
-}
-
-impl OutputFrom {
-    /// Reads the command's output whole as text.
-    ///
-    /// # Errors
-    /// When the source cannot be read, is missing, or is not UTF-8 text.
-    pub(crate) fn read(&self) -> std::io::Result<fair_lang::CommandOutput> {
-        match self {
-            OutputFrom::Stdin => {
-                fair_os::Stdin::read::<fair_lang::CommandOutput>()?.map_err(std::io::Error::other)
-            }
-            OutputFrom::File(path) => fair_os::Disk::read::<fair_lang::CommandOutput>(path)?
-                .present()
-                .map_err(std::io::Error::other)?
-                .ok_or_else(|| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        format!("{} is not there", path.display()),
-                    )
-                }),
-        }
-    }
-}
-
 /// What `fair check` is given.
 #[derive(Args)]
 pub(crate) struct CheckArgs {
@@ -244,16 +200,6 @@ pub(crate) enum Command {
         dir: PathBuf,
         /// The folder to write the copy into, a new or an empty one.
         out: PathBuf,
-    },
-    /// Compare a command's rendered output against a declared view layout.
-    View {
-        /// The view node name or path.
-        view: fair_lang::NodeName,
-        /// The command output file, or `-` for standard input.
-        output: OutputFrom,
-        /// The design folder.
-        #[arg(long, default_value = "design")]
-        dir: PathBuf,
     },
     /// Print the language reference index, `grammar`, `kinds`, `std`, or `std.<module>`.
     Reference {

@@ -135,6 +135,18 @@ record lifespan {
 }
   given lifespan
   via attr { on = { `record` }, reaches = false }
+record ends_within {}
+  given ends_within
+  via attr { on = { `fn` } }
+record comes_within {}
+  given comes_within
+  via attr { on = { `fn` } }
+record waits_outside {}
+  given waits_outside
+  via attr { on = { `fn` } }
+record not_waited {}
+  given not_waited
+  via attr { on = { `fn` } }
 record check_kind {}
 effect send[E](e: E)
   given send

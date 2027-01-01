@@ -993,6 +993,12 @@ impl SignedFiles {
         !self.records().arms_before(self.types(), arms).is_empty()
     }
 
+    /// The order in which the arms of a sum are tried when placing a value.
+    #[must_use]
+    pub fn arm_order(&self, arms: &[TyId]) -> Vec<usize> {
+        self.records().arm_order(self.types(), arms)
+    }
+
     /// How a value of `had` is read as one of `asked`, where the types let
     /// it be, with or without a refinement left to ask.
     #[must_use]

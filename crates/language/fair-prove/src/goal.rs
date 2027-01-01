@@ -242,8 +242,8 @@ impl<'m> Holds<'m> {
     }
 }
 
-/// An op whose `clock.limit` is a bound its server proves: every call of it
-/// that a step of a machine takes answers within the limit's most.
+/// An op whose `ends_within` bound its server proves: every call of it
+/// that a step of a machine takes answers within that bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Answers<'m> {
     /// The op.

@@ -493,7 +493,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(if let Some(ev) = only_event {
             events.iter().filter(|t| t.taken == ev).copied().collect()
         } else if only_own {
-            let own = step.own_events();
+            let own = step.own_events(self.within.waits());
             events
                 .iter()
                 .filter(|t| own.contains(&t.taken))

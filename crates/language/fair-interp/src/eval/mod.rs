@@ -6,12 +6,13 @@
 use fair_base::Name;
 use fair_names::symbols::{FnId, Holder, Sym};
 use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
+use fair_sema::std_items::WaitMark;
 use fair_syntax::NodeRef;
 
 use crate::range::RangeTuple;
 use fair_lang_base::Rational;
 use fair_names::symbols::Group as _;
-use fair_sema::model::lines::{Arrival, AttrRef, LineRef};
+use fair_sema::model::lines::{AttrRef, LineRef};
 use fair_sema::model::place::Place;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
@@ -35,6 +36,17 @@ pub(crate) use domain::{
 
 /// The frames open when calls nest [`fair_value::Bound::DEPTH`] deep: theirs and the root's.
 pub(crate) const FRAMES: usize = fair_value::Bound::DEPTH + 1;
+
+/// A wait function that did not compute for an op, effect, or event.
+#[derive(Clone, Debug)]
+pub struct WaitError {
+    /// The op, effect, or event the wait function was asked of.
+    pub on: Sym,
+    /// The marked wait function that failed to compute.
+    pub func: FnId,
+    /// Why it did not compute.
+    pub why: NoValue,
+}
 
 /// Whether a refinement holds of a value.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -393,64 +405,117 @@ impl<'m> Eval<'m> {
             .map_err(|why| ModelNoValue::new(model, why))
     }
 
-    /// How long a caller waits on a call of `callable`, an op or an effect, over `line` where
-    /// one carries it, in milliseconds: the least of its limits, or none where no
-    /// `clock.limit` is in effect.
+    /// The interpretation this evaluator reads.
+    #[must_use]
+    pub fn within(&self) -> &'m Interpreted {
+        self.session.within
+    }
+
+    /// The least `ends_within` duration for calling `callable` over `line`, or none if `not_waited` or unbounded.
     ///
     /// # Errors
-    /// A limit has no value the evaluator computes. The error says why.
-    pub fn limit<K: fair_sema::model::declared::Limitable>(
+    /// A wait function does not compute.
+    pub fn ends_within<K: fair_sema::model::declared::Limitable>(
         &mut self,
         callable: Declared<'m, K>,
         line: Option<LineRef<'m>>,
     ) -> Result<Option<Rational>, ModelNoValue<'m>> {
-        let model = callable.owner();
-        callable.limit(line, |term| self.most(model, term))
+        let model = self.session.model;
+        self.ends_within_err(callable, line)
+            .map_err(|err| ModelNoValue::new(model, err.why))
     }
 
-    /// How long a caller waits on the call `arrival` brings, in milliseconds: the least of the
-    /// limits on its op and its flow line, or none for a send and where no `clock.limit` is in
-    /// effect.
+    /// Like [`Self::ends_within`], returning which wait function failed when it does not compute.
     ///
     /// # Errors
-    /// A limit has no value the evaluator computes. The error says why.
-    pub fn arrival_limit(
+    /// A wait function does not compute.
+    pub fn ends_within_err<K: fair_sema::model::declared::Limitable>(
         &mut self,
-        arrival: Arrival<'m>,
-    ) -> Result<Option<Rational>, ModelNoValue<'m>> {
-        let model = arrival.receiver().owner();
-        arrival.limit(|term| self.most(model, term))
+        callable: Declared<'m, K>,
+        line: Option<LineRef<'m>>,
+    ) -> Result<Option<Rational>, WaitError> {
+        let sym = callable.sym();
+        let node = EvalValue::Node(Holder::Decl(sym));
+        if self.any_wait(
+            WaitMark::NotWaited,
+            sym,
+            std::slice::from_ref(&node),
+            callable.at(),
+        )? {
+            return Ok(None);
+        }
+        let flow = line.map_or(EvalValue::None, |line| EvalValue::Node(line.holder()));
+        self.min_wait(WaitMark::EndsWithin, sym, &[node, flow], callable.at())
     }
 
-    /// A limit's `most` as a number.
-    fn most(
-        &mut self,
-        model: &'m fair_sema::model::Modelled,
-        term: TermRef<'m>,
-    ) -> Result<Rational, ModelNoValue<'m>> {
-        self.value(term)?
-            .raw()
-            .as_num()
-            .ok_or_else(|| ModelNoValue::new(model, NoValue::Fault(CheckerFault::UnexpectedForm)))
-    }
-
-    /// How long `event` waits on its timer, in milliseconds: the `after` of its `clock.timer`,
-    /// or none where it has no timer.
+    /// The least `comes_within` duration for `event`, or none for an op or an untimed event.
     ///
     /// # Errors
-    /// The timer's `after` has no value the evaluator computes. The error says why.
-    pub fn timer(
+    /// A `comes_within` function does not compute.
+    pub fn comes_within(
         &mut self,
         event: Declared<'m, kind::Event>,
     ) -> Result<Option<Rational>, ModelNoValue<'m>> {
-        let model = event.owner();
-        let Some(after) = event.timer_after() else {
+        if event.as_kind::<kind::Variant>().is_none() {
             return Ok(None);
-        };
-        let wait = self.value(after)?.raw().as_num();
-        let wait = wait
-            .ok_or_else(|| ModelNoValue::new(model, NoValue::Fault(CheckerFault::UnexpectedForm)));
-        wait.map(Some)
+        }
+        let model = self.session.model;
+        let sym = event.sym();
+        let args = [EvalValue::Node(Holder::Decl(sym))];
+        self.min_wait(WaitMark::ComesWithin, sym, &args, event.at())
+            .map_err(|err| ModelNoValue::new(model, err.why))
+    }
+
+    pub(crate) fn min_wait(
+        &mut self,
+        mark: WaitMark,
+        on: Sym,
+        args: &[EvalValue],
+        at: Option<NodeRef>,
+    ) -> Result<Option<Rational>, WaitError> {
+        let model = self.session.model;
+        let fail = |func, why| WaitError { on, func, why };
+        let mut least: Option<Rational> = None;
+        for func in model.wait_fns(mark) {
+            let Some(site) = at.or_else(|| model.declaration(func.symbol()).at()) else {
+                continue;
+            };
+            let value = self
+                .call(func, args, site)
+                .map_err(|w| fail(func, w.into_raw()))?;
+            if value.raw() != &EvalValue::None {
+                let wait = value
+                    .raw()
+                    .as_num()
+                    .ok_or_else(|| fail(func, NoValue::Fault(CheckerFault::UnexpectedForm)))?;
+                least = Some(least.map_or(wait, |cur| cur.min(wait)));
+            }
+        }
+        Ok(least)
+    }
+
+    pub(crate) fn any_wait(
+        &mut self,
+        mark: WaitMark,
+        on: Sym,
+        args: &[EvalValue],
+        at: Option<NodeRef>,
+    ) -> Result<bool, WaitError> {
+        let model = self.session.model;
+        let fail = |func, why| WaitError { on, func, why };
+        let mut err = None;
+        for func in model.wait_fns(mark) {
+            let Some(site) = at.or_else(|| model.declaration(func.symbol()).at()) else {
+                continue;
+            };
+            match self.call(func, args, site) {
+                Ok(v) if v.raw().as_bool() == Some(true) => return Ok(true),
+                Ok(v) if v.raw().as_bool() == Some(false) => {}
+                Ok(_) => return Err(fail(func, NoValue::Fault(CheckerFault::UnexpectedForm))),
+                Err(why) => err = err.or_else(|| Some(fail(func, why.into_raw()))),
+            }
+        }
+        err.map_or(Ok(false), Err)
     }
 
     /// What `line` promises of arrivals via `std.core.delivers`, or none where it carries none.
