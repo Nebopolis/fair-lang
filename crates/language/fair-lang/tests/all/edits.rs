@@ -179,6 +179,102 @@ fn a_resolve_of_a_hole_const_inlines_its_value_and_removes_the_const() {
     assert_eq!(key(edit.after(), "jobs.full"), key(&design, "jobs.full"));
 }
 
+const SHOP: &str = "# fair
+enum host = desktop | server | nowhere
+const photo_copy: host = ? ∈ { desktop, server } interim server
+const most: int = ? ∈ 1 .. 9 interim 3
+const live: bool = ?
+const high: int = ? where result > 3 interim 4
+const top: int = ?
+const open: int = ? ∈ 1 .. top interim 3
+record keeps { days: int = ? ∈ { 1, 30 } interim 1 }
+fn tries(n: int) → int = ? ∈ 1 .. 5 interim 3
+fn stored(h: host) → bool = h = photo_copy
+";
+
+fn shop() -> Design {
+    keyed_of(&[("shop/shop.fair", SHOP)])
+}
+
+fn set(node: &str, value: &str) -> EditRequest {
+    EditRequest::Set {
+        node: node_name(node),
+        value: value.to_owned(),
+    }
+}
+
+fn resolve(hole: &str, value: &str) -> EditRequest {
+    EditRequest::Resolve {
+        hole: node_name(hole),
+        value: value.to_owned(),
+    }
+}
+
+#[test]
+fn a_set_fills_a_hole_and_keeps_the_const() {
+    let design = shop();
+    for (node, value, line) in [
+        (
+            "shop.photo_copy",
+            "desktop",
+            "const photo_copy: host = desktop",
+        ),
+        ("shop.most", "9", "const most: int = 9"),
+        ("shop.live", "true", "const live: bool = true"),
+        ("shop.high", "5", "const high: int = 5"),
+        // The range names a const with no value, so nothing says 12 is outside it.
+        ("shop.open", "12", "const open: int = 12"),
+    ] {
+        let edit = edited(&design, &set(node, value));
+        let shop = text(&edit, "shop/shop.fair");
+        assert!(
+            shop.lines().any(|written| written == line),
+            "{line}\n{shop}"
+        );
+        assert_eq!(key(edit.after(), node), key(&design, node));
+    }
+}
+
+#[test]
+fn a_value_outside_the_values_a_hole_names_is_refused() {
+    let design = shop();
+    for (node, value, takes) in [
+        ("shop.photo_copy", "nowhere", "{ desktop, server }"),
+        ("shop.most", "12", "1 .. 9"),
+        ("shop.high", "2", "where result > 3"),
+        ("shop.keeps", "7", "{ 1, 30 }"),
+        ("shop.tries", "6", "1 .. 5"),
+    ] {
+        let mut requests = vec![resolve(node, value)];
+        if !matches!(node, "shop.keeps" | "shop.tries") {
+            requests.push(set(node, value));
+        }
+        for request in requests {
+            let why = design.edit(&request).err().expect("refused").to_string();
+            let words = [
+                format!("`{value}` is none of the values that "),
+                format!(" may take: `{takes}`"),
+            ];
+            assert!(
+                words.iter().all(|one| why.contains(one.as_str())),
+                "{request:?}: {why}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_resolve_of_a_value_its_hole_takes_inlines_it() {
+    let edit = edited(&shop(), &resolve("shop.photo_copy", "desktop"));
+    let shop = text(&edit, "shop/shop.fair");
+    assert!(
+        shop.lines()
+            .any(|line| line == "fn stored(h: host) → bool = h = desktop"),
+        "{shop}"
+    );
+    assert!(!shop.contains("photo_copy"), "{shop}");
+}
+
 #[test]
 fn a_resolve_of_a_hole_const_named_by_another_folder_keeps_the_const_and_its_row() {
     let jobs = "# fair
