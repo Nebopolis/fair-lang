@@ -854,35 +854,25 @@ impl SignedFiles {
                     taken::Arrived::Other(_) | taken::Arrived::Unread => return None,
                 }
             }
-            TyForm::Enum(kinds::Enum { of, args, .. }) => {
-                let variant = variant?;
+            bare @ (TyForm::Enum(_) | TyForm::Arm(_)) => {
+                let (variant, enum_args) = match bare {
+                    TyForm::Enum(kinds::Enum { of, args, .. }) => (variant?, Some((of, args))),
+                    TyForm::Arm(kinds::ArmOf(arm_variant)) => {
+                        (variant.unwrap_or(arm_variant), None)
+                    }
+                    _ => return None,
+                };
                 let laid = self.names().layouts().payload(variant)?.ok()?;
                 let taken = laid.taken(FieldOwner::Record(target)).next()?;
                 let (&first, rest) = taken.through.split_first()?;
                 let spread = sigs.spread(first)?;
-                let params = symbols.under::<TypeParamId>(of);
-                let first_ty = types.filled(spread, params, &args);
-                let TyForm::Record(kinds::RecordOf {
-                    of: rec,
-                    args: rec_args,
-                }) = types.bare(first_ty).clone()
-                else {
-                    return None;
+                let first_ty = match enum_args {
+                    Some((of, args)) => {
+                        let params = symbols.under::<TypeParamId>(of);
+                        types.filled(spread, params, &args)
+                    }
+                    None => spread,
                 };
-                if rest.is_empty() {
-                    return Some(types.unrefined(first_ty));
-                }
-                match types.reach(|node| sigs.spread(node), (rec, &rec_args), rest) {
-                    taken::Arrived::Holder(frames) => types.given(symbols, &frames),
-                    taken::Arrived::Other(_) | taken::Arrived::Unread => return None,
-                }
-            }
-            TyForm::Arm(kinds::ArmOf(arm_variant)) => {
-                let variant = variant.unwrap_or(arm_variant);
-                let laid = self.names().layouts().payload(variant)?.ok()?;
-                let taken = laid.taken(FieldOwner::Record(target)).next()?;
-                let (&first, rest) = taken.through.split_first()?;
-                let first_ty = sigs.spread(first)?;
                 let TyForm::Record(kinds::RecordOf {
                     of: rec,
                     args: rec_args,

@@ -750,24 +750,19 @@ impl Asking<'_> {
         if !self.path.is_empty() && self.tested.is_some_and(is_tested) {
             return self.again(ty, env);
         }
-        self.ty_inner(ty, env);
+        self.ty_in_place(ty, env);
     }
 
-    /// Reads a type inlined through a spread without stopping at `again`,
-    /// because the value at `self.path` is the enclosing record or variant
-    /// rather than a standalone value of the spread record.
-    fn ty_spread(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
-        self.ty_inner(ty, env);
-    }
-
-    fn ty_inner(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+    /// Reads `ty` in place on the value at `self.path` without stopping at `again`,
+    /// after peeling a refinement or entering a spread record.
+    fn ty_in_place(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
         match self.types.kind(ty) {
             TyForm::Refined(kinds::Refined { of, by: refine }) => {
                 self.found.refines.push(Ask {
                     refine: *refine,
                     path: self.path.clone(),
                 });
-                self.ty_inner(*of, env);
+                self.ty_in_place(*of, env);
             }
             TyForm::Param(kinds::Param::Given(param)) => {
                 if let Some((bound, outer)) = env.and_then(|frame| frame.bound(*param)) {
@@ -923,7 +918,7 @@ impl Asking<'_> {
                 .direct()
                 .and_then(|spread| self.records.sigs.spread(spread))
             {
-                self.ty_spread(ty, env);
+                self.ty_in_place(ty, env);
             }
         }
     }
@@ -973,7 +968,7 @@ impl Asking<'_> {
                 .direct()
                 .and_then(|spread| records.sigs.spread(spread))
             {
-                self.ty_spread(ty, Some(&frame));
+                self.ty_in_place(ty, Some(&frame));
             }
         }
         self.within.pop();
