@@ -133,18 +133,9 @@ pub enum ModelRole {
     /// The mark of a fact the world decides.
     #[role(record, optional)]
     Observed,
-    /// The channel a fact the world decides arrives through.
-    #[role(field, optional)]
-    ObservedBy,
-    /// What a fact or an observed value names as the outside.
-    #[role(field, optional)]
-    ObservedOf,
     /// The mark of a component that is the outside.
     #[role(record, optional)]
     Outside,
-    /// The version of the outside a component stands for.
-    #[role(field, optional)]
-    OutsideVersion,
     /// The mark of a world fact about an outside component (`std.observed.fact`).
     #[role(record, optional)]
     Fact,

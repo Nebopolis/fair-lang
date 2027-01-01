@@ -23,8 +23,7 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 use fair_terms::{
-    Arose, Atom, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
-    ReadBy, Terms,
+    Arose, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, ReadBy, Terms,
 };
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId};
@@ -1887,45 +1886,6 @@ impl<'m> Declared<'m, kind::Rule> {
         self.route().is_some_and(|route| route.assumed().is_some())
     }
 
-    /// Whether it says something of what the design leaves to others: what an op or
-    /// a step does, a function, an op or a const with no body, std's too, or what
-    /// a component that `is_outside` holds. True of one whose body is an error.
-    #[must_use]
-    pub fn says_of_outside(
-        &self,
-        is_outside: impl Fn(Declared<'m, kind::Component>) -> bool,
-    ) -> bool {
-        let Some(rule) = self.sound() else {
-            return true;
-        };
-        let parts = &rule.parts.parts;
-        let under = (parts.callable()).is_some_and(|under| self.model.is_open(under));
-        if parts.doer().is_some() || parts.names_steps() || under {
-            return true;
-        }
-        let terms = || rule.when().into_iter().chain([rule.then()]);
-        if !self.model.given_reads(terms(), true).is_empty() {
-            return true;
-        }
-        let symbols = self.model.signed().names().symbols();
-        let is_held_outside = |place: StatePlace| {
-            let component = symbols.component_of(place.symbol());
-            component.is_some_and(|of| is_outside(Declared::of(self.model, of.symbol())))
-        };
-        let mut terms = terms().flat_map(fair_terms::TermRef::descendants);
-        terms.any(|term| match term.form() {
-            Form::Held(place)
-            | Form::Primed(fair_terms::Place {
-                root: PlaceRoot::Held(place),
-                ..
-            }) => is_held_outside(place),
-            Form::Atom(Atom::Const(of)) => Declared::<kind::Const>::of(self.model, of.symbol())
-                .view()
-                .is_none(),
-            _ => false,
-        })
-    }
-
     /// Each function and op no body gives that it says something of, where
     /// goals are given it: std's too, for a fact of the outside world.
     #[must_use]
@@ -2777,28 +2737,12 @@ impl Modelled {
             .map(|record| Declared::of(self, record.symbol()))
     }
 
-    /// The `of` field of std's observed record, where the library fills it.
-    #[must_use]
-    pub fn observed_of(&self) -> Option<Declared<'_, kind::Field>> {
-        self.vocab()
-            .observed_of
-            .map(|field| Declared::of(self, field.symbol()))
-    }
-
     /// The record the library fills the outside role with, the outside's mark.
     #[must_use]
     pub fn outside_mark(&self) -> Option<Declared<'_, kind::Record>> {
         self.vocab()
             .outside
             .map(|record| Declared::of(self, record.symbol()))
-    }
-
-    /// The `version` field of std's outside record, where the library fills it.
-    #[must_use]
-    pub fn outside_version(&self) -> Option<Declared<'_, kind::Field>> {
-        self.vocab()
-            .outside_version
-            .map(|field| Declared::of(self, field.symbol()))
     }
 
     /// Std's `observed.fact` record, where the library fills it.

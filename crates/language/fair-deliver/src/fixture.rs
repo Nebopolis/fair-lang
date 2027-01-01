@@ -115,8 +115,9 @@ fn loaded() -> &'static (Arc<Language>, Std) {
         let Ok(deliver) = module() else {
             panic!("the test kinds read");
         };
-        let Ok(std) = Std::read(&language, deliver) else {
-            panic!("std reads");
+        let std = match Std::read(&language, deliver) {
+            Ok(std) => std,
+            Err(err) => panic!("std reads: {err:?}"),
         };
         (language, std)
     })

@@ -1,5 +1,7 @@
 # fair
-use std.observed { fact }
+use std.observed { fact, outside }
+use std.sets
+use std.strings { contains, ends_with, head }
 enum design_level = world | overview | detail
   given design_level
 record level {
@@ -19,14 +21,12 @@ record part_of {
   given component_refines
   via attr { on = { `component` }, reaches = false }
 record owns {
-  paths: set[text] = {} given owns_paths
+  paths: set[text] = {}
 }
-  given world_owns
   via attr { on = { `component` }, reaches = false }
 record touches {
-  paths: set[text] = {} given writes_paths
+  paths: set[text] = {}
 }
-  given world_writes
   via attr { on = { `component`, `op`, `fn`, `machine`, `rule` }, reaches = false }
 record journey {
   from: KIND[`op` ∪ variant] given journey_from,
@@ -40,6 +40,41 @@ fn refined_by(c: KIND[`component`]) → set[KIND[`component`]]
 fn world_facts → set[KIND[`rule`]] = each r ∈ KIND[`rule`] where attr_of(r, fact) ≠ none · r
 fn declared[R](r: TYPE[R]) → set[R]
   given declared
+fn world_components → set[KIND[`component`]] = (
+  components ∪ sets.union_all(
+    each f ∈ KIND[folder] ·
+      sets.union_all(each imp ∈ imports_of(f) · inside(imp, KIND[`component`]))
+  )
+)
+fn trim_slash(p: text) → text = (
+  match ends_with(p, "/")
+  | true → head(p, length(p) - 1)
+  | false → p
+)
+fn path_under(a: text, b: text) → bool = (
+  a = b
+  ∨ starts_with(a, b ++ "/")
+  ∨ (¬ starts_with(b, "/") ∧ (ends_with(a, "/" ++ b) ∨ contains(a, "/" ++ b ++ "/")))
+)
+fn path_overlaps(a: text, b: text) → bool = (
+  a ≠ "" ∧ b ≠ ""
+  ∧ (path_under(trim_slash(a), trim_slash(b)) ∨ path_under(trim_slash(b), trim_slash(a)))
+)
+rule touches_no_owned_path must then (
+  ∀ n ∈ KIND[`component` ∪ `op` ∪ `fn` ∪ `machine` ∪ `rule`] · (
+    match attr_of(n, touches)
+    | none → true
+    | @t → (
+      ∀ w ∈ t.paths ·
+        ∀ owner ∈ world_components ·
+          owner ≠ n ∧ attr_of(owner, outside) ≠ none ⇒ (
+            match attr_of(owner, owns)
+            | none → true
+            | @o → (∀ owned ∈ o.paths · ¬ path_overlaps(w, owned))
+          )
+    )
+  )
+)
 const levels: check_kind = _ {}
 const refinement: check_kind = _ {}
 const journeys: check_kind = _ {}

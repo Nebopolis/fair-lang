@@ -926,6 +926,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Each => self.fitted_to(value, asked, w)?,
             Kin::Provides(by) => self.provided_value(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
+            Kin::Unsaid
+                if matches!(
+                    (types.kind(had), types.kind(asked)),
+                    (TyForm::Ref(_), TyForm::Ref(_))
+                ) =>
+            {
+                value.retyped(asked)
+            }
             Kin::Unsaid => return Err(Why::from(NoValue::Unread(asked))),
             Kin::Whole => self.folded(
                 [value],

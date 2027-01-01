@@ -315,21 +315,21 @@ impl<'m> Decided<'m> {
         }
     }
 
+    fn model_rule_owner(&self) -> Option<&'m Modelled> {
+        match &self.goal.0 {
+            GoalForms::OverModel(asked) => Some(asked.rule.owner()),
+            GoalForms::OverDeclared(asked) => Some(asked.at.rule().owner()),
+            _ => None,
+        }
+    }
+
     /// Active bindings on an undecided model goal, if any, paired with its model.
     #[must_use]
     pub fn undecided_model_bindings(&self) -> Option<(&'m Modelled, &[(Name, ModelValue<'m>)])> {
-        let Verdict::Undecided(Blocker::Uncomputed(uncomputed)) = &self.verdict else {
+        let Verdict::Undecided(Blocker::Uncomputed(u)) = &self.verdict else {
             return None;
         };
-        if uncomputed.bindings.is_empty() {
-            return None;
-        }
-        let model = match &self.goal.0 {
-            GoalForms::OverModel(asked) => asked.rule.owner(),
-            GoalForms::OverDeclared(asked) => asked.at.rule().owner(),
-            _ => return None,
-        };
-        Some((model, &uncomputed.bindings))
+        (!u.bindings.is_empty()).then(|| Some((self.model_rule_owner()?, &u.bindings[..]))).flatten()
     }
 
     /// For a breaking model rule (`OverModel` or `OverDeclared`), each failing
@@ -340,19 +340,15 @@ impl<'m> Decided<'m> {
         else {
             return None;
         };
-        let model = match &self.goal.0 {
-            GoalForms::OverModel(asked) => asked.rule.owner(),
-            GoalForms::OverDeclared(asked) => asked.at.rule().owner(),
-            _ => return None,
-        };
+        let model = self.model_rule_owner()?;
         let items = breaks
             .iter()
             .map(|one| {
                 let single = Decided {
                     goal: self.goal.clone(),
-                    verdict: Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(Box::from(
-                        [one.clone()],
-                    )))),
+                    verdict: Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(
+                        Box::from([one.clone()]),
+                    ))),
                     profile: None,
                 };
                 (one.clone(), single)

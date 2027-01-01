@@ -1,11 +1,8 @@
-//! General design-query functions over [`Modelled`], backing std's `ModelFn`
-//! primitives (`inside`, `owner_of`, `imports_of`, `steps_of`, `calls_of`,
-//! `reads_of`, `writes_of`, `ends_machine`, `served_by`, `open_in`,
-//! `carried_to`, `carried_back`, `held_in`) and break-node formatting.
+//! General design-query functions over [`Modelled`] and break-node formatting.
 
 use std::collections::BTreeSet;
 
-use fair_base::{Cited, CitedText};
+use fair_base::{Cited, CitedText, Name};
 use fair_lang_base::Reported;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
@@ -17,9 +14,11 @@ use fair_syntax::NodeRef;
 use fair_terms::{Atom, Callee, Form, Provided, ReadBy, StepMade, TermRef};
 use fair_types::kind::{NameTarget, RefTy, TyForm, TyId};
 
+use super::effects::{CallSite, Footprint};
 use super::flow::HasFlows as _;
 use super::handles::StepRef;
-use super::place::{Place, Reach, ReachesAll};
+use super::place::{Place, Reach};
+use super::value::ModelValue;
 use super::{HasMachines as _, Modelled, machine};
 use crate::flow::FlowItem;
 use crate::form::Valued;
@@ -37,94 +36,58 @@ pub enum QueryErr {
     Invalid,
 }
 
+impl From<&Reported> for QueryErr {
+    fn from(why: &Reported) -> Self {
+        Self::Error(why.clone())
+    }
+}
+
+fn collect_sites(
+    sites: impl IntoIterator<Item = CallSite>,
+    err: Sym,
+) -> Result<Vec<Holder>, QueryErr> {
+    let mut out = Vec::new();
+    for site in sites {
+        match site.call() {
+            Some(found) if found.callee.makes_step() => out.push(Holder::Decl(found.callee.symbol())),
+            Some(_) => {}
+            None if site.is_unwind() => {}
+            None => return Err(QueryErr::Model(err)),
+        }
+    }
+    Ok(out)
+}
+
+fn has_undecided(terms: &[TermRef<'_>]) -> bool {
+    terms
+        .iter()
+        .flat_map(|t| t.descendants())
+        .any(|t| matches!(t.form(), Form::Undecided(_)))
+}
+
 impl Modelled {
-    /// The immediate enclosing declaration of `node`: for a machine declared
-    /// `of c`, its component `c`; otherwise its parent declaration.
+    /// The immediate enclosing declaration of `node`: for a machine `of c`,
+    /// `c`; otherwise its parent declaration.
     #[must_use]
     pub fn owner_of(&self, node: Holder) -> Option<Holder> {
         let names = self.signed().names();
-        let symbols = names.symbols();
         let sym = match node {
             Holder::Decl(sym) => MachineId::of(sym)
                 .and_then(|m| names.machine_component(m))
                 .map(Sym::from)
-                .or_else(|| node.parent(symbols)),
-            Holder::Line(_) => node.parent(symbols),
+                .or_else(|| node.parent(names.symbols())),
+            Holder::Line(_) => node.parent(names.symbols()),
         }?;
         Some(Holder::Decl(sym))
     }
 
-    /// Every node inside `container` (without crossing into child folders)
-    /// whose kind or value record matches the reference type `ty`.
-    ///
-    /// # Errors
-    /// `ty` is not a `KIND[...]` or `NAME[...]` reference type.
-    pub fn inside(&self, container: Holder, ty: TyId) -> Result<BTreeSet<Holder>, QueryErr> {
-        let signed = self.signed();
-        let types = signed.types();
-        let names = signed.names();
-        let symbols = names.symbols();
-        let TyForm::Ref(form) = types.kind(types.unrefined(ty)) else {
-            return Err(QueryErr::Invalid);
-        };
-        let matches = |holder: Holder| -> Result<bool, QueryErr> {
-            match form {
-                RefTy::Kind(kinds) => Ok(holder.kind().is_some_and(|k| kinds.contains(&k))),
-                RefTy::Name(NameTarget::Values(records)) => {
-                    let Some(declared) = holder
-                        .declaration()
-                        .and_then(|sym| signed.declared_ty(sym))
-                        .and_then(|t| types.ty(t).laid_out_by())
-                    else {
-                        return Ok(false);
-                    };
-                    let layouts = names.layouts();
-                    Ok(records.iter().any(|&record| {
-                        declared == record
-                            || matches!(
-                                LaidOut::found(layouts, declared),
-                                Some(Ok(laid)) if laid.taken(record).next().is_some()
-                            )
-                    }))
-                }
-                _ => Err(QueryErr::Invalid),
-            }
-        };
-        // Reject non-KIND/NAME reference types immediately even if container is empty.
-        if !matches!(form, RefTy::Kind(_) | RefTy::Name(NameTarget::Values(_))) {
-            return Err(QueryErr::Invalid);
-        }
-        let in_design = container
-            .declaration()
-            .is_none_or(|sym| symbols.is_design(sym));
-        let decls: Vec<Holder> = if in_design {
-            symbols.design_ids().map(Holder::Decl).collect()
-        } else {
-            symbols.every_id().map(Holder::Decl).collect()
-        };
-        let lines: Vec<Holder> = if in_design {
-            symbols.lines().map(Holder::Line).collect()
-        } else {
-            symbols.all_lines().map(Holder::Line).collect()
-        };
-        let mut out = BTreeSet::new();
-        for candidate in decls.into_iter().chain(lines) {
-            if matches(candidate)? && self.is_inside(candidate, container) {
-                out.insert(candidate);
-            }
-        }
-        Ok(out)
-    }
-
-    /// Whether `candidate` lies under `container` without passing through an
-    /// intermediate folder.
-    fn is_inside(&self, candidate: Holder, container: Holder) -> bool {
-        let mut cur = self.owner_of(candidate);
+    fn is_under(&self, inner: Holder, outer: Holder, stop_at_module: bool) -> bool {
+        let mut cur = self.owner_of(inner);
         while let Some(owner) = cur {
-            if owner == container {
+            if owner == outer {
                 return true;
             }
-            if Sym::of_holder(owner).is_some_and(|s| ModuleId::of(s).is_some()) {
+            if stop_at_module && ModuleId::of_holder(owner).is_some() {
                 return false;
             }
             cur = self.owner_of(owner);
@@ -132,7 +95,55 @@ impl Modelled {
         false
     }
 
-    /// Folders and `extra.*` modules imported by `folder`.
+    /// Every node inside `container` (without crossing child folders) matching `ty`.
+    ///
+    /// # Errors
+    /// `ty` is not a `KIND[...]` or `NAME[...]` reference type.
+    pub fn inside(&self, container: Holder, ty: TyId) -> Result<BTreeSet<Holder>, QueryErr> {
+        let signed = self.signed();
+        let (types, names) = (signed.types(), signed.names());
+        let symbols = names.symbols();
+        let TyForm::Ref(form) = types.kind(types.unrefined(ty)) else {
+            return Err(QueryErr::Invalid);
+        };
+        if !matches!(form, RefTy::Kind(_) | RefTy::Name(NameTarget::Values(_))) {
+            return Err(QueryErr::Invalid);
+        }
+        let matches = |holder: Holder| match form {
+            RefTy::Kind(kinds) => holder.kind().is_some_and(|k| kinds.contains(&k)),
+            RefTy::Name(NameTarget::Values(records)) => {
+                let Some(declared) = holder
+                    .declaration()
+                    .and_then(|sym| signed.declared_ty(sym))
+                    .and_then(|t| types.ty(t).laid_out_by())
+                else {
+                    return false;
+                };
+                let layouts = names.layouts();
+                records.iter().any(|&rec| {
+                    declared == rec
+                        || matches!(LaidOut::found(layouts, declared), Some(Ok(l)) if l.taken(rec).next().is_some())
+                })
+            }
+            _ => false,
+        };
+        let mut out = BTreeSet::new();
+        let mut consider = |h: Holder| {
+            if matches(h) && self.is_under(h, container, true) {
+                out.insert(h);
+            }
+        };
+        if container.declaration().is_none_or(|s| symbols.is_design(s)) {
+            symbols.design_ids().for_each(|s| consider(Holder::Decl(s)));
+            symbols.lines().for_each(|l| consider(Holder::Line(l)));
+        } else {
+            symbols.every_id().for_each(|s| consider(Holder::Decl(s)));
+            symbols.all_lines().for_each(|l| consider(Holder::Line(l)));
+        }
+        Ok(out)
+    }
+
+    /// Folders and `extra.*` modules imported by `node`.
     ///
     /// # Errors
     /// `node` is not a folder.
@@ -147,8 +158,7 @@ impl Modelled {
             .collect())
     }
 
-    /// Transition cases of a machine, or transition cases plus served-op rules
-    /// of a component.
+    /// Transition cases of a machine, or transition cases plus served-op rules of a component.
     ///
     /// # Errors
     /// `node` is neither a machine nor a component.
@@ -167,17 +177,16 @@ impl Modelled {
         }
         for (rule, viewed) in self.bodies().every::<RuleId>() {
             let parts = &viewed.parts().parts;
-            let served = parts
-                .ops()
-                .any(|op| self.flows().served_in(op, component));
-            if served && symbols.component_of(rule) == Some(component) && parts.doer().is_none() {
+            if parts.doer().is_none()
+                && symbols.component_of(rule) == Some(component)
+                && parts.ops().any(|op| self.flows().served_in(op, component))
+            {
                 out.insert(Holder::Decl(rule.symbol()));
             }
         }
         Ok(out)
     }
 
-    /// All transition / case line holders belonging to `machine`.
     fn machine_step_lines(&self, machine: MachineId) -> impl Iterator<Item = Holder> + '_ {
         let symbols = self.signed().names().symbols();
         let target = machine.symbol();
@@ -197,21 +206,10 @@ impl Modelled {
         match node {
             Holder::Line(line) => {
                 let step = self.step_of_line(line)?;
-                if let Err(why) = &step.step.guard {
-                    return Err(QueryErr::Error(why.clone()));
-                }
-                let mut out = Vec::new();
-                for call in &step.step.calls {
-                    match call.site().call() {
-                        Some(found) if found.callee.makes_step() => {
-                            out.push(Holder::Decl(found.callee.symbol()));
-                        }
-                        Some(_) => {}
-                        None if call.site().is_unwind() => {}
-                        None => return Err(QueryErr::Model(step.machine.of.machine.symbol())),
-                    }
-                }
-                Ok(out)
+                collect_sites(
+                    step.step.calls.iter().map(|c| c.site()),
+                    step.machine.of.machine.symbol(),
+                )
             }
             Holder::Decl(sym) => {
                 if let Some(rule) = RuleId::of(sym) {
@@ -220,31 +218,20 @@ impl Modelled {
                 if let Some(effect) = EffectId::of(sym) {
                     return self.doer_calls(Doer::Effect(effect));
                 }
-                if let Some(method) = MethodId::of(sym) {
-                    let doer = Doer::Method(method);
+                if let Some((doer, callable)) = MethodId::of(sym)
+                    .map(|m| (Doer::Method(m), Callable::Method(m)))
+                    .or_else(|| AnswerId::of(sym).map(|a| (Doer::Answer(a), Callable::Answer(a))))
+                {
                     return if self.try_signature(Callee::from(doer)).is_some() {
                         self.doer_calls(doer)
                     } else {
-                        self.check_callable_sound(Callable::Method(method))?;
-                        Ok(Vec::new())
-                    };
-                }
-                if let Some(answer) = AnswerId::of(sym) {
-                    let doer = Doer::Answer(answer);
-                    return if self.try_signature(Callee::from(doer)).is_some() {
-                        self.doer_calls(doer)
-                    } else {
-                        self.check_callable_sound(Callable::Answer(answer))?;
+                        self.bodies().open(callable)?;
+                        self.check_not_broken(sym)?;
                         Ok(Vec::new())
                     };
                 }
                 if let Some(op) = OpId::of(sym) {
-                    let sig = self
-                        .signed()
-                        .sigs()
-                        .of(op)
-                        .map_err(|why| QueryErr::Error(why.clone()))?;
-                    if !sig.made() {
+                    if !self.signed().sigs().of(op)?.made() {
                         return Ok(Vec::new());
                     }
                     let mut out = Vec::new();
@@ -263,9 +250,7 @@ impl Modelled {
             self.check_not_broken(rule.symbol())?;
             return Ok(Vec::new());
         };
-        let opened = viewed
-            .opened()
-            .map_err(|why| QueryErr::Error(why.clone()))?;
+        let opened = viewed.opened()?;
         let mut out = Vec::new();
         for term in opened.when().into_iter().chain([opened.then()]) {
             let (calls, _) = term.step_effects(self.signed());
@@ -275,24 +260,11 @@ impl Modelled {
     }
 
     fn doer_calls(&self, doer: Doer) -> Result<Vec<Holder>, QueryErr> {
-        if let Err(why) = self.bodies().open(doer) {
-            return Err(QueryErr::Error(why.clone()));
-        }
+        self.bodies().open(doer)?;
         let callee = Callee::from(doer);
         let fp = self.footprint(callee);
         if fp.lists_calls() {
-            let mut out = Vec::new();
-            for site in fp.does() {
-                match site.call() {
-                    Some(found) if found.callee.makes_step() => {
-                        out.push(Holder::Decl(found.callee.symbol()));
-                    }
-                    Some(_) => {}
-                    None if site.is_unwind() => {}
-                    None => return Err(QueryErr::Model(doer.symbol())),
-                }
-            }
-            return Ok(out);
+            return collect_sites(fp.does().iter().copied(), doer.symbol());
         }
         let mut out = Vec::new();
         for rule in self.stated_of(callee) {
@@ -301,7 +273,7 @@ impl Modelled {
         Ok(out)
     }
 
-    /// Places read by `node` (transition, rule, effect, function, op, or definition).
+    /// Places read by `node`.
     ///
     /// # Errors
     /// `node` is not a readable kind, its body failed, or its read reach is open.
@@ -309,7 +281,7 @@ impl Modelled {
         self.reach_of(node, false)
     }
 
-    /// Places written by `node` (transition, rule, effect, op, or definition).
+    /// Places written by `node`.
     ///
     /// # Errors
     /// `node` is not a writable kind, its body failed, or its write reach is open.
@@ -321,15 +293,10 @@ impl Modelled {
         match node {
             Holder::Line(line) => {
                 let step = self.step_of_line(line)?;
-                if let Err(why) = &step.step.guard {
-                    return Err(QueryErr::Error(why.clone()));
+                if !writes {
+                    step.step.guard.as_ref()?;
                 }
-                let reach = if writes {
-                    &step.step.writes
-                } else {
-                    &step.step.reads
-                };
-                self.reach_nodes(reach)
+                self.reach_nodes(if writes { &step.step.writes } else { &step.step.reads })
             }
             Holder::Decl(sym) => {
                 if let Some(rule) = RuleId::of(sym) {
@@ -337,9 +304,7 @@ impl Modelled {
                         self.check_not_broken(sym)?;
                         return Ok(BTreeSet::new());
                     };
-                    viewed
-                        .opened()
-                        .map_err(|why| QueryErr::Error(why.clone()))?;
+                    viewed.opened()?;
                     let parts = &viewed.parts().parts;
                     let owner = viewed.built().owner();
                     let doer = parts
@@ -347,10 +312,10 @@ impl Modelled {
                         .map_or_else(Place::doer, |m| Place::instance(self, m));
                     let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
                     let reach = if writes {
-                        let mut r =
-                            self.model
-                                .effects
-                                .writes(self, viewed, (owner, &doer), &[parts.then]);
+                        let mut r = self
+                            .model
+                            .effects
+                            .writes(self, viewed, (owner, &doer), &[parts.then]);
                         r.join(machine::primed(viewed, &doer, &terms));
                         r
                     } else {
@@ -359,40 +324,34 @@ impl Modelled {
                     return self.reach_nodes(&reach);
                 }
                 let fp = self.callee_footprint(sym, writes)?;
-                let reach = if writes { fp.writes() } else { fp.reads() };
-                self.reach_nodes(reach)
+                self.reach_nodes(if writes { fp.writes() } else { fp.reads() })
             }
         }
     }
 
-    fn callee_footprint(&self, sym: Sym, writes: bool) -> Result<&super::effects::Footprint, QueryErr> {
+    fn callee_footprint(&self, sym: Sym, writes: bool) -> Result<&Footprint, QueryErr> {
         if let Some(effect) = EffectId::of(sym) {
             return Ok(self.footprint(Callee::from(Doer::Effect(effect))));
         }
         if let Some(function) = FnId::of(sym) {
-            return if writes {
-                Err(QueryErr::Invalid)
-            } else {
-                Ok(self.footprint(Callee::Fn(function)))
-            };
+            return (!writes)
+                .then(|| self.footprint(Callee::Fn(function)))
+                .ok_or(QueryErr::Invalid);
         }
-        if let Some(method) = MethodId::of(sym) {
+        if let Some(m) = MethodId::of(sym) {
             return self
-                .try_signature(Callee::from(Doer::Method(method)))
-                .or_else(|| self.try_signature(Callee::Method(method)))
+                .try_signature(Callee::from(Doer::Method(m)))
+                .or_else(|| self.try_signature(Callee::Method(m)))
                 .ok_or(QueryErr::Model(sym));
         }
-        if let Some(answer) = AnswerId::of(sym) {
+        if let Some(a) = AnswerId::of(sym) {
             return self
-                .try_signature(Callee::from(Doer::Answer(answer)))
-                .or_else(|| self.try_signature(Callee::Provided(Provided::Answer(answer))))
+                .try_signature(Callee::from(Doer::Answer(a)))
+                .or_else(|| self.try_signature(Callee::Provided(Provided::Answer(a))))
                 .ok_or(QueryErr::Model(sym));
         }
         if let Some(op) = OpId::of(sym) {
-            self.signed()
-                .sigs()
-                .of(op)
-                .map_err(|why| QueryErr::Error(why.clone()))?;
+            self.signed().sigs().of(op)?;
             return self
                 .try_signature(Callee::Made(StepMade::Op(op)))
                 .or_else(|| self.try_signature(Callee::Made(StepMade::Provided(Provided::Contract(op)))))
@@ -406,23 +365,15 @@ impl Modelled {
         if let Some(places) = reach.places() {
             return Ok(places
                 .iter()
-                .filter_map(|place| place.root().node_sym().map(Holder::Decl))
+                .filter_map(|p| p.root().node_sym().map(Holder::Decl))
                 .collect());
         }
-        Err(match reach.everything_why() {
-            Some(why) => self.reaches_all_err(why),
+        Err(match reach.everything_why().map(|w| w.origin()) {
+            Some(Ok((sym, true))) => self.failure_of(sym).map_or(QueryErr::Model(sym), QueryErr::Error),
+            Some(Ok((sym, false))) => QueryErr::Model(sym),
+            Some(Err(at)) => QueryErr::At(at),
             None => QueryErr::Invalid,
         })
-    }
-
-    fn reaches_all_err(&self, why: ReachesAll) -> QueryErr {
-        match why.origin() {
-            Ok((sym, true)) => self
-                .failure_of(sym)
-                .map_or(QueryErr::Model(sym), QueryErr::Error),
-            Ok((sym, false)) => QueryErr::Model(sym),
-            Err(at) => QueryErr::At(at),
-        }
     }
 
     /// Whether the transition case `node` ends its machine (`exit` or terminal state).
@@ -434,16 +385,8 @@ impl Modelled {
             return Err(QueryErr::Invalid);
         };
         let step = self.step_of_line(line)?;
-        step.step
-            .to
-            .as_ref()
-            .map_err(|why| QueryErr::Error(why.clone()))?;
-        step.machine
-            .of
-            .line
-            .terminal
-            .as_ref()
-            .map_err(|why| QueryErr::Error(why.clone()))?;
+        step.step.to.as_ref()?;
+        step.machine.of.line.terminal.as_ref()?;
         Ok(step.ends_run())
     }
 
@@ -460,72 +403,109 @@ impl Modelled {
                 .map(|c| Holder::Decl(c.symbol()))
                 .collect());
         }
-        if MethodId::of(sym).is_some() {
-            return Ok(BTreeSet::new());
-        }
-        Err(QueryErr::Invalid)
+        MethodId::of(sym).map(|_| BTreeSet::new()).ok_or(QueryErr::Invalid)
     }
 
-    /// Each function, op, const, and rule in words that `node` rests on at any
-    /// depth and that the design gives no body or value.
+    /// Open functions, ops, consts, and rules-in-words that `node` rests on at any depth.
     ///
     /// # Errors
     /// `node` is not a rule, function, or op, or a reached body failed to elaborate.
     pub fn open_in(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
         let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
-        let mut walk = OpenWalk {
-            model: self,
-            open: BTreeSet::new(),
-            seen_callables: BTreeSet::new(),
-            seen_atoms: BTreeSet::new(),
-        };
+        let (sigs, bodies) = (self.signed().sigs(), self.bodies());
+        let (mut open, mut seen_calls, mut seen_atoms) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut call_queue, mut term_queue) = (Vec::new(), Vec::new());
         if let Some(rule) = RuleId::of(sym) {
-            let Some(viewed) = self.bodies().view(rule) else {
+            let Some(viewed) = bodies.view(rule) else {
                 self.check_not_broken(sym)?;
-                walk.open.insert(Holder::Decl(sym));
-                return Ok(walk.open);
+                open.insert(Holder::Decl(sym));
+                return Ok(open);
             };
-            let opened = viewed
-                .opened()
-                .map_err(|why| QueryErr::Error(why.clone()))?;
+            let opened = viewed.opened()?;
             let parts = &viewed.parts().parts;
-            if let Some(under) = parts.callable() {
-                walk.visit_callable(under)?;
+            call_queue.extend(parts.callable());
+            open.extend(parts.doer().map(|d| Holder::Decl(d.symbol())));
+            open.extend(parts.ops().map(|op| Holder::Decl(op.symbol())));
+            let roots: Vec<_> = opened.when().into_iter().chain([opened.then()]).collect();
+            if has_undecided(&roots) {
+                open.insert(Holder::Decl(sym));
             }
-            if let Some(doer) = parts.doer() {
-                walk.open.insert(Holder::Decl(doer.symbol()));
+            term_queue.extend(roots);
+        } else if let Some(c) =
+            FnId::of(sym).map(Callable::Fn).or_else(|| MethodId::of(sym).map(Callable::Method))
+        {
+            call_queue.push(c);
+        } else if let Some(op) = OpId::of(sym) {
+            sigs.of(op)?;
+            open.insert(Holder::Decl(sym));
+            return Ok(open);
+        } else {
+            return Err(QueryErr::Invalid);
+        }
+        loop {
+            while let Some(c) = call_queue.pop() {
+                if !seen_calls.insert(c)
+                    || matches!(c, Callable::Fn(f) if self.vocab().computes(f))
+                {
+                    continue;
+                }
+                let Some(viewed) = bodies.view(c) else {
+                    self.check_not_broken(c.symbol())?;
+                    if !bodies.frame_writes(c) {
+                        open.insert(Holder::Decl(c.symbol()));
+                    }
+                    continue;
+                };
+                let roots: Vec<_> = viewed.opened()?.roots().collect();
+                if has_undecided(&roots) {
+                    open.insert(Holder::Decl(c.symbol()));
+                }
+                term_queue.extend(roots);
             }
-            for op in parts.ops() {
-                walk.open.insert(Holder::Decl(op.symbol()));
+            let Some(root) = term_queue.pop() else {
+                return Ok(open);
+            };
+            for term in root.descendants() {
+                match term.form() {
+                    Form::Call(callee, _, _) => match callee.read_by(sigs) {
+                        Some(ReadBy::Fn(f)) => call_queue.push(Callable::Fn(f)),
+                        Some(ReadBy::Method(m)) => call_queue.push(Callable::Method(m)),
+                        Some(ReadBy::Answer(a)) => call_queue.push(Callable::Answer(a)),
+                        Some(ReadBy::Op(op)) => {
+                            open.insert(Holder::Decl(op.symbol()));
+                        }
+                        None => match callee {
+                            Callee::Made(StepMade::Op(op)) => {
+                                open.insert(Holder::Decl(op.symbol()));
+                            }
+                            Callee::Made(StepMade::Effect(e))
+                                if !self.footprint(callee).lists_calls() =>
+                            {
+                                open.insert(Holder::Decl(e.symbol()));
+                            }
+                            _ => {}
+                        },
+                    },
+                    Form::Atom(Atom::Const(c)) if seen_atoms.insert(c.symbol()) => {
+                        match bodies.open(Valued::Const(c))? {
+                            Some(opened) => term_queue.push(opened.root()),
+                            None => {
+                                self.check_not_broken(c.symbol())?;
+                                open.insert(Holder::Decl(c.symbol()));
+                            }
+                        }
+                    }
+                    Form::Atom(Atom::Value(v)) if seen_atoms.insert(v.symbol()) => {
+                        match bodies.open(Valued::Line(v))? {
+                            Some(opened) => term_queue.push(opened.root()),
+                            None => self.check_not_broken(v.symbol())?,
+                        }
+                    }
+                    _ => {}
+                }
             }
-            let terms: Vec<TermRef<'_>> = opened.when().into_iter().chain([opened.then()]).collect();
-            if terms
-                .iter()
-                .flat_map(|t| t.descendants())
-                .any(|t| matches!(t.form(), Form::Undecided(_)))
-            {
-                walk.open.insert(Holder::Decl(sym));
-            }
-            walk.visit_terms(terms)?;
-            return Ok(walk.open);
         }
-        if let Some(function) = FnId::of(sym) {
-            walk.visit_callable(Callable::Fn(function))?;
-            return Ok(walk.open);
-        }
-        if let Some(method) = MethodId::of(sym) {
-            walk.visit_callable(Callable::Method(method))?;
-            return Ok(walk.open);
-        }
-        if let Some(op) = OpId::of(sym) {
-            self.signed()
-                .sigs()
-                .of(op)
-                .map_err(|why| QueryErr::Error(why.clone()))?;
-            walk.open.insert(Holder::Decl(sym));
-            return Ok(walk.open);
-        }
-        Err(QueryErr::Invalid)
     }
 
     /// Records and fields carried forward along the flow `node`.
@@ -546,104 +526,74 @@ impl Modelled {
 
     fn carried(&self, node: Holder, back: bool) -> Result<BTreeSet<Holder>, QueryErr> {
         let line = self.line_of(node).ok_or(QueryErr::Invalid)?;
-        let mut walk = HoldWalk::new(self);
+        let mut walk = HoldWalk::default();
         for item in line.items() {
             match item.id() {
                 FlowItem::Op(op) => {
-                    let sig = self
-                        .signed()
-                        .sigs()
-                        .of(op)
-                        .map_err(|why| QueryErr::Error(why.clone()))?;
+                    let sig = self.signed().sigs().of(op)?;
                     if back {
                         if let Some(res) = sig.result {
-                            walk.ty(res.ty)?;
+                            walk.ty(self, res.ty)?;
                         }
                     } else {
                         for input in &sig.inputs {
-                            walk.ty(input.value.ty)?;
+                            walk.ty(self, input.value.ty)?;
                         }
                     }
                 }
-                FlowItem::Event(variant) if !back => {
-                    walk.variant(variant)?;
-                }
-                FlowItem::Data(record) if !back => {
-                    walk.record(record)?;
-                }
+                FlowItem::Event(v) if !back => walk.variant(self, v)?,
+                FlowItem::Data(r) if !back => walk.record(self, r)?,
                 FlowItem::Event(_) | FlowItem::Data(_) => {}
             }
         }
         Ok(walk.found)
     }
 
-    /// Records and fields held at any depth in `node` (including `node` itself
-    /// when `node` is a record or field).
+    /// Records and fields held at any depth in `node` (including `node` if record or field).
     ///
     /// # Errors
     /// `node` is not a type/field/variant/interface declaration, or a layout/signature failed.
     pub fn held_in(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
         let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
-        let mut walk = HoldWalk::new(self);
-        if let Some(record) = RecordId::of(sym) {
-            walk.record(record)?;
-        } else if let Some(enumeration) = EnumId::of(sym) {
-            walk.enumeration(enumeration)?;
-        } else if let Some(field) = FieldId::of(sym) {
+        let mut walk = HoldWalk::default();
+        if let Some(r) = RecordId::of(sym) {
+            walk.record(self, r)?;
+        } else if let Some(e) = EnumId::of(sym) {
+            walk.enumeration(self, e)?;
+        } else if let Some(f) = FieldId::of(sym) {
             walk.found.insert(Holder::Decl(sym));
-            let ty = *self
-                .signed()
-                .sigs()
-                .of(field)
-                .map_err(|why| QueryErr::Error(why.clone()))?;
-            walk.ty(ty)?;
-        } else if let Some(variant) = VariantId::of(sym) {
-            walk.variant(variant)?;
-        } else if let Some(alias) = AliasId::of(sym) {
-            let ty = *self
-                .signed()
-                .sigs()
-                .of(alias)
-                .map_err(|why| QueryErr::Error(why.clone()))?;
-            walk.ty(ty)?;
-        } else if let Some(interface) = InterfaceId::of(sym) {
-            walk.interface(interface)?;
+            walk.ty(self, *self.signed().sigs().of(f)?)?;
+        } else if let Some(v) = VariantId::of(sym) {
+            walk.variant(self, v)?;
+        } else if let Some(a) = AliasId::of(sym) {
+            walk.ty(self, *self.signed().sigs().of(a)?)?;
+        } else if let Some(i) = InterfaceId::of(sym) {
+            walk.interface(self, i)?;
         } else {
             return Err(QueryErr::Invalid);
         }
         Ok(walk.found)
     }
 
-    /// Formats a node value as the design names it: declarations by full path
-    /// (so fields include their owner), transitions and flows by their source line.
+    /// Formats a node value as the design names it: declarations by full path,
+    /// transitions and flows by their source line.
     #[must_use]
     pub fn format_holder(&self, holder: Holder) -> CitedText<Cited> {
         let names = self.signed().names();
-        let symbols = names.symbols();
-        let files = names.files();
+        let (symbols, files) = (names.symbols(), names.files());
         match holder {
             Holder::Decl(sym) => CitedText::new().cite(symbols.path(sym)),
-            Holder::Line(LineAt::Transition(at)) => files
-                .node(at)
-                .and_then(|node| node.line_text(None))
-                .map_or_else(
+            Holder::Line(line) => {
+                let text = match line {
+                    LineAt::Transition(at) => files.node(at).and_then(|n| n.line_text(None)),
+                    LineAt::Case(at, nth) => files.node(at).and_then(|n| n.line_text(Some(nth))),
+                    LineAt::Flow(at) => files.node(at).and_then(|n| n.line_text()),
+                };
+                text.map_or_else(
                     || holder.as_value(symbols),
-                    |text| CitedText::new().text("`").text(&text).text("`"),
-                ),
-            Holder::Line(LineAt::Case(at, nth)) => files
-                .node(at)
-                .and_then(|node| node.line_text(Some(nth)))
-                .map_or_else(
-                    || holder.as_value(symbols),
-                    |text| CitedText::new().text("`").text(&text).text("`"),
-                ),
-            Holder::Line(LineAt::Flow(at)) => files
-                .node(at)
-                .and_then(|node| node.line_text())
-                .map_or_else(
-                    || holder.as_value(symbols),
-                    |text| CitedText::new().text("`").text(&text).text("`"),
-                ),
+                    |t| CitedText::new().text("`").text(&t).text("`"),
+                )
+            }
         }
     }
 
@@ -651,10 +601,7 @@ impl Modelled {
     /// stands: the first bound design node, advancing to any later bound design
     /// node strictly contained inside the current one.
     #[must_use]
-    pub fn place_model_bindings(
-        &self,
-        bindings: &[(fair_base::Name, super::value::ModelValue<'_>)],
-    ) -> Option<NodeRef> {
+    pub fn place_model_bindings(&self, bindings: &[(Name, ModelValue<'_>)]) -> Option<NodeRef> {
         let mut best: Option<(Holder, NodeRef)> = None;
         for (_, value) in bindings {
             let fair_value::EvalValue::Node(holder) = *value.raw() else {
@@ -663,12 +610,8 @@ impl Modelled {
             let Some(node) = self.holder_design_node(holder) else {
                 continue;
             };
-            match best {
-                None => best = Some((holder, node)),
-                Some((cur, _)) if self.is_contained_in(holder, cur) => {
-                    best = Some((holder, node));
-                }
-                Some(_) => {}
+            if best.is_none_or(|(cur, _)| self.is_under(holder, cur, false)) {
+                best = Some((holder, node));
             }
         }
         best.map(|(_, node)| node)
@@ -682,23 +625,15 @@ impl Modelled {
                 let at = line.node();
                 (!at.file.is_std()).then_some(at)
             }
-            Holder::Decl(sym) => {
-                if !symbols.is_design(sym) {
-                    return None;
-                }
-                if let Some(at) = symbols.node(sym) {
+            Holder::Decl(sym) if symbols.is_design(sym) => {
+                if let Some(at) = symbols
+                    .node(sym)
+                    .or_else(|| FieldId::of(sym).map(|f| NodeRef::from(symbols.at(f).name)))
+                    .or_else(|| VariantId::of(sym).map(|v| NodeRef::from(symbols.at(v))))
+                {
                     return (!at.file.is_std()).then_some(at);
                 }
-                if let Some(field) = FieldId::of(sym) {
-                    let at = NodeRef::from(symbols.at(field).name);
-                    return (!at.file.is_std()).then_some(at);
-                }
-                if let Some(variant) = VariantId::of(sym) {
-                    let at = NodeRef::from(symbols.at(variant));
-                    return (!at.file.is_std()).then_some(at);
-                }
-                let module = ModuleId::of(sym)?;
-                let folder = names.folder_of(module)?;
+                let folder = names.folder_of(ModuleId::of(sym)?)?;
                 names
                     .files()
                     .parsed()
@@ -706,18 +641,8 @@ impl Modelled {
                     .find(|(_, src)| src.folder() == &folder)
                     .and_then(|(_, src)| src.file().first_node())
             }
+            Holder::Decl(_) => None,
         }
-    }
-
-    fn is_contained_in(&self, inner: Holder, outer: Holder) -> bool {
-        let mut cur = self.owner_of(inner);
-        while let Some(owner) = cur {
-            if owner == outer {
-                return true;
-            }
-            cur = self.owner_of(owner);
-        }
-        false
     }
 
     fn step_of_line(&self, line: LineAt) -> Result<StepRef<'_>, QueryErr> {
@@ -726,14 +651,13 @@ impl Modelled {
             LineAt::Case(t, n) => (t, n),
             LineAt::Flow(_) => return Err(QueryErr::Invalid),
         };
-        let symbols = self.signed().names().symbols();
         let machine = Holder::Line(line)
-            .parent(symbols)
+            .parent(self.signed().names().symbols())
             .and_then(MachineId::of)
             .ok_or(QueryErr::Invalid)?;
         let model = match self.machine(machine) {
             Some(Ok(model)) => model,
-            Some(Err(why)) => return Err(QueryErr::Error(why.clone())),
+            Some(Err(why)) => return Err(why.into()),
             None => return Err(QueryErr::Model(machine.symbol())),
         };
         let target = NodeRef::from(trans);
@@ -742,11 +666,7 @@ impl Modelled {
             if step.line.as_ref().is_some_and(|c| c.step.0 == target)
                 && step.by.as_case() == Some(nth)
             {
-                return Ok(StepRef {
-                    machine: model,
-                    id,
-                    step,
-                });
+                return Ok(StepRef { machine: model, id, step });
             }
         }
         Err(QueryErr::Model(machine.symbol()))
@@ -754,261 +674,110 @@ impl Modelled {
 
     fn check_not_broken(&self, sym: Sym) -> Result<(), QueryErr> {
         match self.signed().names().symbols().broken(sym) {
-            Some(why) => Err(QueryErr::Error(why.clone())),
+            Some(why) => Err(why.into()),
             None => Ok(()),
         }
     }
 
-    fn check_callable_sound(&self, of: Callable) -> Result<(), QueryErr> {
-        match self.bodies().open(of) {
-            Err(why) => Err(QueryErr::Error(why.clone())),
-            Ok(_) => self.check_not_broken(of.symbol()),
-        }
-    }
-
     fn failure_of(&self, sym: Sym) -> Option<Reported> {
-        if let Some(why) = self.signed().names().symbols().broken(sym) {
-            return Some(why.clone());
-        }
         let bodies = self.bodies();
-        if let Some(rule) = RuleId::of(sym) {
-            return bodies.failure(rule).cloned();
-        }
-        if let Some(callable) = Callable::of(sym)
-            && let Some(why) = bodies.failure(callable)
-        {
-            return Some(why.clone());
-        }
-        if let Some(doer) = Doer::of(sym)
-            && let Some(why) = bodies.failure(doer)
-        {
-            return Some(why.clone());
-        }
-        if let Some(machine) = MachineId::of(sym)
-            && let Some(Err(why)) = self.machine(machine)
-        {
-            return Some(why.clone());
-        }
-        None
+        self.signed()
+            .names()
+            .symbols()
+            .broken(sym)
+            .or_else(|| RuleId::of(sym).and_then(|r| bodies.failure(r)))
+            .or_else(|| Callable::of(sym).and_then(|c| bodies.failure(c)))
+            .or_else(|| Doer::of(sym).and_then(|d| bodies.failure(d)))
+            .or_else(|| MachineId::of(sym).and_then(|m| self.machine(m)?.err()))
+            .cloned()
     }
 }
 
-struct OpenWalk<'m> {
-    model: &'m Modelled,
-    open: BTreeSet<Holder>,
-    seen_callables: BTreeSet<Callable>,
-    seen_atoms: BTreeSet<Sym>,
-}
-
-impl<'m> OpenWalk<'m> {
-    fn is_computed(&self, callable: Callable) -> bool {
-        match callable {
-            Callable::Fn(f) => self.model.vocab().computes(f),
-            Callable::Method(_) | Callable::Answer(_) => false,
-        }
-    }
-
-    fn visit_callable(&mut self, callable: Callable) -> Result<(), QueryErr> {
-        if !self.seen_callables.insert(callable) {
-            return Ok(());
-        }
-        if self.is_computed(callable) {
-            return Ok(());
-        }
-        let Some(viewed) = self.model.bodies().view(callable) else {
-            self.model.check_not_broken(callable.symbol())?;
-            if !self.model.bodies().frame_writes(callable) {
-                self.open.insert(Holder::Decl(callable.symbol()));
-            }
-            return Ok(());
-        };
-        let opened = viewed
-            .opened()
-            .map_err(|why| QueryErr::Error(why.clone()))?;
-        let roots: Vec<TermRef<'m>> = opened.roots().collect();
-        if roots
-            .iter()
-            .flat_map(|t| t.descendants())
-            .any(|t| matches!(t.form(), Form::Undecided(_)))
-        {
-            self.open.insert(Holder::Decl(callable.symbol()));
-        }
-        self.visit_terms(roots)
-    }
-
-    fn visit_terms(&mut self, terms: Vec<TermRef<'m>>) -> Result<(), QueryErr> {
-        let sigs = self.model.signed().sigs();
-        for root in terms {
-            for term in root.descendants() {
-                match term.form() {
-                    Form::Call(callee, _, _) => match callee.read_by(sigs) {
-                        Some(ReadBy::Fn(f)) => self.visit_callable(Callable::Fn(f))?,
-                        Some(ReadBy::Method(m)) => self.visit_callable(Callable::Method(m))?,
-                        Some(ReadBy::Answer(a)) => self.visit_callable(Callable::Answer(a))?,
-                        Some(ReadBy::Op(op)) => {
-                            self.open.insert(Holder::Decl(op.symbol()));
-                        }
-                        None => match callee {
-                            Callee::Made(StepMade::Op(op)) => {
-                                self.open.insert(Holder::Decl(op.symbol()));
-                            }
-                            Callee::Made(StepMade::Effect(e)) => {
-                                let fp = self.model.footprint(callee);
-                                if !fp.lists_calls() {
-                                    self.open.insert(Holder::Decl(e.symbol()));
-                                }
-                            }
-                            _ => {}
-                        },
-                    },
-                    Form::Atom(Atom::Const(c)) => {
-                        let sym = c.symbol();
-                        if !self.seen_atoms.insert(sym) {
-                            continue;
-                        }
-                        match self.model.bodies().open(Valued::Const(c)) {
-                            Ok(Some(opened)) => self.visit_terms(vec![opened.root()])?,
-                            Ok(None) => {
-                                self.model.check_not_broken(sym)?;
-                                self.open.insert(Holder::Decl(sym));
-                            }
-                            Err(why) => return Err(QueryErr::Error(why.clone())),
-                        }
-                    }
-                    Form::Atom(Atom::Value(v)) => {
-                        let sym = v.symbol();
-                        if !self.seen_atoms.insert(sym) {
-                            continue;
-                        }
-                        match self.model.bodies().open(Valued::Line(v)) {
-                            Ok(Some(opened)) => self.visit_terms(vec![opened.root()])?,
-                            Ok(None) => self.model.check_not_broken(sym)?,
-                            Err(why) => return Err(QueryErr::Error(why.clone())),
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-struct HoldWalk<'m> {
-    model: &'m Modelled,
+#[derive(Default)]
+struct HoldWalk {
     seen: BTreeSet<TyId>,
     seen_records: BTreeSet<RecordId>,
     seen_enums: BTreeSet<EnumId>,
     found: BTreeSet<Holder>,
 }
 
-impl<'m> HoldWalk<'m> {
-    fn new(model: &'m Modelled) -> Self {
-        HoldWalk {
-            model,
-            seen: BTreeSet::new(),
-            seen_records: BTreeSet::new(),
-            seen_enums: BTreeSet::new(),
-            found: BTreeSet::new(),
-        }
-    }
-
-    fn ty(&mut self, ty: TyId) -> Result<(), QueryErr> {
+impl HoldWalk {
+    fn ty(&mut self, model: &Modelled, ty: TyId) -> Result<(), QueryErr> {
         if !self.seen.insert(ty) {
             return Ok(());
         }
-        let signed = self.model.signed();
+        let signed = model.signed();
         let types = signed.types();
-        let bare = types.unrefined(ty);
-        match types.kind(bare) {
-            TyForm::Error(why) => return Err(QueryErr::Error(why.0.clone())),
+        match types.kind(types.unrefined(ty)) {
+            TyForm::Error(why) => return Err((&why.0).into()),
             TyForm::Record(form) => {
                 for &arg in &form.args {
-                    self.ty(arg)?;
+                    self.ty(model, arg)?;
                 }
-                return self.record(form.of);
+                return self.record(model, form.of);
             }
             TyForm::Enum(form) => {
                 for &arg in &form.args {
-                    self.ty(arg)?;
+                    self.ty(model, arg)?;
                 }
-                return self.enumeration(form.of);
+                return self.enumeration(model, form.of);
             }
-            TyForm::Arm(arm) => return self.variant(arm.0),
+            TyForm::Arm(arm) => return self.variant(model, arm.0),
             _ => {}
         }
         let holds = signed.holds(ty);
         for of in holds.records {
-            self.record(of)?;
+            self.record(model, of)?;
         }
         for of in holds.enums {
-            self.enumeration(of)?;
+            self.enumeration(model, of)?;
         }
         for part in holds.parts {
-            self.ty(part)?;
+            self.ty(model, part)?;
         }
         for of in holds.interfaces {
-            self.interface(of)?;
+            self.interface(model, of)?;
         }
         Ok(())
     }
 
-    fn interface(&mut self, of: InterfaceId) -> Result<(), QueryErr> {
-        let sigs = self.model.signed().sigs();
-        for provision in self.model.signed().shapes().provisions_of(of) {
-            let sig = sigs
-                .of(provision)
-                .map_err(|why| QueryErr::Error(why.clone()))?;
-            self.ty(sig.provider)?;
+    fn interface(&mut self, model: &Modelled, of: InterfaceId) -> Result<(), QueryErr> {
+        for p in model.signed().shapes().provisions_of(of) {
+            self.ty(model, model.signed().sigs().of(p)?.provider)?;
         }
         Ok(())
     }
 
-    fn record(&mut self, of: RecordId) -> Result<(), QueryErr> {
+    fn record(&mut self, model: &Modelled, of: RecordId) -> Result<(), QueryErr> {
         self.found.insert(Holder::Decl(of.symbol()));
         if !self.seen_records.insert(of) {
             return Ok(());
         }
-        let layout = match LaidOut::found(self.model.signed().names().layouts(), of) {
+        let layout = match LaidOut::found(model.signed().names().layouts(), of) {
             Some(Ok(layout)) => layout,
-            Some(Err(why)) => return Err(QueryErr::Error(why.clone())),
+            Some(Err(why)) => return Err(why.into()),
             None => return Err(QueryErr::Model(of.symbol())),
         };
-        let fields: Vec<FieldId> = layout.members().iter().map(|m| m.member).collect();
-        for field in fields {
-            self.found.insert(Holder::Decl(field.symbol()));
-            let ty = *self
-                .model
-                .signed()
-                .sigs()
-                .of(field)
-                .map_err(|why| QueryErr::Error(why.clone()))?;
-            self.ty(ty)?;
+        for m in layout.members() {
+            self.found.insert(Holder::Decl(m.member.symbol()));
+            self.ty(model, *model.signed().sigs().of(m.member)?)?;
         }
         Ok(())
     }
 
-    fn enumeration(&mut self, of: EnumId) -> Result<(), QueryErr> {
-        if !self.seen_enums.insert(of) {
-            return Ok(());
-        }
-        let variants = self.model.signed().names().symbols().variants(of).to_vec();
-        for variant in variants {
-            self.variant(variant)?;
+    fn enumeration(&mut self, model: &Modelled, of: EnumId) -> Result<(), QueryErr> {
+        if self.seen_enums.insert(of) {
+            for variant in model.signed().names().symbols().variants(of) {
+                self.variant(model, *variant)?;
+            }
         }
         Ok(())
     }
 
-    fn variant(&mut self, variant: VariantId) -> Result<(), QueryErr> {
-        let fields = self
-            .model
-            .signed()
-            .sigs()
-            .payload(variant)
-            .map_err(|why| QueryErr::Error(why.clone()))?;
-        for (field, ty) in fields {
+    fn variant(&mut self, model: &Modelled, variant: VariantId) -> Result<(), QueryErr> {
+        for (field, ty) in model.signed().sigs().payload(variant)? {
             self.found.insert(Holder::Decl(field.symbol()));
-            self.ty(ty)?;
+            self.ty(model, ty)?;
         }
         Ok(())
     }

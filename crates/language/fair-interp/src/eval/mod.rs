@@ -224,7 +224,8 @@ impl<'m> Eval<'m> {
     /// Evaluates the model rule `rule` and collects every failing assignment
     /// with its bound names and values.
     pub fn model_breaks(&mut self, rule: Contract<'m>) -> ModelBreaks<'m> {
-        self.session.breaks_rule(rule, &mut self.domain)
+        self.session
+            .breaks_with(rule.when(), rule.then(), &(), Vec::new(), &mut self.domain)
     }
 
     /// Evaluates the body of the ranged rule `tuple` is of and collects every
@@ -456,30 +457,6 @@ impl<'m> Eval<'m> {
             ));
         };
         self.value(term)
-    }
-
-    /// Whether the body of the rule `tuple` is of holds of it, its members
-    /// bound to the rule's names in order: vacuously where its filter is false.
-    ///
-    /// # Errors
-    /// It does not compute. The error says why.
-    pub fn holds_over(&mut self, tuple: &RangeTuple<'m>) -> Result<bool, ModelNoValue<'m>> {
-        let model = self.session.model;
-        let head = tuple.range().head();
-        let values: Vec<(Sym, &Partial)> = tuple
-            .members()
-            .iter()
-            .map(|member| Ok((member.declared().sym(), member.value()?)))
-            .collect::<Result<_, &NoValue>>()
-            .map_err(|why| ModelNoValue::new(model, why.clone()))?;
-        let bound = RangeLocals(
-            head.vars()
-                .zip(values)
-                .map(|(var, (sym, part))| (var, sym, part))
-                .collect(),
-        );
-        self.holds_with(head.filter, head.body, &bound)
-            .map_err(|why| ModelNoValue::new(model, why))
     }
 
     /// The value of a call at `at` of `of` with `args`.
