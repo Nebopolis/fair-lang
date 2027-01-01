@@ -1099,11 +1099,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let before = atom.held_at().map(|(_, to)| self.moment_before(to));
         let other = match (other, before) {
             (Some((_, value)), _) => Some(value.clone()),
-            (None, Some(before)) if is_said || !atom.parts.iter().any(|p| p.read().is_some()) => {
+            (None, Some(before)) => {
                 let was = self.atom(&atom.at(before), ty, at, w)?;
                 Some(self.value(was, w)?)
             }
-            (None, Some(_)) => Some(self.fresh(atom, ty, at, w)?),
             (None, None) if is_said => Some(self.fresh(atom, ty, at, w)?),
             (None, None) => None,
         };
