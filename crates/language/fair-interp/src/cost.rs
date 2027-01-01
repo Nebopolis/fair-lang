@@ -1096,9 +1096,10 @@ pub(crate) struct Gauge<'m> {
     /// The service the command read last is a call to, where it is one,
     /// whose own functions it calls as its own work.
     serves: Option<Sym>,
-    /// For each function with a `cost.uses`, its parameters in order, for
-    /// which each call's arguments stand in what it states.
-    params: BTreeMap<Sym, Vec<Sym>>,
+    /// For each function or op with a `cost.uses`, its parameters in order
+    /// (`None` for an interface op's receiver), for which each call's
+    /// arguments stand in what it states.
+    params: BTreeMap<Sym, Vec<Option<Sym>>>,
     /// For each op with a `cost.runs`, what a call of it gives.
     gives: BTreeMap<Sym, Shape>,
     /// The calls read by a contract, which number what each gives.
@@ -1304,6 +1305,9 @@ impl Gauge<'_> {
             params
                 .zip(args)
                 .fold(measure.clone(), |measure, (param, arg)| {
+                    let Some(param) = param else {
+                        return measure;
+                    };
                     let stands = arg.rows().unwrap_or_else(|| Magnitude::of(Factor::UNNAMED));
                     measure
                         .put(Factor::input(*param), &stands)
@@ -2361,6 +2365,15 @@ pub struct Reckoning {
     pub bounds: Vec<Bound>,
 }
 
+/// What [`Reckoner`] reads the cost of: a function, an inherent op, or an interface's op.
+#[derive(Clone, Copy)]
+pub enum Target<'m> {
+    /// A function or an inherent op.
+    Callable(Declared<'m, kind::CallableDecl>),
+    /// An op of an interface.
+    Op(Declared<'m, kind::Op>),
+}
+
 /// The cost interpretation of a design's model: one session over the cost
 /// domain, which reads no run.
 pub struct Reckoner<'m> {
@@ -2370,6 +2383,10 @@ pub struct Reckoner<'m> {
     runs: BTreeMap<Sym, Declared<'m, kind::Fn>>,
     /// Each function `via cost.call` that names a quota, and the quota.
     quotas: BTreeMap<Sym, Sym>,
+    /// Each op that carries its own `cost.uses`, which takes the place of any `cost.runs`.
+    explicit_uses: BTreeSet<Sym>,
+    /// What reading each declaration's `cost.uses` assumed of its inputs and fields.
+    uses_context: BTreeMap<Sym, (Vec<Bound>, Guard)>,
 }
 
 impl<'m> Reckoner<'m> {
@@ -2420,12 +2437,15 @@ impl<'m> Reckoner<'m> {
             },
             runs: BTreeMap::new(),
             quotas: BTreeMap::new(),
+            explicit_uses: BTreeSet::new(),
+            uses_context: BTreeMap::new(),
         };
         reckoner.read_marks(within);
         Ok(reckoner)
     }
 
-    /// Reads each function's and inherent op's `cost.uses` and `cost.call`, and each op's `cost.runs`.
+    /// Reads each function's, inherent op's and interface op's `cost.uses` and `cost.call`,
+    /// and each op's `cost.runs`.
     fn read_marks(&mut self, within: &'m Interpreted) {
         let model = within.model();
         let roles = self.domain.growth.roles.clone();
@@ -2439,21 +2459,41 @@ impl<'m> Reckoner<'m> {
                     .map(Declared::<kind::CallableDecl>::from),
             )
             .collect();
-        for callable in &callables {
-            let Some(call) = callable.at().and_then(|at| model.nearest(at, roles.call)) else {
-                continue;
+        let mut read_call =
+            |symbol: Sym, at, sites: &mut BTreeMap<Sym, Sym>, quotas: &mut BTreeMap<Sym, Sym>| {
+                let Some(call) = model.nearest(at, roles.call) else {
+                    return;
+                };
+                if let Some(to) = eval
+                    .given(call, roles.call_to)
+                    .ok()
+                    .and_then(|to| to.declared())
+                {
+                    sites.insert(symbol, to.sym());
+                }
+                let quota = eval.given(call, roles.call_quota).ok();
+                if let Some(quota) = quota.and_then(|quota| quota.declared()) {
+                    quotas.insert(symbol, quota.sym());
+                }
             };
-            let symbol = callable.id().symbol();
-            if let Some(to) = eval
-                .given(call, roles.call_to)
-                .ok()
-                .and_then(|to| to.declared())
-            {
-                self.domain.sites.insert(symbol, to.sym());
+        for callable in &callables {
+            if let Some(at) = callable.at() {
+                read_call(
+                    callable.id().symbol(),
+                    at,
+                    &mut self.domain.sites,
+                    &mut self.quotas,
+                );
             }
-            let quota = eval.given(call, roles.call_quota).ok();
-            if let Some(quota) = quota.and_then(|quota| quota.declared()) {
-                self.quotas.insert(symbol, quota.sym());
+        }
+        for op in model.declared::<kind::Op>() {
+            if let Some(at) = op.at() {
+                read_call(
+                    op.id().symbol(),
+                    at,
+                    &mut self.domain.sites,
+                    &mut self.quotas,
+                );
             }
         }
         for callable in &callables {
@@ -2462,7 +2502,24 @@ impl<'m> Reckoner<'m> {
                 && let Some(rows) = uses.field_or_default(roles.uses_rows)
                 && let Some(n) = uses.field_or_default(roles.uses_n)
             {
-                self.uses(*callable, [rows, n]);
+                let params = self.params_of(*callable).into_iter().map(Some).collect();
+                self.uses(callable.id().symbol(), params, [rows, n]);
+            }
+        }
+        for op in model.declared::<kind::Op>() {
+            let uses = op.at().and_then(|at| model.nearest(at, roles.uses));
+            if let Some(uses) = uses
+                && let Some(rows) = uses.field_or_default(roles.uses_rows)
+                && let Some(n) = uses.field_or_default(roles.uses_n)
+            {
+                let symbol = op.id().symbol();
+                let params = model.bodies().sound(uses.site()).map_or_default(|body| {
+                    std::iter::once(None)
+                        .chain(body.params().iter().map(|p| Some(p.symbol())))
+                        .collect()
+                });
+                self.uses(symbol, params, [rows, n]);
+                self.explicit_uses.insert(symbol);
             }
         }
         let ops = model.declared::<kind::Op>().filter_map(|op| {
@@ -2478,13 +2535,19 @@ impl<'m> Reckoner<'m> {
         for (op, body) in &ops {
             let (op, body) = (op.id().symbol(), body.id().symbol());
             if let Some(to) = self.domain.sites.get(&body).copied() {
-                self.domain.sites.insert(op, to);
+                self.domain.sites.entry(op).or_insert(to);
             }
             if let Some(quota) = self.quotas.get(&body).copied() {
-                self.quotas.insert(op, quota);
+                self.quotas.entry(op).or_insert(quota);
             }
         }
         self.read_runs(&ops);
+    }
+
+    /// Whether `of` has a body that says what a call of it gives, and not only a contract or hole.
+    #[must_use]
+    pub fn has_body(&self, of: Callable) -> bool {
+        crate::interp::laws::gives_value(self.session.model.bodies(), of)
     }
 
     /// The factor table the reckoner reads sizes by.
@@ -2511,13 +2574,19 @@ impl<'m> Reckoner<'m> {
     }
 
     /// Takes the members of the collection `rows` and `n` rows more as what
-    /// each call of `function` reads, where a parameter they name stands
+    /// each call of `symbol` reads, where a parameter they name stands
     /// for what the call's argument does. Where `rows` or `n` has no
     /// meaning the interpretation reads, or `n` stands for no number of
-    /// rows, a call of `function` reads rows that are not known. It states
+    /// rows, a call of `symbol` reads rows that are not known. It states
     /// rows alone, so a call it names makes no call.
-    fn uses(&mut self, function: Declared<'m, kind::CallableDecl>, [rows, n]: [TermRef<'m>; 2]) {
+    fn uses(&mut self, symbol: Sym, params: Vec<Option<Sym>>, [rows, n]: [TermRef<'m>; 2]) {
+        self.domain.bounds.clone_from(&self.domain.standing);
+        self.domain.facts = Guard::default();
+        self.domain.filled.clear();
         let (rows, n) = (self.stated(rows), self.stated(n));
+        let bounds = std::mem::take(&mut self.domain.bounds);
+        let facts = std::mem::take(&mut self.domain.facts);
+        self.keep(&bounds);
         let read = rows
             .zip(n.as_ref().and_then(Gauged::rows))
             .and_then(|(rows, more)| {
@@ -2525,22 +2594,18 @@ impl<'m> Reckoner<'m> {
                 let work = cost.work.without(Unit::Calls);
                 (cost.unknown.is_empty() && !cost.unmeant).then_some(work)
             });
-        self.takes(function);
-        self.domain.uses.insert(function.id().symbol(), read);
+        self.domain.params.insert(symbol, params);
+        self.domain.uses.insert(symbol, read);
+        self.uses_context.insert(symbol, (bounds, facts));
     }
 
-    /// The domain's value of `term`, which a `cost` attribute states: what
-    /// reading it assumes of consts holds in every body, and nothing else
-    /// it assumes does.
+    /// The domain's value of `term`, which a `cost` attribute states.
     fn stated(&mut self, term: TermRef<'m>) -> Option<Gauged> {
-        let value = self
-            .session
+        self.session
             .reading(term, &mut self.domain)
             .ok()
             .flatten()
-            .map(|boxed| *boxed);
-        self.keep_consts();
-        value
+            .map(|boxed| *boxed)
     }
 
     /// Keeps what the last reading assumed of consts alone, such as a
@@ -2578,13 +2643,6 @@ impl<'m> Reckoner<'m> {
         }
     }
 
-    /// Takes the parameters of `function`, for which each call's arguments
-    /// stand in what its `cost.uses` states.
-    fn takes(&mut self, function: Declared<'m, kind::CallableDecl>) {
-        let params = self.params_of(function);
-        self.domain.params.insert(function.id().symbol(), params);
-    }
-
     /// The parameters of `function`, in order.
     fn params_of(&self, function: Declared<'m, kind::CallableDecl>) -> Vec<Sym> {
         let sigs = self.session.model.signed().sigs();
@@ -2600,7 +2658,8 @@ impl<'m> Reckoner<'m> {
     /// call of the function reads and gives as what each call of the op
     /// does, read again until none changes but in the numbers of its calls,
     /// so an op's function may call another op. Where that is not known, a
-    /// call of the op reads rows that are not known.
+    /// call of the op reads rows that are not known. An op with its own
+    /// `cost.uses` keeps those reads and still gives what its function gives.
     fn read_runs(&mut self, ops: &[(Declared<'m, kind::Op>, Declared<'m, kind::Fn>)]) {
         for _ in 0..=ops.len() {
             let mut changed = false;
@@ -2614,12 +2673,20 @@ impl<'m> Reckoner<'m> {
                     params.iter().fold(read.clone(), any)
                 };
                 // A call of the op is a call of its function, which reads it inside that function too.
-                let read = gave.as_ref().and_then(|gave| {
-                    let known = gave.cost.unknown.is_empty() && !gave.cost.unmeant;
-                    let work = || self.domain.read_by(body.id().symbol(), &gave.cost.work);
-                    known.then(|| work().each(any))
-                });
                 let symbol = op.id().symbol();
+                let read = if self.explicit_uses.contains(&symbol) {
+                    self.domain
+                        .uses
+                        .get(&symbol)
+                        .and_then(Option::as_ref)
+                        .cloned()
+                } else {
+                    gave.as_ref().and_then(|gave| {
+                        let known = gave.cost.unknown.is_empty() && !gave.cost.unmeant;
+                        let work = || self.domain.read_by(body.id().symbol(), &gave.cost.work);
+                        known.then(|| work().each(any))
+                    })
+                };
                 let shape = gave.map_or_default(|gave| Shape {
                     size: gave.shape.size.as_ref().map(any),
                     count: gave.shape.count.as_ref().map(any),
@@ -2646,7 +2713,7 @@ impl<'m> Reckoner<'m> {
     }
 
     /// The bounds each of `limits` states of factors in the states its guard
-    /// allows, and what a call of each of `functions` reads, or why its
+    /// allows, and what a call of each of `targets` reads, or why its
     /// body has no meaning the interpretation reads: its `cost.uses` where
     /// it has one, else its body's reads, its inputs each a value of its own
     /// of what its type asks, in each case the inputs' types allow. Each
@@ -2654,12 +2721,10 @@ impl<'m> Reckoner<'m> {
     pub fn reckon(
         &mut self,
         limits: &[Limit<'m>],
-        functions: &[Declared<'m, kind::CallableDecl>],
+        targets: &[Target<'m>],
     ) -> (Vec<Vec<Bound>>, Vec<Result<Reckoning, ModelNoValue<'m>>>) {
         let stated: Vec<_> = limits.iter().map(|limit| self.limit(limit)).collect();
-        let read: Vec<_> = (functions.iter())
-            .map(|function| self.of(*function))
-            .collect();
+        let read: Vec<_> = (targets.iter()).map(|target| self.of(*target)).collect();
         let standing = &self.domain.standing;
         let each = read.into_iter().map(|read| {
             let mut reckoning = read?;
@@ -2673,10 +2738,30 @@ impl<'m> Reckoner<'m> {
         (stated, each.collect())
     }
 
+    /// What a call of `target` does, in each case its inputs' types allow.
+    fn of(&mut self, target: Target<'m>) -> Result<Reckoning, ModelNoValue<'m>> {
+        match target {
+            Target::Callable(function) => self.of_callable(function),
+            Target::Op(op) => {
+                let symbol = op.id().symbol();
+                if !self.explicit_uses.contains(&symbol)
+                    && let Some(body) = self.runs(op)
+                {
+                    return self.of_callable(Declared::<kind::CallableDecl>::from(body));
+                }
+                self.domain.serves = self.domain.sites.get(&symbol).copied();
+                let cost = self.domain.used(symbol, &[]);
+                self.domain.serves = None;
+                let (bounds, facts) = self.uses_context.get(&symbol).cloned().unwrap_or_default();
+                Ok(finish(cost, bounds, &facts))
+            }
+        }
+    }
+
     /// What a call of `function` does, in each case its inputs' types
     /// allow: where it is a call to a service, the calls it makes to that
     /// service are its own work.
-    fn of(
+    fn of_callable(
         &mut self,
         function: Declared<'m, kind::CallableDecl>,
     ) -> Result<Reckoning, ModelNoValue<'m>> {
@@ -2684,23 +2769,7 @@ impl<'m> Reckoner<'m> {
         let read = self.read_body(function);
         self.domain.serves = None;
         let (gave, bounds, facts) = read?;
-        // A case whose guard the inputs rule out does nothing.
-        let narrowed = |measure: &Magnitude| {
-            let allowed = measure
-                .products()
-                .filter(|product| product.when.meets(&facts));
-            let narrowed = allowed.map(|product| Product {
-                when: product.when.and(&facts),
-                ..product.clone()
-            });
-            Magnitude(narrowed.collect())
-        };
-        Ok(Reckoning {
-            work: gave.cost.work.each(narrowed),
-            unknown: gave.cost.unknown,
-            unmeant: gave.cost.unmeant,
-            bounds,
-        })
+        Ok(finish(gave.cost, bounds, &facts))
     }
 
     /// The value a call of `function` gives, as [`Reckoner::called`] reads it
@@ -2717,9 +2786,18 @@ impl<'m> Reckoner<'m> {
         self.domain.bounds.clone_from(&self.domain.standing);
         self.domain.facts = Guard::default();
         let gave = self.called(function);
-        let bounds = std::mem::take(&mut self.domain.bounds);
+        let mut bounds = std::mem::take(&mut self.domain.bounds);
+        let mut facts = std::mem::take(&mut self.domain.facts);
+        if let Some((uses_bounds, uses_facts)) = self.uses_context.get(&function.id().symbol()) {
+            for bound in uses_bounds {
+                if !bounds.contains(bound) {
+                    bounds.push(bound.clone());
+                }
+            }
+            facts = facts.and(uses_facts);
+        }
         self.keep(&bounds);
-        Ok((gave?, bounds, std::mem::take(&mut self.domain.facts)))
+        Ok((gave?, bounds, facts))
     }
 
     /// The bounds `limit` states of factors in the states its guard allows,
@@ -2733,18 +2811,20 @@ impl<'m> Reckoner<'m> {
     }
 
     /// The value a call of `function` gives, costing what it reads: its
-    /// body's, where a `cost.uses` replaces what the body reads.
+    /// body's, where a `cost.uses` replaces what the body reads, or its
+    /// `cost.uses` alone where no body gives its value.
     fn called(
         &mut self,
         function: Declared<'m, kind::CallableDecl>,
     ) -> Result<Gauged, ModelNoValue<'m>> {
         let symbol = function.id().symbol();
+        let has_body = self.has_body(function.id());
         let opened = function.owner().bodies().open(function.id());
         let body = opened.ok().flatten().map(|callable| callable.root());
         let used = |domain: &Gauge<'_>| domain.used(symbol, &[]);
         // What another body's inputs held rules out no case of this one.
         self.domain.filled.clear();
-        let Some(body) = body else {
+        let Some(body) = body.filter(|_| has_body || self.domain.uses.contains_key(&symbol)) else {
             return Ok(Gauged {
                 cost: used(&self.domain),
                 ..Gauged::default()
@@ -2753,7 +2833,7 @@ impl<'m> Reckoner<'m> {
         self.domain.open.push(symbol);
         let value = self.reading(body);
         self.domain.open.pop();
-        if !self.domain.uses.contains_key(&symbol) {
+        if has_body && !self.domain.uses.contains_key(&symbol) {
             return value;
         }
         Ok(Gauged {
@@ -2768,5 +2848,26 @@ impl<'m> Reckoner<'m> {
         let value = self.session.reading(term, &mut self.domain);
         let value = value.map_err(|why| ModelNoValue::new(model, why))?;
         Ok(value.map_or_default(|boxed| *boxed))
+    }
+}
+
+/// What a command spends narrowed by what its inputs' types rule out.
+fn finish(cost: Cost, bounds: Vec<Bound>, facts: &Guard) -> Reckoning {
+    // A case whose guard the inputs rule out does nothing.
+    let narrowed = |measure: &Magnitude| {
+        let allowed = measure
+            .products()
+            .filter(|product| product.when.meets(facts));
+        let narrowed = allowed.map(|product| Product {
+            when: product.when.and(facts),
+            ..product.clone()
+        });
+        Magnitude(narrowed.collect())
+    };
+    Reckoning {
+        work: cost.work.each(narrowed),
+        unknown: cost.unknown,
+        unmeant: cost.unmeant,
+        bounds,
     }
 }
