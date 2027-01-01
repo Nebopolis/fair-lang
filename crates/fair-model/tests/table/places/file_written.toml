@@ -1,0 +1,24 @@
+says = "Whether a file of the store has been written, read by `store.written`."
+guide = "13, Scope: a rule reads what the store holds through a function of `std.store`; 10, Stated outcomes: what a function reads of a primed place"
+kept = true
+type = "bool"
+a = "true"
+b = "false"
+only_two = true
+path = "sheet"
+
+[fills]
+uses = "use std.store"
+folder = """
+store.file sheet { path = "/tmp/sheet", holds = text }
+"""
+
+[read]
+folder = "store.written(sheet{'})"
+component = "store.written(sheet{'})"
+machine = "store.written(sheet{'})"
+call = "store.written(sheet{'})"
+
+[lacks]
+record = "No record holds it."
+type = "Its type is `std.store.written`'s result, not a declared place's type."

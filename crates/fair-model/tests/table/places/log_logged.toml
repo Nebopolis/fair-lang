@@ -1,0 +1,25 @@
+says = "Whether an entry is logged in a log of the store, read by `store.logged`."
+guide = "13, Scope: a rule reads what the store holds through a function of `std.store`; 10, Stated outcomes: what a function reads of a primed place"
+kept = true
+type = "bool"
+a = "true"
+b = "false"
+only_two = true
+path = "journal"
+
+[fills]
+uses = "use std.store"
+folder = """
+enum item = note
+store.log journal { entry = item, most = 10, kept = disk }
+"""
+
+[read]
+folder = "store.logged(journal{'}, item.note)"
+component = "store.logged(journal{'}, item.note)"
+machine = "store.logged(journal{'}, item.note)"
+call = "store.logged(journal{'}, item.note)"
+
+[lacks]
+record = "No record holds it."
+type = "Its type is `std.store.logged`'s result, not a declared place's type."

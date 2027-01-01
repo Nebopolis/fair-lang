@@ -1,0 +1,23 @@
+says = "The entries of a directory of the store, read by `store.entries`."
+guide = "13, Scope: a rule reads what the store holds through a function of `std.store`; 10, Stated outcomes: what a function reads of a primed place"
+kept = true
+type = "list[path]"
+a = "[\"/a\"]"
+b = "[\"/b\"]"
+path = "shelf"
+
+[fills]
+uses = "use std.store"
+folder = """
+store.dir shelf { path = "/tmp/shelf" }
+"""
+
+[read]
+folder = "store.entries(shelf{'})"
+component = "store.entries(shelf{'})"
+machine = "store.entries(shelf{'})"
+call = "store.entries(shelf{'})"
+
+[lacks]
+record = "No record holds it."
+type = "Its type is `std.store.entries`'s result, not a declared place's type."
