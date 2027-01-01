@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_base::{Cited, CitedText, DeclaredCode, NodePath, Severity};
 use fair_deliver::FindingCites;
 use fair_interp::cost::{
-    Arms, Bound, Choice, Guard, Magnitude, Measure, Most, Product, Reckoner, Reckoning, Unit,
+    Arms, Bound, Choice, Guard, Magnitude, Measure, Most, Product, Reckoner, Reckoning, Target,
+    Unit,
 };
 use fair_interp::eval::Eval;
 use fair_interp::growth::{Ceiling, Class, Factor, Growth, Monomial, Width};
@@ -291,8 +292,8 @@ pub(crate) enum Cost {
         command: NodePath,
         unmet: CitedText<Cited>,
     },
-    /// It calls a function or op whose reads are not known, or it is an
-    /// op with no `cost.runs`, where `callee` is none.
+    /// It has no body and no `cost.uses` or `cost.runs` that reads, where
+    /// `callee` is none, or it calls a function or op whose reads are not known.
     Unknown {
         command: NodePath,
         callee: Option<NodePath>,
@@ -387,7 +388,8 @@ fair_base::words!(Cost: fair_deliver::FindingCites {
         ", whose reads are not known: it has no body and no cost.uses or cost.runs that reads, or it calls itself",
     ],
     Cost::Unknown { command, callee: None } => [
-        cite(command), " has no cost.runs, so the rows it reads are not known",
+        cite(command),
+        " has no body and no cost.uses or cost.runs that reads, so the rows it reads are not known",
     ],
     Cost::Undecided { command, why } => [
         "what ", cite(command), " reads is not settled: ", then(why),
@@ -553,15 +555,15 @@ impl State<'_, '_> {
     }
 }
 
-/// A command `via cost.budget`: the declaration it is, the function whose
-/// body it runs, and its budget.
+/// A command `via cost.budget`: the declaration it is, what the reckoner
+/// reads of it, and its budget.
 struct Command<'m> {
     declared: Declared<'m, Any>,
-    body: Option<Declared<'m, kind::CallableDecl>>,
+    target: Target<'m>,
     budget: AttrRef<'m>,
 }
 
-impl Command<'_> {
+impl<'m> Command<'m> {
     /// What it reads, as `weighed` weighs it, ranked later.
     fn cost(&self, weighed: Option<Weighed>) -> CommandCost {
         CommandCost {
@@ -572,37 +574,37 @@ impl Command<'_> {
         }
     }
 
-    /// Its finding where the check reads no reckoning of it: it is an op
-    /// with no `cost.runs`, or its body has no meaning the check reads, as
-    /// `unmeant` says.
-    fn unread(&self, unmeant: Option<ModelNoValue<'_>>, out: &mut Report<'_, '_>) {
+    /// Its finding where its body has no meaning the check reads, as `why` says.
+    fn unread(&self, why: &ModelNoValue<'_>, out: &mut Report<'_, '_>) {
         let place = (self.budget.at(), Subject::declared(self.declared));
         let command = self.declared.path();
-        match unmeant {
-            None if self.body.is_none() => {
-                let callee = None;
-                out.say(place, &Cost::Unknown { command, callee });
-            }
-            Some(why) => {
-                let why = CitedText::new()
-                    .text("its body has no meaning the check reads: ")
-                    .then(&why.said());
-                out.say(place, &Cost::Undecided { command, why });
-            }
-            None => {}
+        let why = CitedText::new()
+            .text("its body has no meaning the check reads: ")
+            .then(&why.said());
+        out.say(place, &Cost::Undecided { command, why });
+    }
+
+    /// Whether the command itself has a body that says what it gives.
+    fn has_body(&self, reckoner: &Reckoner<'m>) -> bool {
+        match self.target {
+            Target::Callable(callable) => reckoner.has_body(callable.id()),
+            Target::Op(_) => false,
         }
     }
 
     /// The functions and ops whose tolerances cover all it reads: itself, and the function whose body it runs.
-    fn covers(&self) -> impl Iterator<Item = Sym> {
-        let body = self.body.map(|body| body.id().symbol());
-        std::iter::once(self.declared.sym()).chain(body)
+    fn covers(&self, reckoner: &Reckoner<'m>) -> impl Iterator<Item = Sym> {
+        let runs = match self.target {
+            Target::Op(op) => reckoner.runs(op).map(|body| body.id().symbol()),
+            Target::Callable(_) => None,
+        };
+        std::iter::once(self.declared.sym()).chain(runs)
     }
 }
 
-/// Each function and op `via cost.budget`, an op by the function its
-/// `cost.runs` names. A function with no body is one only where it carries
-/// a budget of its own, as one around it budgets the bodies it holds.
+/// Each function and op `via cost.budget`. A function or inherent op with no
+/// body is one only where it carries a budget of its own, as one around it
+/// budgets the bodies it holds.
 fn commands<'m>(cx: &'m Cx<'m>, reckoner: &Reckoner<'m>) -> Vec<Command<'m>> {
     let budget = cx.roles().budget;
     let model = cx.model();
@@ -610,11 +612,11 @@ fn commands<'m>(cx: &'m Cx<'m>, reckoner: &Reckoner<'m>) -> Vec<Command<'m>> {
     for function in cx.declared::<kind::Fn>() {
         let own = |at: &AttrRef<'m>| at.on_declared() == Some(function.any());
         let budgeted = function.at().and_then(|at| model.nearest(at, budget));
-        let bodied = || model.bodies().sound(Callable::Fn(function.id())).is_some();
+        let bodied = || reckoner.has_body(Callable::Fn(function.id()));
         if let Some(at) = budgeted.filter(|at| own(at) || bodied()) {
             commands.push(Command {
                 declared: function.any(),
-                body: Some(Declared::<kind::CallableDecl>::from(function)),
+                target: Target::Callable(Declared::<kind::CallableDecl>::from(function)),
                 budget: at,
             });
         }
@@ -622,16 +624,11 @@ fn commands<'m>(cx: &'m Cx<'m>, reckoner: &Reckoner<'m>) -> Vec<Command<'m>> {
     for method in cx.declared::<kind::Method>() {
         let own = |at: &AttrRef<'m>| at.on_declared() == Some(method.any());
         let budgeted = method.at().and_then(|at| model.nearest(at, budget));
-        let bodied = || {
-            model
-                .bodies()
-                .sound(Callable::Method(method.id()))
-                .is_some()
-        };
+        let bodied = || reckoner.has_body(Callable::Method(method.id()));
         if let Some(at) = budgeted.filter(|at| own(at) || bodied()) {
             commands.push(Command {
                 declared: method.any(),
-                body: Some(Declared::<kind::CallableDecl>::from(method)),
+                target: Target::Callable(Declared::<kind::CallableDecl>::from(method)),
                 budget: at,
             });
         }
@@ -640,7 +637,7 @@ fn commands<'m>(cx: &'m Cx<'m>, reckoner: &Reckoner<'m>) -> Vec<Command<'m>> {
         if let Some(at) = op.at().and_then(|at| model.nearest(at, budget)) {
             commands.push(Command {
                 declared: op.any(),
-                body: reckoner.runs(op).map(Declared::<kind::CallableDecl>::from),
+                target: Target::Op(op),
                 budget: at,
             });
         }
@@ -908,27 +905,22 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
         return (Vec::new(), Handlers::default());
     }
     let limits = Limit::proposed(cx.model());
-    let bodies: Vec<_> = commands.iter().filter_map(|command| command.body).collect();
-    let (stated, each_read) = reckoner.reckon(&limits, &bodies);
+    let targets: Vec<_> = commands.iter().map(|command| command.target).collect();
+    let (stated, each_read) = reckoner.reckon(&limits, &targets);
     let proposed: Vec<(Limit<'m>, Vec<Bound>)> = limits.into_iter().zip(stated).collect();
-    let mut each_read = each_read.into_iter();
     let mut weighed = Vec::with_capacity(commands.len());
     let mut read = Vec::new();
     // A tolerance on a command the check does not weigh is not known to be stale.
     let mut unweighed = BTreeSet::new();
-    for command in commands {
-        let reckoning = command.body.and_then(|_| each_read.next());
-        let reckoning = match reckoning {
-            Some(Ok(reckoning)) => {
-                read.push((command, reckoning));
-                continue;
+    for (command, reckoning) in commands.into_iter().zip(each_read) {
+        match reckoning {
+            Ok(reckoning) => read.push((command, reckoning)),
+            Err(why) => {
+                command.unread(&why, out);
+                unweighed.extend(command.covers(&reckoner));
+                weighed.push((command.cost(None), None));
             }
-            Some(Err(why)) => Some(why),
-            None => None,
-        };
-        command.unread(reckoning, out);
-        unweighed.extend(command.covers());
-        weighed.push((command.cost(None), None));
+        }
     }
     let factors: BTreeSet<Factor> = (read.iter())
         .flat_map(|(_, reckoning)| reckoning.work.measures())
@@ -950,6 +942,7 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
         let mut found = Vec::new();
         let judged = Judged {
             cx,
+            reckoner: &reckoner,
             growth,
             command: &command,
             limits: &limits,
@@ -965,7 +958,7 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
         if ranked.is_none() {
             let products = (reckoning.work.measures()).flat_map(|(_, measure)| measure.products());
             let inside = products.flat_map(Product::inside);
-            unweighed.extend(command.covers().chain(inside.copied()));
+            unweighed.extend(command.covers(&reckoner).chain(inside.copied()));
         } else {
             let sites = judged.sites(&reckoning, &reckoner);
             let handler = Handler {
@@ -1389,6 +1382,7 @@ impl Judgment<'_> {
 /// A command judged against its budget.
 struct Judged<'j, 'm> {
     cx: &'m Cx<'m>,
+    reckoner: &'j Reckoner<'m>,
     growth: &'j Growth<'m>,
     command: &'j Command<'m>,
     limits: &'j Limits<'m>,
@@ -1400,7 +1394,7 @@ impl<'m> Judged<'_, 'm> {
     /// The tolerances that cover what `product` reads: the command's own
     /// and its body's, and each of a function or op whose call reads it.
     fn covering(&self, product: &Product) -> Vec<&Tolerance<'m>> {
-        let own = self.command.covers();
+        let own = self.command.covers(self.reckoner);
         let syms: BTreeSet<Sym> = own.chain(product.inside().iter().copied()).collect();
         (syms.iter())
             .filter_map(|sym| self.tolerances.get(sym))
@@ -1596,8 +1590,10 @@ impl<'m> Judged<'_, 'm> {
         (found, met): (&mut Told, &mut BTreeSet<(Sym, usize)>),
     ) -> (CommandCost, Option<Place>) {
         let path = self.command.declared.path();
+        let own_without_body = !self.command.has_body(self.reckoner);
         found.extend(reckoning.unknown.iter().map(|callee| {
-            let callee = Some(self.cx.model().declaration(*callee).path());
+            let callee = (*callee != self.command.declared.sym() || !own_without_body)
+                .then(|| self.cx.model().declaration(*callee).path());
             let command = path.clone();
             (Cost::Unknown { command, callee }, None)
         }));
