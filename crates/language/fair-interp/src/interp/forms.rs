@@ -1586,11 +1586,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let mut value = match held {
             PrimedHeld::Store(id) => {
-                let root = self.model.root(id);
-                let canon = root.store().unwrap_or(id);
-                let root_ty = self.model.signed().sigs().value(canon).unwrap_or(ty);
-                self.declared_value(canon, root_ty, at, w)?
-                    .at_store(root, next)
+                let root_ty = self.model.signed().sigs().value(id).unwrap_or(ty);
+                self.declared_value(id, root_ty, at, w)?
+                    .at_store(self.model.root(id), next)
             }
             PrimedHeld::Local(root, atom) => self
                 .atom(&atom.at(Moment::Before), ty, at, w)?
@@ -1924,11 +1922,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for (side, ty) in [(&left, left_ty), (&right, right_ty)] {
             self.give_type_stated(side, ty, at, w);
         }
-        if let (Some(a_decl), Some(b_decl)) = (left.declared, right.declared)
-            && self.model.is_held_ty(self.resolved(left.ty))
-            && self.model.is_held_ty(self.resolved(right.ty))
-        {
-            return Ok(known_of(Value::Truth(a_decl == b_decl), t.ty()));
+        if let Some(is_one) = self.one_held_thing(&left, &right) {
+            return Ok(known_of(Value::Truth(is_one), t.ty()));
         }
         self.folded_truth(
             [left, right],

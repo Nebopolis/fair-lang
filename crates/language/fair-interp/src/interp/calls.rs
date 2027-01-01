@@ -20,7 +20,7 @@ use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::{CoreNative, HistoryFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
-use fair_types::kind::TyId;
+use fair_types::kind::{Ty, TyId};
 use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
@@ -1797,18 +1797,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .call_reads_held_at(t, fn_id, (root, moment), args, w)
                 .map(Some);
         }
-        let effective_ty = arg.placed().map_or(arg.ty, |inner| inner.ty);
-        if !self.model.is_held_ty(effective_ty) || self.in_law() {
-            return Ok(None);
-        }
-        let things: Vec<ValueId> = self.model.held_things_of(effective_ty).collect();
+        let own_ty = self.resolved(arg.placed().map_or(arg.ty, |inner| inner.ty));
+        let things = self.held_things_at(own_ty);
         if things.is_empty() {
             return Ok(None);
         }
         let (ty, at, truth_ty) = (self.resolved(t.ty()), t.at(), self.truth_ty()?);
         let mut cases = Vec::with_capacity(things.len() + 1);
-        for id in things {
-            let decl_ty = self.model.signed().sigs().value(id).unwrap_or(effective_ty);
+        for (id, decl_ty) in things {
             let decl = self.declared_value(id, decl_ty, at, w)?;
             let decl = self.read_into(decl, arg.ty, at, w)?;
             let eq = Meant::answer_truth(self.equal(arg.clone(), decl, at, w)?, truth_ty, w)?;
@@ -1828,6 +1824,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut iter = cases.into_iter();
         self.first_holding(ty, true, |_, _| iter.next().map(Ok), w)
             .map(Some)
+    }
+
+    /// Each declared thing that a value of `ty` may be, with its type: those of the very type
+    /// of an arm, since a file that holds another type is no value of it.
+    fn held_things_at(&self, ty: TyId) -> Vec<(ValueId, TyId)> {
+        let signed = self.model.signed();
+        let arms: Vec<TyId> = (signed.types().ty(ty).arms_of().into_iter())
+            .map(Ty::id)
+            .collect();
+        (self.model.held_things_of(ty))
+            .filter_map(|id| Some((id, signed.sigs().value(id)?)))
+            .filter(|(_, of)| arms.contains(of))
+            .collect()
     }
 
     fn call_reads_held_fallback(

@@ -1,0 +1,31 @@
+of = "store.kind: of a path that is given and not declared"
+says = "A file that is not there has the kind `missing`, and no file has two kinds. The path is any path, so what the design declares of its own files says nothing of it."
+guide = "14, World facts; std.store"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.store
+record by_name { name: text }
+store.dir room { path = "/tmp/room" }
+store.file one { path = "/tmp/one", holds = text }
+store.file many { path = "{name}.json", keys = by_name, under = room, holds = int }
+enum seen = gone | there
+fn look(p: path) → seen ∈ seen where self = gone ⇔ store.kind(p) = store.entry_kind.missing
+  via observed { by = filesystem }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+rule r must then ∀ p ∈ path · look(p) = gone ⇒ store.size(p) = none
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+rule r must then ∀ p ∈ path · look(p) = gone ⇒ store.kind(p) = store.entry_kind.regular
+"""

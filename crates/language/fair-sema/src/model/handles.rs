@@ -2762,7 +2762,7 @@ pub(super) fn asked(
     let mut found = Vec::new();
     for depth in (0..=path.len()).rev() {
         if depth < path.len() && path[depth].read().is_some() {
-            break;
+            continue;
         }
         let place = Place::at(written.root(), &path[..depth]);
         let Some(ty) = place_ty(&place) else {

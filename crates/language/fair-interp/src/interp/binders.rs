@@ -4042,6 +4042,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.equal_meaning(a, b, at, w)?.into_truth(w)
     }
 
+    /// Whether `a` and `b`, two declared values that hold state, are one: each is the thing
+    /// that its line declares, whatever its fields say. None for any other values.
+    pub(super) fn one_held_thing(&self, a: &Meant<'m, W>, b: &Meant<'m, W>) -> Option<bool> {
+        let (a_decl, b_decl) = (a.declared?, b.declared?);
+        let holds = |of: &Meant<'m, W>| self.model.is_held_ty(self.resolved(of.ty));
+        (holds(a) && holds(b)).then_some(a_decl == b_decl)
+    }
+
     fn equal_meaning(
         &mut self,
         a: Meant<'m, W>,
@@ -4051,11 +4059,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let (left, right) = (self.resolved(a.ty), self.resolved(b.ty));
         let truth_ty = self.truth_ty()?;
-        if let (Some(a_decl), Some(b_decl)) = (a.declared, b.declared)
-            && self.model.is_held_ty(left)
-            && self.model.is_held_ty(right)
-        {
-            return Ok(known_of(Value::Truth(a_decl == b_decl), truth_ty));
+        if let Some(is_one) = self.one_held_thing(&a, &b) {
+            return Ok(known_of(Value::Truth(is_one), truth_ty));
         }
         self.folded_truth(
             [a, b],

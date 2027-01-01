@@ -800,11 +800,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) fn placed(&self) -> Option<&Self> {
         match &self.held {
             Repr::Placed(_, was) => Some(was),
-            Repr::Known(_)
-            | Repr::Value(_)
-            | Repr::Made(..)
-            | Repr::Listed(..)
-            | Repr::Truth(_) => None,
+            Repr::Made(_, made) => match (made.arm, made.parts.as_slice()) {
+                (ArmOf::Arm(..), [was]) => Some(&was.meant),
+                _ => None,
+            },
+            Repr::Known(_) | Repr::Value(_) | Repr::Listed(..) | Repr::Truth(_) => None,
         }
     }
 

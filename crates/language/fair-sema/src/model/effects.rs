@@ -463,10 +463,12 @@ impl Effects {
             terms.extend(layer.conditions_named(term, &mut types));
             for call in term.calls() {
                 let callee = call.callee;
-                if callee.fn_id().is_some_and(|of| held.reads_held(of))
-                    && call.args().any(|arg| held.is_held_ty(layer, arg.ty()))
-                {
-                    return false;
+                if callee.fn_id().is_some_and(|of| held.reads_held(of)) {
+                    if held.held_read(layer, call).is_some() {
+                        return false;
+                    }
+                    // Its own line says what it gives of its parameter alone.
+                    continue;
                 }
                 if !seen.insert(callee) {
                     continue;
@@ -1522,13 +1524,13 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
                 .place_after()
                 .and_then(|(p, _)| Place::of(&p, &self.doer));
             if let Some(fn_id) = reads_held
-                && self.held.is_held_ty(self.layer, arg.ty())
+                && let Some(read) = self.held.held_read(self.layer, call)
                 && !place
                     .as_ref()
                     .or(after.as_ref())
                     .is_some_and(|p| p.is_stored() || p.root().passed().is_some())
             {
-                for of in self.held.held_things_of(self.layer, arg.ty()) {
+                for of in self.held.held_things_of(self.layer, read) {
                     self.out
                         .reads
                         .add(Place::at(Root::of_store(of), &[Part::Read(fn_id)]));

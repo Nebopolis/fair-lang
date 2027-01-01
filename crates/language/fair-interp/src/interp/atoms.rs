@@ -446,9 +446,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     && let Some((root, _)) = atom.held_at()
                 {
                     if let Some(id) = root.store() {
-                        let root = self.model.root(id);
                         return self
-                            .declared_value(root.store().unwrap_or(id), ty, at, w)
+                            .declared_value(id, ty, at, w)
                             .map(|meant| meant.at_store(root, now));
                     }
                     if self.model.is_held_ty(ty) {
