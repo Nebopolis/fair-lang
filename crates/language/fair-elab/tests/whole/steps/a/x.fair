@@ -21,6 +21,7 @@ enum phase = idle | busy | shut | done
   subset ended = shut | done
   subset begun = busy
 enum event = go { n: int } | halt | tick | again | push { one: int, two: int }
+enum other_event = ping
 record job { state: phase, n: int, other: int }
 record nest { inner: job }
 interface Ops
@@ -161,7 +162,7 @@ component server
   var other_tasks: list[job]
   var deep: nest
   effect mend writes deep.inner.n
-  machine serving over shelf.state initial idle terminal done
+  machine serving over shelf.state on other_event initial idle terminal done
     idle on Ops.Ask → busy gives input + 1
     busy on Ops.Ask → stay do add(input) gives input
     busy on Ops.Stop → done
