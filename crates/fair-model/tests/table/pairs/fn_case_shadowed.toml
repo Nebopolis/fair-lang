@@ -1,0 +1,27 @@
+of = "fn: CASE (shadowed)"
+says = "A case of a function is covered by the cases above it."
+guide = "10, Cases; 10, Exhaustive"
+
+[both]
+"b.fair" = """
+# fair
+enum color = red | green | blue
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn code(c: color) → int
+  | red → 1
+  | green → 2
+  | blue → 3
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn code(c: color) → int
+  | red → 1
+  | _ → 2
+  | blue → 3
+"""

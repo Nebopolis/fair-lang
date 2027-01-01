@@ -1,0 +1,23 @@
+of = "effect: \"writes\""
+says = "An effect writes a place that its `writes` frame leaves out."
+guide = "10, The frame is whole"
+
+[both]
+"b.fair" = """
+# fair
+var a: int
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect bump writes a
+  rule r_set must then a' := a + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect bump
+  rule r_set must then a' := a + 1
+"""

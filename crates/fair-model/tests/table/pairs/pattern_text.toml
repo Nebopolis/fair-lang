@@ -1,0 +1,26 @@
+of = "PATTERN: TEXT"
+says = "A text pattern does not match the text value."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const s: text = "yes"
+rule r must then is_yes(s)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn is_yes(x: text) → bool
+  | "yes" → true
+  | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn is_yes(x: text) → bool
+  | "no" → true
+  | _ → false
+"""

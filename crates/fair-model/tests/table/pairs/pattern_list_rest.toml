@@ -1,0 +1,26 @@
+of = "PATTERN: \"...\" BIND"
+says = "A list rest pattern `...@rest` binds a different suffix than the rule needs."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const xs: list[int] = [1, 2, 3]
+rule r must then tail_sum(xs) = 5
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn tail_sum(x: list[int]) → int
+  | [_, ...@rest] → (sum n ∈ rest · n)
+  | _ → 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn tail_sum(x: list[int]) → int
+  | [_, _, ...@rest] → (sum n ∈ rest · n)
+  | _ → 0
+"""

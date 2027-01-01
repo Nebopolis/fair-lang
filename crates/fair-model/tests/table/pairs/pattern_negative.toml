@@ -1,0 +1,26 @@
+of = "PATTERN: \"-\" NUMBER"
+says = "A pattern without `-` fails to match a negative number."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const n: int = -1
+rule r must then is_neg_one(n)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn is_neg_one(x: int) → bool
+  | -1 → true
+  | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn is_neg_one(x: int) → bool
+  | 1 → true
+  | _ → false
+"""

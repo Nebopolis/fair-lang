@@ -1,0 +1,21 @@
+of = "BINDER: \"∀\""
+says = "A universal quantifier over written-out values fails for one member."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2, 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then ∀ x ∈ nums · x > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then ∀ x ∈ nums · x > 1
+"""

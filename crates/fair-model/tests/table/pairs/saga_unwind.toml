@@ -1,0 +1,34 @@
+of = "DO: \"unwind\""
+says = "A transition with `do unwind` runs prior compensations and changes state that the rule claims stays unchanged."
+guide = "11, Sagas"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed | cancel via observed.observed
+record job { state: phase, x: int }
+var work: job
+effect revert writes work.x
+  rule r_rev must then work.x' := 0
+effect set_x writes work.x undo revert
+  rule r_set must then work.x' := 1
+rule r for m must when cancel then x' = x
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle otherwise stay
+  idle on go → busy do set_x
+  busy on cancel → idle
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle otherwise stay
+  idle on go → busy do set_x
+  busy on cancel → idle do unwind
+"""

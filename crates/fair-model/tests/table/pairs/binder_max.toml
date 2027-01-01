@@ -1,0 +1,21 @@
+of = "BINDER: \"max\""
+says = "A `max` binder over written-out values does not equal the claimed maximum."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 2, 5, 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (max x ∈ nums · x) = 5
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (max x ∈ nums · x) = 3
+"""

@@ -1,0 +1,21 @@
+of = "KEY: \"desc\" (in each)"
+says = "Omitting `desc` orders ascending instead of descending."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (each x ∈ nums by x desc · x) = [2, 1]
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (each x ∈ nums by x · x) = [2, 1]
+"""
