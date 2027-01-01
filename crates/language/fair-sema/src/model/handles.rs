@@ -2139,7 +2139,8 @@ impl<'m> StepRef<'m> {
     }
 
     /// Whether the rule `held` says something of what it leaves: nothing of an
-    /// instance that exits. A machine with one
+    /// instance that exits, except a step rule of a machine that runs many
+    /// where the step's calls write what it reads. A machine with one
     /// instance is over then, with its state rules, and one with many has others.
     fn leaves_held(&self, held: &super::machine::MachineRule) -> bool {
         if !self.exits() {
@@ -2152,7 +2153,9 @@ impl<'m> StepRef<'m> {
         }
         let has_others = self.machine.of.each.is_some();
         if reads_it {
-            has_others && self.asked_of_any(held.rule).is_some()
+            has_others
+                && (self.asked_of_any(held.rule).is_some()
+                    || !held.over.is_state() && held.reads.meets(&self.step.writes))
         } else {
             has_others || !held.over.is_state()
         }
@@ -2178,11 +2181,8 @@ impl<'m> StepRef<'m> {
         }
         let many = self.runs_many(held);
         let asked = match held.over.across() {
-            // One of many instances says nothing of the step it exits by.
-            Some(across) if !(self.exits() && many.is_some()) => {
-                across.takes(self.step.completes())
-            }
-            Some(_) | None => {
+            Some(across) => across.takes(self.step.completes()),
+            None => {
                 let changes = many.is_some_and(|of| self.moves_any(held, of));
                 let is_written = if self.exits() {
                     held.reads.meets(&self.step.writes)
@@ -2196,14 +2196,13 @@ impl<'m> StepRef<'m> {
     }
 
     /// The machine the rule `held`, which its machine is held to, stands under,
-    /// where that runs many instances and the rule reads the one it is of. One
-    /// that names the steps it is asked across names steps of that one.
+    /// where that runs many instances and the rule is over one state and reads
+    /// the one it is of.
     fn runs_many(&self, held: &super::machine::MachineRule) -> Option<MachineRef<'m>> {
         let of = self.machine.model.machine(held.of?)?.ok()?;
         let one = of.doer();
-        let is_named = (held.over.across()).is_some_and(|across| !across.is_every());
         let reads_one = held.reads.touches(|read| read.meets(&one));
-        (of.of.each.is_some() && reads_one && !is_named).then_some(of)
+        (of.of.each.is_some() && reads_one && held.over.is_state()).then_some(of)
     }
 
     /// Whether it changes which instances the machine `of`, which runs many,

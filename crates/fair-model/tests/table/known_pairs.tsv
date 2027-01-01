@@ -2,7 +2,6 @@
 false-but-silent	const_free_unmet
 false-but-silent	cross_folder_pub_rule
 false-but-silent	effect_result_empty
-false-but-silent	exit_many_step_call
 false-but-silent	op_stream_answer
 false-but-silent	store_file_same_path
 guide-unclear	copy_other_value
