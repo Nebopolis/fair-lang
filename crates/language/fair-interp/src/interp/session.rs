@@ -43,7 +43,7 @@ use super::gave::OfCall;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
-use super::outcome::Telling;
+use super::outcome::{StatedPlace, Telling};
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -1396,8 +1396,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
-    /// Each place stated at a moment during this step, with the whole reach truth where it is stated.
-    pub(super) stated_places: Vec<(Atom, W::Truth)>,
+    /// Each place that something of this step states or leaves open at a moment.
+    pub(super) stated_places: Vec<StatedPlace<W::Truth>>,
     /// Static fact per moment: places that some rule ending at that moment states in some state.
     pub(super) moment_stated: HashMap<Moment, Reach>,
     /// `(moment, root)` pairs for which no stay sentence may be given.

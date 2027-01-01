@@ -87,6 +87,17 @@ pub(super) enum Typing {
     WrittenAgain,
 }
 
+/// A place that something which ends at a moment states or leaves open.
+pub(super) struct StatedPlace<T> {
+    /// The place, after that moment.
+    atom: Atom,
+    /// The parts of it that the same call states in some state, so that it leaves none of
+    /// them open.
+    but: Vec<Place>,
+    /// Where it is stated or left open.
+    there: T,
+}
+
 /// What the outcome of a call is read from beside its rules.
 pub(super) struct Outcome<'m, W: Theory<'m>> {
     /// The moment the call leaves.
@@ -1541,12 +1552,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// collection replacement, or an open write) at its moment.
     pub(super) fn note_stated_place(&mut self, atom: Atom, there: W::Truth) {
         if atom.held_at().is_some() {
-            self.stated_places.push((atom, there));
+            let but = Vec::new();
+            self.stated_places.push(StatedPlace { atom, but, there });
         }
     }
 
     /// Notes places written at `to` that `ever_stated` states in no state, with `there`
-    /// (the truth that the writer is made).
+    /// (the truth that the writer is made). Each is left open but for the parts of it that
+    /// `ever_stated` states.
     pub(super) fn note_open_writes(
         &mut self,
         to: Moment,
@@ -1560,8 +1573,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         for place in places {
             if !ever_stated.touches(|s| s.holds(place)) {
-                self.stated_places
-                    .push((Atom::held(place, to), there.clone()));
+                let stated = ever_stated.places().into_iter().flatten();
+                self.stated_places.push(StatedPlace {
+                    atom: Atom::held(place, to),
+                    but: stated.filter(|s| place.holds(s)).cloned().collect(),
+                    there: there.clone(),
+                });
             }
         }
     }
@@ -1682,7 +1699,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     }
                 } else {
                     let there = self.reached_here(w);
-                    self.stated_places.push((atom.clone(), there));
+                    self.note_stated_place(atom.clone(), there);
                 }
             } else if direct.is_none()
                 && !matches!(
@@ -1810,7 +1827,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let in_places = self
             .stated_places
             .iter()
-            .any(|(one, _)| Stands::of(one, atom) == Stands::Part);
+            .any(|one| Stands::of(&one.atom, atom) == Stands::Part);
         let in_ever = self
             .moment_stated
             .get(&to)
@@ -1845,12 +1862,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(None);
         }
         let mut matched = Vec::new();
-        for (one, there) in &self.stated_places {
-            if matches!(Stands::of(one, atom), Stands::Same | Stands::Whole) {
-                if is_known(there, true, w) {
+        for one in &self.stated_places {
+            if matches!(Stands::of(&one.atom, atom), Stands::Same | Stands::Whole)
+                && !one.but.iter().any(|but| but.holds(&place))
+            {
+                if is_known(&one.there, true, w) {
                     return Ok(None);
                 }
-                matched.push(there.clone());
+                matched.push(one.there.clone());
             }
         }
         let stated = truths::any(matched, w);

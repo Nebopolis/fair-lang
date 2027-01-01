@@ -1117,13 +1117,10 @@ rules__a_write_sets_the_content_a_rule_states__01	+	error[steps.no_lifespan]	1	l
 stdlib__a_frame_names_the_store_files_it_writes__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	error[steps.no_lifespan]	1	lifespan
-reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	+	error[model.undecided]	1	unasked
-stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[model.undecided]	1	unasked
 stdlib__a_frame_names_the_store_files_it_writes__01	+	error[model.breaks]	1	std-model-rules
 stdlib__a_frame_names_the_store_files_it_writes__01	-	error[frames.writes]	1	std-model-rules
-stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[model.breaks]	2	std-model-rules
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[model.breaks]	1	std-model-rules
 stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.leak]	1	std-model-rules
-stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.logged]	1	std-model-rules
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[model.breaks]	2	std-model-rules
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	-	error[frames.writes]	1	std-model-rules
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	-	error[waits.blocks]	2	std-model-rules

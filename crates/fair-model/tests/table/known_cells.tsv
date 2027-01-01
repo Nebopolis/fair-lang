@@ -1,9 +1,7 @@
 # Where the checker does not say what the guide says: how, place, step, statement, where it stands, and what the step writes.
 false-but-undecided	dir_entries	set_any	state	folder,component,machine	a
-false-but-undecided	file_kind	rule_calls_or	state	folder,component,machine	b
 false-but-undecided	file_kind	set_any	state	folder,component,machine	a
 false-but-undecided	file_kind	set_may	state	folder,component,machine	a
-false-but-undecided	file_modified	rule_calls_or	state	folder,component,machine	b
 false-but-undecided	file_modified	set_any	state	folder,component,machine	a
 false-but-undecided	file_modified	set_may	state	folder,component,machine	a
 guide-unclear	var	op_over_flow_machine	changes	folder,component,machine	a
@@ -24,17 +22,3 @@ guide-unclear	var	op_over_flow_machine	keeps_if	component,machine	b
 guide-unclear	var	op_over_flow_machine	keeps_if	folder,component,machine	now
 guide-unclear	var	op_over_flow_machine	never	component,machine	b
 guide-unclear	var	op_over_flow_machine	never	folder,component,machine	a
-true-but-breaks	dir_entries	op_rules_refuse	state	folder,component	a
-true-but-breaks	file	op_rules_refuse	state	folder,component	a
-true-but-breaks	file_content	op_rules_refuse	state	folder,component	a
-true-but-breaks	file_kind	op_rules_refuse	state	folder,component	a
-true-but-breaks	file_modified	op_rules_refuse	state	folder,component	a
-true-but-breaks	file_size	op_rules_refuse	state	folder,component	a
-true-but-breaks	file_written	op_rules_refuse	state	folder,component	a
-true-but-undecided	dir_entries	to_open	state	folder,component,machine	a
-true-but-undecided	file	to_open	state	folder,component,machine	a
-true-but-undecided	file_content	to_open	state	folder,component,machine	a
-true-but-undecided	file_kind	to_open	state	folder,component,machine	a
-true-but-undecided	file_modified	to_open	state	folder,component,machine	a
-true-but-undecided	file_size	to_open	state	folder,component,machine	a
-true-but-undecided	file_written	to_open	state	folder,component,machine	a
