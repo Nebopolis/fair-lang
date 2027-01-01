@@ -1921,6 +1921,69 @@ fn a_step_calling_an_op_over_a_flow_assumes_the_servers_serving_rules() {
 }
 
 #[test]
+fn a_flow_op_carried_to_two_servers_joins_their_writes_without_assuming_rules() {
+    let text = "\
+enum phase = idle | busy
+enum event = go
+var p: int
+record job { state: phase }
+interface Ops
+  op Put(int) → bool
+component worker
+  var work: job
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+component server_a
+  rule r_first must when Ops.Put then p' := 1 ∧ answer := true
+component server_b
+  rule r_second must when Ops.Put then p' := 2 ∧ answer := true
+flow worker → server_a { Ops.Put }
+flow worker → server_b { Ops.Put }
+rule r must when go then p' = p
+";
+    let codes = error_codes(text);
+    assert!(
+        codes.contains(&"steps.undecided".to_owned()),
+        "two servers writing p must not let p' = p pass: {codes:?}"
+    );
+}
+
+#[test]
+fn a_flow_op_taken_by_two_machine_transitions_joins_writes_of_both() {
+    let text = "\
+enum phase = idle | busy
+enum lamp = lit | dark
+enum event = go
+var p: int
+var q: int
+record job { state: phase }
+record beacon { state: lamp }
+interface Ops
+  op Put(int) → bool
+component worker
+  var work: job
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+component peer
+  var front: beacon
+  effect set_p writes p
+    rule r_p must then p' := 1
+  effect set_q writes q
+    rule r_q must then q' := 1
+  machine serving over front.state initial lit
+    lit on Ops.Put → dark do set_p gives true
+    dark on Ops.Put → lit do set_q gives true
+flow worker → peer { Ops.Put }
+rule r must when go then q' = q
+";
+    let codes = error_codes(text);
+    assert!(
+        codes.contains(&"steps.undecided".to_owned()),
+        "second transition writing q must not let q' = q pass: {codes:?}"
+    );
+}
+
+#[test]
 fn a_write_refinement_is_checked_in_its_step_with_call_results_and_arguments() {
     let from_result = |val: &str| {
         format!(

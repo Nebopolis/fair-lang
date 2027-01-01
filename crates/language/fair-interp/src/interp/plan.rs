@@ -332,10 +332,10 @@ impl<'m> StepPlan<'m> {
         let mut nested = Vec::new();
         let doer = callee.doer();
         let inner = doer.map_or(EffectCalls::None, |doer| layer.effect_calls(doer));
-        let (all, rules) = if let Callee::Made(StepMade::Op(op)) = callee
-            && let Some((served_rules, served_writes)) =
-                layer.served_op_rules(self.caller_component(layer), op)
-        {
+        let (all, rules) = if let Callee::Made(StepMade::Op(op)) = callee {
+            let (served_rules, mut served_writes) =
+                layer.served_op_rules(self.caller_component(layer), op);
+            served_writes.join(site.carry(signature.writes(), true));
             (served_writes, served_rules)
         } else {
             let all = site.carry(signature.writes(), true);

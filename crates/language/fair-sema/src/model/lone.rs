@@ -343,15 +343,12 @@ impl Modelled {
         })
     }
 
-    /// The rules and writes of the component that serves `op` by rules alone
-    /// (not by a machine's transition), where a flow from `from` carries `op`
-    /// to one such component.
+    /// The serving rules and joined writes of calling `op` over a flow from
+    /// `from`. Writes join every component a flow from `from` carries `op` to,
+    /// across rule-served lone steps and every machine step taking `op`. Rules
+    /// are returned only when one such component receives `op`.
     #[must_use]
-    pub fn served_op_rules(
-        &self,
-        from: Option<ComponentId>,
-        op: OpId,
-    ) -> Option<(Vec<RuleId>, Reach)> {
+    pub fn served_op_rules(&self, from: Option<ComponentId>, op: OpId) -> (Vec<RuleId>, Reach) {
         let mut dests: BTreeSet<ComponentId> = BTreeSet::new();
         for (_, flow) in self.flow_lines().iter() {
             if from.is_none_or(|caller| flow.from == caller)
@@ -360,34 +357,43 @@ impl Modelled {
                 dests.insert(flow.to);
             }
         }
-        let mut dests = dests.into_iter();
-        let server = dests.next()?;
-        if dests.next().is_some() {
-            return None;
-        }
-        let home = Home::Component(server);
-        if let Some(lone) = self.lone_steps().find(|lone| {
-            matches!(lone.of.of, LoneOf::Served(one) if one == op) && lone.of.home == Some(home)
-        }) {
-            return Some((lone.of.says.clone(), lone.of.writes.clone()));
-        }
-        let symbols = self.signed().names().symbols();
-        for machine in symbols.ids().filter_map(MachineId::of) {
-            if super::flow::home(self, machine) != home {
-                continue;
+        let one_dest = dests.len() == 1;
+        let mut writes = Reach::NOTHING;
+        let mut rules = Vec::new();
+        for server in dests {
+            let home = Home::Component(server);
+            for lone in self.lone_steps() {
+                if matches!(lone.of.of, LoneOf::Served(one) if one == op)
+                    && lone.of.home == Some(home)
+                {
+                    writes.join(lone.of.writes.clone());
+                    if one_dest {
+                        rules.extend_from_slice(&lone.of.says);
+                    }
+                }
             }
-            let Some(Ok(model)) = self.machine(machine) else {
-                continue;
-            };
-            if let Some(step) = model
-                .steps()
-                .find(|step| step.serves_op() && step.event_op() == Some(op))
-            {
-                let rules = step.serves().map(|rule| rule.id()).collect();
-                return Some((rules, step.writes().raw().clone()));
+            if let Some(component) = self.model().flows.component(server) {
+                for &machine in &component.machines {
+                    let Some(Ok(model)) = self.machine(machine) else {
+                        continue;
+                    };
+                    for step in model.steps() {
+                        if step.event_op() != Some(op) {
+                            continue;
+                        }
+                        writes.join(step.writes().raw().clone());
+                        if one_dest && step.serves_op() {
+                            for rule in step.serves() {
+                                if !rules.contains(&rule.id()) {
+                                    rules.push(rule.id());
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        None
+        (rules, writes)
     }
 
     /// The call of the definition `answer`, given any values its types admit;

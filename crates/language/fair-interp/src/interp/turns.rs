@@ -160,9 +160,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let caller = self
                 .plan()
                 .and_then(|plan| plan.caller_component(self.model));
-            if let Some((_, served_writes)) = self.model.served_op_rules(caller, op) {
-                writes.join(served_writes);
-            }
+            let (_, served_writes) = self.model.served_op_rules(caller, op);
+            writes.join(served_writes);
         }
         NamedCall {
             made,
@@ -400,9 +399,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let from = self
                 .plan()
                 .and_then(|plan| plan.caller_component(self.model));
-            layer
-                .served_op_rules(from, op)
-                .map_or_default(|(rules, _)| rules)
+            layer.served_op_rules(from, op).0
         } else {
             Vec::new()
         };
