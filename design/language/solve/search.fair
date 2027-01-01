@@ -160,7 +160,29 @@ fn adds(end: RunEnd) → set[Closed]
   | RunEnd.branch { @stated } → stated
   | _ → {}
 
+record NoComputes {}
+  provides Computes
+    op compute = none
+
 record Known { asked: Asked, told: Told } where holds_everywhere(asked.computes, told)
+  via met_by {
+    answer = Known {
+      asked = Asked {
+        computes = NoComputes {},
+        givens = [],
+        goal = Closed {
+          term = Term {
+            id = 0,
+            sort = Sort.bool_sort,
+            is_a_law = false,
+            states_a_law = false,
+            reads_an_open_variable = false
+          }
+        }
+      },
+      told = Told { stated = {}, ruled_out = {} }
+    }
+  }
   op learns(self, found: Consistency) → Known = (
     match self.told.raise(found, 0)
     | Raised.told { told = @more } → Known { asked = self.asked, told = more }

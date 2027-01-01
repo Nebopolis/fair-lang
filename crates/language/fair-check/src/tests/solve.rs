@@ -130,9 +130,13 @@ fn a_map_taken_whole_is_decided() {
     assert_eq!(decided.decision(), Decision::Breaks, "{decided:?}");
 }
 
-/// What was decided of the one goal the checks ask of `design`.
+/// What was decided of the one goal the checks ask of `design`, apart from
+/// contract-inhabitance goals.
 fn one_verdict(design: &Design) -> Decided<'_> {
-    let rows = verdicts(design);
+    let rows: Vec<_> = verdicts(design)
+        .into_iter()
+        .filter(|decided| !decided.is_of_a_contract())
+        .collect();
     let [decided] = &rows[..] else {
         panic!("one goal, not {rows:?}");
     };

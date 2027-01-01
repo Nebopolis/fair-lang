@@ -135,6 +135,23 @@ impl Build {
         self.outcomes.insert(term);
     }
 
+    /// Whether the body states at least one outcome (`:=`).
+    #[must_use]
+    pub fn has_outcomes(&self) -> bool {
+        !self.outcomes.is_empty()
+    }
+
+    /// Whether any built term at an outcome position in `places` is a
+    /// step-making call.
+    #[must_use]
+    pub fn has_made_call_at(&self, places: &[NodeRef]) -> bool {
+        self.terms.ids().any(|id| {
+            let term = self.terms.get(id);
+            places.contains(&term.at)
+                && matches!(term.kind, Form::Call(callee, ..) if callee.makes_step())
+        })
+    }
+
     /// Allocates a term of `kind` and `ty` at `at`. A non-error term whose type
     /// rests on an error becomes `Form::Error` over its child terms so no
     /// non-error term has an error type.
@@ -531,7 +548,7 @@ impl<'b> BuiltRef<'b> {
         self,
         written: &Name,
         sigs: Signatures<'_>,
-    ) -> Option<Result<(TyId, Sym), Sym>> {
+    ) -> Option<Result<(TyId, Sym), crate::GaveMiss>> {
         let Form::Call(callee, ..) = self.raw() else {
             return None;
         };

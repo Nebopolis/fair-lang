@@ -119,7 +119,7 @@ record holds_by { rules: set[KIND[`rule`]] given holds_by_rules } where rules â‰
   via attr { on = { `rule`, `fn`, `op`, provided }, reaches = false }
 record met_by[T] { answer: T given met_by_answer }
   given met_by
-  via attr { on = { `fn`, `op`, provided } }
+  via attr { on = { `fn`, `op`, provided, `type`, `record`, `const` }, reaches = false }
 record rests { at: set[KIND[variant]] given rests_at } where at â‰  {}
   given rests
   via attr { on = { `machine` } }

@@ -67,7 +67,10 @@ fn a_rule_that_may_be_false_shows_nothing() {
             \x20 via holds_by {{ rules = {{ same.is_large }} }}\n"
         )
     };
-    assert_eq!(codes(&wished("may")), ["attrs.no_reason", "steps.breaks"]);
+    assert_eq!(
+        codes(&wished("may")),
+        ["attrs.no_reason", "steps.breaks", "types.form"]
+    );
     let should = codes(&wished("should"));
     assert!(should.contains(&"attrs.no_reason".to_owned()), "{should:?}");
     // The rule it rests on is the one that breaks.

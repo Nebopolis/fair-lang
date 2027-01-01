@@ -1,7 +1,6 @@
 of = "OP_INPUT: NAME \":\" \"stream\" TYPE"
 says = "A step reads a named input that is a stream as one value."
 guide = "7, Contracts; 12, Components, interfaces, ops and flows"
-unclear = "7 says that `answer` has no type where the result is a stream, and nothing of an input that is one"
 
 [both]
 "b.fair" = """
