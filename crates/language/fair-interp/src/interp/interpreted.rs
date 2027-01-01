@@ -364,11 +364,10 @@ impl Interpreted {
     pub fn stated_beside(&self, rule: RuleId) -> Vec<Sym> {
         let laws = self.laws();
         let symbols = self.model.signed().names().symbols();
-        let asker = Asker::of(&self.model, rule.symbol());
         let linked = laws
             .linked(
                 laws.stated_of(rule),
-                Beside::rule(Some(rule), asker),
+                Beside::rule(Some(rule), Asker::Everything),
                 symbols,
             )
             .unwrap_or_default();
@@ -392,8 +391,8 @@ impl Interpreted {
     ) -> impl Iterator<Item = Declared<'m, kind::CallableDecl>> {
         let laws = self.laws();
         let symbols = self.model.signed().names().symbols();
-        let asker = Asker::Folder(rule.module().id());
-        let of_themselves = laws.of_themselves(laws.stated_of(rule.id()), asker, symbols);
+        let of_themselves =
+            laws.of_themselves(laws.stated_of(rule.id()), Asker::Everything, symbols);
         of_themselves.map(|by| self.model.handle(by))
     }
 

@@ -1,0 +1,31 @@
+of = "folder: contradicting private rules across folders"
+says = "Two folders state private rules about one exported function that cannot both hold."
+guide = "4, Folder interfaces"
+
+[both]
+"a/x.fair" = """
+# fair
+pub fn rate(x: int) → int
+"""
+"b/x.fair" = """
+# fair
+rule r_one must then ∀ x ∈ int · a.rate(x) = 1
+fn use_it(x: int) → int = a.rate(x)
+  rule r_is must then result = 1
+"""
+
+[right]
+"c/x.fair" = """
+# fair
+rule r_two must then ∀ x ∈ int · a.rate(x) = 1
+fn use_it(x: int) → int = a.rate(x)
+  rule r_is must then result = 1
+"""
+
+[wrong]
+"c/x.fair" = """
+# fair
+rule r_two must then ∀ x ∈ int · a.rate(x) = 2
+fn use_it(x: int) → int = a.rate(x)
+  rule r_is must then result = 2
+"""

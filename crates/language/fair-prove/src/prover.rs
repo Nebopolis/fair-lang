@@ -1073,10 +1073,9 @@ impl<'a> BySolver<'_, 'a> {
     /// Whether the rule `rule` holds as `start` says. Where the others hold in
     /// no state without it, the goal of the last of those that is asked says so.
     fn starts_so(&self, rule: Declared<'a, kind::Rule>, start: &Start<'a>) -> Concluding<'a> {
-        let asker = Asker::Folder(rule.module().id());
         self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, asker, self.trusted);
+                Interpreting::over(self.within, Asker::Everything, self.trusted);
             s.starts(start, w.domain());
             let always = w.domain().truth_of(true);
             let said = w.satisfy(&mut s, always, KeepsCalls::Kept, |read, _| {
@@ -1869,9 +1868,8 @@ impl<'a> BySolver<'_, 'a> {
         trusted: Trusted,
     ) -> Result<Sought<'a>, NoTerm<'a>> {
         if let Trusted::Besides(_) = trusted {
-            let asker = Asker::of(self.within.model(), plan.owner());
             let theirs = self.solve(|w| {
-                let mut s = Interpreting::over(self.within, asker, trusted);
+                let mut s = Interpreting::over(self.within, Asker::Everything, trusted);
                 s.take_shown(self.shown);
                 // The law's own truth is left out: its calls alone are read.
                 let _ = s.rule_truth_stated(plan, inputs, w.domain());
@@ -2009,9 +2007,8 @@ impl<'a> BySolver<'_, 'a> {
         plan: &SkolemPlan<'a>,
         gave: &OpenValues,
     ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
-        let who = Asker::of(self.within.model(), plan.owner());
         self.solve(|w| {
-            let mut s = Interpreting::over(self.within, who, Trusted::Shown);
+            let mut s = Interpreting::over(self.within, Asker::Everything, Trusted::Shown);
             s.pin_open(gave.clone());
             s.divert_pinned();
             // The law's truth is left out: its calls alone gather what their contracts state.
@@ -2043,9 +2040,8 @@ impl<'a> BySolver<'_, 'a> {
         trusted: Trusted,
         held: Option<&OpenValues>,
     ) -> Result<HeldAt<'a>, NoTerm<'a>> {
-        let who = Asker::of(self.within.model(), plan.owner());
         let held = self.solve(|w| {
-            let mut s = Interpreting::over(self.within, who, trusted);
+            let mut s = Interpreting::over(self.within, Asker::Everything, trusted);
             s.take_shown(self.shown);
             s.pin_open(held.cloned().unwrap_or_default());
             let asked = s.rule_truth_stated(plan, inputs, w.domain());
@@ -2086,9 +2082,8 @@ impl<'a> BySolver<'_, 'a> {
         trusted: Trusted,
     ) -> (FailsUnder<'a>, Option<Vec<EvalValue>>) {
         let may = RefCell::new(None);
-        let who = Asker::of(self.within.model(), plan.owner());
         let fails = self.solve(|w| {
-            let mut s = Interpreting::over(self.within, who, trusted);
+            let mut s = Interpreting::over(self.within, Asker::Everything, trusted);
             s.take_shown(self.shown);
             s.pin_open(gave.clone());
             let asked = s.rule_truth_stated(plan, None, w.domain());

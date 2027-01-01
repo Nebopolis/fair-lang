@@ -1380,9 +1380,9 @@ fn a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full() {
     let flags = "# fair\npub record flags { x: bool, y: bool }\npub var f: flags\n";
     let machine = |rule: &str| {
         format!(
-            "# fair\nuse base {{ f }}\npub enum st = idle | busy\npub enum ev = go\npub var v: st\n\
-             pub machine m over v on ev initial idle otherwise stay\n  idle on go → busy\n\
-             pub rule r for m must then {rule}\n"
+            "# fair\nuse base {{ f }}\nenum st = idle | busy\nenum ev = go\nvar v: st\n\
+             machine m over v on ev initial idle otherwise stay\n  idle on go → busy\n\
+             rule r for m must then {rule}\n"
         )
     };
     let (is_unset, is_set) = (machine("¬ f.x"), machine("f.x"));
