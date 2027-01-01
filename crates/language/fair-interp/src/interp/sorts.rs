@@ -191,7 +191,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Base::Bool => Shape::Truth,
                 Base::Num(num) if num.whole() => Shape::Int,
                 Base::Num(_) => Shape::Ratio,
-                Base::Chars(_) => Shape::Text,
+                Base::Text => Shape::Text,
             },
             TyForm::Quantity(_) => Shape::Ratio,
             TyForm::Refined(form) => return self.shape_of(form.of),

@@ -3,6 +3,7 @@ use std.sets
 use language.base { CodeKind, DeclaredCode, NodeKey, Severity, Twice, Weight }
 use language.check { RowOutcome }
 use language.prove { default_limits }
+use std.paths { join_path, path, path_text }
 
 section findings_of_a_design
 

@@ -68,6 +68,20 @@ impl<'m> ModelValue<'m> {
         ModelValue::new(model, ValueOf::Truth(holds))
     }
 
+    /// The text held by this value, either directly or in the single required text
+    /// field of a `via from_text` record.
+    #[must_use]
+    pub fn text_value(&self) -> Option<&str> {
+        match &self.value {
+            ValueOf::Text(text) => Some(text),
+            ValueOf::Record(rec) => {
+                let field = self.model.signed().shapes().from_text_field(rec.of())?;
+                self.value.field(field)?.optional_text().flatten()
+            }
+            _ => None,
+        }
+    }
+
     /// The underlying unbound value.
     #[must_use]
     pub const fn raw(&self) -> &EvalValue {

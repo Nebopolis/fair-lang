@@ -134,7 +134,7 @@ impl Making<'_> {
                     let by = Rational::from(i128::try_from(self.choices.of(3)).ok()? + 1);
                     EvalValue::Num(int(&mut self.choices).checked_div(by).ok()?)
                 }
-                Base::Chars(_) => EvalValue::Text(Box::from(TEXTS[self.choices.of(TEXTS.len())])),
+                Base::Text => EvalValue::Text(Box::from(TEXTS[self.choices.of(TEXTS.len())])),
             },
             TyForm::Quantity(_) | TyForm::Param(_) => EvalValue::Num(int(&mut self.choices)),
             TyForm::None(_) => EvalValue::None,

@@ -1193,11 +1193,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             case.read_into([&value]);
         }
         let (at, ty) = (t.at(), t.ty());
-        let symbols = self.model.signed().names().symbols();
+        let signed = self.model.signed();
+        let symbols = signed.names().symbols();
         self.folded(
             [template, holes],
             ty,
-            |[template, holes]| template.filled(holes, symbols, at, ty),
+            |[template, holes]| template.filled(holes, signed, at, ty),
             |session, [template, holes], w| {
                 let unfilled = || Why::from(NoValue::Holed(at));
                 let template = template.whole().ok_or_else(unfilled)?;
@@ -1220,8 +1221,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         LiteralPart::Text(run) => w.text(run, &sort),
                         LiteralPart::Hole((field, hole_ty)) => {
                             let read = session.read_field(holes.clone(), *field, holes.ty, w)?;
-                            let read = session.value(read, w)?;
-                            match *session.shape(*hole_ty)? {
+                            let (read, shape_ty) = if let Some(record) = session
+                                .model
+                                .signed()
+                                .types()
+                                .ty(*hole_ty)
+                                .unrefined()
+                                .laid_out_by()
+                                && let Some(text_field) =
+                                    session.model.signed().shapes().from_text_field(record)
+                            {
+                                let text_ty =
+                                    session.model.signed().types().ty(*hole_ty).unrefined().id();
+                                let inner = session.read_field(read, text_field, text_ty, w)?;
+                                (session.value(inner, w)?, ty)
+                            } else {
+                                (session.value(read, w)?, *hole_ty)
+                            };
+                            match *session.shape(shape_ty)? {
                                 Shape::Text => read,
                                 Shape::Int => {
                                     let text = by_theory(Op::Decimal, &[read], &sort, w)

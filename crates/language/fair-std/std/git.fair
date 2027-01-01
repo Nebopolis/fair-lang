@@ -1,6 +1,7 @@
 # fair
 use std.formats
 use std.observed { observed, fact, outside }
+use std.paths { base_name, join_path, parent, path }
 use std.sets
 use std.store
 use std.strings

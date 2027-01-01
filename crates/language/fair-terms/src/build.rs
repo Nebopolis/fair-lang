@@ -8,7 +8,7 @@ use fair_base::{Name, Parts as _};
 use fair_lang_base::{Arena, Diagnosed, MapParts, MapVar, Reported};
 use fair_names::scope::Named;
 use fair_names::symbols::forms::FormLocal;
-use fair_names::symbols::{FieldId, ParamId, Sym, Symbols, VariantId};
+use fair_names::symbols::{FieldId, ParamId, RecordId, Sym, Symbols, VariantId};
 use fair_syntax::NodeRef;
 use fair_types::asks::{Ask, RefineId};
 use fair_types::kind::{Holes, Infer, NoVar, OpenTy, OpenTypes, TyForm, TyId};
@@ -16,9 +16,9 @@ use fair_types::{Closing, Signatures, Unifier};
 
 use crate::cover::{Cover, CoverCtx};
 use crate::forms::{
-    Arm, Arose, Building, Built, BuiltLocal, BuiltPat, CarryBuild, Constructed, Fact, Form, Kept,
-    LocalBinding, LocalId, LocalRoot, MemberIn, Moment, Operation, Pat, PatId, Place, PlaceRoot,
-    TermId, TypeArg, Written, conjuncts_of, equated_of, refers_of,
+    Arm, Arose, Building, Built, BuiltLocal, BuiltPat, CarryBuild, Constructed, Fact, FieldSource,
+    Form, Kept, LocalBinding, LocalId, LocalRoot, MemberIn, Moment, Operation, Pat, PatId, Place,
+    PlaceRoot, TermId, TypeArg, Written, conjuncts_of, equated_of, refers_of,
 };
 use crate::handles::{
     BodyState, KeptLocal, KeptPat, KeptTerm, Obligation, Terms, place_of, resting,
@@ -668,6 +668,42 @@ impl<'b> BuiltRef<'b> {
         } else {
             None
         }
+    }
+
+    /// The record and written text of a `from_text` record literal built from one text literal
+    /// and defaults, none for any other term.
+    pub(crate) fn as_from_text_lit(self) -> Option<(RecordId, Box<str>)> {
+        let Form::Op(Operation::Make {
+            of: Constructed::Record(record),
+            spreads,
+            fields,
+        }) = self.bare_ref().raw()
+        else {
+            return None;
+        };
+        if !spreads.is_empty() {
+            return None;
+        }
+        let mut lit = None;
+        for (_, source) in fields {
+            match source {
+                FieldSource::Default => {}
+                FieldSource::Given { term, .. } if lit.is_none() => {
+                    let Form::Known(Written::Text(text)) =
+                        self.build.term_ref(*term).bare_ref().raw()
+                    else {
+                        return None;
+                    };
+                    lit = Some(text.clone());
+                }
+                FieldSource::Given { .. }
+                | FieldSource::Spread { .. }
+                | FieldSource::Inherited(_) => {
+                    return None;
+                }
+            }
+        }
+        lit.map(|text| (*record, text))
     }
 
     fn fieldless_variant(self) -> Option<VariantId> {

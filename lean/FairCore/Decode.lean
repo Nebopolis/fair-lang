@@ -104,15 +104,6 @@ def primOf : String → R Prim
   | "chars" => return .chars
   | "decimal" => return .decimal
   | "parse_decimal" => return .parseDecimal
-  | "under" => return .under
-  | "path_text" => return .pathText
-  | "absolute" => return .absolute
-  | "plain" => return .plain
-  | "parent" => return .parent
-  | "extension" => return .extension
-  | "base_name" => return .baseName
-  | "stem" => return .stem
-  | "join_path" => return .joinPath
   | other => throw s!"no operation is {other}"
 
 def aggOf : String → R Agg

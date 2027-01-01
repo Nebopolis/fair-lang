@@ -1,5 +1,6 @@
 # fair
 use std.strings
+use std.paths { path }
 
 section citations
 

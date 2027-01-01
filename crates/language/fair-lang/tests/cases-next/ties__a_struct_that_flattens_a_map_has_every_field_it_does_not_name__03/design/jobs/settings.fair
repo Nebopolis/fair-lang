@@ -1,2 +1,3 @@
 # fair
+use std.paths { path }
 record settings { memoryDir: path?, statusLine: text?, theme: text?, etc }

@@ -868,7 +868,7 @@ impl RefinedType for kind::Alias {
     }
 }
 
-impl Declared<'_, kind::Record> {
+impl<'m> Declared<'m, kind::Record> {
     /// Whether this record layout carries `etc` (open fields).
     #[must_use]
     pub fn has_etc(&self) -> bool {
@@ -876,6 +876,21 @@ impl Declared<'_, kind::Record> {
         layout
             .and_then(|res| res.as_ref().ok())
             .is_some_and(fair_names::layout::Layout::is_open)
+    }
+
+    /// Builds an [`EvalValue`] of this record with the given field values.
+    ///
+    /// # Errors
+    /// The record has no sound layout, or `given` does not match its fields.
+    pub fn construct(
+        self,
+        given: impl IntoIterator<Item = (Declared<'m, kind::Field>, EvalValue)>,
+    ) -> fair_value::Evaluated {
+        EvalValue::record(
+            self.id(),
+            self.model.signed().names().layouts(),
+            given.into_iter().map(|(field, value)| (field.id(), value)),
+        )
     }
 }
 

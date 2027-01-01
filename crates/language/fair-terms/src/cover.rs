@@ -75,6 +75,7 @@ impl Cover {
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum CoverKey {
     Text(Box<str>),
+    FromText(RecordId, Box<str>),
     Number(PatNum, Option<PatNum>),
     Named(Sym),
 }
@@ -707,8 +708,14 @@ impl Covered<'_, '_, '_, '_> {
                 self.through(false, |_| Ok(CPat::Lit(key)))
             }
             Test::Value(term) => self.through(false, |covered| {
-                let named = covered.ctx.build.term_ref(*term).named_atom();
-                Ok(named.map_or(CPat::Opaque, |named| CPat::Lit(CoverKey::Named(named))))
+                let term_ref = covered.ctx.build.term_ref(*term);
+                if let Some(named) = term_ref.named_atom() {
+                    return Ok(CPat::Lit(CoverKey::Named(named)));
+                }
+                if let Some((record, text)) = term_ref.as_from_text_lit() {
+                    return Ok(CPat::Lit(CoverKey::FromText(record, text)));
+                }
+                Ok(CPat::Opaque)
             }),
             Test::Arm(Constructed::Variant(variant), fields) => self.through(false, |covered| {
                 let head = Head::Variant(*variant);

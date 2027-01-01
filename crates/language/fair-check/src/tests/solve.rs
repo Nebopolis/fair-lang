@@ -95,7 +95,8 @@ fn a_proof_names_the_law_it_used() {
 #[test]
 fn a_goal_over_paths_is_proved_with_a_path_law() {
     let design = Design::load(
-        "type based = path where base_name(self) ≠ \"\"\n\
+        "use std.paths { base_name, join_path, path }\n\
+        type based = path where base_name(self) ≠ \"\"\n\
         fn put(p: path) → based = join_path(p, \"b\")\n",
     );
     let rows = proved(&design);

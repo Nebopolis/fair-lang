@@ -1,4 +1,5 @@
 # fair
+use std.paths { path }
 use std.model {
   fields_of,
   holes_of,

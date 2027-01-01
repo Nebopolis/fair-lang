@@ -1,5 +1,6 @@
 # fair
 use std.store
+use std.paths { path }
 enum state = idle | busy
 enum event = go | again
 enum cmd = alpha | beta

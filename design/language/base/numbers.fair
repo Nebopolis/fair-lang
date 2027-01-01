@@ -5,6 +5,7 @@ use std.observed { fact, outside }
 use std.sets
 use std.strings
 use std.tables
+use std.paths { join_path, path, path_text }
 
 section keys_and_hashes
 

@@ -427,10 +427,6 @@ impl Case<'_> {
             Op::Trim | Op::TrimEnd | Op::Words => Some([" "].as_slice()),
             Op::Lower => Some(["A"].as_slice()),
             Op::ParseDecimal => Some(["0", "1", "-"].as_slice()),
-            Op::Under | Op::PathText | Op::Absolute | Op::Parent | Op::BaseName | Op::JoinPath => {
-                Some(["/"].as_slice())
-            }
-            Op::Plain | Op::Extension | Op::Stem => Some(["/", "."].as_slice()),
         };
         if let Some(sought) = sought {
             let mut reads = self.reads.borrow_mut();

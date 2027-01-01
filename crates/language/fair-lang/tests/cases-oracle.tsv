@@ -77,6 +77,7 @@ kind	lifespan	Right in the new core: lifespans live on components and folders (`
 kind	reads-exact	Right in the new core: an effect that states a `reads` list names each place it reads before the step and no other (LANGUAGE.md section 10, The frame is whole). Here `print_usage` lists `inv` in `reads` and does not read it.
 kind	may-outcome	Right in the new core: a `may` rule that states no outcome is `types.form` (LANGUAGE.md section 13, Grades). The old core let it pass without asking anything.
 kind	removed-log	Right in the new core: `std.store.log`, `std.store.keeping`, `std.store.append`, `std.store.logged` and `secrets.logged` were removed from std and the core. Legacy cases declaring `store.log` report `names.unresolved` instead.
+kind	std-paths	Right in the new core: `path` and its operations moved from `std.core` into `std.paths` as an opaque `via from_text` record disjoint from `text`. Adding `use std.paths` shifts line numbers against `expected-old.txt`, `text ∪ path` no longer collapses to `path`, and `path` literals construct records rather than bare text literals.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -210,7 +211,11 @@ reading__a_contract_resolves_its_names_with_the_parameters_in_scope__01	-	error[
 reading__a_contract_resolves_its_names_with_the_parameters_in_scope__01	-	error[types.field]	1	baseline
 reading__a_generic_record_value_and_a_name_bound_over_a_type_are_typed__01	+	note[open.silent]	1	silent
 reading__a_generic_record_value_joins_what_its_fields_show__01	+	error[names.clash]	1	baseline
+reading__a_generic_record_value_joins_what_its_fields_show__01	+	error[names.no_row]	1	std-paths
+reading__a_generic_record_value_joins_what_its_fields_show__01	+	error[types.mismatch]	1	std-paths
 reading__a_generic_record_value_joins_what_its_fields_show__01	+	note[open.silent]	1	silent
+reading__a_generic_record_value_joins_what_its_fields_show__01	-	error[names.no_row]	1	std-paths
+reading__a_generic_record_value_joins_what_its_fields_show__01	-	error[types.mismatch]	1	std-paths
 reading__a_guard_narrows_the_same_call_and_each_link_of_an_or_chain__01	+	error[types.mismatch]	1	optional-read
 reading__a_guard_narrows_the_same_call_and_each_link_of_an_or_chain__01	+	error[shapes.degenerate_fn]	2	degenerate-fn
 reading__a_hand_rename_keeps_its_id_and_an_edited_transition_keeps_its_own__01	+	error[machines.undecided]	1	unasked
@@ -425,13 +430,23 @@ rules__a_folder_rule_is_held_after_the_steps_of_each_machine_of_its_folder__05	+
 rules__a_folder_rule_is_held_after_the_steps_of_each_machine_of_its_folder__05	+	note[flows.unsent]	1	one-weight
 rules__a_folder_rule_is_held_after_the_steps_of_each_machine_of_its_folder__05	+	warning[composition.unraised]	1	served-step
 rules__a_folder_rule_is_held_after_the_steps_of_each_machine_of_its_folder__05	+	warning[composition.unreached]	2	unreached
+rules__a_forall_asks_of_an_unresolved_write_and_of_any_two_members__01	+	error[names.no_row]	4	std-paths
 rules__a_forall_asks_of_an_unresolved_write_and_of_any_two_members__01	+	note[flows.unbrought]	1	baseline
 rules__a_forall_asks_of_an_unresolved_write_and_of_any_two_members__01	+	note[open.silent]	1	silent
+rules__a_forall_asks_of_an_unresolved_write_and_of_any_two_members__01	-	error[names.no_row]	4	std-paths
+rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[names.no_row]	11	std-paths
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[names.unresolved]	1	unresolved-gap
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	note[flows.unbrought]	1	baseline
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	note[open.silent]	5	silent
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[shapes.tautology]	2	tautology
+rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	-	error[names.no_row]	11	std-paths
+rules__a_function_rule_reads_a_callee_contract_over_another_call__01	+	error[names.no_row]	4	std-paths
 rules__a_function_rule_reads_a_callee_contract_over_another_call__01	+	error[shapes.tautology]	1	tautology
+rules__a_function_rule_reads_a_callee_contract_over_another_call__01	+	error[steps.breaks]	1	std-paths
+rules__a_function_rule_reads_a_callee_contract_over_another_call__01	-	error[names.no_row]	4	std-paths
+rules__a_function_rule_reads_a_callee_contract_over_another_call__01	-	error[steps.breaks]	1	std-paths
+rules__a_path_reads_as_text__01	+	error[names.no_row]	1	std-paths
+rules__a_path_reads_as_text__01	-	error[names.no_row]	1	std-paths
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[steps.breaks]	1	call-precondition
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[steps.undecided]	3	unasked
 rules__a_function_reads_the_parameters_its_cases_match__01	+	error[steps.breaks]	1	decided-now
@@ -543,6 +558,9 @@ rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	+	wa
 rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	-	error[names.no_row]	7	removed-prose
 rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	-	error[steps.breaks]	1	removed-prose
 rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	-	warning[machines.dead_end]	1	removed-prose
+rules__a_rule_tests_a_value_against_a_type_as_the_checker_does__01	+	error[names.no_row]	3	std-paths
+rules__a_rule_tests_a_value_against_a_type_as_the_checker_does__01	+	error[steps.breaks]	1	std-paths
+rules__a_rule_tests_a_value_against_a_type_as_the_checker_does__01	-	error[names.no_row]	3	std-paths
 rules__a_rule_tests_a_value_against_a_type_as_the_checker_does__01	-	error[steps.undecided]	1	d1-decided
 rules__a_rule_that_reads_state_only_primed_reads_state__01	+	error[steps.undecided]	1	no-step
 rules__a_rule_that_reads_state_only_primed_reads_state__01	-	error[steps.breaks]	1	no-step
@@ -556,7 +574,10 @@ rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__0
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	error[steps.stated_undecided]	1	new-case
 rules__a_slot_pool_stays_within_its_most_across_take_and_free__01	+	note[flows.unbrought]	1	baseline
 rules__a_spread_of_a_record_with_no_declared_relation_is_an_error__01	+	error[names.clash]	1	baseline
-rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	+	error[steps.breaks]	1	d1-decided
+rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	+	error[names.no_row]	4	std-paths
+rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	+	error[steps.breaks]	2	std-paths
+rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	-	error[names.no_row]	4	std-paths
+rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	-	error[steps.breaks]	1	std-paths
 rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	-	error[steps.undecided]	1	d1-decided
 rules__a_step_finding_names_its_step__01	+	error[names.no_row]	6	new-case
 rules__a_step_finding_names_its_step__01	+	error[steps.undecided]	1	new-case
@@ -732,7 +753,9 @@ rules__std_graph_tools_compute_in_a_rule__01	-	error[names.no_row]	2	converted-l
 rules__std_graph_tools_compute_in_a_rule__01	-	error[steps.breaks]	1	break-moved
 rules__std_list_functions_compute_in_a_rule__01	+	error[steps.breaks]	1	break-moved
 rules__std_list_functions_compute_in_a_rule__01	-	error[steps.breaks]	1	break-moved
+rules__std_store_finds_upward_and_a_call_asks_what_the_parameter_asks__01	+	error[names.no_row]	1	std-paths
 rules__std_store_finds_upward_and_a_call_asks_what_the_parameter_asks__01	+	error[shapes.degenerate_fn]	1	degenerate-fn
+rules__std_store_finds_upward_and_a_call_asks_what_the_parameter_asks__01	-	error[names.no_row]	1	std-paths
 rules__std_store_finds_upward_and_a_call_asks_what_the_parameter_asks__01	-	warning[types.refinement]	1	baseline
 rules__std_text_tools_compute_in_a_rule__01	+	error[names.no_row]	5	converted-lines
 rules__std_text_tools_compute_in_a_rule__01	+	error[steps.breaks]	1	break-moved
@@ -762,15 +785,20 @@ stdlib__a_decimal_length_claim_breaks_at_ten__01	+	error[steps.breaks]	1	new-cas
 stdlib__a_doc_covers_nodes_that_exist_and_at_least_one__01	+	error[model.undecided]	1	unasked
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[model.undecided]	2	unasked
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.ambiguous]	2	baseline
-stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.no_row]	4	converted-lines
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.no_row]	7	std-paths
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.unresolved]	2	removed-log
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[steps.undecided]	1	unasked
-stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	-	error[names.no_row]	4	converted-lines
-stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	-	error[types.mismatch]	1	baseline
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[types.mismatch]	1	std-paths
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	-	error[names.no_row]	7	std-paths
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	-	error[types.mismatch]	2	std-paths
 stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[names.unresolved]	1	removed-log
 stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.logged]	1	removed-log
 stdlib__a_store_file_of_records_names_an_elements_fields_in_its_path__01	+	error[model.undecided]	1	unasked
 stdlib__a_store_path_s_holes_are_the_fields_of_its_keys__01	+	error[model.undecided]	3	unasked
+stdlib__a_store_path_s_holes_are_the_fields_of_its_keys__01	+	error[names.no_row]	2	std-paths
+stdlib__a_store_path_s_holes_are_the_fields_of_its_keys__01	+	error[types.template]	2	std-paths
+stdlib__a_store_path_s_holes_are_the_fields_of_its_keys__01	-	error[names.no_row]	2	std-paths
+stdlib__a_store_path_s_holes_are_the_fields_of_its_keys__01	-	error[types.template]	2	std-paths
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	+	error[names.unresolved]	1	baseline
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	error[flows.end]	1	baseline
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	warning[flows.unraised]	1	baseline
@@ -829,7 +857,9 @@ stdlib__an_op_a_view_is_at_is_served__01	+	note[flows.unserved]	1	baseline
 stdlib__an_op_a_view_is_at_is_served__02	+	note[flows.unserved]	1	baseline
 stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[attrs.conflicts]	1	new-case
 stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[model.breaks]	5	new-case
-stdlib__each_function_the_check_computes_meets_its_contract_and_laws__01	+	error[shapes.literal_rule]	2	literal-rule
+stdlib__each_function_the_check_computes_meets_its_contract_and_laws__01	+	error[names.no_row]	5	std-paths
+stdlib__each_function_the_check_computes_meets_its_contract_and_laws__01	+	error[shapes.literal_rule]	1	std-paths
+stdlib__each_function_the_check_computes_meets_its_contract_and_laws__01	-	error[names.no_row]	5	std-paths
 stdlib__the_types_of_an_optional_are_the_types_of_what_it_holds__01	-	error[steps.undecided]	1	decided-now
 stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[attrs.conflicts]	1	new-case
 stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[model.breaks]	8	new-case
@@ -852,8 +882,10 @@ ties__a_rename_leaves_the_row_in_place_and_the_tie_on_the_node__03	-	note[names.
 ties__a_rename_leaves_the_row_in_place_and_the_tie_on_the_node__04	+	error[parse.syntax]	1	removed-prose
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__01	+	error[parse.syntax]	1	removed-prose
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__01	-	error[names.no_row]	7	removed-prose
+ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__02	+	error[names.no_row]	1	std-paths
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__02	+	error[parse.syntax]	1	removed-prose
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__02	+	warning[shapes.open_record]	1	open-record
+ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__02	-	error[names.no_row]	1	std-paths
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__03	+	error[parse.syntax]	1	removed-prose
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__03	+	warning[shapes.open_record]	1	open-record
 ties__a_struct_that_flattens_a_map_has_every_field_it_does_not_name__04	+	error[parse.syntax]	1	removed-prose

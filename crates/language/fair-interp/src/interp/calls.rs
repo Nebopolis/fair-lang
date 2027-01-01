@@ -962,12 +962,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         known.map(|meant| (meant.clone(), meant)).or_ask(|| {
             if let CallTarget::Computed(op) = target {
                 let ty = self.resolved(t.ty());
-                if op == Op::Under
-                    && !w.reads_by_law()
-                    && let Some(meant) = self.under_known_path(args, ty, t.at(), w)?
-                {
-                    return Ok((meant.clone(), meant));
-                }
                 if op == Op::SetOf
                     && let [(_, list)] = args.as_slice()
                     && let Some(parts) = list.listed()
@@ -2529,81 +2523,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let within = self.within;
         let mut evaluation = Evaluation { session: self, w };
         within.core_native(native, NativeCall::new(&args, at), &mut evaluation)
-    }
-
-    /// Exact sequence-theory encoding of `under(p, q)` when `p` is a known
-    /// concrete path, holding where the computed op holds at `q`. The op
-    /// reads a `q` other than `""` by `q` less its trailing slashes, which
-    /// holds only as a prefix of `p`, so each `q` is `""`, or a prefix of
-    /// `p` that ends in no slash (`"/"` for the empty one) followed by
-    /// slashes, and the op is asked at each of those.
-    fn under_known_path(
-        &mut self,
-        args: &Passed<'m, W>,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Result<Option<Meant<'m, W>>, Why> {
-        let [(_, first), (_, second)] = args.as_slice() else {
-            return Ok(None);
-        };
-        let Some(Ok(EvalValue::Text(path))) = first.whole().map(|value| value.clone().leave())
-        else {
-            return Ok(None);
-        };
-        let model = self.model;
-        let signed = model.signed();
-        let under_at = |head: &str| {
-            let args = [
-                EvalValue::Text(path.clone()),
-                EvalValue::Text(Box::from(head)),
-            ];
-            match Op::Under.value(&args, signed.names().symbols(), (signed.types(), ty), at) {
-                Ok(EvalValue::Truth(holds)) => Some(holds),
-                _ => None,
-            }
-        };
-        let text_sort = self.sort_of(second.ty, w)?;
-        let int_sort = w.int_sort();
-        let q = self.value(second.clone(), w)?;
-        let slash = w.text("/", &text_sort);
-        let mut cases = Vec::new();
-        let Some(empty_holds) = under_at("") else {
-            return Ok(None);
-        };
-        if empty_holds {
-            let empty = w.text("", &text_sort);
-            cases.push(w.equal(q.clone(), empty, &text_sort));
-        }
-        let prefixes = (path.char_indices().map(|(end, _)| &path[..end])).chain([&*path]);
-        for prefix in prefixes.filter(|prefix| !prefix.ends_with('/')) {
-            let head = if prefix.is_empty() { "/" } else { prefix };
-            match under_at(head) {
-                Some(true) => {}
-                Some(false) => continue,
-                None => return Ok(None),
-            }
-            let char_len = i128::try_from(head.chars().count()).unwrap_or(i128::MAX);
-            let len_term = w.number(fair_lang_base::Rational::from(char_len), &int_sort);
-            let Some(q_len) = w.length(q.clone(), &int_sort) else {
-                return Ok(None);
-            };
-            let Some(q_head) = w.take(q.clone(), len_term.clone(), &text_sort) else {
-                return Ok(None);
-            };
-            let Some(tail) = w.drop(q.clone(), len_term.clone(), &text_sort) else {
-                return Ok(None);
-            };
-            let long_enough = w.at_most(len_term, q_len, &int_sort);
-            let head_val = w.text(head, &text_sort);
-            let head_eq = w.equal(q_head, head_val, &text_sort);
-            let lhs = w.concat(tail.clone(), slash.clone(), &text_sort);
-            let rhs = w.concat(slash.clone(), tail, &text_sort);
-            let tail_slashes = w.equal(lhs, rhs, &text_sort);
-            cases.push(truths::all(vec![long_enough, head_eq, tail_slashes], w));
-        }
-        let holds = truths::any(cases, w);
-        Ok(Some(Meant::answer_truth(holds, self.resolved(ty), w)?))
     }
 
     /// The meaning of a call of `function` at the known `known` the check

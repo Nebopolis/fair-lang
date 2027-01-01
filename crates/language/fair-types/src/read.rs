@@ -43,8 +43,8 @@ use fair_names::with_kinds;
 use crate::asks::{Refine, RefineId, Scaled};
 use crate::fit::Relation;
 use crate::kind::{
-    Base, Chars, Holes, Infer, Makes as _, NameTarget, OpenTypes, RefTy, TyForm, TyId, TypeOf,
-    Types, kinds,
+    Base, Holes, Infer, Makes as _, NameTarget, OpenTypes, RefTy, TyForm, TyId, TypeOf, Types,
+    kinds,
 };
 use crate::num::NumBase;
 use crate::provide::heads::ProviderHead;
@@ -1224,6 +1224,7 @@ impl<'a> Reader<'a, Signing> {
         &mut self,
         answers: &[(AnswerId, NodeId<Id<Name>>)],
         on_fields: &[(FieldId, NodeRef)],
+        on_records: &[(RecordId, NodeRef)],
     ) {
         // The type of a collection says what such a field does.
         let names = &self.signed.names;
@@ -1244,6 +1245,73 @@ impl<'a> Reader<'a, Signing> {
         self.check_provisions(&own);
         self.share_arms(&own);
         self.sign_spread_fields(&own);
+        self.sign_from_text(on_records);
+    }
+
+    /// Validates each `via from_text` attribute on a record and records its one required text field.
+    fn sign_from_text(&mut self, on_records: &[(RecordId, NodeRef)]) {
+        let names = &self.signed.names;
+        let (symbols, layouts) = (names.symbols(), names.layouts());
+        let sigs = Signatures::new(&self.signed.typing.sigs, symbols, layouts);
+        let types = &mut self.signed.typing.types;
+        let mut found: Vec<(RecordId, Result<FieldId, Reported>)> = Vec::new();
+        for &(record, at) in on_records {
+            if !names
+                .symbol_at(at)
+                .is_some_and(|sym| names.is_from_text_mark(sym))
+            {
+                continue;
+            }
+            if found.iter().any(|(seen, _)| *seen == record) {
+                continue;
+            }
+            let Some(Ok(laid)) = fair_names::layout::LaidOut::found(layouts, record) else {
+                continue;
+            };
+            let params: Vec<TyId> = symbols
+                .under::<TypeParamId>(record)
+                .iter()
+                .map(|p| types.param(*p))
+                .collect();
+            let mut required: Vec<(FieldId, TyId)> = Vec::new();
+            let mut broken = false;
+            for member in laid.members() {
+                if layouts.has_default(member.member) {
+                    continue;
+                }
+                let Ok(stated) = sigs.of(member.member) else {
+                    broken = true;
+                    break;
+                };
+                let ty = types.through_spreads(sigs, (record, &params), member.through(), *stated);
+                if types.ty(ty).rests_on().is_some() {
+                    broken = true;
+                    break;
+                }
+                required.push((member.member, ty));
+            }
+            if broken {
+                continue;
+            }
+            let valid = match required.as_slice() {
+                [(field, ty)] if *types.bare(*ty) == TyForm::Base(kinds::BaseOf(Base::Text)) => {
+                    Ok(*field)
+                }
+                _ => {
+                    let what = CitedText::new().cite(symbols.path(record.symbol())).text(
+                        " carries `via from_text`, which requires a record with one field \
+                             without a default, of type `text` or a refinement of it",
+                    );
+                    Err(Reported::new(
+                        error_code!(TypesCode::Form),
+                        self.files.span(at),
+                        what.into(),
+                    ))
+                }
+            };
+            found.push((record, valid));
+        }
+        (self.signed.typing.shapes.0.own_mut().from_text).extend(found);
     }
 
     /// Reads the type of each field a variant of `own` takes through a
@@ -2452,18 +2520,7 @@ impl<'a, S> OfRole<'_, 'a, '_, S> {
                 .typing
                 .types
                 .base(Base::Num(NumBase::Duration)),
-            TypeRole::Text => self
-                .reader
-                .signed
-                .typing
-                .types
-                .base(Base::Chars(Chars::Text)),
-            TypeRole::Path => self
-                .reader
-                .signed
-                .typing
-                .types
-                .base(Base::Chars(Chars::Path)),
+            TypeRole::Text => self.reader.signed.typing.types.base(Base::Text),
         }
     }
 

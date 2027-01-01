@@ -1,6 +1,7 @@
 # fair
 use std.store
 use std.git
+use std.paths { path, under }
 fn dir_present(d: path) = d ≠ "" ∧ store.kind(d) = directory
   rule r_always must then d ≠ "" ⇒ result
   rule r_missing must then store.kind(d) = missing ⇒ store.size(d) = none

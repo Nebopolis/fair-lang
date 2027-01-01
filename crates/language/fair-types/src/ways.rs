@@ -83,7 +83,7 @@ pub trait ListValues {
 fn base_ways<V>(base: Base) -> Option<Vec<Way<V>>> {
     match base {
         Base::Bool => Some(vec![Way::Truth(true), Way::Truth(false)]),
-        Base::Num(_) | Base::Chars(_) => None,
+        Base::Num(_) | Base::Text => None,
     }
 }
 

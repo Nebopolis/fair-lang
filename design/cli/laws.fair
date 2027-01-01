@@ -20,6 +20,7 @@ use language.prove { ProverLimits }
 use model { ProbeCoverage, ProbeObservation, ProbeSpec }
 use model { TraceActions, TraceEvent, TraceFileFault, TraceReport }
 use model { covering_traces, probe_coverage, run_probe, trace_report }
+use std.paths { join_path, parent, path }
 
 section when_a_command_fails
 

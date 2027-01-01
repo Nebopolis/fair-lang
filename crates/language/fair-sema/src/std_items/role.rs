@@ -278,6 +278,9 @@ pub(crate) enum InterpRole {
     /// of, which the types of collections are read by.
     #[role(record)]
     Unique,
+    /// The mark of a record that a written text may build.
+    #[role(record)]
+    FromText,
     /// The mark of a rule or a law checked at each value up to a size.
     #[role(record)]
     Upto,

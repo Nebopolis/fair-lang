@@ -327,16 +327,6 @@ def prim (p : Prim) (args : List Value) : Value :=
     | some n => .text (toString n)
     | none => .bad
   | .parseDecimal, [a] => textOp (fun s => optV ((parseDecimalC s).map .num)) a
-  | .under, [a, b] => textOp2 (fun p q => .bool (underC p q)) a b
-  | .pathText, [.text s] => .text s
-  | .absolute, [a] => textOp (fun s => .bool (s.head? = some '/')) a
-  | .plain, [a] => textOp (fun s =>
-      .bool ((splitC '/' s).all (fun p => p ≠ [] && p.head? ≠ some '.'))) a
-  | .parent, [a] => textOp (fun s => ofChars (parentC s)) a
-  | .extension, [a] => textOp (fun s => ofChars (splitName s).2) a
-  | .baseName, [a] => textOp (fun s => ofChars (lastStep s)) a
-  | .stem, [a] => textOp (fun s => ofChars (splitName s).1) a
-  | .joinPath, [a, b] => textOp2 (fun p q => ofChars (joinPathC p q)) a b
   | _, _ => .bad
 
 /-! ### What the checker computes of a graph -/
@@ -359,9 +349,28 @@ def reachV : Value → Value → Value
   | .set es, .set s => .set (canon (reachL es.length (es.filterMap edge?) s))
   | _, _ => .bad
 
+/-- A `std.paths.path` record holding `s`. -/
+def pathV (s : String) : Value := .make 0 "std.paths.path" [.text s]
+
+def pathOp (f : List Char → Value) : Value → Value
+  | .make 0 "std.paths.path" [.text s] => f s.toList
+  | _ => .bad
+
+def pathOp2 (f : List Char → List Char → Value) : Value → Value → Value
+  | .make 0 "std.paths.path" [.text p], .make 0 "std.paths.path" [.text q] => f p.toList q.toList
+  | _, _ => .bad
+
 /-- What the checker computes of a function no body gives and no operation stands for. -/
 def computed : String → List Value → Value
   | "std.graph.reach", [es, s] => reachV es s
+  | "std.paths.under", [a, b] => pathOp2 (fun p q => .bool (underC p q)) a b
+  | "std.paths.plain", [a] => pathOp (fun s =>
+      .bool ((splitC '/' s).all (fun p => p ≠ [] && p.head? ≠ some '.'))) a
+  | "std.paths.parent", [a] => pathOp (fun s => pathV (String.ofList (parentC s))) a
+  | "std.paths.extension", [a] => pathOp (fun s => ofChars (splitName s).2) a
+  | "std.paths.base_name", [a] => pathOp (fun s => pathV (String.ofList (lastStep s))) a
+  | "std.paths.stem", [a] => pathOp (fun s => pathV (String.ofList (splitName s).1)) a
+  | "std.paths.join_path", [a, b] => pathOp2 (fun p q => pathV (String.ofList (joinPathC p q))) a b
   | _, _ => .bad
 
 end FairCore

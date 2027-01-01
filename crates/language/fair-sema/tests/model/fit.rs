@@ -9,7 +9,7 @@ use fair_names::symbols::{AliasId, EnumId, Group as _, RecordId, TypeParamId, Un
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
 use fair_types::fit::{Answer, Fit};
-use fair_types::kind::{Base, Chars, Holes, Infer, NameTarget, OpenTypes, RefTy, TyId, TypeOf};
+use fair_types::kind::{Base, Holes, Infer, NameTarget, OpenTypes, RefTy, TyId, TypeOf};
 use fair_types::num::NumBase;
 
 use crate::common::design;
@@ -97,8 +97,7 @@ fn world() -> World {
     let mut pool = vec![int, ratio, ta, tb, g_int, param];
     for base in [
         Base::Bool,
-        Base::Chars(Chars::Text),
-        Base::Chars(Chars::Path),
+        Base::Text,
         Base::Num(NumBase::Time),
         Base::Num(NumBase::Duration),
     ] {

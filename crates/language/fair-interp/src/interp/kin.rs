@@ -202,12 +202,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Kin::Parts(None)
             }
             // A template is text, char for char, and no text says what holes it has.
-            (TyForm::Ref(had), TyForm::Base(kinds::BaseOf(Base::Chars(_))))
+            (TyForm::Ref(had), TyForm::Base(kinds::BaseOf(Base::Text)))
                 if had.value() == RefValue::Text =>
             {
                 Kin::Each
             }
-            (TyForm::Base(kinds::BaseOf(Base::Chars(_))), TyForm::Ref(asked))
+            (TyForm::Base(kinds::BaseOf(Base::Text)), TyForm::Ref(asked))
                 if asked.value() == RefValue::Text =>
             {
                 Kin::Unsaid

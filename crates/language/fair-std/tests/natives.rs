@@ -37,13 +37,16 @@ fn value_of(within: &Interpreted, constant: &str) -> Evaluated {
 
 #[test]
 fn the_path_of_a_file_under_a_dir_is_the_dir_path_joined_with_its_own() {
-    let text = "use std.store\nrecord lock { holder: text }\n\
+    let text = "use std.paths { path, path_text }\nuse std.store\nrecord lock { holder: text }\n\
                 store.dir state { path = \".fair\" }\n\
                 store.file held { path = \"{{lock}}.json\", under = state, holds = lock }\n\
-                const p: path = store.path_of(held)\n";
+                const p: path = store.path_of(held)\n\
+                const q: path = \".fair/{{lock}}.json\"\n\
+                const t: text = path_text(p)\n";
     let within = design(text);
+    assert_eq!(value_of(&within, "p"), value_of(&within, "q"));
     assert_eq!(
-        value_of(&within, "p"),
+        value_of(&within, "t"),
         Ok(EvalValue::Text(Box::from(".fair/{lock}.json")))
     );
 }

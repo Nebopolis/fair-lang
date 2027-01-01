@@ -1,5 +1,6 @@
 # fair
 use std.cli
+use std.paths { path }
 enum mode = keep | replace_all via cli.word { name = "replace" }
 enum run_state = queued | done
 enum file_state = sent | failed

@@ -3,6 +3,7 @@ use std.cost
 use std.sets
 use std.strings
 use std.tables
+use std.paths { path }
 
 section steps_of_a_path
 

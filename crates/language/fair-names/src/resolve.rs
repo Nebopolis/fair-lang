@@ -101,6 +101,8 @@ pub(crate) struct Known {
     pub(crate) holds_by: Option<RecordId>,
     /// The mark of a field that no two members of a collection share the value of.
     pub(crate) unique: Option<RecordId>,
+    /// The mark of a record that a written text may build.
+    pub(crate) from_text: Option<RecordId>,
 }
 
 impl NameTables {
@@ -128,6 +130,7 @@ impl NameTables {
             met_by: (names.marks.syms("met_by").iter()).find_map(|sym| RecordId::of(*sym)),
             holds_by: (names.marks.syms("holds_by").iter()).find_map(|sym| RecordId::of(*sym)),
             unique: (names.marks.syms("unique").iter()).find_map(|sym| RecordId::of(*sym)),
+            from_text: (names.marks.syms("from_text").iter()).find_map(|sym| RecordId::of(*sym)),
         });
         let left = names.settle(files, work, &known, modules.extra);
         Ok((names, known, modules, left))
@@ -255,7 +258,11 @@ impl NameTables {
                 files,
                 file,
                 realm,
-                vis: Vis::Private,
+                vis: if realm == Realm::Std {
+                    Vis::Exported
+                } else {
+                    Vis::Private
+                },
                 modules: (realm != Realm::Std).then_some(modules),
                 symbols: &mut symbols,
                 scopes: &mut scopes,
@@ -314,6 +321,8 @@ impl NameTables {
         let interfaces = written(std::mem::take(&mut work.interfaces), &mut head);
         self.layouts.lay(&records, &interfaces, &self.symbols);
         (self.layouts).lay_variants(&variants, &records, &self.symbols);
+        self.layouts
+            .set_defaults(std::mem::take(&mut work.default_fields));
         self.enums(files, &work);
         let mut sign = std::mem::replace(&mut work.sign, ToSign::empty());
         let unelaborated = std::mem::replace(&mut work.unelaborated, Unelaborated::empty());

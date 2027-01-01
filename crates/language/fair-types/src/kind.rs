@@ -963,8 +963,8 @@ pub enum Base {
     Bool,
     /// A type of numbers.
     Num(NumBase),
-    /// A type whose values are written as characters.
-    Chars(Chars),
+    /// `text`.
+    Text,
 }
 
 impl Base {
@@ -973,16 +973,7 @@ impl Base {
     pub(crate) const fn num(self) -> Option<NumBase> {
         match self {
             Base::Num(num) => Some(num),
-            Base::Bool | Base::Chars(_) => None,
-        }
-    }
-
-    /// The text kind, none otherwise.
-    #[must_use]
-    pub(crate) const fn chars(self) -> Option<Chars> {
-        match self {
-            Base::Chars(chars) => Some(chars),
-            Base::Bool | Base::Num(_) => None,
+            Base::Bool | Base::Text => None,
         }
     }
 
@@ -990,8 +981,7 @@ impl Base {
     #[must_use]
     pub(crate) const fn ordered(self) -> bool {
         match self {
-            Base::Bool => true,
-            Base::Chars(chars) => !chars.is_path(),
+            Base::Bool | Base::Text => true,
             Base::Num(_) => false,
         }
     }
@@ -1000,18 +990,18 @@ impl Base {
     #[must_use]
     pub(crate) const fn written(self) -> bool {
         match self {
-            Base::Chars(_) => true,
+            Base::Text => true,
             Base::Bool | Base::Num(_) => false,
         }
     }
 
-    /// Which of its values are values of `asked`: a text is a path and a
-    /// path a text, and numbers as [`NumBase`] says.
+    /// Which of its values are values of `asked`: numbers as [`NumBase`] says,
+    /// and every other base shares values only with itself.
     pub(crate) fn shares_values(self, asked: Base) -> Shared {
         match (self, asked) {
-            (Base::Bool, Base::Bool) | (Base::Chars(_), Base::Chars(_)) => Shared::Always,
+            (Base::Bool, Base::Bool) | (Base::Text, Base::Text) => Shared::Always,
             (Base::Num(had), Base::Num(asked)) => had.shares_values(asked),
-            (Base::Bool | Base::Num(_) | Base::Chars(_), _) => Shared::Never,
+            (Base::Bool | Base::Num(_) | Base::Text, _) => Shared::Never,
         }
     }
 }
@@ -1063,29 +1053,6 @@ impl EnumHeld {
             (_, None) => true,
             (None, Some(_)) => false,
             (Some(held), Some(among)) => held.iter().all(|variant| among.contains(variant)),
-        }
-    }
-}
-
-/// A type std's core declares whose values are written as characters.
-/// A text and a path share the values written out.
-#[derive(
-    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, fair_lang_base::Leaf,
-)]
-pub enum Chars {
-    /// `text`.
-    Text,
-    /// `path`.
-    Path,
-}
-
-impl Chars {
-    /// Whether it is a path.
-    #[must_use]
-    pub(crate) const fn is_path(self) -> bool {
-        match self {
-            Chars::Path => true,
-            Chars::Text => false,
         }
     }
 }
@@ -1754,12 +1721,21 @@ pub struct EnumSplit<V> {
 }
 
 /// What a text written where a type is asked is read as.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum TextRead<'t, V> {
     /// A template's text, with its holes.
     Template(&'t Holes<V>),
-    /// A path: the path itself, or a sum's one path arm where it has no text arm.
-    Path(TyId<V>),
+    /// A record marked `via from_text`: the record arm's type, its record id, and its text field.
+    FromText {
+        /// The record type (carrying any type arguments).
+        ty: TyId<V>,
+        /// The record declaration.
+        record: RecordId,
+        /// The one required text field.
+        field: FieldId,
+    },
+    /// Two or more `from_text` record arms of a sum with no `text` arm.
+    Ambiguous(Vec<TyId<V>>),
     /// A text.
     Text,
 }
@@ -1769,8 +1745,6 @@ pub enum TextRead<'t, V> {
 pub enum Concat {
     /// Another text.
     Text,
-    /// Another path.
-    Path,
     /// Another list.
     List,
     /// A text, into a template.
@@ -1944,7 +1918,7 @@ impl<'t, V: TyVar> Ty<'t, V> {
         ty.as_enum().is_some()
             || matches!(
                 ty.as_base(),
-                Some(Base::Bool | Base::Chars(Chars::Text) | Base::Num(NumBase::Int))
+                Some(Base::Bool | Base::Text | Base::Num(NumBase::Int))
             )
     }
 
@@ -1963,24 +1937,39 @@ impl<'t, V: TyVar> Ty<'t, V> {
 
     /// What a text written where it is asked is read as.
     #[must_use]
-    pub fn text_read(self) -> TextRead<'t, V> {
+    pub fn text_read(self, shapes: &crate::asks::Shapes) -> TextRead<'t, V> {
         let asked = self.peel();
         if let Some(holes) = asked.template() {
             return TextRead::Template(holes);
         }
-        let is = |arm: Ty<'t, V>, base: Base| arm.as_base() == Some(&base);
-        let (text, path) = (Base::Chars(Chars::Text), Base::Chars(Chars::Path));
+        let from_text = |arm: Ty<'t, V>| {
+            let bare = arm.peel();
+            let record = bare.as_record()?.of;
+            let field = shapes.from_text_field(record)?;
+            Some((bare.id(), record, field))
+        };
         match asked.as_sum() {
             Some(arms) => {
-                let has_text = arms.iter().any(|arm| is(asked.at(*arm), text));
-                let one_path = arms.iter().find(|arm| is(asked.at(**arm), path));
-                match one_path {
-                    Some(arm) if !has_text => TextRead::Path(*arm),
-                    _ => TextRead::Text,
+                let has_text = arms
+                    .iter()
+                    .any(|arm| asked.at(*arm).peel().as_base() == Some(&Base::Text));
+                if has_text {
+                    return TextRead::Text;
+                }
+                let matches: Vec<_> = arms
+                    .iter()
+                    .filter_map(|arm| from_text(asked.at(*arm)))
+                    .collect();
+                match matches.as_slice() {
+                    [] => TextRead::Text,
+                    &[(ty, record, field)] => TextRead::FromText { ty, record, field },
+                    many => TextRead::Ambiguous(many.iter().map(|(ty, ..)| *ty).collect()),
                 }
             }
-            None if is(asked, path) => TextRead::Path(asked.id),
-            None => TextRead::Text,
+            None => match from_text(asked) {
+                Some((ty, record, field)) => TextRead::FromText { ty, record, field },
+                None => TextRead::Text,
+            },
         }
     }
 
@@ -1988,10 +1977,8 @@ impl<'t, V: TyVar> Ty<'t, V> {
     #[must_use]
     pub fn concat(self) -> Option<Concat> {
         let inner = self.unrefined();
-        if inner.as_base() == Some(&Base::Chars(Chars::Text)) {
+        if inner.as_base() == Some(&Base::Text) {
             Some(Concat::Text)
-        } else if inner.as_base() == Some(&Base::Chars(Chars::Path)) {
-            Some(Concat::Path)
         } else if inner.collection().is_some_and(|(kind, _)| !kind.is_set()) {
             Some(Concat::List)
         } else if inner.template().is_some() {

@@ -581,7 +581,7 @@ pub fn read(
     value: &ReadDeliverable<'_>,
 ) -> Result<WrittenDeliverable, UnreadDeliverable> {
     let path = value.field(value.roles.fields.deliverable_path)?;
-    let Some(text) = path.raw().optional_text().flatten() else {
+    let Some(text) = path.text_value() else {
         return Err(UnreadDeliverable::Field);
     };
     let home = value.home;

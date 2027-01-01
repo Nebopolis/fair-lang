@@ -1,5 +1,6 @@
 # fair
 use language.base { DesignPath, Name, NodeKey, NodePath, is_node_key }
+use std.paths { path }
 
 section how_a_person_names_a_node
 

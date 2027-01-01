@@ -14,7 +14,7 @@ use fair_terms::{Arith, Domain, Logic, MemberIn, Modal, Ordered, SetMade, Timed}
 use fair_types::codes::TypesCode;
 use fair_types::fit::compare::{Comparable, Compared};
 use fair_types::fit::{Answer, Apart, Fit};
-use fair_types::kind::{Base, Chars, Concat, Infer, OpenTy};
+use fair_types::kind::{Base, Concat, Infer, OpenTy};
 use fair_types::num::{NumBase, NumKind, NumType};
 use fair_value::Common;
 
@@ -629,23 +629,12 @@ impl<'a> Elab<'_, 'a> {
         }
         let ty = self.ty_of(left);
         let inner = self.types.peel_refined(ty);
-        let (text, path) = (
-            self.types.open_mut().base(Base::Chars(Chars::Text)),
-            self.types.open_mut().base(Base::Chars(Chars::Path)),
-        );
+        let text = self.types.open_mut().base(Base::Text);
         let joins = self.types.tables().1.ty(inner).concat();
         match joins {
             Some(Concat::Text) => {
                 let (left, right) = (self.coerce(left, text), self.check(right, text));
                 self.lower_concat(left, right, text, at)
-            }
-            Some(Concat::Path) => {
-                let left = self.coerce(left, path);
-                let right = self.infer(right, None);
-                let had = self.ty_of(right);
-                let as_path = self.types.within(had, path);
-                let right = self.coerce(right, if as_path { path } else { text });
-                self.lower_concat(left, right, path, at)
             }
             Some(Concat::List) => {
                 let right = self.infer(right, Some(ty));

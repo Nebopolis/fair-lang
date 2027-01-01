@@ -7,7 +7,9 @@ b = "[\"/b\"]"
 path = "shelf"
 
 [fills]
-uses = "use std.store"
+uses = """
+use std.paths { path }
+use std.store"""
 folder = """
 store.dir shelf { path = "/tmp/shelf" }
 """

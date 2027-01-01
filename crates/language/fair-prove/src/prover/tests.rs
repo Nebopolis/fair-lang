@@ -114,9 +114,9 @@ fn a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_bo
 fn desk(stated: &str, page: &str, counted: &str) -> String {
     format!(
         "# fair\nuse std.observed\nenum ev = go | judged\nenum st = idle | busy | closed\n\
-         fn text_at(p: path) → text?{stated}\nfn next_of(p: path) → path{stated}\n\
-         enum reason = no_title | missing {{ at: path }}\n\
-         record form {{ title: text?, pages: list[path] }}\n\
+         fn text_at(p: text) → text?{stated}\nfn next_of(p: text) → text{stated}\n\
+         enum reason = no_title | missing {{ at: text }}\n\
+         record form {{ title: text?, pages: list[text] }}\n\
          fn gone(f: form) → list[reason] = each p ∈ f.pages where text_at({page}) = none · missing {{ at = p }}\n\
          fn refusal_of(f: form) → reason? = (\n\
          \x20 match first(gone(f)) | none → (match f.title = none | true → reason.no_title | false → none) | @r → r\n)\n\
@@ -151,7 +151,7 @@ const THREE_PAGES: &str = "| [@a, @b, @c, ...@rest] when a ≠ b ∧ a ≠ c ∧
 /// the first of them, or their sum.
 fn sized(total: &str) -> String {
     format!(
-        "# fair\nuse std.observed\nenum ev = go | judged\nenum st = idle | busy | closed\n\
+        "# fair\nuse std.observed\nuse std.paths {{ path }}\nenum ev = go | judged\nenum st = idle | busy | closed\n\
          fn size_at(p: path) → int{OBSERVED}\n  rule s_nonneg must then result ≥ 0\n\
          record form {{ pages: list[path] }}\n\
          fn sizes(f: form) → list[int] = each p ∈ f.pages · size_at(p)\n\
@@ -578,6 +578,7 @@ fn prover_proves_and_refutes_rules_over_non_empty_map_literals() {
 #[test]
 fn a_map_built_over_its_keys_is_read_as_the_pairs_it_is_built_of() {
     let text = "# fair\n\
+        use std.paths { path }\n\
         use std.sets\n\
         fn named(held: map[text, path], alias: text, dir: path) → map[text, path] = (each n ∈ sets.keys(held) ∪ { alias } · (n, match n = alias | true → dir | false → lookup(held, n)))\n\
         \x20\x20rule r_there must then lookup(result, alias) = dir\n\
