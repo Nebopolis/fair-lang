@@ -647,6 +647,79 @@ impl Modelled {
         }
     }
 
+    /// Picks the design node where a model-rule break or undecided finding
+    /// stands: the first bound design node, advancing to any later bound design
+    /// node strictly contained inside the current one.
+    #[must_use]
+    pub fn place_model_bindings(
+        &self,
+        bindings: &[(fair_base::Name, super::value::ModelValue<'_>)],
+    ) -> Option<NodeRef> {
+        let mut best: Option<(Holder, NodeRef)> = None;
+        for (_, value) in bindings {
+            let fair_value::EvalValue::Node(holder) = *value.raw() else {
+                continue;
+            };
+            let Some(node) = self.holder_design_node(holder) else {
+                continue;
+            };
+            match best {
+                None => best = Some((holder, node)),
+                Some((cur, _)) if self.is_contained_in(holder, cur) => {
+                    best = Some((holder, node));
+                }
+                Some(_) => {}
+            }
+        }
+        best.map(|(_, node)| node)
+    }
+
+    fn holder_design_node(&self, holder: Holder) -> Option<NodeRef> {
+        let names = self.signed().names();
+        let symbols = names.symbols();
+        match holder {
+            Holder::Line(line) => {
+                let at = line.node();
+                (!at.file.is_std()).then_some(at)
+            }
+            Holder::Decl(sym) => {
+                if !symbols.is_design(sym) {
+                    return None;
+                }
+                if let Some(at) = symbols.node(sym) {
+                    return (!at.file.is_std()).then_some(at);
+                }
+                if let Some(field) = FieldId::of(sym) {
+                    let at = NodeRef::from(symbols.at(field).name);
+                    return (!at.file.is_std()).then_some(at);
+                }
+                if let Some(variant) = VariantId::of(sym) {
+                    let at = NodeRef::from(symbols.at(variant));
+                    return (!at.file.is_std()).then_some(at);
+                }
+                let module = ModuleId::of(sym)?;
+                let folder = names.folder_of(module)?;
+                names
+                    .files()
+                    .parsed()
+                    .sources()
+                    .find(|(_, src)| src.folder() == &folder)
+                    .and_then(|(_, src)| src.file().first_node())
+            }
+        }
+    }
+
+    fn is_contained_in(&self, inner: Holder, outer: Holder) -> bool {
+        let mut cur = self.owner_of(inner);
+        while let Some(owner) = cur {
+            if owner == outer {
+                return true;
+            }
+            cur = self.owner_of(owner);
+        }
+        false
+    }
+
     fn step_of_line(&self, line: LineAt) -> Result<StepRef<'_>, QueryErr> {
         let (trans, nth) = match line {
             LineAt::Transition(t) => (t, 0),

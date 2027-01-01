@@ -3,7 +3,8 @@
 //! each of its answers is a value, a [`Partial`] or a truth, in which a
 //! template with a hole has no value.
 
-use fair_names::symbols::{FnId, Sym};
+use fair_base::Name;
+use fair_names::symbols::{FnId, Holder, Sym};
 use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_syntax::NodeRef;
 
@@ -50,6 +51,24 @@ pub enum Met<'m> {
     Unreached(ModelNoValue<'m>),
     /// It does not compute: the reason of the first part that did not.
     NotComputed(ModelNoValue<'m>),
+}
+
+/// A single failing assignment collected from a model rule.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ModelBreak<'m> {
+    /// Bound names from outermost to innermost with their evaluated values.
+    pub bindings: Box<[(Name, ModelValue<'m>)]>,
+}
+
+/// Outcome of evaluating a model rule with break-witness collection.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ModelBreaks<'m> {
+    /// The rule holds for every assignment.
+    Holds,
+    /// The rule breaks at one or more assignments.
+    Breaks(Box<[ModelBreak<'m>]>),
+    /// Evaluation could not decide at an assignment.
+    Undecided(ModelNoValue<'m>, Box<[(Name, ModelValue<'m>)]>),
 }
 
 /// The locals bound around a term the evaluator is asked, which it reads
@@ -200,6 +219,47 @@ impl<'m> Eval<'m> {
         self.session
             .holds_rule(rule, &mut self.domain)
             .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Evaluates the model rule `rule` and collects every failing assignment
+    /// with its bound names and values.
+    pub fn model_breaks(&mut self, rule: Contract<'m>) -> ModelBreaks<'m> {
+        self.session.breaks_rule(rule, &mut self.domain)
+    }
+
+    /// Evaluates the body of the ranged rule `tuple` is of and collects every
+    /// failing assignment (outer tuple bindings followed by any inner `∀`
+    /// bindings).
+    pub fn breaks_over(&mut self, tuple: &RangeTuple<'m>) -> ModelBreaks<'m> {
+        let model = self.session.model;
+        let head = tuple.range().head();
+        let values: Result<Vec<(Sym, &Partial)>, &NoValue> = tuple
+            .members()
+            .iter()
+            .map(|member| Ok((member.declared().sym(), member.value()?)))
+            .collect();
+        let values = match values {
+            Ok(values) => values,
+            Err(why) => {
+                return ModelBreaks::Undecided(
+                    ModelNoValue::new(model, why.clone()),
+                    Box::default(),
+                );
+            }
+        };
+        let initial: Vec<(Name, EvalValue)> = head
+            .vars()
+            .zip(&values)
+            .map(|(var, (sym, _))| (var.name().clone(), EvalValue::Node(Holder::Decl(*sym))))
+            .collect();
+        let bound = RangeLocals(
+            head.vars()
+                .zip(values)
+                .map(|(var, (sym, part))| (var, sym, part))
+                .collect(),
+        );
+        self.session
+            .breaks_with(head.filter, head.body, &bound, initial, &mut self.domain)
     }
 
     /// Whether `child` implies `parent` where both compute.

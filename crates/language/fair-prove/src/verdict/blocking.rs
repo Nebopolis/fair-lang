@@ -449,7 +449,7 @@ impl<'m> Blocker<'m> {
             Blocker::Short(reached, asked) => CitedText::new().text(&format!(
                 "it holds at every value up to size {reached}, and the values up to size {asked}, which `via upto` asks, are too many to check: state a smaller size, or raise --work-limit"
             )),
-            Blocker::Uncomputed(Uncomputed { why, of }) => CitedText::new()
+            Blocker::Uncomputed(Uncomputed { why, of, .. }) => CitedText::new()
                 .text("evaluation does not compute ")
                 .then(&match of {
                     What::Goal => CitedText::new().text("it"),

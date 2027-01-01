@@ -157,13 +157,14 @@ impl Row<'_> {
     /// call rule an undecided goal over a step's calls is not decided on,
     /// else the goal's own node and subject.
     pub(crate) fn about(&self) -> About {
-        let call = match &self.outcome {
-            Outcome::Asked { decided, .. } => {
-                decided.undecided_call().and_then(|rule| rule.at_design())
-            }
+        let place = match &self.outcome {
+            Outcome::Asked { decided, .. } => decided
+                .undecided_model_bindings()
+                .and_then(|(model, bindings)| model.place_model_bindings(bindings))
+                .or_else(|| decided.undecided_call().and_then(|rule| rule.at_design())),
             Outcome::Held { .. } | Outcome::NotAsked(_) => None,
         };
-        match call {
+        match place {
             Some(node) => About {
                 node,
                 subject: self.meta.about.subject.clone(),
@@ -289,10 +290,28 @@ impl<'m> Row<'m> {
             Outcome::Asked { decided, breaks } => match decided.decision() {
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
-                    let payload = Payload::Verdict(Box::new(decided.clone()));
                     let grade = breaks.grade.map(fair_base::Severity::from);
-                    let found = ModelFinding::new(breaks.code, grade, payload);
-                    findings.put(key(breaks.code), found);
+                    if let Some((model, items)) = decided.break_items() {
+                        for (one_break, one) in items {
+                            let about = match model.place_model_bindings(&one_break.bindings) {
+                                Some(node) => About {
+                                    node,
+                                    subject: self.meta.about.subject.clone(),
+                                },
+                                None => self.about(),
+                            };
+                            let key = ModelKey {
+                                code: breaks.code,
+                                at: FoundAt::Node(about),
+                            };
+                            let payload = Payload::Verdict(Box::new(one));
+                            findings.put(key, ModelFinding::new(breaks.code, grade, payload));
+                        }
+                    } else {
+                        let payload = Payload::Verdict(Box::new(decided.clone()));
+                        let found = ModelFinding::new(breaks.code, grade, payload);
+                        findings.put(key(breaks.code), found);
+                    }
                     None
                 }
                 // An undecided row is a finding and an open item.

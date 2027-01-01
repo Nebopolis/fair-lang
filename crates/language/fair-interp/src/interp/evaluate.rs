@@ -4,23 +4,76 @@
 //!
 //! [`Eval`]: crate::eval::Eval
 
+use fair_base::Name;
 use fair_syntax::NodeRef;
 
-use crate::eval::{Evaluator, Locals, Met, ReckonedTruth, UnreadFact, Vocabulary};
+use crate::env::Binds;
+use crate::eval::{
+    Evaluator, Locals, Met, ModelBreak, ModelBreaks, ReckonedTruth, UnreadFact, Vocabulary,
+};
 use crate::moment::Moment;
 use fair_names::symbols::{RecordId, Sym};
 use fair_sema::form::AttrSite;
 use fair_sema::model::declared::ObligationRef;
-use fair_sema::model::value::{ModelNoValue, ModelPartial};
+use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
-use fair_terms::{TermRef, Terms};
+use fair_terms::{Binder, Binding, Form, Logic, Operation, TermRef, Terms};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, Interim, NoValue, Partial, ValueOf};
 
+use super::binders::Against;
 use super::handles::{AtTypes, Why};
-use super::parts::AskedParts;
 use super::session::{LocalBound, Meaning, Meant, NO_TRUTH, Opens, Repr, Session, Truthful};
+
+use super::parts::AskedParts;
+
+struct BreakState {
+    breaks: Vec<Box<[(Name, EvalValue)]>>,
+    undecided: Option<(NoValue, Box<[(Name, EvalValue)]>)>,
+    error: Option<(NoValue, Box<[(Name, EvalValue)]>)>,
+}
+
+impl BreakState {
+    fn new() -> Self {
+        BreakState {
+            breaks: Vec::new(),
+            undecided: None,
+            error: None,
+        }
+    }
+
+    fn record(&mut self, why: NoValue, trail: &[(Name, EvalValue)]) {
+        if matches!(why, NoValue::Error(_)) {
+            if self.error.is_none() {
+                self.error = Some((why, trail.into()));
+            }
+        } else if self.undecided.is_none() {
+            self.undecided = Some((why, trail.into()));
+        }
+    }
+
+    fn finish<'m>(self, model: &'m fair_sema::model::Modelled) -> ModelBreaks<'m> {
+        let bind = |items: Box<[(Name, EvalValue)]>| -> Box<[(Name, ModelValue<'m>)]> {
+            items
+                .into_iter()
+                .map(|(name, val)| (name, ModelValue::new(model, val)))
+                .collect()
+        };
+        if !self.breaks.is_empty() {
+            let breaks = self
+                .breaks
+                .into_iter()
+                .map(|b| ModelBreak { bindings: bind(b) })
+                .collect();
+            return ModelBreaks::Breaks(breaks);
+        }
+        if let Some((why, bindings)) = self.undecided.or(self.error) {
+            return ModelBreaks::Undecided(ModelNoValue::new(model, why), bind(bindings));
+        }
+        ModelBreaks::Holds
+    }
+}
 
 impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// What `with` gives in a goal frame that binds, as known values, each
@@ -181,6 +234,224 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
             let holds = session.implies(filter, body, w);
             Self::truth_of(Self::truthful(holds, body.ty(), w))
         })
+    }
+
+    /// Evaluates `rule` and collects every breaking assignment.
+    pub(crate) fn breaks_rule(
+        &mut self,
+        rule: Contract<'m>,
+        w: &mut Evaluator<'m, V>,
+    ) -> ModelBreaks<'m> {
+        self.breaks_with(rule.when(), rule.then(), &(), Vec::new(), w)
+    }
+
+    /// Evaluates `body` under `filter` and `locals`, collecting every breaking
+    /// assignment prefixed by `initial`.
+    pub(crate) fn breaks_with(
+        &mut self,
+        filter: Option<TermRef<'m>>,
+        body: TermRef<'m>,
+        locals: &dyn Locals<'m>,
+        mut initial: Vec<(Name, EvalValue)>,
+        w: &mut Evaluator<'m, V>,
+    ) -> ModelBreaks<'m> {
+        let model = self.model;
+        let state = self.in_goal(body.body(), locals, w, |session, w| {
+            let mut out = BreakState::new();
+            if let Some(cond) = filter {
+                match session.meant(cond, w) {
+                    Ok(meant) => match meant.known_truth() {
+                        Ok(Some(false)) => return out,
+                        Ok(Some(true)) => {}
+                        Ok(None) => {
+                            out.record(NoValue::Undecided(cond.at()), &initial);
+                            return out;
+                        }
+                        Err(why) => {
+                            out.record(why.no_value(), &initial);
+                            return out;
+                        }
+                    },
+                    Err(why) => {
+                        out.record(why.no_value(), &initial);
+                        return out;
+                    }
+                }
+            }
+            session.collect_breaks(body, &mut initial, &mut out, w);
+            out
+        });
+        state.finish(model)
+    }
+
+    /// Peels top-level `∀`, `∧`, `⇒`, and `match` forms to collect every
+    /// breaking assignment of `term`.
+    fn collect_breaks(
+        &mut self,
+        term: TermRef<'m>,
+        trail: &mut Vec<(Name, EvalValue)>,
+        out: &mut BreakState,
+        w: &mut Evaluator<'m, V>,
+    ) {
+        match term.form() {
+            Form::Binder(
+                binder @ Binder::Value {
+                    quant: Binding::Every,
+                    filter,
+                    body,
+                    ..
+                },
+            ) => match self.listed_frames(term, &binder, w) {
+                Ok(Some(frames)) => {
+                    for (_, bound) in frames {
+                        let mark = trail.len();
+                        for (local, lb) in &bound {
+                            if let LocalBound::Value(meant) = lb
+                                && let Some(val) = meant.whole()
+                                && let Ok(eval) = val.clone().leave()
+                            {
+                                trail.push((local.name().clone(), eval));
+                            }
+                        }
+                        self.scoped(bound, |s| {
+                            if let Some(cond) = filter {
+                                match s.meant(cond, w) {
+                                    Ok(meant) => match meant.known_truth() {
+                                        Ok(Some(false)) => return,
+                                        Ok(Some(true)) => {}
+                                        Ok(None) => {
+                                            out.record(NoValue::Undecided(cond.at()), trail);
+                                            return;
+                                        }
+                                        Err(why) => {
+                                            out.record(why.no_value(), trail);
+                                            return;
+                                        }
+                                    },
+                                    Err(why) => {
+                                        out.record(why.no_value(), trail);
+                                        return;
+                                    }
+                                }
+                            }
+                            s.collect_breaks(body, trail, out, w);
+                        });
+                        trail.truncate(mark);
+                    }
+                    return;
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    out.record(why.no_value(), trail);
+                    return;
+                }
+            },
+            Form::Op(Operation::Logic(Logic::And, [left, right])) => {
+                self.collect_breaks(left, trail, out, w);
+                self.collect_breaks(right, trail, out, w);
+                return;
+            }
+            Form::Op(Operation::Logic(Logic::Implies, [premise, then])) => {
+                match self.meant(premise, w) {
+                    Ok(meant) => match meant.known_truth() {
+                        Ok(Some(false)) => return,
+                        Ok(Some(true)) => {
+                            self.collect_breaks(then, trail, out, w);
+                            return;
+                        }
+                        Ok(None) => {
+                            out.record(NoValue::Undecided(premise.at()), trail);
+                            return;
+                        }
+                        Err(why) => {
+                            out.record(why.no_value(), trail);
+                            return;
+                        }
+                    },
+                    Err(why) => {
+                        out.record(why.no_value(), trail);
+                        return;
+                    }
+                }
+            }
+            Form::Match(subjects, arms) => {
+                let mut evaluated = Vec::with_capacity(subjects.len());
+                for subject in &subjects {
+                    match self.meant(*subject, w) {
+                        Ok(meant) => evaluated.push((*subject, meant)),
+                        Err(why) => {
+                            out.record(why.no_value(), trail);
+                            return;
+                        }
+                    }
+                }
+                for arm in &arms {
+                    let matched = self.scoped([], |s| {
+                        let mut pat_binds = Binds::none();
+                        for ((subject, value), pat) in evaluated.iter().zip(&arm.pats) {
+                            let on = Against::of(*subject);
+                            match s.takes(on, value.clone(), *pat, &mut pat_binds, w) {
+                                Ok(meant) => match meant.known_truth() {
+                                    Ok(Some(true)) => {}
+                                    Ok(Some(false)) => return Ok(false),
+                                    Ok(None) => return Err(NoValue::Undecided(subject.at())),
+                                    Err(why) => return Err(why.no_value()),
+                                },
+                                Err(why) => return Err(why.no_value()),
+                            }
+                        }
+                        let bound = pat_binds.into_binds();
+                        let extra: Vec<(Name, EvalValue)> = bound
+                            .iter()
+                            .filter_map(|(local, lb)| {
+                                let LocalBound::Value(meant) = lb else {
+                                    return None;
+                                };
+                                let eval = meant.whole()?.clone().leave().ok()?;
+                                matches!(eval, EvalValue::Node(_))
+                                    .then(|| (local.name().clone(), eval))
+                            })
+                            .collect();
+                        s.env.bind_top(bound);
+                        if let Some(when) = arm.when {
+                            match s.meant(when, w) {
+                                Ok(meant) => match meant.known_truth() {
+                                    Ok(Some(true)) => {}
+                                    Ok(Some(false)) => return Ok(false),
+                                    Ok(None) => return Err(NoValue::Undecided(when.at())),
+                                    Err(why) => return Err(why.no_value()),
+                                },
+                                Err(why) => return Err(why.no_value()),
+                            }
+                        }
+                        let mark = trail.len();
+                        trail.extend(extra);
+                        s.collect_breaks(arm.value, trail, out, w);
+                        trail.truncate(mark);
+                        Ok(true)
+                    });
+                    match matched {
+                        Ok(true) => return,
+                        Ok(false) => {}
+                        Err(why) => {
+                            out.record(why, trail);
+                            return;
+                        }
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+        match self.meant(term, w) {
+            Ok(meant) => match meant.known_truth() {
+                Ok(Some(true)) => {}
+                Ok(Some(false)) => out.breaks.push(trail.clone().into_boxed_slice()),
+                Ok(None) => out.record(NoValue::Undecided(term.at()), trail),
+                Err(why) => out.record(why.no_value(), trail),
+            },
+            Err(why) => out.record(why.no_value(), trail),
+        }
     }
 
     /// Whether the refinement `meets` asks holds of its value, with the

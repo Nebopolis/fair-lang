@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 
 use fair_lang_base::Reported;
 
-use fair_interp::eval::{Eval, Met};
+use fair_interp::eval::{Eval, Met, ModelBreak, ModelBreaks};
 use fair_interp::interp::courses::Course;
 use fair_interp::interp::handles::{CallCheck, Given};
 use fair_interp::interp::interpreted::{Interpreted, Told};
@@ -141,41 +141,54 @@ impl<'a> ByEval<'a> {
     /// every state.
     fn over_model(&mut self, goal: OverModel<'a>) -> Concluding<'a> {
         let contract = contract(goal.rule)?;
-        let holds = self.eval.holds(contract)?;
-        Ok(if holds {
-            Concluded::Holds(Evidence::Computed)
-        } else {
-            Concluded::Breaks(Witness::Bound(Box::default()))
-        })
+        match self.eval.model_breaks(contract) {
+            ModelBreaks::Holds => Ok(Concluded::Holds(Evidence::Computed)),
+            ModelBreaks::Breaks(breaks) => Ok(Concluded::Breaks(Witness::ModelBreaks(breaks))),
+            ModelBreaks::Undecided(why, bindings) => Err(NoTerm::from_bindings(why, bindings)),
+        }
     }
 
     /// The rule over a record's declared values, for each tuple of
-    /// them whose latest-declared member is `goal.at`'s last: it breaks on the
-    /// first false tuple, else is not decided on the first that does not
+    /// them whose latest-declared member is `goal.at`'s last: collects all
+    /// breaking assignments, else is not decided on the first that does not
     /// compute, else rests on the error of the first member whose line
     /// holds one, else holds.
     fn over_declared(&mut self, goal: &OverDeclared<'a>) -> Concluding<'a> {
-        let (mut undecided, mut failed): (Option<ModelNoValue<'a>>, Option<ModelNoValue<'a>>) =
-            (None, None);
+        let mut breaks: Vec<ModelBreak<'a>> = Vec::new();
+        let mut undecided: Option<(
+            ModelNoValue<'a>,
+            Box<[(fair_base::Name, ModelValue<'a>)]>,
+        )> = None;
+        let mut failed: Option<ModelNoValue<'a>> = None;
         for tuple in goal.at.tuples() {
             // A value whose own line holds an error shows that error, and the goal rests on it.
             if let Some(why) = tuple.unvalued() {
                 if why.error().is_some() {
                     failed.get_or_insert(why);
                 } else {
-                    undecided.get_or_insert(why);
+                    undecided.get_or_insert((why, Box::default()));
                 }
                 continue;
             }
-            match self.eval.holds_over(&tuple) {
-                Ok(true) => {}
-                Ok(false) => return Ok(Concluded::Breaks(Witness::Bound(tuple.bound()))),
-                Err(why) => {
-                    undecided.get_or_insert(why);
+            match self.eval.breaks_over(&tuple) {
+                ModelBreaks::Holds => {}
+                ModelBreaks::Breaks(found) => breaks.extend(found),
+                ModelBreaks::Undecided(why, bindings) => {
+                    if why.error().is_some() {
+                        failed.get_or_insert(why);
+                    } else {
+                        undecided.get_or_insert((why, bindings));
+                    }
                 }
             }
         }
-        match undecided.or(failed) {
+        if !breaks.is_empty() {
+            return Ok(Concluded::Breaks(Witness::ModelBreaks(breaks.into())));
+        }
+        if let Some((why, bindings)) = undecided {
+            return Err(NoTerm::from_bindings(why, bindings));
+        }
+        match failed {
             Some(why) => Err(NoTerm::from(why)),
             None => Ok(Concluded::Holds(Evidence::Computed)),
         }
