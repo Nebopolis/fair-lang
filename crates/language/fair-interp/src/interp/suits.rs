@@ -12,7 +12,7 @@ use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim};
 
 use super::calls::called_bounds;
-use super::forms::{law_plan, undecided_limits};
+use super::forms::{UndecidedBounds, law_plan, undecided_limits};
 use super::handles::{ArmOf, AtTypes, Why};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, PromisedCall};
@@ -481,7 +481,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     let is_type = |dom: &fair_terms::Domain<_>| matches!(dom, fair_terms::Domain::Type(t) if self.resolved(*t) == resolved);
                     let domain = limits.domain.filter(|dom| !is_type(dom));
                     let each: Result<Vec<_>, Why> = self
-                        .bounded(at, (gives, ty), (domain, limits.holds), w)
+                        .bounded(at, (gives, ty), UndecidedBounds { domain, ..limits }, w)
                         .into_iter()
                         .collect();
                     truths::all(each?, w)
@@ -523,7 +523,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     let is_type = |dom: &fair_terms::Domain<_>| matches!(dom, fair_terms::Domain::Type(t) if self.resolved(*t) == resolved);
                     let domain = limits.domain.filter(|dom| !is_type(dom));
                     let each: Result<Vec<_>, Why> = self
-                        .bounded(at, (gives, ty), (domain, limits.holds), w)
+                        .bounded(at, (gives, ty), UndecidedBounds { domain, ..limits }, w)
                         .into_iter()
                         .collect();
                     truths::all(each?, w)
