@@ -2,7 +2,7 @@ says = "An op-only machine with `otherwise refuse` alone."
 guide = "11, Pairs: `otherwise refuse` answers an op pair; An op as an event: a rule whose occasion is the op is not asked on a refusal"
 occasion = "Ops.Put"
 does = "(and (=> by_target (= now a)) (= next now))"
-others = ["(and (idle now) (= next (ite by_target a now)))", "(= next now)"]
+others = ["(and (idle now) (= next (ite by_target a now)))", "(and (or (idle now) (= now a)) (= next now))"]
 design = """
 # fair
 {uses}

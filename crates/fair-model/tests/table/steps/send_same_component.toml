@@ -31,4 +31,4 @@ component worker
 """
 
 [beyond]
-component = ["(= next now)"]
+component = ["(and (or (idle now) (= now value)) (= next now))"]

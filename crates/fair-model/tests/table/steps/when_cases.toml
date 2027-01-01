@@ -2,8 +2,8 @@ says = "A transition guarded by `when` with cases beneath it."
 guide = "11, the grammar of `trans` (`when IMPL` followed by `tcase`); Pairs"
 occasion = "go"
 machine = "turning"
-does = "(or (and (idle now) (or (= next value) (= next a))) (= next now))"
-others = ["(= next now)"]
+does = "(or (and (idle now) (or (= next value) (= next a))) (and (or (idle now) (= now a) (= now value)) (= next now)))"
+others = ["(and (or (idle now) (= now a) (= now value)) (= next now))"]
 design = """
 # fair
 {uses}
