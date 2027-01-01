@@ -7,6 +7,10 @@ edition.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# All that elaboration gives of a design as text, for tests of what it leaves out.
+fixture = []
+
 [dependencies]
 # Ids and their arena, names, spans and the error a failed lookup holds.
 fair-base = { path = "../../foundation/fair-base" }

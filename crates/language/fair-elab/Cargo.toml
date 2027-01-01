@@ -34,6 +34,14 @@ fair-value = { path = "../fair-value" }
 fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
 # Std as it ships, and core text fixture for custom-core std tests.
 fair-std = { path = "../fair-std", features = ["fixture"] }
+# The text of a case design, which a test changes part by part.
+fair-form = { path = "../../foundation/fair-form", features = ["fixtures"] }
+# The reads of the case designs.
+fair-os = { path = "../../foundation/fair-os" }
+# All that elaboration gives of a design as text.
+fair-sema = { path = "../fair-sema", features = ["fixture"] }
+# Which part of the grammar reads each piece of a text, which a test changes part by part.
+fair-syntax = { path = "../fair-syntax", features = ["fixture"] }
 # Term tree dump for elaboration and reading tests.
 fair-terms = { path = "../fair-terms", features = ["fixture"] }
 

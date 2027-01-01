@@ -90,6 +90,8 @@ pub use outline::{HoleWritten, Outline, OwnLine, Spot};
 pub use parsed::{FileIds, Parsed, Source};
 pub use pattern::{Case, FieldPat, FieldPats, NumPat, Pat, Rest, Signed};
 pub use pieces::pieces;
+#[cfg(feature = "fixture")]
+pub use rules::parts::{Instead, PieceRead};
 
 pub use says::{Says, SaysBy, SaysParam};
 pub use store::{NodeRef, Slot, Store, Stored};

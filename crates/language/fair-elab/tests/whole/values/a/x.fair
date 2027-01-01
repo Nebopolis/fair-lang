@@ -1,0 +1,86 @@
+# fair
+unit penny
+enum shade = red | green | blue { depth: int, name: text }
+  subset dark = red | blue
+  subset light = green
+record pair { left: int, right: int }
+record nest { inner: pair, more: list[pair] }
+const limit: int = 7
+
+fn added(l: list[int], m: list[int]) → int = (sum x ∈ l where x > 1 · x) + (sum x ∈ m · x × 2 × limit)
+fn least(s: set[int]) → int? = min x ∈ s where x > 2 by (0 - x) desc by x by 1
+fn most(s: set[int]) → int? = max x ∈ s by (0 - x)
+fn least_value(l: list[int]) → int? = min x ∈ l · x + 1
+fn most_value(l: list[int]) → int? = max x ∈ l · x
+fn the_big(s: set[int]) → int? = the x ∈ s where x > 9
+fn ordered(s: set[int]) → list[int] = each x ∈ s where x > 1 by (0 - x) desc by x by 1 · x + 1
+fn counted(s: set[int], t: set[int]) → int = count x, y ∈ s · x < y ∨ x ∈ t ∨ y ∈ t
+fn every(s: set[int], a: bool, b: bool) = (∀ x, y ∈ s · x = y) ⇒ a ⇒ b
+fn several(a: bool, b: bool, c: bool) = (a ∨ b ∨ c ∨ a) ∧ (a ∧ b ∧ c ∧ b ⇒ a)
+fn either(x: int ∪ bool) → int ∪ bool = x
+fn some(s: set[int]) → int ∪ bool = either(count x ∈ s · x > 1)
+fn unread(s: set[int], l: list[int]) → bool = (∀ x, y ∈ s · true) ∧ (the x ∈ s where true) = 1 ∧ (match l | [1, ...@rest] → true | [@first, ...@rest] → false | _ → true)
+fn yes(b: bool) → int = match b | true → 1 | _ → 2
+fn no(b: bool, c: bool) → int
+  | true, _ → 1
+  | false, true → 2
+  | false, false → 3
+fn four(a: int, t: (int, int, int, int)) → (int, int, int, int) = match t | (1, 2, 3, 4) → t | (_, _, _, @d) → (a, d, 3, 4)
+fn part_of(x: int?, b: bool) → int = match (x, b) | (_, true) → 1 | (_, _) → 2
+fn neither(b: bool, c: bool) → int = match (b, c) | (false, false) → 1 | (_, _) → 2
+fn any(s: set[int]) → bool = ∃ x ∈ s · x > 1
+fn summed(s: set[int]) → int = sum x ∈ s · x
+fn named(p: pair) → int = match p | pair { left = 2, etc } → 1 | pair { @left, @right } → 3
+fn cut(s: set[int], t: set[int], u: set[int]) → set[int] = s ∩ t ∩ u ∪ s ∖ t
+fn joined(a: text, b: text) → text = a ++ b ++ "c" ++ "d"
+fn shares(a: ratio, b: ratio) → ratio = a × b / 2 × -b
+fn tuples(a: int, b: text) → (int, text, int) = (a, b, a)
+fn third(t: (int, text, int), m: (int, (int, int))) → int = t.2 + t.0 + m.1.0
+fn maps(a: int) → map[text, int] = { "a": a, "b": 2, "c": 3 }
+fn one_map(a: int) → map[text, int] = { "a": a }
+fn sets(a: int) → set[int] = { a, 2, 3 }
+fn lists(a: int) → list[int] = [a, 2, 3]
+fn asked(x: (int where self > 1)) → (int where self > 0) = x
+fn maybe(x: int?, y: int) → bool = x ∈ (int where self > 1) ∨ y ∉ 1 .. 4 ∨ x is none
+fn built(p: pair) → nest = nest { inner = pair { ...p, left = 2 }, more = [_ { left = 1, right = 2 }] }
+fn typed(l: list[int]) → int? = first[int](l)
+fn is_of[T, U](n: int) → bool = n > 1
+fn typed_two(n: int) → bool = is_of[int, text](n) ∧ (n ∈ (int?)) ∧ (n ∈ (int ∪ text)?)
+fn near(x: (int where self > 1)?, y: (int ∪ text)?, z: shade.dark) → bool = x is none
+fn empty(n: int) → list[int] = []
+fn wait(d: duration) → duration = d + 2s
+fn quarter(a: shade) → bool = a ≠ red ∧ ¬ (a = green) ∧ (¬ ¬ (a = blue { depth = 1, name = "n" }))
+fn part(s: set[int], t: set[int]) = s ⊆ t
+fn read(r: pair) → int = match (r.left, r.right) | (1, 2) → 1 | (_, 3) → 2 | (@a, @b) when a > b → a | (_, _) → 0
+fn signs(n: int) → text
+  | -3 → "a"
+  | -9 .. -5 → "b"
+  | 4 .. 6 → "c"
+  | 8 → "d"
+  | { 10, 12, 14 } → "e"
+  | else → "f"
+fn costs(n: penny) → text
+  | 2penny → "a"
+  | -4penny → "b"
+  | 5penny .. 9penny → "c"
+  | -9penny .. -6penny → "d"
+  | _ → "f"
+fn rows(l: list[int], n: int) → int
+  | [], _ → 0
+  | [1, 2], _ → 1
+  | [@a, @b, ...@rest], 3 → a + length(rest)
+  | [_, etc], @m when m > 2 → m
+  | @all, _ → length(all)
+fn shades(s: shade, t: text) → int
+  | red, "a" → 1
+  | blue { depth = 2, name = "x" }, _ → 2
+  | blue { @depth, @name }, _ when name = "y" → depth
+  | blue { @depth, etc }, "b" → 3
+  | blue, _ → 4
+  | @one, _ → (match one | red → 5 | _ → 6)
+fn kinds(x: int ∪ text ∪ bool) → int
+  | ∈ int → 1
+  | @t ∈ text → length(t)
+  | true → 3
+  | false → 4
+fn none_first(x: int?) → int = match x | none → 0 | @n → n

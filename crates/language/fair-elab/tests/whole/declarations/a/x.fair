@@ -1,0 +1,134 @@
+# fair
+use std.sets { set_of, union_all }
+use b { lone, other, shared, Kept }
+use c { lonely }
+via marked { n = 1 }
+via restrict { callers = { "a" } }
+
+record marked { n: int = 0 }
+  via attr { on = { folder, `enum` }, repeatable = true }
+
+section marks
+  via restrict { callers = { "a" } }
+  via wire { case = snake }
+
+record mark { n: int = 0 }
+  via attr {
+    on = { `record`, `unit`, `const`, `var`, `fn`, `rule`, `op`, field, variant },
+    repeatable = true
+  }
+
+record fixed { n: int = 0 }
+  via attr { on = { provision, provided }, repeatable = true }
+
+interface Sized
+  op Size() → int
+interface Named
+  op Name() → text
+
+section kinds
+
+unit penny
+  via mark { n = 1 }
+  via mark { n = 2 }
+unit pound = 100penny
+unit ounce
+unit stone = 224ounce
+
+const most: int = 3
+  via mark { n = 1 }
+  via mark { n = 2 }
+const any_size: int ∈ int where self > 2
+const smallest: int ∈ min n ∈ 2 .. 9 where n > 3 by n desc by 0
+const largest: int ∈ max n ∈ 2 .. 9 by n by 0 by 1
+const spare: int = ? where result > 4 interim 5
+const other_spare: int = ? ∈ { 1, 2, 3 } interim 2
+
+var held: int
+  via mark { n = 1 }
+  via mark { n = 2 }
+
+pub opaque record shut { pub open_part: int, closed_part: int via mark { n = 1 } via mark { n = 2 } }
+  via mark { n = 1 }
+  pub op opened(self, more: int) → int = self.open_part + more
+  op closed(self) → int = self.closed_part
+
+record wide[T, U = T] { first: T, second: U, ...pair }
+record pair { left: int, right: int = 2, etc } where left > 1
+record worded { of: int, `by`: int }
+  op sum_of(self) → int = self.of
+  op first_of(self, one: int, two: int) → int = one
+  op made(size: int) → int = 2
+  provides Empty
+record keyed { of: int = 0, `by`: int = 0, `on`: int = 0 }
+fn keyed_by(size: int) → keyed = keyed { of = size }
+interface Empty
+interface Other_empty
+interface Pair_of
+  op One() → int
+  op Two() → int
+record half { n: int }
+  provides Pair_of
+    op One = 1
+record other_half { n: int }
+  provides Pair_of
+    op Two = 1
+enum tone =
+  | high
+  | low
+  | level
+  via marked { n = 1 }
+  provides Sized
+    op Size = 1
+      rule r_size must then answer = 1
+  provides Named
+    op Name = "n"
+enum either[T, U] = one { is: T } | two | three
+
+pub enum shade = red | green | blue { depth: int via mark { n = 1 } } via mark { n = 1 } via mark { n = 2 }
+  subset warm = red | blue
+  subset cold = green
+  pub op is_deep(self) → bool
+    | blue { @depth } → depth > 2
+    | else → false
+  op named(self, short: bool) → text = match short | true → "s" | false → "l"
+  op same_as(self, other: shade) → bool ∈ bool where self ⇔ other = other
+
+type small = int where self < 5
+type several[T] = list[T]
+type one_of[T, U = T] = T ∪ U
+type token
+  provides Sized
+    op Size = 3
+      via fixed { n = 1 }
+    via fixed { n = 1 }
+    via fixed { n = 2 }
+  provides Named
+    op Name = "t"
+  op fits[T](self, x: T, n: int) → bool ∈ { true, false }
+    rule r_fits must then result ⇒ n > 0
+    rule r_fits_more must then result ⇒ n > 1
+    via mark { n = 1 }
+    via mark { n = 2 }
+  pub op any[T, U](self) → bool = true
+  op none_of[T = int, U = T](self) → bool = false
+type other_token
+  op any(self) → bool = true
+
+fn both[T, U = T](x: T, y: U) → bool ∈ bool where self = self
+  rule r_both must then result = result
+  rule r_both_more must then true
+  via mark { n = 1 }
+  via mark { n = 2 }
+fn listed(l: list[int], m: list[int]) → set[int] = union_all({ set_of(l), set_of(m), shared })
+
+mark first_mark { n = 1 }
+  via mark { n = 1 }
+  via mark { n = 2 }
+mark second_mark { n = 2 }
+
+rule r_held must then held ≥ 0
+  via mark { n = 1 }
+  via mark { n = 2 }
+rule r_held_most should by check then held ≤ most
+rule r_held_all may when held = 1 then held ≤ 2

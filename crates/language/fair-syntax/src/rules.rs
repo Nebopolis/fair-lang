@@ -18,6 +18,9 @@ use crate::shape::{Entry, Hole, Shape};
 use crate::token::{TokClass, TokenSet};
 use crate::tree::{FileTree, Line};
 
+#[cfg(feature = "fixture")]
+pub(crate) mod parts;
+
 /// How a piece of grammar starts: the tokens it may start with, and
 /// whether it may read no token.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
