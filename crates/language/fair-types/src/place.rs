@@ -345,24 +345,7 @@ impl Reader<'_, Signing> {
             }
         };
         let each = symbols.under::<EachId>(machine).first().copied();
-        let on = head.on().map(|on| {
-            let path = PathAt::of(on);
-            let at = on.last();
-            let ty = self.read_path(&path, at, self.ctx(at, machine.symbol()));
-            if self
-                .signed
-                .typing
-                .types
-                .form(ty, |form| matches!(form, TyForm::Sum(_)).then_some(()))
-                .is_ok()
-            {
-                let what = "a machine takes the events of one enum, not a sum: write one enum \
-                            with the variants of both";
-                self.fail(error_code!(TypesCode::Form), at, what)
-            } else {
-                ty
-            }
-        });
+        let on = head.on().map(|on| self.machine_events(on, machine));
         if let (Some(of), Some(each)) = (head.each(), each) {
             let of = PathAt::of(of.of());
             let at = NodeId {
@@ -438,6 +421,30 @@ impl Reader<'_, Signing> {
         };
         self.signed.typing.sigs.state(machine, sig);
         linked
+    }
+
+    /// The event type after `on` on `machine`'s head, refusing a sum.
+    fn machine_events(
+        &mut self,
+        on: fair_syntax::InStore<'_, fair_syntax::Path>,
+        machine: MachineId,
+    ) -> TyId {
+        let path = PathAt::of(on);
+        let at = on.last();
+        let ty = self.read_path(&path, at, self.ctx(at, machine.symbol()));
+        if self
+            .signed
+            .typing
+            .types
+            .form(ty, |form| matches!(form, TyForm::Sum(_)).then_some(()))
+            .is_ok()
+        {
+            let what = "a machine takes the events of one enum, not a sum: write one enum \
+                        with the variants of both";
+            self.fail(error_code!(TypesCode::Form), at, what)
+        } else {
+            ty
+        }
     }
 
     /// What the resolved path `over` of a machine's line holds its state

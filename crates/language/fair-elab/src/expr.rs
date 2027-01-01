@@ -1276,14 +1276,13 @@ impl<'a> Elab<'_, 'a> {
                 let sym = self.draft.build.local_symbol(local);
                 if EachId::of(sym).is_some() {
                     parts.push(symbols.get(sym).name().as_str().to_owned());
-                } else if let Some(machine) = MachineId::of(self.draft.owner).or_else(|| {
-                    fair_names::symbols::Holder::Decl(self.draft.owner)
-                        .parent(symbols)
-                        .and_then(MachineId::of)
-                }) {
-                    parts.push(symbols.get(machine.symbol()).name().as_str().to_owned());
                 } else {
-                    return None;
+                    let machine = MachineId::of(self.draft.owner).or_else(|| {
+                        fair_names::symbols::Holder::Decl(self.draft.owner)
+                            .parent(symbols)
+                            .and_then(MachineId::of)
+                    })?;
+                    parts.push(symbols.get(machine.symbol()).name().as_str().to_owned());
                 }
             }
             PlaceRoot::Held(StatePlace::Store(_)) => return None,
@@ -3497,7 +3496,9 @@ impl ReachedTerm<'_, '_, '_> {
         };
         let here = elab.at(head_slot);
         let term = if path.alone().is_some() {
-            elab.place_or_node(here, field.symbol(), self.hint, |elab| elab.own(here, field))
+            elab.place_or_node(here, field.symbol(), self.hint, |elab| {
+                elab.own(here, field)
+            })
         } else {
             elab.own(here, field)
         };

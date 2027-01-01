@@ -2180,17 +2180,16 @@ impl<'m> StepRef<'m> {
             return false;
         }
         let many = self.runs_many(held);
-        let asked = match held.over.across() {
-            Some(across) => across.takes(self.step.completes()),
-            None => {
-                let changes = many.is_some_and(|of| self.moves_any(held, of));
-                let is_written = if self.exits() {
-                    held.reads.meets(&self.step.writes)
-                } else {
-                    held.reads.meets(&self.written())
-                };
-                is_written || changes && !self.asks_of_members(rule)
-            }
+        let asked = if let Some(across) = held.over.across() {
+            across.takes(self.step.completes())
+        } else {
+            let changes = many.is_some_and(|of| self.moves_any(held, of));
+            let is_written = if self.exits() {
+                held.reads.meets(&self.step.writes)
+            } else {
+                held.reads.meets(&self.written())
+            };
+            is_written || changes && !self.asks_of_members(rule)
         };
         asked && self.leaves_held(held)
     }

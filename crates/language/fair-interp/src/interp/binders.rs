@@ -16,8 +16,7 @@ use fair_names::symbols::{
 };
 use fair_terms::{
     Arm, Binder, Binding, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain, LocalRef,
-    Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
-    expand_domain,
+    Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written, expand_domain,
 };
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
@@ -4216,37 +4215,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let held = self.shape(ty)?.held();
         let elem_ty = held.unwrap_or(ty);
         let shape = (elem_ty, ty, held.is_some(), at);
-        enum Over<V, R> {
-            Known(Vec<V>),
-            Domain(R),
-        }
-        let known_values = if w.reads_by_law() {
-            None
-        } else {
-            match self.known_members(&members, w) {
-                Fold::Known((items, _)) => {
-                    let var_ty = self.resolved(var.ty());
-                    let mut values = Vec::with_capacity(items.len());
-                    for item in items {
-                        values.push(self.value(Meant::known(item, var_ty), w)?);
-                    }
-                    Some(values)
-                }
-                Fold::Unfolded => None,
-                Fold::Refused(why) => return Err(why),
-            }
-        };
-        let (ranged, scope) = match known_values {
-            Some(values) => (Over::Known(values), self.member_scope(binder, &vars)),
-            None => {
-                let (ranged, known) = self.ranging(&members, true, at, w)?;
-                (
-                    Over::Domain(ranged),
-                    self.member_scope(binder, &vars).knowing(known),
-                )
-            }
-        };
-        let mut is_member = |w: &mut W, one: &[W::Value]| -> W::Truth {
+        let (ranged, scope) = self.extreme_range(binder, &vars, *var, &members, at, w)?;
+        let reached = ranged.some_one(w, |w, one| {
             self.in_member_truth(&scope, one, w, |s, w| {
                 let taken = match filter {
                     Some(f) => s.truth_term(f, w)?,
@@ -4258,25 +4228,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let same = s.matches_extreme(&value, member.clone(), shape, w)?;
                 Ok(truths::both(taken, &same, w))
             })
-        };
-        let reached = match &ranged {
-            Over::Known(values) => {
-                let each = values
-                    .iter()
-                    .map(|one| is_member(w, std::slice::from_ref(one)))
-                    .collect();
-                truths::any(each, w)
-            }
-            Over::Domain(ranged) => w.some(ranged.clone(), 1, &mut is_member),
-        };
-        let mut is_first = |w: &mut W, pair: &[W::Value]| -> W::Truth {
+        });
+        let first = ranged.every_pair(w, |w, pair| {
             let holds = (|| -> Truthful<'m, W> {
                 let [one, other] = pair else {
                     return Err(Why::Fault(CheckerFault::MalformedTerm));
                 };
-                let (t1, k1) = self.in_member_read(&scope, std::slice::from_ref(one), w, |s, w| {
-                    s.keys_of((filter, &keys), w)
-                })?;
+                let (t1, k1) =
+                    self.in_member_read(&scope, std::slice::from_ref(one), w, |s, w| {
+                        s.keys_of((filter, &keys), w)
+                    })?;
                 let (t2, k2) =
                     self.in_member_read(&scope, std::slice::from_ref(other), w, |s, w| {
                         s.keys_of((filter, &keys), w)
@@ -4289,43 +4250,54 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Ok(truths::then(truths::all(premise, w), &ahead, w))
             })();
             self.truth_or_failed(holds, w)
-        };
-        let first = match &ranged {
-            Over::Known(values) => {
-                let mut each = Vec::with_capacity(values.len().saturating_mul(values.len()));
-                for one in values {
-                    for other in values {
-                        each.push(is_first(w, &[one.clone(), other.clone()]));
-                    }
-                }
-                truths::all(each, w)
-            }
-            Over::Domain(ranged) => w.every(ranged.clone(), 2, &mut is_first),
-        };
+        });
         if held.is_none() {
             return Ok(vec![Ok(reached), Ok(first)]);
         }
-        let mut is_taken = |w: &mut W, one: &[W::Value]| -> W::Truth {
+        let any = ranged.some_one(w, |w, one| {
             self.in_member_truth(&scope, one, w, |s, w| match filter {
                 Some(f) => s.truth_term(f, w),
                 None => Ok(w.truth_of(true)),
             })
-        };
-        let any = match ranged {
-            Over::Known(values) => {
-                let each = values
-                    .iter()
-                    .map(|one| is_taken(w, std::slice::from_ref(one)))
-                    .collect();
-                truths::any(each, w)
-            }
-            Over::Domain(ranged) => w.some(ranged, 1, &mut is_taken),
-        };
+        });
         let none_val = self.optional_made(None, ty, w)?;
         let is_none = self.equal(value, none_val, at, w)?;
         let absent = truths::then(w.not(any.clone()), &is_none, w);
         let present = truths::then(any, &reached, w);
         Ok(vec![Ok(absent), Ok(present), Ok(first)])
+    }
+
+    /// The domain over which [`Self::bounded_extreme`] quantifies: concrete
+    /// values in evaluator domains (where `World::some`/`every` are absent),
+    /// else a symbolic `World::Ranges`.
+    fn extreme_range(
+        &mut self,
+        binder: TermRef<'m>,
+        vars: &[LocalRef<'m>],
+        var: LocalRef<'m>,
+        members: &Members<'m, W>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<ExtremeRange<'m, W>, Why> {
+        if !w.reads_by_law() {
+            match self.known_members(members, w) {
+                Fold::Known((items, _)) => {
+                    let var_ty = self.resolved(var.ty());
+                    let mut values = Vec::with_capacity(items.len());
+                    for item in items {
+                        values.push(self.value(Meant::known(item, var_ty), w)?);
+                    }
+                    return Ok((ExtremeOver::Known(values), self.member_scope(binder, vars)));
+                }
+                Fold::Unfolded => {}
+                Fold::Refused(why) => return Err(why),
+            }
+        }
+        let (ranged, known) = self.ranging(members, true, at, w)?;
+        Ok((
+            ExtremeOver::Domain(ranged),
+            self.member_scope(binder, vars).knowing(known),
+        ))
     }
 
     /// That `value` equals `member` (wrapped as present when `optional`).
@@ -4421,6 +4393,56 @@ impl<'m, W: World<'m>> Session<'m, W> {
             values = kept;
         }
         Ok(values)
+    }
+}
+
+/// Members quantified over by [`Session::bounded_extreme`]: concrete values in
+/// evaluator domains or a symbolic `World::Ranges` otherwise.
+type ExtremeRange<'m, W> = (
+    ExtremeOver<<W as super::theory::Theory<'m>>::Value, <W as World<'m>>::Ranges>,
+    MemberScope<'m, W>,
+);
+
+enum ExtremeOver<V, R> {
+    Known(Vec<V>),
+    Domain(R),
+}
+
+impl<V: Clone, R: Clone> ExtremeOver<V, R> {
+    fn some_one<'m, W: World<'m, Value = V, Ranges = R>>(
+        &self,
+        w: &mut W,
+        mut holds: impl FnMut(&mut W, &[V]) -> W::Truth,
+    ) -> W::Truth {
+        match self {
+            ExtremeOver::Known(values) => {
+                let each = values
+                    .iter()
+                    .map(|one| holds(w, std::slice::from_ref(one)))
+                    .collect();
+                truths::any(each, w)
+            }
+            ExtremeOver::Domain(ranged) => w.some(ranged.clone(), 1, &mut holds),
+        }
+    }
+
+    fn every_pair<'m, W: World<'m, Value = V, Ranges = R>>(
+        &self,
+        w: &mut W,
+        mut holds: impl FnMut(&mut W, &[V]) -> W::Truth,
+    ) -> W::Truth {
+        match self {
+            ExtremeOver::Known(values) => {
+                let mut each = Vec::with_capacity(values.len().saturating_mul(values.len()));
+                for one in values {
+                    for other in values {
+                        each.push(holds(w, &[one.clone(), other.clone()]));
+                    }
+                }
+                truths::all(each, w)
+            }
+            ExtremeOver::Domain(ranged) => w.every(ranged.clone(), 2, &mut holds),
+        }
     }
 }
 
