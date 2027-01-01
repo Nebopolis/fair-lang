@@ -1,0 +1,35 @@
+of = "machine: \"initial\" NAME"
+says = "A state rule holds in the right initial state and is false in every valuation of the other initial state."
+guide = "11, The header; 14, Rules that leave no start"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy | done
+enum ev = go via observed.observed | back via observed.observed | fin via observed.observed
+record job { state: phase, x: int }
+var w: job
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go when x > 0 → busy
+  idle on fin → done
+  busy on back → idle
+  busy on fin → done
+  rule r must then state ≠ busy ∧ x = 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial busy terminal done otherwise stay
+  idle on go when x > 0 → busy
+  idle on fin → done
+  busy on back → idle
+  busy on fin → done
+  rule r must then state ≠ busy ∧ x = 0
+"""
