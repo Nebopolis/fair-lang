@@ -3,7 +3,7 @@
 
 use super::{Design, Outcome, Read as _};
 use crate::codes::AttrsCode;
-use fair_base::DeclaredCode;
+use fair_base::{DeclaredCode, Plainly};
 use fair_sema::model::declared::kind;
 
 /// Loads `text` as the one file of a design and hands it to `read`.
@@ -65,4 +65,39 @@ fn a_value_that_widens_the_one_it_inherits_breaks_with_both_values() {
     });
     let words = "{2, 5} neither equals nor narrows {1, 2, 3}, the value it inherits";
     assert_eq!(shown, [words]);
+}
+
+#[test]
+fn two_lifespans_on_one_node_conflict_at_the_second() {
+    let common = "use std.process\nenum tab_event = closed\n\
+        record opened {}\n  via attr { on = { `component` } }\n  via lifespan { ends = tab_event.closed }\n";
+    let two_on_one = format!("{common}component page\n  via process.runs\n  via opened\n");
+    let source = format!("# fair\n{two_on_one}");
+    let findings = with(&two_on_one, |design| {
+        let checked = design.checked();
+        checked
+            .findings()
+            .filter(|shown| shown.code() == AttrsCode::Conflicts.declared())
+            .map(|shown| {
+                let start = usize::try_from(shown.span().start()).expect("a small file");
+                let end = usize::try_from(shown.span().end()).expect("a small file");
+                (
+                    source[start..end].trim().to_owned(),
+                    Plainly(&shown.message()).to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(
+        findings[0].0, "opened",
+        "stood at the second via: {findings:?}"
+    );
+    assert_eq!(
+        findings[0].1,
+        "via `a.opened` conflicts with via `std.process.runs` from the component `a.page`"
+    );
+
+    let nested = format!("{common}via process.runs\ncomponent page\n  via opened\n");
+    assert_eq!(attrs(&nested), Vec::<&DeclaredCode>::new());
 }
