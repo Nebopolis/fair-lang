@@ -18,7 +18,7 @@ use crate::cursor::{Cursor, Mark};
 use crate::ops::{AssocReading, InfixOp, Level, OnAssoc, PrefixOp, assoc};
 use crate::print::Printer;
 use crate::rules::{Gram, Part, Rules, Start, Starts};
-use crate::shape::{Compose, Entry, Hole, Lit, ONE_OPERATOR, OrElse, Seq, Shape, ShapeRead, Write};
+use crate::shape::{Entry, Hole, Lit, ONE_OPERATOR, Seq, Shape, ShapeRead, Write};
 use crate::tree::Origin;
 
 /// A value the language writes as one fixed token: an operator, a
@@ -53,13 +53,6 @@ pub(crate) trait Tokens: Copy + PartialEq + 'static {
     fn any() -> OneOf<Self> {
         OneOf::among(Self::ALL)
     }
-
-    /// The shape that reads any one of them but `value`, which stands
-    /// where none is written and so is never written.
-    #[must_use]
-    fn implied(value: Self) -> OrElse<OneOf<Self>> {
-        OneOf(Self::ALL, Some(value)).or(value)
-    }
 }
 
 /// The keywords are a table too: each is the token that spells it.
@@ -71,21 +64,20 @@ impl Tokens for crate::Kw {
     }
 }
 
-/// One token of a table, read as the table's value for it, from a list of
-/// values with one left out where one is.
+/// One token of a table, read as the table's value for it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct OneOf<O: 'static>(&'static [O], Option<O>);
+pub(crate) struct OneOf<O: 'static>(&'static [O]);
 
 impl<O: Tokens> OneOf<O> {
     /// The shape that reads any one of `values`.
     #[must_use]
     pub(crate) const fn among(values: &'static [O]) -> OneOf<O> {
-        OneOf(values, None)
+        OneOf(values)
     }
 
     /// The values it reads.
     fn values(&self) -> impl Iterator<Item = &O> {
-        self.0.iter().filter(|value| Some(**value) != self.1)
+        self.0.iter()
     }
 }
 

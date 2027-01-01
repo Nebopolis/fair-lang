@@ -28,7 +28,6 @@ enum Kw =
   | `given`
   | `via`
   | `of`
-  | `refines`
   | `over`
   | `on`
   | `initial`

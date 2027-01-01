@@ -3,7 +3,7 @@
 //! term, and a rule, an effect and a transition name each of theirs, so a
 //! reader of a rule's occasion never takes it from a place in a list.
 
-use fair_base::{Cited, CitedText, Is, Name, Parts};
+use fair_base::{Cited, CitedText, Is, Parts};
 use fair_lang_base::{Diagnosed, Leaf, MapParts, Reported};
 use fair_lang_derive::Group;
 use fair_names::language::Warrant;
@@ -244,9 +244,6 @@ pub struct StepParts<V: Version = Kept> {
     pub at: NodeRef,
     /// The machine it is a transition of.
     pub machine: MachineId,
-    /// How strongly it binds: `must` offers it, and `may` and `should` allow it and require
-    /// nothing.
-    pub grade: Grade,
     /// The states it leaves, one set for each name written.
     pub from: Result<Box<[StateSet]>, Reported>,
     /// What takes it.
@@ -328,14 +325,6 @@ enum Destination {
 /// Where one case of a transition, or a step of a machine, goes.
 #[derive(Clone, Debug, Diagnosed, Leaf)]
 pub struct Goes(Destination);
-
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum GoesKey<'s> {
-    States(Vec<&'s Name>),
-    Exit,
-    Stay,
-    Refuse,
-}
 
 impl Goes {
     /// A transition target going to one of `states`.
@@ -421,19 +410,6 @@ impl Goes {
             Destination::Exit => CitedText::new().text("exit"),
             Destination::Stay => CitedText::new().text("stay"),
             Destination::Refuse => CitedText::new().text("refuse"),
-        }
-    }
-
-    pub(crate) fn key<'s>(&self, symbols: &'s Symbols) -> GoesKey<'s> {
-        match &self.0 {
-            Destination::State(states) => GoesKey::States(
-                (states.each().iter())
-                    .map(|one| symbols.get(one.symbol()).name())
-                    .collect(),
-            ),
-            Destination::Exit => GoesKey::Exit,
-            Destination::Stay => GoesKey::Stay,
-            Destination::Refuse => GoesKey::Refuse,
         }
     }
 

@@ -21,12 +21,7 @@ guide-unclear	hole_unmet_contract
 guide-unclear	machine_on_sum
 guide-unclear	op_input_stream
 guide-unclear	op_variant_never_given
-guide-unclear	refines_initial
-guide-unclear	refines_other_call
-guide-unclear	refines_other_guard
 guide-unclear	store_log_kept
-guide-unclear	trans_may_no_refine
-guide-unclear	trans_should_no_refine
 true-but-breaks	core_access_unless
 true-but-breaks	fn_free_max_by
 true-but-breaks	fn_free_min_by

@@ -165,8 +165,7 @@ pub enum MachinesCode =
   | dead_end
   | no_end
   | end_undecided
-  | `refines`
   | undecided
-  subset errors = shape | overlap | `terminal` | `refines`
+  subset errors = shape | overlap | `terminal`
 
 pub fn machines_error(code: MachinesCode) → bool = code ∈ MachinesCode.errors

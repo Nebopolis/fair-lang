@@ -410,9 +410,6 @@ impl Reader<'_, Signing> {
                 otherwise: head.otherwise(),
             }
         });
-        let refines = head
-            .refines()
-            .and_then(|path| MachineId::of(self.signed.names.symbol_at(path.last())?));
         let each = head.each().and_then(|of| {
             let (root, fields) = self.held_at(file, &PathAt::of(of.of()));
             Some((root?, fields))
@@ -422,7 +419,6 @@ impl Reader<'_, Signing> {
             line,
             instance,
             each,
-            refines,
             reads,
         };
         self.signed.typing.sigs.state(machine, sig);

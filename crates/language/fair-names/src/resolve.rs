@@ -37,7 +37,7 @@ use crate::symbols::forms::{FormLocal, TypeForm};
 use crate::symbols::reach::Vis;
 use crate::symbols::{
     ComponentId, EnumId, Generic, Group, ModuleId, ModuleOwner, Realm, RecordId, SubsetId, Sym,
-    SymView, SymbolKind, Symbols, TypeParamId,
+    SymView, Symbols, TypeParamId,
 };
 use fair_core_ids::{Settled, TableBase};
 
@@ -715,11 +715,11 @@ impl NameTables {
         }
     }
 
-    /// Resolves a machine's own line: its component, what it refines,
-    /// the state it runs over and the collection it runs an instance for
-    /// each member of. What the state is read of through a type, and the
-    /// machine's states, are the later stage's. Gives the link to its
-    /// component where that rests on a type.
+    /// Resolves a machine's own line: its component, the state it runs
+    /// over and the collection it runs an instance for each member of.
+    /// What the state is read of through a type, and the machine's states,
+    /// are the later stage's. Gives the link to its component where that
+    /// rests on a type.
     fn machine(&mut self, files: &Files, machine: MachineWork) -> Option<Linking<ComponentId>> {
         let file = machine.file;
         let refer = |path: &PathAt, scope: ScopeId, wants: AnyPlace| {
@@ -733,11 +733,6 @@ impl NameTables {
             }
         };
         let link = machine.link.and_then(|linking| self.link(files, linking));
-        if let Some(refines) = &machine.refines {
-            let wants = Wants::Kind(SymbolKind::Machine);
-            let wants = AnyPlace::of(wants);
-            drop(self.refer(files, &refer(refines, machine.outer, wants)));
-        }
         // The stage that reads types takes these two up from the machine's line.
         if let Some(each) = &machine.each {
             let any = AnyPlace::of(Wants::Any);

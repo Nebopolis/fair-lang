@@ -266,11 +266,6 @@ pub(crate) trait Compose: Shape + Sized {
         Turn(self)
     }
 
-    /// This, or the value `or` where it does not stand.
-    fn or(self, or: Self::Out) -> OrElse<Self> {
-        OrElse(self, or)
-    }
-
     /// This or nothing, and no second one after it.
     fn single(self) -> Single<Self> {
         Single(self)
@@ -1543,47 +1538,6 @@ layout! {
         out.turn();
         inner.write(value, out);
     };
-}
-
-/// A shape, or the value `or` where it does not stand. The value `or` is
-/// written as nothing, so it has one text.
-#[derive(Clone, Debug)]
-pub(crate) struct OrElse<A: Shape>(A, A::Out);
-
-impl<A: Shape> Shape for OrElse<A> {
-    type Out = A::Out;
-
-    fn start<R: Starts>(&self, rules: &mut R) -> Start {
-        self.0.start(rules).optional()
-    }
-
-    fn gram(&self, rules: &mut Rules) -> Gram {
-        Gram::Opt(Box::new(Part::of(&self.0, rules)))
-    }
-}
-
-impl<S, A: ShapeRead<S>> ShapeRead<S> for OrElse<A>
-where
-    A::Out: Clone,
-{
-    fn read(&self, cur: &mut Cursor<'_, S>) -> Result<A::Out, Reported> {
-        if cur.starts(&self.0) {
-            self.0.read(cur)
-        } else {
-            Ok(self.1.clone())
-        }
-    }
-}
-
-impl<S, A: Write<S>> Write<S> for OrElse<A>
-where
-    A::Out: PartialEq,
-{
-    fn write(&self, value: &A::Out, out: &mut Printer<'_, S>) {
-        if *value != self.1 {
-            self.0.write(value, out);
-        }
-    }
 }
 
 /// A shape or nothing, and no second one after it: `a = b = c` is told

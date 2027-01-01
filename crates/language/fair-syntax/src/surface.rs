@@ -237,9 +237,6 @@ fn collect_surface_type_spans(file: &File, slot: Slot, exported: bool, out: &mut
             if let Some(owner) = &head.owner {
                 push_path_spans(file, owner, out);
             }
-            if let Some(refines) = &head.refines {
-                push_path_spans(file, refines, out);
-            }
             push_path_spans(file, &head.over, out);
             if let Some(on) = head.on {
                 push_expr_span(file, on, out);

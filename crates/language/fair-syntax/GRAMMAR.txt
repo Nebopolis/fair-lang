@@ -15,14 +15,14 @@ const = "const" NAME ":" TYPE ("=" VALUE | "∈" FREE) NL {part}
 var = "var" NAME ":" TYPE NL {part}
 fn = "fn" SIG (["=" VALUE | "∈" FREE] | NL CASE {CASE}) NL {rule | part}
 effect = "effect" SIG ["reads" QNAME {"," QNAME}] ["writes" QNAME {"," QNAME}] ["undo" QNAME] [DO] NL {rule | part}
-machine = "machine" NAME ["of" QNAME] ["refines" QNAME] "over" QNAME ["on" TYPE] "initial" NAME ["terminal" NAME {"," NAME}] ["otherwise" ("refuse" ["," "stay"] | "stay")] ["for" NAME "∈" QNAME] NL {trans | rule | part}
+machine = "machine" NAME ["of" QNAME] "over" QNAME ["on" TYPE] "initial" NAME ["terminal" NAME {"," NAME}] ["otherwise" ("refuse" ["," "stay"] | "stay")] ["for" NAME "∈" QNAME] NL {trans | rule | part}
 rule = "rule" NAME ["for" QNAME] ("must" | "should" | "may") ["by" NAME] ["when" IMPL] "then" EXPR NL {part}
 interface = "interface" NAME [TPARAMS] NL {op | "..." TARM | part}
 component = "component" NAME NL {["pub"] (var | machine | rule | fn | effect) | part}
 value = QNAME NAME ITEMS NL {part}
 QNAME = NAME {"." MEMBER}
 MEMBER = NAME | KEYWORD
-KEYWORD = "opaque" | "use" | "section" | "record" | "enum" | "subset" | "type" | "unit" | "const" | "var" | "fn" | "effect" | "machine" | "rule" | "interface" | "op" | "provides" | "component" | "flow" | "given" | "via" | "of" | "refines" | "over" | "on" | "initial" | "terminal" | "otherwise" | "for" | "each" | "count" | "sum" | "min" | "max" | "the" | "by" | "desc" | "where" | "when" | "then" | "do" | "gives" | "or" | "undo" | "unwind" | "reads" | "writes" | "must" | "should" | "may" | "exit" | "stay" | "refuse" | "stream" | "match" | "is" | "else" | "interim" | "true" | "false" | "none" | "once" | "until" | "before"
+KEYWORD = "opaque" | "use" | "section" | "record" | "enum" | "subset" | "type" | "unit" | "const" | "var" | "fn" | "effect" | "machine" | "rule" | "interface" | "op" | "provides" | "component" | "flow" | "given" | "via" | "of" | "over" | "on" | "initial" | "terminal" | "otherwise" | "for" | "each" | "count" | "sum" | "min" | "max" | "the" | "by" | "desc" | "where" | "when" | "then" | "do" | "gives" | "or" | "undo" | "unwind" | "reads" | "writes" | "must" | "should" | "may" | "exit" | "stay" | "refuse" | "stream" | "match" | "is" | "else" | "interim" | "true" | "false" | "none" | "once" | "until" | "before"
 ITEMS = "{" [{ABOVE} ITEM [BESIDE] {"," {ABOVE} ITEM [BESIDE]}] "}"
 ITEM = NAME ["=" EXPR] | KEYWORD "=" EXPR | "..." EXPR | BIND
 BIND = "@" NAME
@@ -68,7 +68,7 @@ subset = "subset" NAME "=" NAME {"|" NAME} NL {part}
 TYPEW = TYPE ["where" EXPR]
 SIG = NAME [TPARAMS] ["(" PARAM {"," PARAM} ")"] ["→" TYPE]
 PARAM = NAME ":" TYPE
-trans = ["should" | "may"] QNAME {"," QNAME} "on" PATTERN {"," PATTERN} ["when" IMPL] (TARGET | NL tcase {tcase}) NL {part}
+trans = QNAME {"," QNAME} "on" PATTERN {"," PATTERN} ["when" IMPL] (TARGET | NL tcase {tcase}) NL {part}
 TARGET = "→" (QNAME | "exit" | "stay" | "refuse") [DO] ["gives" IMPL]
 tcase = "|" ("else" | "or" | IMPL) TARGET NL {part}
 op = "op" NAME "(" [OP_INPUT {"," OP_INPUT}] ")" ["→" ["stream"] (TYPE {"|" VARIANT} | "|" VARIANT {"|" VARIANT})] ["reads" QNAME] ["writes" QNAME {"," QNAME}] NL {part}
