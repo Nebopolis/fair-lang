@@ -922,7 +922,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if had == asked {
             return Ok(value.retyped(to));
         }
-        let (declared, store_at) = (value.declared, value.store_at);
+        let (declared, origin) = (value.declared, value.origin.clone());
         let value = value.retyped(had);
         // What tells that it is one has read what a type parameter is.
         let mut read = match self.kin(had, by.part(asked))? {
@@ -1017,7 +1017,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         };
         read.declared = read.declared.or(declared);
-        read.store_at = read.store_at.or(store_at);
+        read.origin = read.origin.or(origin);
         Ok(read.retyped(to))
     }
 

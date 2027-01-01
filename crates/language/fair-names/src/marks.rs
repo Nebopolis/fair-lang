@@ -67,6 +67,12 @@ impl Words {
     pub(crate) fn find(self, word: &str) -> Option<Word> {
         self.each().find(|one| one.spelling == word)
     }
+
+    /// Whether the vocabulary contains `word`.
+    #[must_use]
+    pub fn contains(self, word: &str) -> bool {
+        self.find(word).is_some()
+    }
 }
 
 /// The records of std a written name, a kind of node and a member are.
@@ -256,6 +262,11 @@ impl Marks {
     /// The declarations that carry `word`.
     pub(crate) fn syms(&self, word: &str) -> &[Sym] {
         self.by_word.get(word).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every marked declaration and the word it carries.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (Sym, &str)> + '_ {
+        self.marked.iter().map(|(sym, mark)| (*sym, &*mark.word))
     }
 
     /// The declarations that carry `word` and are of `kind`, which an

@@ -11,7 +11,6 @@ pub enum ModelRole =
   | attr
   | step_of
   | delivers
-  | wire
   | law
   | unique
   | upto
@@ -25,9 +24,10 @@ pub enum ModelRole =
   | comes_within
   | waits_outside
   | not_waited
-  | kept
+  | outlives
+  | left_open
   | graph_edge
-  subset required = now | sends | the_one | attr | step_of | delivers | wire | law | unique | upto | holds_by | met_by | rests | ends_within | comes_within | waits_outside | not_waited
+  subset required = now | sends | the_one | attr | step_of | delivers | law | unique | upto | holds_by | met_by | rests | ends_within | comes_within | waits_outside | not_waited
 
 pub record Vocab { found: map[ModelRole, Sym], gives: map[FnId, GivenFn] } where (
   ∀ role ∈ ModelRole.required · role ∈ sets.keys(found)

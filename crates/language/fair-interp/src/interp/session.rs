@@ -488,9 +488,66 @@ pub(super) struct Meant<'m, W: Theory<'m>> {
     /// The declaration this value came from, where a term or range bound a
     /// declared value or const directly.
     pub(super) declared: Option<Sym>,
+    /// Extra origin carried by a held-thing value or an enum-coerced `NAME`.
+    pub(super) origin: Origin<'m, W>,
+}
+
+/// Extra origin carried by a [`Meant`] without growing its layout.
+pub(super) enum Origin<'m, W: Theory<'m>> {
+    /// No extra origin.
+    None,
     /// The held root and moment this held-thing value reads at, when primed
     /// or bound to a held parameter.
-    pub(super) store_at: Option<(Root, Moment)>,
+    Store(Root, Moment),
+    /// The enum value and its type this `NAME` value was coerced from, where
+    /// it is not known.
+    Enum(Rc<(Meant<'m, W>, TyId)>),
+}
+
+impl<'m, W: Theory<'m>> Clone for Origin<'m, W> {
+    fn clone(&self) -> Self {
+        match self {
+            Origin::None => Origin::None,
+            Origin::Store(root, moment) => Origin::Store(*root, *moment),
+            Origin::Enum(origin) => Origin::Enum(Rc::clone(origin)),
+        }
+    }
+}
+
+impl<'m, W: Theory<'m>> Origin<'m, W> {
+    pub(super) const fn is_none(&self) -> bool {
+        matches!(self, Origin::None)
+    }
+
+    pub(super) const fn store_at(&self) -> Option<(Root, Moment)> {
+        match self {
+            Origin::Store(root, moment) => Some((*root, *moment)),
+            Origin::None | Origin::Enum(_) => None,
+        }
+    }
+
+    pub(super) fn enum_origin(&self) -> Option<&Rc<(Meant<'m, W>, TyId)>> {
+        match self {
+            Origin::Enum(origin) => Some(origin),
+            Origin::None | Origin::Store(..) => None,
+        }
+    }
+
+    pub(super) fn or(self, fallback: Self) -> Self {
+        match self {
+            Origin::None => fallback,
+            other => other,
+        }
+    }
+
+    fn same_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Origin::None, Origin::None) => true,
+            (Origin::Store(r1, m1), Origin::Store(r2, m2)) => r1 == r2 && m1 == m2,
+            (Origin::Enum(a), Origin::Enum(b)) => a.1 == b.1 && a.0.knows_as(&b.0),
+            _ => false,
+        }
+    }
 }
 
 /// What a meaning holds.
@@ -569,7 +626,7 @@ impl<'m, W: Theory<'m>> Clone for Meant<'m, W> {
             held: self.held.clone(),
             ty: self.ty,
             declared: self.declared,
-            store_at: self.store_at,
+            origin: self.origin.clone(),
         }
     }
 }
@@ -581,7 +638,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
             held: Repr::Known(value),
             ty,
             declared: None,
-            store_at: None,
+            origin: Origin::None,
         }
     }
 
@@ -592,8 +649,14 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     }
 
     /// Records the held root and moment this held-thing value reads at.
-    pub(super) const fn at_store(mut self, root: Root, moment: Moment) -> Self {
-        self.store_at = Some((root, moment));
+    pub(super) fn at_store(mut self, root: Root, moment: Moment) -> Self {
+        self.origin = Origin::Store(root, moment);
+        self
+    }
+
+    /// Records the enum value and type this `NAME` value was coerced from.
+    pub(super) fn of_enum(mut self, origin: Rc<(Meant<'m, W>, TyId)>) -> Self {
+        self.origin = Origin::Enum(origin);
         self
     }
 
@@ -610,7 +673,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Value(value),
                 ty,
                 declared: None,
-                store_at: None,
+                origin: Origin::None,
             }),
         }
     }
@@ -626,7 +689,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Truth(truth),
                 ty,
                 declared: None,
-                store_at: None,
+                origin: Origin::None,
             }),
         }
     }
@@ -761,7 +824,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     /// their domain values: the same value, the same parts it made each
     /// of, or nothing of either.
     pub(super) fn knows_as(&self, other: &Self) -> bool {
-        if self.store_at != other.store_at {
+        if !self.origin.same_as(&other.origin) {
             return false;
         }
         match (&self.held, &other.held) {

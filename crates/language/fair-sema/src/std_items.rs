@@ -123,19 +123,6 @@ pub(crate) struct DeliversRoles {
     pub(crate) cases: Cases<DeliveryMode>,
 }
 
-/// The records a wire spells a member's name by.
-#[derive(Clone, Copy, Debug, Diagnosed)]
-pub struct WireRoles {
-    /// The spelling a format writes the members of a record or enum in.
-    pub wire: RecordId,
-    /// The case a wire spells names in.
-    pub case: FieldId,
-    /// The one spelling an outside format writes a member in.
-    pub name: RecordId,
-    /// That spelling.
-    pub text: FieldId,
-}
-
 /// The declarations of std the checker reads by their roles, found once
 /// when std is declared and shared by every design over it. Each role is
 /// answered in one place.
@@ -160,8 +147,6 @@ pub struct Vocab {
     pub(crate) rests_at: FieldId,
     /// The mark of a flow that promises how items arrive.
     pub(crate) delivers: DeliversRoles,
-    /// The records a wire spells a member's name by.
-    pub(crate) wire: WireRoles,
     /// The mark of a function whose body holds for every value of its
     /// parameters.
     pub(crate) law: RecordId,
@@ -179,6 +164,10 @@ pub struct Vocab {
     pub(crate) met_by_answer: FieldId,
     /// The optional `std.core.held` record mark.
     pub(crate) held: Option<RecordId>,
+    /// The optional `std.core.outlives` record mark.
+    pub(crate) outlives: Option<RecordId>,
+    /// The optional `std.core.left_open` record mark.
+    pub(crate) left_open: Option<RecordId>,
     /// The optional `std.core.reads_held` function mark.
     pub(crate) reads_held: Option<RecordId>,
     /// The optional `std.core.rule_advice` rule mark.
@@ -195,9 +184,6 @@ pub struct Vocab {
     pub(crate) fact: Option<RecordId>,
     /// The four `std.core` marks of functions that say what ends a wait, indexed by [`WaitMark`].
     pub(crate) waits: [RecordId; 4],
-    /// The optional mark of a var or a field that a start of its lifespan
-    /// leaves as it was.
-    pub(crate) kept: Option<RecordId>,
     /// The optional source field of a graph edge.
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
@@ -246,12 +232,6 @@ impl Vocab {
             as_field: ModelRole::delivers_as(&model),
             cases: std.library_cases::<DeliveryMode>()?,
         };
-        let wire = WireRoles {
-            wire: InterpRole::wire(&interp),
-            case: InterpRole::wire_case_field(&interp),
-            name: InterpRole::wire_name(&interp),
-            text: InterpRole::wire_name_text(&interp),
-        };
         let gives = Gives::sorted(
             (&model_fns, &history_fns),
             (&core_natives, &natives),
@@ -267,7 +247,6 @@ impl Vocab {
             rests: ModelRole::rests(&model),
             rests_at: ModelRole::rests_at(&model),
             delivers,
-            wire,
             law: InterpRole::law(&interp),
             upto: InterpRole::upto(&interp),
             upto_size: InterpRole::upto_size(&interp),
@@ -276,6 +255,8 @@ impl Vocab {
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
             held: ModelRole::held(&model),
+            outlives: ModelRole::outlives(&model),
+            left_open: ModelRole::left_open(&model),
             reads_held: ModelRole::reads_held(&model),
             rule_advice: ModelRole::rule_advice(&model),
             rule_advice_say: ModelRole::rule_advice_say(&model),
@@ -289,7 +270,6 @@ impl Vocab {
                 ModelRole::waits_outside(&model),
                 ModelRole::not_waited(&model),
             ],
-            kept: ModelRole::kept(&model),
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
             ops,
@@ -301,12 +281,6 @@ impl Vocab {
     #[must_use]
     pub const fn now(&self) -> VarId {
         self.now
-    }
-
-    /// The records and fields a wire spells a member's name by.
-    #[must_use]
-    pub const fn wire(&self) -> WireRoles {
-        self.wire
     }
 
     /// The mark of a library function stating which collections a function or op reads through.
@@ -517,8 +491,6 @@ mod tests {
         assert!(Op::Sees.reads_design());
         assert!(!Op::Length.reads_design());
         assert!(!CoreNative::Reach.reads_design());
-        assert!(!CoreNative::SpellWire.reads_design());
         assert!(!GivenFn::CoreNative(CoreNative::Reach).reads_design());
-        assert!(!GivenFn::CoreNative(CoreNative::SpellWire).reads_design());
     }
 }

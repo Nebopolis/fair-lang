@@ -1,6 +1,6 @@
 # fair
 use std.view { view }
-use std.world { declared }
+use std.model { declared }
 record task { n: int }
 deliver.page readme { path = "../README.md", covers = { task } }
 view left { of = task, at = page { doc = readme }, shows = [n], by = { n }, page = 10 }

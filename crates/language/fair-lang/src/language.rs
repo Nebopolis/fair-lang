@@ -141,13 +141,11 @@ pub struct Std {
 }
 
 /// The words of every vocabulary a mark of std or of a design may carry: the
-/// core's, the library's, the checks' and the deliverables'. The one list
-/// kept in step with them.
+/// core's, the library's and the deliverables'. The one list kept in step with
+/// them.
 pub(crate) fn all_words() -> Vec<Words> {
     let core = fair_sema::std_items::CORE_WORDS.iter();
-    let rest = (fair_std::words().iter())
-        .chain(fair_check::words())
-        .chain(fair_deliver::words());
+    let rest = (fair_std::words().iter()).chain(fair_deliver::words());
     core.chain(rest).copied().collect()
 }
 
@@ -265,7 +263,6 @@ impl Std {
         if !faults.is_empty() {
             return Err(Error(crate::error::Failed::Std(StdError::Marks(faults))));
         }
-        fair_check::declared(model).map_err(|why| Error(crate::error::Failed::Std(why)))?;
         fair_deliver::declared(model).map_err(|why| Error(crate::error::Failed::Std(why)))?;
         let declared = declarations.declared().flatten().copied();
         let every: Arc<[&'static DeclaredCode]> = language_codes().chain(declared).collect();
@@ -652,7 +649,6 @@ mod tests {
     #[test]
     fn core_reads_design_is_answered_per_function() {
         assert!(!CoreNative::Reach.reads_design());
-        assert!(!CoreNative::SpellWire.reads_design());
 
         let Ok(kinds) = fair_deliver::fixture::kinds() else {
             panic!("fixture kinds read");

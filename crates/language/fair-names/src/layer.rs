@@ -835,4 +835,9 @@ impl DeclaredFiles {
         let faults = self.names.marks.faults(all, own, |at| files.span(at));
         faults.into_iter()
     }
+
+    /// Every declaration carrying a `given` word in this layer, with that word.
+    pub fn all_marked(&self) -> impl Iterator<Item = (Sym, &str)> + '_ {
+        self.names.marks.all()
+    }
 }

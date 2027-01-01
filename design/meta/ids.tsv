@@ -267,7 +267,7 @@
 0wdzm2rb	case	docs/crates_map	dv9b33mx		f9436329
 0wkt4xjz	rule	foundation/os		r_a_path_that_fits_is_bound_where_it_was_wanted	c6afe71f
 0wp7jwtr	fn	language/solve		out_of	c867043f
-0wsjfzkb	fn	language/prove		left_open	f429a8a8
+0wsjfzkb	fn	language/prove		open_verdict	f429a8a8
 0x1fkqha	rule	language/syntax	hwrfk34v	keeps_each_id	3ef36a9a
 0x6nzhxq	fn	language/edits		owner_name	295ea812
 0x7v9z5q	case	language/types	0jme3b95		8d4c19a8
@@ -306,7 +306,7 @@
 10n3dtbp	record	language/prove		Settled	88d9e3e3
 10rj608x	section	foundation/os		nodes_of_the_disk	a2facb69
 10x25mb7	rule	language/sema		r_a_case_takes_each_pair_its_line_names	8bbc6162
-10znzb9a	fn	language/prove		kept_by_runs	c9e8da8e
+10znzb9a	fn	language/prove		kept_by_runs	742889fe
 112hmrzn	effect	language/prove		go_past	8e1ec364
 1141k5cp	section	language/edits		the_node_written_over_a_place	a2facb69
 1171rpa7	provision	foundation/form	28ht3v9c		fda05036
@@ -851,7 +851,7 @@
 2y1xpm27	rule	language/lang_base		only_a_zero_divisor_is_no_overflow	f552172d
 2y524s42	case	language/base	emr4t244		87cf0935
 2y784fye	rule	language/value	dwf3d6tc	runs_on	e37f3b53
-2ykqw4g6	enum	language/sema		ModelRole	047eb2de
+2ykqw4g6	enum	language/sema		ModelRole	d1fa20c3
 2ym59fdh	record	language/terms		Ask	252ffa54
 2ynb288g	fn	language/value		joined_sets	644f29d9
 2yrrx7dr	op	foundation/os	awnet0d1	mark_shebang_executable	17f11aee
@@ -1571,7 +1571,7 @@
 5p25vyjc	rule	language/syntax		a_row_loses_operands_and_keeps_its_operator	8132ce12
 5papkzst	enum	language/std_lib		ScopeRule	88cdff1d
 5pc5emmn	case	language/solve	b5at8sdw		ad7137c6
-5pd1jhex	fn	language/prove		stated_law_verdict	e21b1ae3
+5pd1jhex	fn	language/prove		stated_law_verdict	1787a6e3
 5pd6qrff	const	foundation/os		blanks	ee9854cd
 5pg3hg8x	rule	language/sema		r_a_target_that_is_the_same_state_moves_out_of_nothing	3ad79e8e
 5pv0vqcw	case	language/terms	69001zm9		17aac5b5
@@ -1708,7 +1708,7 @@
 64wx2jpn	rule	language/types	8jrdw1dx	hold_the_whole_value	1599f643
 6510cjx5	case	language/terms	dk6hnevk		7a760062
 656vpqdx	enum	language/solve		SearchEvent	2028922a
-65d4k9y3	fn	language/prove		at_small_values	0b815a24
+65d4k9y3	fn	language/prove		at_small_values	b5a15ab6
 65dnza76	case	foundation/os	qhj2348j		e9f45f53
 65e8ypxv	section	language/derive		one_bound_a_field	a2facb69
 65nge8es	enum	language/edits		Presence	6ba6a35e
@@ -3222,7 +3222,7 @@ bkdqes9g	record	language/deliverables		Stand	cdd965f5
 bke7kjvm	rule	foundation/form		r_streaming_changes_no_equality	27466ac2
 bkfz62cb	rule	language/deliverables	8td0ey0p	none_that_holds_it_stands_ahead	1e9c6a92
 bkgysb3q	fn	language/check		row_of	de4ca20e
-bkjjs31s	fn	language/prove		at_stated_size	927b2eac
+bkjjs31s	fn	language/prove		at_stated_size	1d3669b4
 bkmsg4vn	case	foundation/os	drd1b4nr		02172fbd
 bknb0w48	rule	language	reeaw61a	r_a_check_of_one_place_finds_there_what_the_whole_check_does	4ed94401
 bkqchpej	fn	language/names		code_of	f1f78766
@@ -5658,7 +5658,7 @@ mdcknvdh	case	language/deliverables	kej6p0j5		da357431
 mdepkrct	fn	language/value		insert_at_value	e9903ef7
 mdknamwe	case	language/names	v09ev5ch		759d8ab7
 mdm6rvnn	record	language		Kinds	f7ad96c4
-mdmcfbcz	fn	language/std_lib		shipped_text	09aa843e
+mdmcfbcz	fn	language/std_lib		shipped_text	22903f0c
 mdnwkdc1	enum	language/base		Sign	6ab0d4b1
 mdwy30bs	rule	foundation/form		r_an_ascii_text_always_shows	54266f6f
 me19dpzb	fn	language/syntax		may_start	f54a02f5
@@ -7997,7 +7997,7 @@ wr6eybzt	op	language/sema	jw1chpsf	shadowed	71568ab9
 wra1e2es	fn	language/elab		refined_in	91e34117
 wrcn3783	fn	language/interp		meaning_beyond_its_parts	b9956231
 wrf776s8	fn	language/names		alias_edges	c966cd7a
-wrs9dw3w	const	language/std_lib		module_names	255a6247
+wrs9dw3w	const	language/std_lib		module_names	a54c55fa
 wrtxcw9c	const			fair_lang_base_lint	39399fc3
 ws180bq1	case	language/types	m0px9029		5cad1c46
 ws20vm6h	fn	language/syntax		errors	01345cde

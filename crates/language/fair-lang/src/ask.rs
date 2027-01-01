@@ -259,7 +259,7 @@ impl Listed {
 pub struct NodeVia {
     /// Normalized attribute name with leading `"std.core."`, `"std.observed."`, or `"std."`
     /// stripped (for example `"restrict"`, `"reject"`, `"must_use"`, `"outside"`, `"observed"`,
-    /// `"fact"`, `"wire"`, `"wire_name"`, `"clock.limit"`, `"store.file"`, `"cost.table"`,
+    /// `"fact"`, `"wire.wire"`, `"wire.wire_name"`, `"clock.limit"`, `"store.file"`, `"cost.table"`,
     /// `"cost.budget"`).
     pub name: String,
     /// Written text of the attribute clause or storage declaration head.
@@ -2588,8 +2588,10 @@ pub fn missing_err(ok: bool) → text = (
         let source = r#"# fair
 use std.clock
 use std.cost
+use std.wire { wire_name }
 use std.observed
 use std.store
+use std.wire { wire }
 
 pub type Pos = int where self ≥ 1
 
@@ -2687,7 +2689,10 @@ pub fn uses_assumed(n: int) → Pos = assumed_fn(n)
         assert_eq!(via_names(data_file), vec!["store.file"]);
         assert_eq!(via_names(bounded), vec!["cost.table", "reject"]);
         assert_eq!(via_names(pick), vec!["cost.budget", "restrict"]);
-        assert_eq!(via_names(status), vec!["clock.timer", "must_use", "wire"]);
+        assert_eq!(
+            via_names(status),
+            vec!["clock.timer", "must_use", "wire.wire"]
+        );
 
         assert!(design.node_has_where(pos));
         assert!(design.node_has_where(bounded));
@@ -2752,6 +2757,7 @@ pub fn uses_assumed(n: int) → Pos = assumed_fn(n)
         let path: DesignPath = "edge/edge.fair".parse().expect("design path");
         let source = r#"# fair
 use std.cost
+use std.wire { wire_name }
 
 pub enum Packet = data { count: (int where self > 0) via wire_name { name = "cnt" } } | empty
 
@@ -2808,7 +2814,7 @@ pub interface Service
             design.node_has_where(packet),
             "enum variant field where must be detected"
         );
-        assert_eq!(via_names(packet), vec!["wire_name"]);
+        assert_eq!(via_names(packet), vec!["wire.wire_name"]);
 
         assert!(
             !design.node_has_where(plain_host),
@@ -2825,6 +2831,6 @@ pub interface Service
             design.node_has_where(fetch),
             "op result variant field where must be detected"
         );
-        assert_eq!(via_names(fetch), vec!["cost.budget", "wire_name"]);
+        assert_eq!(via_names(fetch), vec!["cost.budget", "wire.wire_name"]);
     }
 }

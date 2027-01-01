@@ -2,8 +2,8 @@
 //! the library's, each a `.fair` text under `std/`. [`Std`] is std as
 //! fair-lang reads it. Std fills each role kind the core reads with one of
 //! its declarations, lists the functions whose values the run gives, and
-//! computes the functions of its own enum and the core's `reach` and
-//! `spell_wire`. The `deliver` module's text and its writer are here too:
+//! computes the functions of its own enum and the core's `reach`. The
+//! `deliver` module's text and its writer are here too:
 //! [`DeliverModule`] is what the kinds in use write, and std is read with
 //! it. A module, a role it fills or a function it gives is added here alone.
 

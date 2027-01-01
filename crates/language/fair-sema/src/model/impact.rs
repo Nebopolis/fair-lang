@@ -1342,7 +1342,7 @@ impl ImpactGraph {
 }
 
 /// Each declaration that `terms` reads with no name of it written: the enum
-/// of a value whose case it names by `name_of`, and each value that a
+/// of a value a model function reads by variant, and each value that a
 /// `declared` gives it. None where it reads the design whole.
 fn unnamed_reads(terms: &Terms, model: &Modelled) -> Option<BTreeSet<Sym>> {
     let (signed, vocab) = (model.signed(), model.vocab());

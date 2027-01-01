@@ -6,6 +6,7 @@ record observed {
   of: KIND[`component` ∪ `op`]? = none
 }
   given observed
+  via left_open
   via attr { on = { `fn`, `op`, field, variant, provided } }
 record outside { version: text? = none }
   given outside

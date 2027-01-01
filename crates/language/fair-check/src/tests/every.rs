@@ -34,10 +34,10 @@ fn a_type_parameter_ranges_over_the_values_of_what_it_stands_for() {
 #[test]
 fn a_function_that_reads_its_types_is_another_function_at_each() {
     let text = format!(
-        "use std.world\n{FULL}\
+        "use std.model\n{FULL}\
         type Green = Coat where self.of = green\n\
         Coat worn {{ of = blue }}\n\
-        fn none_yet[T](xs: set[T]) → bool = xs = {{}} ∧ world.declared(T) = {{}}\n\
+        fn none_yet[T](xs: set[T]) → bool = xs = {{}} ∧ model.declared(T) = {{}}\n\
         rule r_one must then ∀ xs ∈ set[Cool] · ∀ ys ∈ set[Colour] · xs = ys ⇒ (full(xs) ⇔ full(ys))\n\
         rule r_two must then ∀ xs ∈ set[Cool] · ∀ ys ∈ set[Colour] · xs = ys ⇒ (left(xs) ⇔ left(ys))\n\
         rule r_three must then ∀ xs ∈ set[Green] · ∀ ys ∈ set[Coat] · xs = ys ⇒ (none_yet(xs) ⇔ none_yet(ys))\n",
@@ -232,16 +232,16 @@ rule r_same must then ∀ one ∈ git.trailer · one.key = one.value
 #[test]
 fn a_rule_over_declared_values_breaks_once_for_each_that_breaks_it() {
     let text = "\
+use std.model
 use std.store
-use std.world
 record layout { width: int }
 store.file saved { path = \"a.json\", holds = layout }
 store.file notes { path = \"a.txt\", holds = text, format = store.format.text }
 layout narrow { width = 3 }
 layout wide { width = 9 }
-rule r_files must then ∀ f ∈ world.declared(store.file) · f.owner_only
-rule r_layouts must then ∀ f ∈ world.declared(store.file[layout]) · f.owner_only
-rule r_wide must then ∀ one ∈ world.declared(layout) · one.width > 5
+rule r_files must then ∀ f ∈ model.declared(store.file) · f.owner_only
+rule r_layouts must then ∀ f ∈ model.declared(store.file[layout]) · f.owner_only
+rule r_wide must then ∀ one ∈ model.declared(layout) · one.width > 5
 ";
     let breaks = |at: &str| (ModelCode::Breaks.declared(), at.to_owned());
     let expected = ["saved", "saved", "notes", "narrow"].map(breaks);
@@ -252,10 +252,10 @@ rule r_wide must then ∀ one ∈ world.declared(layout) · one.width > 5
 #[test]
 fn a_step_that_removes_a_declared_dir_breaks_the_rule_that_keeps_each() {
     let text = "\
+use std.model
 use std.observed
 use std.process
 use std.store
-use std.world
 store.dir cache { path = \"cache\", removed = swept }
 enum state = idle | busy
 enum event = go | wipe
@@ -269,7 +269,7 @@ component sweeper
     idle on go → busy
     busy on wipe → idle do store.remove(cache)
 flow user → sweeper { go, wipe }
-rule r_kept must then ∀ d ∈ world.declared(store.dir) where d.removed = store.removal.swept · ¬ store.remove(d)
+rule r_kept must then ∀ d ∈ model.declared(store.dir) where d.removed = store.removal.swept · ¬ store.remove(d)
 ";
     // Both the transition step and the process crash after `store.remove(cache)` break `r_kept`.
     assert_eq!(found(text), breaking(&["r_kept", "r_kept"]));

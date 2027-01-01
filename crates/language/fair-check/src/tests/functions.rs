@@ -528,8 +528,8 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
         ),
         (
             "`a.one` → `a.k` → `a.one`",
-            "use std.world\nrecord quota { most: int? }\n\
-             fn k(n: int) → int = (count q ∈ world.declared(quota) · q.most = none) + n\n\
+            "use std.model\nrecord quota { most: int? }\n\
+             fn k(n: int) → int = (count q ∈ model.declared(quota) · q.most = none) + n\n\
              quota one { most = k(1) }\n\
              fn uses(n: int) → int = (match one.most | none → n | _ → 2)\n",
         ),
@@ -560,8 +560,8 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
         assert_eq!(ends("steps.undecided"), [true], "{text}{found:?}");
     }
     let bounded = "fn f(n: int) → int ∈ int where self ≥ c\nconst c: int = f(1)\n";
-    let of_another_type = "use std.world\nrecord row { at: int }\nrecord other { at: int }\n\
-        fn but[T](x: T) → set[T] = each y ∈ world.declared(T) where y ≠ x · y\n\
+    let of_another_type = "use std.model\nrecord row { at: int }\nrecord other { at: int }\n\
+        fn but[T](x: T) → set[T] = each y ∈ model.declared(T) where y ≠ x · y\n\
         row one { at = length(but(other { at = 4 })) }\n";
     for ends in [bounded, of_another_type] {
         let found = codes(ends);
@@ -679,9 +679,9 @@ fn a_condition_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
         ),
         (
             through_wrong,
-            "use std.world\nrecord row { n: int }\nrow one { n = 1 }\n\
+            "use std.model\nrecord row { n: int }\nrow one { n = 1 }\n\
              type fits = row where wrong(self)\n\
-             fn wrong(r: row) → bool = ¬ (∃ s ∈ world.declared(fits) · s.n = r.n)\n",
+             fn wrong(r: row) → bool = ¬ (∃ s ∈ model.declared(fits) · s.n = r.n)\n",
         ),
     ];
     for (circle, text) in circles {

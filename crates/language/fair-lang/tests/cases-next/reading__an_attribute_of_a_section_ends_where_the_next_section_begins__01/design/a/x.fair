@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of, wire }
 section snake_part
   via wire { case = snake }
 record one { a_b: int }

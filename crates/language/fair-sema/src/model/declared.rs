@@ -481,6 +481,19 @@ impl<'m, K: Kind> Declared<'m, K> {
             .carries(Holder::Decl(self.sym), mark.id())
     }
 
+    /// Whether an attribute in effect on it has a record carrying `std.core.left_open`.
+    #[must_use]
+    pub fn is_left_open(&self) -> bool {
+        let Some(mark) = self.model.vocab().left_open else {
+            return false;
+        };
+        let applied = self.model.applied();
+        applied
+            .effects(Holder::Decl(self.sym))
+            .iter()
+            .any(|effect| applied.carries(Holder::Decl(effect.record.symbol()), mark))
+    }
+
     /// The attributes written on it, in the order written.
     pub fn attrs(&self) -> impl Iterator<Item = AttrRef<'m>> + use<'m, K> {
         let model = self.model;
@@ -3212,12 +3225,6 @@ impl Modelled {
     #[must_use]
     pub fn bare_module(&self) -> Declared<'_, kind::Module> {
         Declared::of(self, self.signed().names().bare().symbol())
-    }
-
-    /// Std's `wire` attribute record.
-    #[must_use]
-    pub fn wire_mark(&self) -> Declared<'_, kind::Record> {
-        Declared::of(self, self.vocab().wire.wire.symbol())
     }
 
     /// Every `const` referenced outside tautological rules and callables.

@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of, wire_name }
 use language.base { Decimal, Name }
 use language.lang_base { Id, Reported, Span }
 
