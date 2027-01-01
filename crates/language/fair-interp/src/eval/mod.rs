@@ -202,6 +202,21 @@ impl<'m> Eval<'m> {
             .map_err(|why| ModelNoValue::new(model, why))
     }
 
+    /// Whether `child` implies `parent` where both compute.
+    ///
+    /// # Errors
+    /// It does not compute. The error says why.
+    pub fn narrows(
+        &mut self,
+        child: TermRef<'m>,
+        parent: TermRef<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        self.session
+            .holds_with(Some(child), parent, &(), &mut self.domain)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
     /// Whether `body` holds, with each local it reads as `locals` binds
     /// it: vacuously where `filter` is false.
     ///

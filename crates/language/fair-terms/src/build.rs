@@ -64,7 +64,8 @@ pub enum AskHow {
         /// Refinements crossed by the fit.
         how: Vec<RefineId>,
     },
-    /// Whole-value refinements (`ask.path.is_empty()`), as for a record built.
+    /// Whole-value refinements (`ask.path.is_empty()` or `[PartStep::Variant(_)]`),
+    /// as for a record or variant built.
     Whole,
     /// Each of them.
     Every,
@@ -978,7 +979,16 @@ impl Finish<'_, '_> {
                 let new = |ask: &Ask| how.contains(&ask.refine) && !had.contains(ask);
                 asks.into_iter().filter(new).collect()
             }
-            AskHow::Whole => asks.into_iter().filter(|ask| ask.path.is_empty()).collect(),
+            AskHow::Whole => asks
+                .into_iter()
+                .filter(|ask| {
+                    ask.path.is_empty()
+                        || matches!(
+                            ask.path.as_slice(),
+                            [fair_types::asks::PartStep::Variant(_)]
+                        )
+                })
+                .collect(),
             AskHow::Every => asks,
             AskHow::Stated(stated) => {
                 let stated = self.closing.stated(*stated);

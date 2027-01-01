@@ -101,7 +101,7 @@ fn attr_of[R](n: NAME, r: TYPE[R]) → R?
 record stable {}
   via attr { on = { folder } }
 enum scope = own | subject | descendants | all
-record access { scope: scope = own, unless: condition? = none }
+record access { scope: scope = own, unless: condition = false }
   via attr { on = { `flow`, `section`, folder } }
 record latest {}
   given latest

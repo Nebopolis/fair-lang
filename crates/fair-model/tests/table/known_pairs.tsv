@@ -1,15 +1,10 @@
 # Pairs of which the checker does not say what the guide says: how, and the pair.
 false-but-silent	const_free_unmet
-false-but-silent	core_holds_by_empty
-false-but-silent	core_upto_size
-false-but-silent	cost_uses_n_negative
 false-but-silent	cross_folder_pub_rule
 false-but-silent	effect_result_empty
 false-but-silent	exit_many_step_call
-false-but-silent	load_rate_where
 false-but-silent	op_stream_answer
 false-but-silent	store_file_same_path
-false-but-silent	variant_spread_invariant
 guide-unclear	copy_other_value
 guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
@@ -18,7 +13,6 @@ guide-unclear	hole_unmet_contract
 guide-unclear	machine_on_sum
 guide-unclear	op_input_stream
 guide-unclear	op_variant_never_given
-true-but-breaks	core_access_unless
 true-but-breaks	fn_free_max_by
 true-but-breaks	fn_free_min_by
 true-but-breaks	rule_for_machine

@@ -2669,6 +2669,12 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         Ok(self.value(meant, w).ok())
     }
 
+    /// That `child` implies `parent` in every state they read.
+    pub fn narrows(&mut self, child: TermRef<'m>, parent: TermRef<'m>, w: &mut W) -> W::Truth {
+        let holds = self.implies(Some(child), parent, w);
+        self.truth_or_failed(holds, w)
+    }
+
     /// That the refinement `owed` asks holds of its value, with each of its
     /// facts given, a primed place read after a step: all it says, or the thing at `alone`
     /// of those. The rules that hold where it is given are held back.

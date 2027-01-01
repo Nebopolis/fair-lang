@@ -992,7 +992,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	1c2fd123
+3aw606qh	enum	language/prove		GoalForm	f3626e6b
 3ay8ngkg	fn	language/sema		is_shown_apart	61ad1379
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
@@ -3667,7 +3667,7 @@ crwd4fam	fn	foundation/form		phrase	26f9170e
 crz9v1jk	fn	language/lang_derive		flat	b3216eea
 cs23hxdr	case	docs/crates_map	dv9b33mx		fb19227b
 cs2k1rzg	record	language/interp		Body	3e5a1529
-cskr8jdx	record	language/prove		Goal	95db5430
+cskr8jdx	record	language/prove		Goal	1cd3c28d
 csm319xa	const	language/base		close_mark	d4165f33
 csmd98wy	fn	foundation/os		followed	225ed4e8
 csttfec7	op	language/sema	h7f7e9g5	is_between_steps_for	3104b2f2
@@ -5481,13 +5481,13 @@ jz8rd85j	fn	language/elab		covered_values	d2df76d9
 jza1jgtq	rule	language/sema		r_a_machine_is_held_to_its_own_rules	fc098c9c
 jza33b01	fn	language/sema		width_of	5775625b
 jzd1jdsk	const	language/base		change_prefix	4d74f9a8
-jzpgc9xs	rule	language/elab	k00xkd91	r_a_record_built_is_asked_what_its_own_where_states	587bdc73
+jzpgc9xs	rule	language/elab	k00xkd91	r_a_record_built_is_asked_what_its_own_where_states	d2071fdc
 jzpmd5ff	const	language/prove		default_limits	2e891ce9
 jzq64ee1	fn	language/types		overlap	4af0cda6
 jzswmgqk	rule	language/edits	0x9rp7cc	follow_writes_no_row_of_its_own	dfbc5296
 jzwnphjm	record	language/sema		Declared	f4bcbf1a
 k00s508n	provision	foundation/form	myedbkmg		fda05036
-k00xkd91	fn	language/elab		made	898d4ddd
+k00xkd91	fn	language/elab		made	1c76fc4d
 k01kar2v	rule	language/edits	g0mehrkp	holds_each_row_apart	61bc6e5a
 k07ba1r9	rule	language		r_a_scope_adds_no_finding	bb991769
 k0d0xrmm	component	language/names		later_stages	37679401
@@ -7196,7 +7196,7 @@ rvr0wk3k	case	language/edits	4zy5m022		a3ad0942
 rvrd0xfr	fn	model		state_before	07e54bea
 rvrsj55s	fn	language/terms		made_here	025e294e
 rvvqjffr	const			fair_lang_base_test	62e65d7c
-rvxr73hg	op	language/prove	cskr8jdx	is_fast_eval	f8b6162e
+rvxr73hg	op	language/prove	cskr8jdx	is_fast_eval	eb993d2b
 rwb6kz44	enum	language		Query	0d65e945
 rwc8whcw	rule	foundation/os	bgt51453	a_streamed_run_may_not_start	1695fa16
 rwgxx4av	record	language/core		Questions	0d27876b
@@ -8940,7 +8940,7 @@ z0hfm766	rule	language/base		r_a_design_refuses_a_deliverable_in_its_own_folder	
 z0jng4wm	provided	language/base	typj0jfh		fa749c88
 z0mmtfcw	enum	language/terms		TypesOf	1a77cd2a
 z0v3z814	rule	language/deliverables		r_the_deeper_folder_is_nearer_then_a_crate_then_a_group	bc8c5943
-z0yj9e6w	record	language/elab		Built	825f3952
+z0yj9e6w	record	language/elab		Built	413d80d0
 z0ys07xq	via	foundation/os			f2c2521b
 z13hr5n1	fn	language/base		clashes_in	0d0f5ee8
 z14ekayr	case	language/sema	mmk3ya7t		ba57ca38

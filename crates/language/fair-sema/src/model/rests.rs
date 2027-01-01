@@ -431,7 +431,8 @@ fn read_in(model: &Modelled, terms: &Terms) -> (BTreeSet<Sym>, BTreeSet<TyId>) {
             }
             Form::Op(Operation::Make { fields, .. }) => {
                 let default = |(field, from): &(_, FieldSource<_>)| {
-                    matches!(from, FieldSource::Default).then_some(Sym::from(*field))
+                    matches!(from, FieldSource::Default | FieldSource::Inherited(_))
+                        .then_some(Sym::from(*field))
                 };
                 read.extend(fields.iter().filter_map(default));
             }

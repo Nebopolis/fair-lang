@@ -757,6 +757,23 @@ where
         };
         let (parts, failure) = make(&mut elab);
         elab.types.take_defaults();
+        for (of, args) in std::mem::take(&mut elab.draft.attr_args) {
+            let params: Vec<_> = elab
+                .types
+                .tables()
+                .0
+                .names()
+                .symbols()
+                .under::<fair_names::symbols::TypeParamId>(of)
+                .to_vec();
+            for (arg, param) in args.into_iter().zip(params) {
+                let settled = elab.types.settle(arg);
+                if elab.types.tables().1.var_of(settled).is_some() {
+                    let param_ty = elab.types.open_mut().param(param);
+                    elab.types.bind_first_var(settled, param_ty);
+                }
+            }
+        }
         for call in std::mem::take(&mut elab.draft.calls) {
             elab.close_call(call);
         }
@@ -831,6 +848,7 @@ pub(crate) struct DraftBody {
     pub(crate) arose: Arose,
     pub(crate) gives: Option<OpenTy>,
     pub(crate) value: Option<decl::BuiltValue>,
+    pub(crate) attr_args: Vec<(RecordId, Vec<OpenTy>)>,
     pub(crate) calls: Vec<expr::OpenCall>,
     /// What each call that a step makes gives, at the types of the call.
     pub(crate) step_gives: BTreeMap<Built, OpenTy>,
@@ -872,6 +890,7 @@ impl DraftBody {
             arose: Arose::Within(job.owner),
             gives: None,
             value: None,
+            attr_args: Vec::new(),
             calls: Vec::new(),
             step_gives: BTreeMap::new(),
             members: Vec::new(),

@@ -301,6 +301,18 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     fn goal(&mut self, goal: &Goal<'m>) -> Result<Stated<'m, W, W::Truth>, NoTerm<'m>> {
         const WHOLE: (Part, Asks) = (Part::Goal, Asks::Always);
         let one = match &goal.0 {
+            GoalForms::Narrows(goal) if goal.narrowing.is_condition() => {
+                let (Some(child), Some(parent)) =
+                    (goal.narrowing.written(), goal.narrowing.inherited())
+                else {
+                    return Err(NoTerm::NO_TACTIC);
+                };
+                let mut w = (self.fresh)();
+                let mut s = Interpreting::over(self.within, Trusted::All);
+                s.read_by(self.bodies);
+                let claim = s.narrows(child, parent, &mut w);
+                question(WHOLE, (s, w), claim)
+            }
             GoalForms::Narrows(_)
             | GoalForms::Describes(_)
             | GoalForms::OverModel(_)

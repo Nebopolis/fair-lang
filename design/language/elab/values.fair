@@ -14,7 +14,6 @@ fn field_read(written: bool, spreads: (int where self ≥ 0), has_default: bool)
 
 record Built {
   of: OpenTy,
-  is_record: bool,
   fields: set[FieldId],
   hidden: set[FieldId],
   defaults: set[FieldId],
@@ -71,13 +70,10 @@ rule r_a_field_a_spread_lends_at_another_type_is_written_out must then (
 fn made(b: Built) → Term = (
   match builds(b)
   | false → broken(build_fault(b), fitted(b.values))
-  | true → built(
-    fitted(b.values),
-    Term { ...read_as(b.of), owes = match b.is_record | true → { b.of } | false → {} }
-  )
+  | true → built(fitted(b.values), Term { ...read_as(b.of), owes = { b.of } })
 )
   rule r_a_record_built_is_asked_what_its_own_where_states must then (
-    b.is_record ∧ result.rests_on() = none ⇒ b.of ∈ result.owes
+    result.rests_on() = none ⇒ b.of ∈ result.owes
   )
 fn build_fault(b: Built) → Fault = Fault.unbuilt {
   of = b.of,

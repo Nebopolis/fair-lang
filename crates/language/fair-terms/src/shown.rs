@@ -173,6 +173,7 @@ impl<'a> TermPrinter<'a> {
                         )
                     }
                     FieldSource::Default => format!("{name} ← default"),
+                    FieldSource::Inherited(_) => format!("{name} ← inherited"),
                 }
             })
             .collect();

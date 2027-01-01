@@ -224,7 +224,9 @@ fn op_touches_post(
             spreads.iter().any(|s| term_touches_post(*s, post, false))
                 || fields.iter().any(|(_, src)| match src {
                     FieldSource::Given { term, .. } => term_touches_post(*term, post, false),
-                    FieldSource::Spread { .. } | FieldSource::Default => false,
+                    FieldSource::Spread { .. }
+                    | FieldSource::Default
+                    | FieldSource::Inherited(_) => false,
                 })
         }
         Operation::Member { elem, of, .. } => {

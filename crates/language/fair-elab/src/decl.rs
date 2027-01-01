@@ -1634,11 +1634,15 @@ impl<'a> Elab<'_, 'a> {
         let given = self.scoped(names, Vec::new(), |elab| {
             elab.given(job.at, (of, &args), items, on)
         });
+        if !args.is_empty() {
+            self.draft.attr_args.push((of, args));
+        }
         match given {
-            Ok(given) => AttrParts::Of(AttrOf {
+            Ok((value, given)) => AttrParts::Of(AttrOf {
                 record: of,
                 params,
                 given: given.into(),
+                value,
             }),
             Err(failed) => AttrParts::Failed([failed].into()),
         }

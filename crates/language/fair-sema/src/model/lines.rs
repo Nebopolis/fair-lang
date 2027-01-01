@@ -222,6 +222,21 @@ impl<'m> Narrowing<'m> {
     pub fn inherited(&self) -> Option<TermRef<'m>> {
         self.parent.gives(self.field())
     }
+
+    /// Whether the field is of type `condition`, whose narrowing is implication
+    /// (`child ⇒ parent`) over every state the two conditions read.
+    #[must_use]
+    pub fn is_condition(&self) -> bool {
+        let signed = self.child.model.signed();
+        let types = signed.types();
+        signed
+            .sigs()
+            .of(self.field)
+            .is_ok_and(|ty| types.ty(*ty).is_condition())
+            || self
+                .written()
+                .is_some_and(|term| types.ty(term.ty()).is_condition())
+    }
 }
 
 impl Modelled {

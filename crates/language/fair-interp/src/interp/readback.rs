@@ -19,7 +19,7 @@ use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
-use fair_terms::{LocalRef, ReadBy};
+use fair_terms::{LocalRef, ReadBy, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
@@ -523,6 +523,22 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let model = self.session.model;
         let (mut eval, mut w) = self.second();
         let truth = eval.rule_truth(rule, &mut w);
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Whether `child` implies `parent` in the model.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn narrows(
+        &mut self,
+        child: TermRef<'m>,
+        parent: TermRef<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.narrows(child, parent, &mut w);
         eval.truth_read(truth, &w)
             .map_err(|why| ModelNoValue::new(model, why))
     }

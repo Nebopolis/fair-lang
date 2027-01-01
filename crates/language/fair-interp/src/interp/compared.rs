@@ -166,7 +166,9 @@ impl<'q, 'm> Compares<'q, 'm> {
                 for (_, from) in fields {
                     match from {
                         FieldSource::Given { term, .. } => parts.push(*term),
-                        FieldSource::Spread { .. } | FieldSource::Default => {}
+                        FieldSource::Spread { .. }
+                        | FieldSource::Default
+                        | FieldSource::Inherited(_) => {}
                     }
                 }
                 self.any(&parts)
