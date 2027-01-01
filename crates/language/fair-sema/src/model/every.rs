@@ -55,8 +55,6 @@ pub enum NotHere {
     StartOutcome,
     /// Graded `may`, asked via `CanTake` where it states an outcome, else requires nothing.
     Allowed,
-    /// Rule reads no place (law over consts/functions), asked once by `unheld_rules` or `start_rules`.
-    NoPlace,
 }
 
 /// Why a rule that speaks of a step cannot be asked across it (reported as an error).
@@ -180,12 +178,7 @@ pub(super) fn every_rule(model: &Modelled) -> Vec<Everywhere> {
     for (rule, viewed) in model.bodies().every::<RuleId>() {
         let parts = &viewed.parts().parts;
         let route = model.bodies().route(viewed);
-        let (decision, over) = classify_every_rule(parts, &route, viewed.opened().is_ok());
-        match decision {
-            StepAsk::Asked => {}
-            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => continue,
-        }
-        let Some(over) = over else {
+        let Ok(over) = held_everywhere(parts, &route, viewed.opened().is_ok()) else {
             continue;
         };
         let of = parts.machine();
@@ -193,14 +186,8 @@ pub(super) fn every_rule(model: &Modelled) -> Vec<Everywhere> {
         let reads = kept_reads(model, &model.model().effects, viewed, &doer);
         // One that reads no place is a law over consts/functions, asked once by `unheld_rules`
         // or `start_rules`.
-        let ask = if reads.places().is_some_and(BTreeSet::is_empty) {
-            StepAsk::Elsewhere(NotHere::NoPlace)
-        } else {
-            StepAsk::Asked
-        };
-        match ask {
-            StepAsk::Asked => {}
-            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => continue,
+        if reads.places().is_some_and(BTreeSet::is_empty) {
+            continue;
         }
         let reads_one = reads.touches(|read| read.meets(&doer));
         let many = of.filter(|_| reads_one).and_then(|of| {
@@ -219,27 +206,26 @@ pub(super) fn every_rule(model: &Modelled) -> Vec<Everywhere> {
     every
 }
 
-fn classify_every_rule(
+/// What a rule is held over at every step, or why it is not held at each.
+fn held_everywhere(
     parts: &crate::form::RuleParts,
     route: &crate::route::Route<'_>,
     is_sound: bool,
-) -> (StepAsk, Option<HeldWhen>) {
+) -> Result<HeldWhen, NotHere> {
     if !is_sound {
-        return (StepAsk::Elsewhere(NotHere::StepOnError), None);
+        return Err(NotHere::StepOnError);
     }
     if route.asked().is_err_and(|not| not.allowed()) {
-        return (StepAsk::Elsewhere(NotHere::Allowed), None);
+        return Err(NotHere::Allowed);
     }
     if parts.names_steps() || parts.ops().next().is_some() {
-        return (StepAsk::Elsewhere(NotHere::OtherOccasion), None);
+        return Err(NotHere::OtherOccasion);
     }
     if !stood(parts.stands(), |_| true, || true, false) {
-        return (StepAsk::Elsewhere(NotHere::OutOfScope), None);
+        return Err(NotHere::OutOfScope);
     }
-    let Some(over) = route.held_depth().and_then(|depth| held_when(depth, None)) else {
-        return (StepAsk::Elsewhere(NotHere::OutOfScope), None);
-    };
-    (StepAsk::Asked, Some(over))
+    let depth = route.held_depth().ok_or(NotHere::OutOfScope)?;
+    held_when(depth, None).ok_or(NotHere::OutOfScope)
 }
 
 /// Whether a design-wide rule `held` is asked across a lone step writing `written`

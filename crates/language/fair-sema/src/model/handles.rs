@@ -2252,16 +2252,6 @@ impl<'m> StepRef<'m> {
         }
     }
 
-    /// Whether `rule`, which its machine is held to, is asked across this step,
-    /// kept by scope / asked elsewhere, or cannot be asked.
-    pub fn rule_ask(&self, rule: Declared<'_, kind::Rule>) -> StepAsk {
-        let id = rule.id();
-        let Some(held) = self.machine.of.rules.iter().find(|held| held.rule == id) else {
-            return StepAsk::Elsewhere(NotHere::OutOfScope);
-        };
-        self.ask_of(held)
-    }
-
     /// The machine the rule `held`, which its machine is held to, stands under,
     /// where that runs many instances and the rule is over one state and reads
     /// the one it is of.
