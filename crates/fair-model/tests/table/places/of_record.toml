@@ -1,0 +1,21 @@
+says = "A field of `work` of a record of two fields."
+guide = "6, Types and values: records"
+kept = false
+type = "pair"
+a = "pair { x = 1, y = 1 }"
+b = "pair { x = 2, y = 2 }"
+path = "work.p"
+holder = "work"
+
+[fills]
+folder = "record pair { x: int, y: int }"
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"
