@@ -321,6 +321,7 @@ false-but-silent	of_text	any_arguments	state	folder,component,machine	a
 false-but-silent	of_tuple	any_arguments	state	folder,component,machine	a
 false-but-silent	of_variant	any_arguments	state	folder,component,machine	a
 false-but-silent	own_instance	any_arguments	state	folder,component,machine	a
+false-but-silent	var	any_arguments	alias	type	a
 false-but-silent	var	any_arguments	by_const	folder,component,machine	a
 false-but-silent	var	any_arguments	by_contract	folder,component,machine	a
 false-but-silent	var	any_arguments	by_exists	folder,component,machine	a
@@ -346,6 +347,7 @@ false-but-silent	var	any_arguments	own_when	call	a
 false-but-silent	var	any_arguments	state	folder,component,machine	a
 false-but-silent	var	any_arguments	state_implied	folder,component,machine	a
 false-but-silent	var	any_arguments	state_when	folder,component,machine	a
+false-but-silent	var	any_arguments	type	type	a
 false-but-undecided	by_parameter	set_any	state	folder,component,machine	a
 false-but-undecided	by_parameter	set_may	state	folder,component,machine	a
 false-but-undecided	component_var	set_any	state	folder,component,machine	a
@@ -1316,7 +1318,6 @@ other-breaks	file_modified	else_case	state	machine	a
 other-breaks	file_modified	else_case	state	machine	b
 other-breaks	file_modified	first_call	state	machine	a
 other-breaks	file_modified	first_call	state	machine	b
-other-breaks	file_modified	from_open	state	machine	a
 other-breaks	file_modified	from_open	state	machine	b
 other-breaks	file_modified	from_several	state	machine	a
 other-breaks	file_modified	from_several	state	machine	b
@@ -2347,6 +2348,7 @@ true-but-undecided	file_kind	transition	state_implied	machine	a
 true-but-undecided	file_kind	transition	state_when	machine	a
 true-but-undecided	file_kind	when_cases	state	machine	a
 true-but-undecided	file_kind	when_guard	state	machine	a
+true-but-undecided	file_modified	from_open	state	machine	a
 true-but-undecided	file_modified	op_over_flow	state	machine	a
 true-but-undecided	file_modified	op_rules_beside	state	machine	a
 true-but-undecided	file_modified	op_rules_machine	state	machine	a

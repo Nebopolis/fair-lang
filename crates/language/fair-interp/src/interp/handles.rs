@@ -642,6 +642,12 @@ impl<'m> Entity<'m> {
         self.input
     }
 
+    /// Whether it records whether a rule's call was made in the step.
+    #[must_use]
+    pub const fn is_made(&self) -> bool {
+        matches!(self.atom.root, AtomOf::Made(_))
+    }
+
     /// Whether it is what a place holds after a call of the step wrote it.
     #[must_use]
     pub fn is_written(&self) -> bool {

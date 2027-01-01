@@ -1504,9 +1504,24 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }
         let cone = self.cone(asked, given);
         let terms: Vec<Term<'s>> = cone.iter().map(|truth| Term::from(*truth)).collect();
-        // What the domain made of its own is a constant.
+        // What the domain made of its own is a constant; each call a rule
+        // chose to make is held fixed beside the inputs so another disjunct
+        // does not hide its break as an unstated write.
         let is_before = |key: &SolverKey| self.entity(key).is_none_or(Entity::is_input);
-        let read = self.engine.inputs(&terms, &is_before);
+        let mut read = self.engine.inputs(&terms, &is_before);
+        let cone_reads = self.engine.reads(&terms);
+        for (nth, (entity, term)) in self.entities.iter().enumerate() {
+            if let Ok(nth) = u32::try_from(nth)
+                && entity.is_made()
+                && cone_reads.contains(&&SolverKey::Entity(nth))
+                && matches!(
+                    self.engine.value(model, *term),
+                    Ok(fair_solve::Value::Bool(true))
+                )
+            {
+                read.push(*term);
+            }
+        }
         let given = match self.engine.diagram(model, &read) {
             Ok(diagram) => diagram,
             Err(why) => return Some(Err(why.into())),
