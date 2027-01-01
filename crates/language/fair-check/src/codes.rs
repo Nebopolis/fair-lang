@@ -129,7 +129,7 @@ pub(crate) enum CheckerCode {
     /// A goal the checker could not ask, or a value it read of a form its
     /// type rules out: a fault of its own lowering, of the solver or of its
     /// reading, which no design change answers.
-    #[codes(code = "fault", severity = Warning)]
+    #[codes(code = "fault", severity = Error)]
     Fault,
 }
 

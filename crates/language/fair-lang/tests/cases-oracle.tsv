@@ -45,7 +45,7 @@ kind	path-keys	A store dir's path is a template over the record its `keys` field
 kind	flow-item-form	A name on a flow's line that no flow carries, an op a step makes or a declaration that is no op, event or record, is a name used as another form than it is: the sema stage reports it as `types.form`, where the old core's check reported `flows.item`. The message is the same.
 kind	undelivered-pair	A state and an event only guarded steps take is asked only where something delivers the event, the one input set of a machine's pair questions. Here nothing brings the event (`flows.unbrought`), so the pair is no question.
 kind	one-asker	A rule under a function is the function check's alone, asked of the function's inputs (LANGUAGE.md section 13): a rule under a function that reads the design's nodes is no longer also asked over the model.
-kind	checker-fault	A goal the solver faults on is the checker's own fault, a checker.fault warning that joins no open item (LANGUAGE.md section 14). The old core said it was undecided.
+kind	checker-fault	A goal the solver faults on is the checker's own fault, a checker.fault error that joins no open item (LANGUAGE.md section 14). The old core said it was undecided.
 kind	held	A difference held for correctness, not traced in a structure build.
 kind	reserved-check	`design` is the design check's name, so the language refuses a check that takes it. The old core read the check, and the host's project findings reported it.
 kind	unasked	Right in the new core: a goal an error keeps from being asked is a warning of its kind's `undecided` code where the goal is, which names the error (LANGUAGE.md section 17). The old core said nothing of such a goal. A row of another kind that counts the same code counts these too.
