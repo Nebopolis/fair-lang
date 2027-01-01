@@ -183,7 +183,8 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
         rule a must then SAYS";
     let within = "type pos = int where self > 0\nvar x: list[(pos, pos?)]\neffect one writes x\n  \
         rule a must then SAYS";
-    let file = "use std.store\nstore.file f { path = \"a.txt\", holds = text }\n\
+    let file = "use std.process\nuse std.store\nvia process.runs\n\
+        store.file f { path = \"a.txt\", holds = text }\n\
         effect one writes f\n  rule a must then SAYS";
     let op = "interface source\n  op get(int) → int\nrule a must when source.get then SAYS";
     let named = "enum side = left | right\nvar x: int\nvar y: bool\n\
@@ -269,7 +270,9 @@ fn a_rule_graded_may_states_one_of_several_outcomes() {
 #[test]
 fn becomes_form_states_outcomes_and_equals_states_nothing() {
     let valid = "\
+use std.process
 use std.store
+via process.runs
 store.file f { path = \"a.txt\", holds = text }
 record pair { a: int, b: int }
 var x: int

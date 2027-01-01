@@ -1197,7 +1197,7 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
                 RefValue::Type => matches!(value, ValueOf::Type(_)),
                 RefValue::Text => matches!(value, ValueOf::Text(_)),
                 RefValue::Check => matches!(value, ValueOf::Check(_)),
-                RefValue::Unread => return Err(NoValue::Unread(ty)),
+                RefValue::Truth => matches!(value, ValueOf::Truth(_)),
             },
             // A value of an interface is one a provider's coercion made, or a run's.
             TyForm::Met(_) => value.of_interface(),

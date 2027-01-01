@@ -58,6 +58,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // A place is one value of its own type, whatever type a reader of it asks.
         let ty = self.place_ty(atom).unwrap_or(ty);
+        if let Some(store) = self.store_before_atom(atom, ty, at, w) {
+            return store;
+        }
         let mut opened: Option<(ReachesAll, Moment)> = None;
         if let Some((root, moment)) = atom.held_at()
             && !moment.is_before()
@@ -142,6 +145,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         Meant::answer(value, self.resolved(ty), w)
+    }
+
+    /// A store file, dir or log before the step is its declared value, so a
+    /// step that keeps it leaves `x'` equal to unprimed `x`.
+    fn store_before_atom(
+        &mut self,
+        atom: &Atom,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Option<Meaning<'m, W>> {
+        let (root, moment) = atom.held_at().filter(|_| atom.fields.is_empty())?;
+        let of = moment.is_before().then(|| self.model.store_of(root))??;
+        Some(self.declared_value(of.id(), ty, at, w))
     }
 
     /// The type of the place `atom` stands for, where the design states

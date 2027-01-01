@@ -918,6 +918,12 @@ impl<'a, V: TyVar> Relation<'a, V> {
         };
         match self.types.kind(have.ty) {
             TyForm::Base(kinds::BaseOf(had)) => {
+                if *had == Base::Bool && matches!(asked, TyForm::Ref(RefTy::Condition)) {
+                    return Answer::Yes(Coercion::wrap(
+                        Wrap::Retype(Retype::WIDEN),
+                        Coercion::SAME,
+                    ));
+                }
                 let TyForm::Base(kinds::BaseOf(asked)) = asked else {
                     return no(Why::Other);
                 };

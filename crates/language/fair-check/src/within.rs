@@ -6,6 +6,7 @@ use fair_base::{Name, NodePath, Word};
 use fair_lang_base::{MapAll as _, MapVar};
 use fair_sema::model::declared::{Any, Declared};
 use fair_sema::model::handles::{Pair, State};
+use fair_sema::model::lifespan::NamedEnd;
 use fair_sema::model::machine::NamedStep;
 use fair_syntax::NodeRef;
 
@@ -27,6 +28,10 @@ enum Subjects<P> {
     Step(NamedStep<P>),
     /// What a declaration states, asked after a step of a machine.
     Rule { rule: NodePath, after: NamedStep<P> },
+    /// An end step of a lifespan.
+    End(NamedEnd<P>),
+    /// What a declaration states, asked across an end step of a lifespan.
+    EndRule { rule: NodePath, after: NamedEnd<P> },
 }
 
 /// What within its place a finding is about: all of it, a declaration, a
@@ -83,6 +88,19 @@ impl Subject {
         })
     }
 
+    /// An end step of a lifespan.
+    pub(crate) const fn end(end: NamedEnd<NodeRef>) -> Subject {
+        Subject(Subjects::End(end))
+    }
+
+    /// What the declaration `stated` states, asked across `end`.
+    pub(crate) fn after_end(stated: Declared<'_, Any>, end: NamedEnd<NodeRef>) -> Subject {
+        Subject(Subjects::EndRule {
+            rule: stated.path(),
+            after: end,
+        })
+    }
+
     /// It with each node as `places` places it.
     pub(crate) fn placed<Q>(&self, places: &mut impl PlacesOf<Q>) -> Subject<Q> {
         struct MapNode<'a, P>(&'a mut P);
@@ -105,6 +123,11 @@ impl Subject {
             },
             Subjects::Step(step) => Subjects::Step(step.map_parts(&mut MapNode(places))),
             Subjects::Rule { rule, after } => Subjects::Rule {
+                rule: rule.clone(),
+                after: after.map_parts(&mut MapNode(places)),
+            },
+            Subjects::End(end) => Subjects::End(end.map_parts(&mut MapNode(places))),
+            Subjects::EndRule { rule, after } => Subjects::EndRule {
                 rule: rule.clone(),
                 after: after.map_parts(&mut MapNode(places)),
             },
@@ -133,6 +156,12 @@ impl Subject {
             Subjects::Rule { after, .. } => {
                 let _ = after.map_parts(&mut Collect(out));
             }
+            Subjects::End(end) => {
+                let _ = end.map_parts(&mut Collect(out));
+            }
+            Subjects::EndRule { after, .. } => {
+                let _ = after.map_parts(&mut Collect(out));
+            }
         }
     }
 }
@@ -150,6 +179,10 @@ impl<P: Word> Word for Subject<P> {
             }
             Subjects::Step(step) => write!(f, "step:{}", step.word()),
             Subjects::Rule { rule, after } => write!(f, "rule:{}@{}", rule.word(), after.word()),
+            Subjects::End(end) => write!(f, "end:{}", end.word()),
+            Subjects::EndRule { rule, after } => {
+                write!(f, "rule:{}@end:{}", rule.word(), after.word())
+            }
         })
     }
 }

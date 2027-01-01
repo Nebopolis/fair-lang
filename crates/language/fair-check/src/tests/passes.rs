@@ -84,7 +84,7 @@ fn a_step_that_refuses_keeps_its_instance_and_one_that_exits_leaves_none() {
 fn a_rule_across_steps_is_asked_of_each_step_it_is_of_whatever_that_writes() {
     let of = |rule: &str| {
         format!(
-            "use std.observed\nuse std.language\n\
+            "use std.observed\nuse std.process {{ process_event }}\n\
              enum phase = idle | busy\nenum till = go via observed.observed\n\
              enum door = turn via observed.observed\nenum other = halt\n\
              var paid: phase\nvar open: phase\nvar n: int\nvar k: int\n\
@@ -113,7 +113,7 @@ fn a_rule_across_steps_is_asked_of_each_step_it_is_of_whatever_that_writes() {
         ),
         (
             "  rule asked must when process_event.restarted then m' = m",
-            "steps.undecided",
+            "steps.no_lifespan",
         ),
         ("  rule asked must then m' ≠ m", "steps.undecided"),
         (
@@ -133,7 +133,8 @@ fn a_rule_across_steps_is_asked_of_each_step_it_is_of_whatever_that_writes() {
 /// with `rules`.
 fn keeping(does: &str, rules: &str) -> String {
     format!(
-        "use std.observed\nuse std.language\nuse std.store\n\
+        "use std.observed\nuse std.process\nuse std.process {{ process_event }}\nuse std.store\n\
+         via process.runs\n\
          enum phase = idle | done\nenum ev = go via observed.observed\n\
          store.file saved {{ path = \"s.json\", holds = int }}\n\
          record pair {{ held: int via store.kept {{ in = saved }}, lost: int }}\n\
@@ -160,9 +161,10 @@ fn a_rule_on_a_crash_or_a_restart_is_asked_wherever_it_stands() {
     let either =
         "rule kept must when process_event.crashed ∨ process_event.restarted then n' ≤ 5\n";
     breaks(&saving(either), "kept", 2);
+    // A cut carries both `crashed` and `restarted`, so `restarted` breaks at clean end and after `dirty`.
     let restart = "must when process_event.restarted then n' ≤ 5\n";
-    breaks(&saving(&format!("rule kept for m {restart}")), "kept", 1);
-    breaks(&saving(&format!("rule kept {restart}")), "kept", 1);
+    breaks(&saving(&format!("rule kept for m {restart}")), "kept", 2);
+    breaks(&saving(&format!("rule kept {restart}")), "kept", 2);
     // What no step writes is asked too, as a start may set it.
     let apart = "rule kept must when process_event.crashed then other' = other\n";
     breaks(&saving(apart), "kept", 0);
@@ -177,9 +179,10 @@ fn a_start_of_a_process_leaves_only_what_is_kept() {
             "rule left for m must when process_event.{event} then {says}\n"
         ))
     };
-    for (event, times) in [("restarted", 1), ("crashed", 2)] {
+    // `restarted` fires at the clean end and at both cuts (3); `crashed` fires at both cuts (2).
+    for (event, times) in [("restarted", 3), ("crashed", 2)] {
         for says in ["gone' = gone", "lost' = lost", "own.lost' = own.lost"] {
-            breaks(&after(event, says), "since it leaves only what", times);
+            breaks(&after(event, says), "starting anew sets", times);
         }
         // What it sets is of its type, and each machine is in its initial state.
         for says in [
@@ -191,12 +194,17 @@ fn a_start_of_a_process_leaves_only_what_is_kept() {
             breaks(&after(event, says), "left", 0);
         }
     }
-    // A rule across every step is asked at a start, and one of a state holds where a run starts.
-    let restart = "rule own for m must when process_event.restarted then other' = other\n";
-    let every = format!("rule grows for m must then gone' ≥ gone\n{restart}");
-    breaks(&saving(&every), "grows", 1);
-    let state = format!("rule small for m must then gone ≤ 5\n{restart}");
-    breaks(&saving(&state), "small", 0);
+    // A rule over memory alone speaks of one life and is not asked at a start.
+    let every = "rule grows for m must then gone' ≥ gone\n";
+    breaks(&saving(every), "grows", 0);
+    // A rule tying kept state to memory is asked at a start, and breaks until the start sets it.
+    let tied = "rule tied for m must then other ≤ gone\n";
+    breaks(&saving(tied), "tied", 3);
+    let restored =
+        format!("{tied}rule r_start must when process_event.restarted then gone' := other\n");
+    breaks(&saving(&restored), "tied", 0);
+    let state = "rule small for m must then gone ≤ 5\n";
+    breaks(&saving(state), "small", 0);
 }
 
 #[test]
@@ -230,22 +238,22 @@ fn copied(does: &str, rules: &str) -> String {
         _ => "",
     };
     format!(
-        "use std.language\n\
+        "use std.process\n\
          enum phase = idle | busy\nenum ev = go | stop\n\
          record item {{ state: phase, n: int }}\nvar kept: list[item]\n\
-         component writer\ncomponent reader\n  var copy: list[item]\n\
+         component writer\n{rules}component reader\n  var copy: list[item]\n\
          flow writer → reader {{ item }}\n  via latest\n\
          {save}effect tell\n  rule told must then send(kept)\n\
          machine m of writer over item.state on ev initial idle\n\
          \x20 idle on go → busy do {does}\n  busy on stop → idle do tell\n\
          \x20 idle on stop → stay\n  busy on go → stay\n\
-         rule catches_up must then ◇ (reader.copy = kept)\n{rules}"
+         rule catches_up must then ◇ (reader.copy = kept)\n"
     )
 }
 
 #[test]
 fn a_crash_before_a_send_leaves_the_copy_behind() {
-    let on_crash = "rule crashed for m must when process_event.crashed then state' = idle\n";
+    let on_crash = "  via process.runs\n";
     let behind = |does, rules| {
         let found = found(&copied(does, rules));
         found

@@ -12,14 +12,14 @@ use crate::moment::Moment;
 use fair_names::symbols::{Group as _, RuleId, Sym, ValueId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
+use fair_sema::model::every::{AskedRefinement, AskedRule, Unmachined};
 use fair_sema::model::handles::{Kept, Own, Refinement, State, States};
-use fair_sema::model::lone::{LoneRefinement, LoneRule};
 use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
-use fair_terms::{LocalRef, ReadBy};
+use fair_terms::{LocalRef, ReadBy, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
@@ -523,6 +523,22 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let model = self.session.model;
         let (mut eval, mut w) = self.second();
         let truth = eval.rule_truth(rule, &mut w);
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Whether `child` implies `parent` in the model.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn narrows(
+        &mut self,
+        child: TermRef<'m>,
+        parent: TermRef<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.narrows(child, parent, &mut w);
         eval.truth_read(truth, &w)
             .map_err(|why| ModelNoValue::new(model, why))
     }
@@ -1068,7 +1084,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Refinement<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRefinement<'m>>> {
+impl<'m, W: World<'m>, S: Unmachined<'m>> ReadBack<'_, 'm, W, Across<'m, AskedRefinement<'m, S>>> {
     /// What the interpretation says of the refinement the session was
     /// opened from, of its place as the model's step leaves it.
     pub fn still_meets(&mut self) -> Met<'m> {
@@ -1079,7 +1095,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRefinement<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRule<'m>>> {
+impl<'m, W: World<'m>, S: Unmachined<'m>> ReadBack<'_, 'm, W, Across<'m, AskedRule<'m, S>>> {
     /// Whether the model's step breaks the rule the session was opened from.
     ///
     /// # Errors

@@ -1,10 +1,12 @@
 says = "A stop of the process between two calls inside an effect's `do`, which no rule names."
-guide = "10, Do-lists; 13, Scope: a `do` list below the case's own has a stop after each of its calls too, at any depth"
-does = "(and (idle now) (idle next) (=> kept (or by_target (= next value) (= next a))))"
+guide = "10, Do-lists; 13, Lifespans: a `do` list below the case's own has a cut after each of its calls too, at any depth"
+does = "(and (or names_end kept) (idle now) (idle next) (=> kept (or by_target (= next value) (= next a))))"
 others = ["(and (idle now) (= next (ite by_target value a)))"]
 design = """
 # fair
+use std.process
 {uses}
+via process.runs
 enum phase = idle | busy | shut
 enum event = go | tick
 {folder}

@@ -27,9 +27,9 @@ use fair_terms::TermRef;
 use fair_value::EvalValue;
 
 use crate::goal::{
-    self, CanGive, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds,
-    KeepsAlone, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Posed, ReachGoal,
-    Starts, StepGoal, ValueOf,
+    self, CanGive, CanTake, CaseTaken, Describes, Disjoint, EndWithin, ForInputs, Goal, GoalForms,
+    Holds, KeepsAlone, KeepsEnd, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
+    Posed, ReachGoal, Starts, StepGoal, ValueOf,
 };
 use crate::lower::across::OfCalls;
 use crate::lower::{
@@ -80,6 +80,21 @@ impl<'a> ByEval<'a> {
     /// Whether the value written is within the value inherited.
     fn narrows(&mut self, goal: &Narrows<'a>) -> Option<Concluded<'a>> {
         let narrowing = goal.narrowing;
+        if narrowing.is_condition() {
+            let child = narrowing.written()?;
+            let parent = narrowing.inherited()?;
+            return match self.eval.narrows(child, parent) {
+                Ok(true) => Some(Concluded::Holds(Evidence::Computed)),
+                Ok(false) => {
+                    let witness = match (self.value(Some(child)), self.value(Some(parent))) {
+                        (Some(child), Some(parent)) => Witness::Widens { child, parent },
+                        _ => Witness::Step(Vec::new()),
+                    };
+                    Some(Concluded::Breaks(witness))
+                }
+                Err(_) => None,
+            };
+        }
         let child = self.value(narrowing.written())?;
         let parent = self.value(narrowing.inherited())?;
         Some(if child.raw().within(parent.raw()) {
@@ -215,12 +230,6 @@ enum Round<'a> {
 /// The rule `rule`, opened, or why it cannot be.
 pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, NoTerm<'_>> {
     NoTerm::opened(rule.open(), rule.any())
-}
-
-/// Whether the rule `rule` reads a place that may change, so that it is asked
-/// to hold in some state.
-pub(crate) fn reads_state(rule: Contract<'_>) -> bool {
-    (rule.when().into_iter().chain([rule.then()])).any(TermRef::reads_state)
 }
 
 /// The solver's work that takes as long as one step of [`Shows`].
@@ -1169,7 +1178,7 @@ impl<'a> BySolver<'_, 'a> {
         };
         // Whoever makes a call meets what it asks, which some state has to allow.
         let allowed = match goal.step {
-            goal::Taken::Machine(_) => Ok(stated),
+            goal::Taken::Machine(_) | goal::Taken::End(_) => Ok(stated),
             goal::Taken::Lone(step) => {
                 let before = CallCheck::before(step.model());
                 self.solve(|w| {
@@ -1209,7 +1218,7 @@ impl<'a> BySolver<'_, 'a> {
     /// Whether the rules of the step `goal` is of can all hold together in some state.
     fn as_a_whole(&self, goal: &CanTake<'a>) -> Concluding<'a> {
         let asks = match goal.step {
-            goal::Taken::Machine(_) => OfCalls::Together,
+            goal::Taken::Machine(_) | goal::Taken::End(_) => OfCalls::Together,
             goal::Taken::Lone(_) => OfCalls::Alone,
         };
         self.of_calls(goal, asks)
@@ -1230,6 +1239,11 @@ impl<'a> BySolver<'_, 'a> {
             }
             goal::Taken::Lone(step) => {
                 let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                let is_stated = s.states_calls(w.domain());
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+            }
+            goal::Taken::End(step) => {
+                let mut s = Interpreting::across_end(within, (step, step), false, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
                 Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
             }
@@ -1261,6 +1275,10 @@ impl<'a> BySolver<'_, 'a> {
                 let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
                 lower::across::of_calls(w, &mut s, asks)
             }
+            goal::Taken::End(step) => {
+                let mut s = Interpreting::across_end(within, (step, step), false, self.trusted)?;
+                lower::across::of_calls(w, &mut s, asks)
+            }
         })
     }
 
@@ -1288,6 +1306,26 @@ impl<'a> BySolver<'_, 'a> {
             return Ok(Concluded::Breaks(Witness::UnmetCalls { first, rest }));
         }
         undecided.map_or_else(|| Ok(Concluded::Holds(Evidence::all(&by))), Err)
+    }
+
+    /// Whether a `condition` field narrows the one it inherits: `child ⇒ parent`
+    /// for every state they read.
+    fn narrows(&self, goal: &Narrows<'a>) -> Concluding<'a> {
+        let (Some(child), Some(parent)) = (goal.narrowing.written(), goal.narrowing.inherited())
+        else {
+            return Err(NoTerm::NO_TACTIC);
+        };
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, self.trusted);
+            s.read_by(self.bodies);
+            let asked = s.narrows(child, parent, w.domain());
+            w.decide(&mut s, asked, |read, _| {
+                if read.narrows(child, parent)? {
+                    return Err(NoTerm::UNCONFIRMED);
+                }
+                Ok(Witness::Step(read.named()))
+            })
+        })
     }
 
     /// Whether a value meets what its type asks, each thing the type says asked at once and
@@ -1369,6 +1407,25 @@ impl<'a> BySolver<'_, 'a> {
         })
     }
 
+    /// What an end step of a lifespan does to a rule of the design.
+    fn keeps_end(&self, goal: KeepsEnd<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let of = (goal.rule.step(), goal.rule);
+            let mut s = Interpreting::across_end(self.within, of, false, self.trusted)?;
+            s.read_by(self.bodies);
+            lower::across::keeps_end(w, &mut s)
+        })
+    }
+
+    /// What an end step of a lifespan leaves of a refinement of a place it writes.
+    fn end_within(&self, goal: &EndWithin<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let of = (goal.refinement.step(), goal.refinement.clone());
+            let mut s = Interpreting::across_end(self.within, of, true, self.trusted)?;
+            lower::across::end_within(w, &mut s)
+        })
+    }
+
     /// The rule over a run, as the progress check decides it: a temporal
     /// form it does not read has no tactic.
     fn runs(prover: &Prover<'a>, goal: Holds<'a>) -> Concluding<'a> {
@@ -1382,7 +1439,7 @@ impl<'a> BySolver<'_, 'a> {
         let contract = contract(goal.rule)?;
         // A rule that reads no state reads holes and contracts alone, and
         // holds for every value they admit.
-        let reads_state = reads_state(contract);
+        let reads_state = goal.rule.reads_state();
         let skolem = part.cloned().or_else(|| {
             (!reads_state)
                 .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
@@ -2631,9 +2688,7 @@ impl<'a> Prover<'a> {
             GoalForms::Holds(of)
                 if of.rule.given_law().is_none() && of.beside(self.within.model()).is_none() =>
             {
-                let contract = contract(of.rule)
-                    .ok()
-                    .filter(|contract| !reads_state(*contract));
+                let contract = contract(of.rule).ok().filter(|_| !of.rule.reads_state());
                 contract.map_or_default(Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans)
             }
             GoalForms::ForInputs(of) if !of.across() => {
@@ -2841,7 +2896,11 @@ impl<'a> Prover<'a> {
                     Err(_) => solver().meets(goal),
                 },
             },
-            GoalForms::Narrows(goal) => eval.narrows(goal).map_or(Err(NoTerm::NO_TACTIC), eval_hit),
+            GoalForms::Narrows(goal) => match eval.narrows(goal) {
+                Some(decided) => eval_hit(decided),
+                None if goal.narrowing.is_condition() => solver().narrows(goal),
+                None => Err(NoTerm::NO_TACTIC),
+            },
             GoalForms::Describes(goal) => {
                 crate::profile::set_tactic("eval");
                 ByEval::describes(*goal).unwrap_or(Err(NoTerm::NO_TACTIC))
@@ -2891,6 +2950,8 @@ impl<'a> Prover<'a> {
             GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::KeepsAlone(goal) => solver().keeps_alone(*goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
+            GoalForms::KeepsEnd(goal) => solver().keeps_end(*goal),
+            GoalForms::EndWithin(goal) => solver().end_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),
             GoalForms::Reach(goal) => solver().reach(*goal),

@@ -1,12 +1,15 @@
 says = "A stop of the process after the first of two calls, which some rule of the design names."
-guide = "13, Scope: a stop after each call of each case, from which the process starts again"
+guide = "13, Lifespans: a cut after each call of a step is asked for kept places and rules naming the cut"
 occasion = "process_event.crashed"
 machine = "turning"
-does = "(and (idle now) (idle next) (=> kept (or by_target (= next value) (= next a))))"
+does = "(and (or names_end kept) (idle now) (idle next) (=> kept (or by_target (= next value) (= next a))))"
 others = ["(and (idle now) (= next (ite by_target value a)))"]
 design = """
 # fair
+use std.process
+use std.process { process_event }
 {uses}
+via process.runs
 enum phase = idle | busy | shut
 enum event = go | tick
 {folder}

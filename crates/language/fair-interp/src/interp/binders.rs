@@ -3930,7 +3930,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let itself = condition.itself();
         if let Some(itself) = itself {
             // The type whose line states it may name type parameters, which its value's type fills.
-            let given = (model.signed().types()).stands_for(itself.ty(), self.resolved(value.ty));
+            let value_ty = self.resolved(value.ty);
+            let against = model
+                .signed()
+                .types()
+                .ty(itself.ty())
+                .laid_out_by()
+                .and_then(|target| model.signed().spread_record_ty(value_ty, None, target))
+                .unwrap_or(value_ty);
+            let given = (model.signed().types()).stands_for(itself.ty(), against);
             head.types = given
                 .into_iter()
                 .map(|(param, ty)| (param, TypeIs::Ty(ty)))

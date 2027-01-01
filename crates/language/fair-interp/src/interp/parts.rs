@@ -761,6 +761,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         value: &Meant<'m, W>,
         ty: TyId,
+        at_variant: Option<VariantId>,
         said: &[Says],
         at: NodeRef,
         w: &mut W,
@@ -769,7 +770,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut steps: Vec<(PartStep, Vec<Says>)> = Vec::new();
         for says in said {
             let Some((step, rest)) = says.stepped() else {
-                all.push(self.says_of(value, ty, says, at, w)?);
+                let asked = match says {
+                    Says::Among(among) => AskedOf::Among(&among.variants),
+                    Says::NoneOf(none_of) => AskedOf::NoneOf(&none_of.before),
+                    Says::Asks(ask) => AskedOf::Refinement(ask.refine),
+                    Says::Again(again) => AskedOf::Type(again.ty),
+                };
+                let parts = self.walked_in(value.clone(), ty, at_variant, (&[], asked, at), w)?;
+                all.push(Self::all_asked(parts, w));
                 continue;
             };
             match steps.iter_mut().find(|(one, _)| *one == step) {
@@ -779,7 +787,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         for (step, rests) in &steps {
             let on = (std::slice::from_ref(step), AskedOf::Each(rests), at);
-            let parts = self.walked(value.clone(), ty, on, w)?;
+            let parts = self.walked_in(value.clone(), ty, at_variant, on, w)?;
             all.push(Self::all_asked(parts, w));
         }
         Ok(truths::all(all, w))
@@ -986,7 +994,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let truth_ty = self.truth_ty()?;
         if w.reads_by_law() {
             let said = self.says(ty);
-            let holds = self.said_by_part(value, ty, &said, at, w)?;
+            let holds = self.said_by_part(value, ty, None, &said, at, w)?;
             return Meant::answer_truth(holds, truth_ty, w);
         }
         self.each_said(value, ty, |_| true, at, w)
@@ -1106,11 +1114,53 @@ impl<'m, W: World<'m>> Session<'m, W> {
         )
     }
 
+    /// Projects `part` (a value of an enum at `variant`, or an inline op result
+    /// variant) to the concrete record type of the spread record that `refine`
+    /// constrains, when `refine` is on a spread record. Returns `part` unchanged
+    /// otherwise.
+    fn spread_value_for(
+        &mut self,
+        refine: RefineId,
+        part: &Meant<'m, W>,
+        at_variant: Option<VariantId>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let signed = self.model.signed();
+        let over = signed.shapes().refine_over(refine);
+        let Some(target) = signed.types().ty(over).laid_out_by() else {
+            return Ok(part.clone());
+        };
+        let part_ty = self.resolved(part.ty);
+        let bare = signed.types().kind(signed.types().unrefined(part_ty));
+        let is_arm = matches!(bare, fair_types::kind::TyForm::Arm(_));
+        let variant = at_variant.or(match bare {
+            fair_types::kind::TyForm::Arm(fair_types::kind::kinds::ArmOf(v)) => Some(*v),
+            _ => None,
+        });
+        let Some(variant) = variant else {
+            return Ok(part.clone());
+        };
+        let Some(target_ty) = signed.spread_record_ty(part_ty, Some(variant), target) else {
+            return Ok(part.clone());
+        };
+        let mut fields = Vec::new();
+        for field in self.fields_of(target_ty)? {
+            let read = if is_arm {
+                self.carried_field(part.clone(), field, part_ty, w)?
+            } else {
+                self.read_variant_field(part.clone(), part_ty, (variant, field), w)?
+            };
+            fields.push((field, read));
+        }
+        self.record_made(target_ty, fields, w)
+    }
+
     /// That what is `asked` holds of `part`, of `ty`.
     fn asked_here(
         &mut self,
         part: &Meant<'m, W>,
         ty: TyId,
+        at_variant: Option<VariantId>,
         asked: AskedOf<'_>,
         at: NodeRef,
         w: &mut W,
@@ -1127,12 +1177,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         return Ok(meets);
                     }
                 }
-                self.refinement(refine, part.clone(), w)
+                let subject = self.spread_value_for(refine, part, at_variant, w)?;
+                self.refinement(refine, subject, w)
             }
             AskedOf::Alone(refine, nth) => {
-                self.in_refinement(refine, part.clone(), |s, says| {
-                    s.said_alone(says, (nth, 0), w)
-                })?
+                let subject = self.spread_value_for(refine, part, at_variant, w)?;
+                self.in_refinement(refine, subject, |s, says| s.said_alone(says, (nth, 0), w))?
             }
             AskedOf::Among(variants) => self.among(part, variants, ty, w),
             // Which arm a known value is at is found so, and not held to it again.
@@ -1153,10 +1203,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 Ok(truths::any(any, w))
             }
-            AskedOf::Each(said) if self.says(ty) == said => {
+            AskedOf::Each(said) if at_variant.is_none() && self.says(ty) == said => {
                 self.of_type(part, ty, at, w)?.into_truth(w)
             }
-            AskedOf::Each(said) => self.said_by_part(part, ty, said, at, w),
+            AskedOf::Each(said) => self.said_by_part(part, ty, at_variant, said, at, w),
         }
     }
 
@@ -1167,6 +1217,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         value: Meant<'m, W>,
         ty: TyId,
+        on: OnPath<'_>,
+        w: &mut W,
+    ) -> Result<AskedParts<'m, W>, Why> {
+        self.walked_in(value, ty, None, on, w)
+    }
+
+    fn walked_in(
+        &mut self,
+        value: Meant<'m, W>,
+        ty: TyId,
+        at_variant: Option<VariantId>,
         (path, asked, at): OnPath<'_>,
         w: &mut W,
     ) -> Result<AskedParts<'m, W>, Why> {
@@ -1175,7 +1236,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let Some((step, rest)) = path.split_first() else {
             let part = self.read_at(value, ty)?;
-            let truth = self.asked_here(&part, ty, asked, at, w)?;
+            let truth = self.asked_here(&part, ty, at_variant, asked, at, w)?;
             return Ok(vec![(part, truth)]);
         };
         let ty = self.resolved(ty);
@@ -1183,10 +1244,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let on = (rest, asked, at);
         match step {
             PartStep::Field(field) => {
-                let field_ty = self.field_ty(*field, ty)?;
                 let value = self.read_at(value, ty)?;
-                let part = self.carried_field(value, *field, ty, w)?;
-                self.walked(part, field_ty, on, w)
+                let part = match at_variant {
+                    Some(variant) => self.read_variant_field(value, ty, (variant, *field), w)?,
+                    None => self.carried_field(value, *field, ty, w)?,
+                };
+                let field_ty = part.ty;
+                self.walked_in(part, field_ty, None, on, w)
             }
             PartStep::TupleIndex(index) => {
                 let Some(elems) = shape.tuple_elems() else {
@@ -1197,18 +1261,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 };
                 let value = self.read_at(value, ty)?;
                 let part = self.read_tuple_index(value, *index, ty, w)?;
-                self.walked(part, elem_ty, on, w)
+                self.walked_in(part, elem_ty, None, on, w)
             }
             PartStep::Present => {
                 let Some(of) = shape.held() else {
-                    return self.walked(value, ty, on, w);
+                    return self.walked_in(value, ty, None, on, w);
                 };
                 let present = self.optional_is(value.clone(), ty, w)?;
                 self.asked_under(
                     present,
                     |s, w| {
                         let held = s.optional_part(value, ty, w)?;
-                        s.walked(held, of, on, w)
+                        s.walked_in(held, of, None, on, w)
                     },
                     w,
                 )
@@ -1228,28 +1292,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             PartStep::Key | PartStep::Value => {
                 let by_value = matches!(step, PartStep::Value);
-                let Shape::Map(key, held) = &*shape else {
-                    return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
-                };
-                let pairs = known_pairs(&value)?;
-                let known = pairs.map(|pairs| {
-                    if by_value {
-                        pairs.values().cloned().collect()
-                    } else {
-                        pairs.keys().cloned().collect()
-                    }
-                });
-                let (key, of) = (*key, if by_value { *held } else { *key });
-                let over = move |s: &mut Self, value: &Meant<'m, W>, w: &mut W| {
-                    let map = s.value(value.clone(), w)?;
-                    let (keys, sort) = s.map_keys(map.clone(), key, w)?;
-                    Ok((w.over_collection(keys, &sort), by_value.then_some(map)))
-                };
-                self.walked_members(value, (of, known), over, on, w)
+                self.walked_map(value, &shape, by_value, on, w)
             }
             PartStep::Arm(arm) => {
                 let Some(arms) = shape.arms() else {
-                    return self.walked(value, *arm, on, w);
+                    return self.walked_in(value, *arm, None, on, w);
                 };
                 let Some(nth) = arms.iter().position(|one| one == arm) else {
                     return Ok(Vec::new());
@@ -1259,16 +1306,44 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     is,
                     |s, w| {
                         let there = s.sum_part(value, ty, nth, w)?;
-                        s.walked(there, *arm, on, w)
+                        s.walked_in(there, *arm, None, on, w)
                     },
                     w,
                 )
             }
             PartStep::Variant(variant) => {
                 let is = self.is_variant(value.clone(), *variant, ty, w)?;
-                self.asked_under(is, |s, w| s.walked(value, ty, on, w), w)
+                self.asked_under(is, |s, w| s.walked_in(value, ty, Some(*variant), on, w), w)
             }
         }
+    }
+
+    fn walked_map(
+        &mut self,
+        value: Meant<'m, W>,
+        shape: &Shape,
+        by_value: bool,
+        on: OnPath<'_>,
+        w: &mut W,
+    ) -> Result<AskedParts<'m, W>, Why> {
+        let Shape::Map(key, held) = shape else {
+            return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+        };
+        let pairs = known_pairs(&value)?;
+        let known = pairs.map(|pairs| {
+            if by_value {
+                pairs.values().cloned().collect()
+            } else {
+                pairs.keys().cloned().collect()
+            }
+        });
+        let (key, of) = (*key, if by_value { *held } else { *key });
+        let over = move |s: &mut Self, value: &Meant<'m, W>, w: &mut W| {
+            let map = s.value(value.clone(), w)?;
+            let (keys, sort) = s.map_keys(map.clone(), key, w)?;
+            Ok((w.over_collection(keys, &sort), by_value.then_some(map)))
+        };
+        self.walked_members(value, (of, known), over, on, w)
     }
 
     /// The parts of the members of the collection `value` at the rest of

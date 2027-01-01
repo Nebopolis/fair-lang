@@ -842,7 +842,7 @@ impl<'a> ScopeCode<'a> {
             }
             if let Form::Op(Operation::Make { fields, .. }) = &form {
                 for (fid, src) in fields {
-                    if matches!(src, FieldSource::Default)
+                    if matches!(src, FieldSource::Default | FieldSource::Inherited(_))
                         && let Some(body) = self.model.handle::<kind::Field>(*fid).sound()
                     {
                         self.collect_computed(body.root(), &[], ops, ranged);

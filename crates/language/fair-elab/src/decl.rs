@@ -887,10 +887,17 @@ impl<'a> Elab<'_, 'a> {
                 Some(left) => self.lower_logic(Logic::And, left, term, truth, condition.at()),
             });
         }
+        let is_of_start = !on.is_empty()
+            && on.iter().all(|taken| {
+                taken
+                    .occasion
+                    .as_event()
+                    .is_some_and(|variant| self.lifespan_events.contains(&variant))
+            });
         let is_of_call = match &stands {
             RuleStands::Effect(_) | RuleStands::Writes(_) | RuleStands::MethodFrame(_) => true,
             RuleStands::Function(_) => false,
-            RuleStands::Machine(_) | RuleStands::Design => !ops.is_empty(),
+            RuleStands::Machine(_) | RuleStands::Design => !ops.is_empty() || is_of_start,
         };
         let places = is_of_call.then(|| stated.outcomes());
         self.draft.outcomes.clone_from(&places);
@@ -1692,11 +1699,15 @@ impl<'a> Elab<'_, 'a> {
         let given = self.scoped(names, Vec::new(), |elab| {
             elab.given(job.at, (of, &args), items, on)
         });
+        if !args.is_empty() {
+            self.draft.attr_args.push((of, args));
+        }
         match given {
-            Ok(given) => AttrParts::Of(AttrOf {
+            Ok((value, given)) => AttrParts::Of(AttrOf {
                 record: of,
                 params,
                 given: given.into(),
+                value,
             }),
             Err(failed) => AttrParts::Failed([failed].into()),
         }

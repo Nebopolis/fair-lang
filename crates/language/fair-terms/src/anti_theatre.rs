@@ -74,6 +74,7 @@ enum CanonFieldSource {
     Given(u32),
     Spread(usize, FieldId),
     Default,
+    Inherited,
 }
 
 /// Canonical structural key for `Operation::Member`'s domain.
@@ -379,6 +380,7 @@ impl CanonTable {
                                 CanonFieldSource::Spread(*spread, *field)
                             }
                             FieldSource::Default => CanonFieldSource::Default,
+                            FieldSource::Inherited(_) => CanonFieldSource::Inherited,
                         };
                         (*f, csrc)
                     })
@@ -595,7 +597,7 @@ fn fold_make(
                 out.push((*fid, Some(vals[term.0.index()].as_ref()?.clone())));
             }
             FieldSource::Default => out.push((*fid, None)),
-            FieldSource::Spread { .. } => return None,
+            FieldSource::Spread { .. } | FieldSource::Inherited(_) => return None,
         }
     }
     Some(ConstVal::Make {

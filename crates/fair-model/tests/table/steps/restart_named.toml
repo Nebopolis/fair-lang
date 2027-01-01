@@ -1,12 +1,15 @@
 says = "A start of the process, which some rule of the design names."
-guide = "13, Scope: a start leaves a place as it was only where it is kept, and sets each other one to a value of its type"
+guide = "13, Lifespans: a rule whose occasion names the end is always asked there; a rule over memory alone is not asked"
 occasion = "process_event.restarted"
 machine = "turning"
-does = "(and (idle now) (idle next) (=> kept (= next now)))"
+does = "(and names_end (idle now) (idle next) (=> kept (= next now)))"
 others = ["(and (idle now) (= next now))"]
 design = """
 # fair
+use std.process
+use std.process { process_event }
 {uses}
+via process.runs
 enum phase = idle | busy | shut
 enum event = go | tick
 {folder}

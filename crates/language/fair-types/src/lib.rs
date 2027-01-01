@@ -28,9 +28,9 @@ use fair_names::scope::{Instance, Named, Resolution};
 use fair_names::standard::StdError;
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    AnswerId, ConstId, EffectId, EnumId, FieldId, FnId, Generic, Group as _, Holder, InterfaceId,
-    MachineId, MethodId, OpId, ParamId, RecordId, Sym, Symbols, TypeParamId, UnitId, ValueId,
-    VarId, VariantId,
+    AnswerId, ConstId, EffectId, EnumId, FieldId, FieldOwner, FnId, Generic, Group as _, Holder,
+    InterfaceId, MachineId, MethodId, OpId, ParamId, RecordId, Sym, Symbols, TypeParamId, UnitId,
+    ValueId, VarId, VariantId,
 };
 
 pub mod asks;
@@ -57,7 +57,7 @@ use codes::TypesCode;
 use fit::{Answer, Apart, Fit, Mismatch, Waits};
 use kind::{
     Holes, HolesName, Infer, Makes as _, NoVar, OpenTy, OpenTypes, RefTy, Solved, TextRead, TyForm,
-    TyId, Types,
+    TyId, Types, kinds,
 };
 use provide::Provisions;
 use read::{Reader, Signing};
@@ -888,6 +888,78 @@ impl SignedFiles {
                 })
                 .collect()
         }))
+    }
+
+    /// The concrete record type of `target` as spread by `holder` (a wider record,
+    /// or an enum at `variant`, or an inline op result variant), with the type
+    /// arguments that `holder`'s spreads give `target`. None where `holder` does
+    /// not spread `target`.
+    #[must_use]
+    pub fn spread_record_ty(
+        &self,
+        holder: TyId,
+        variant: Option<VariantId>,
+        target: RecordId,
+    ) -> Option<TyId> {
+        let sigs = self.sigs();
+        let symbols = sigs.symbols;
+        let mut types = self.types();
+        let bare = types.bare(holder).clone();
+        let given = match bare {
+            TyForm::Record(kinds::RecordOf { of, args }) => {
+                if of == target {
+                    return Some(types.unrefined(holder));
+                }
+                let laid = self.records().laid(of)?;
+                let taken = laid.taken(target).next()?;
+                match types.reach(|node| sigs.spread(node), (of, &args), &taken.through) {
+                    taken::Arrived::Holder(frames) => types.given(symbols, &frames),
+                    taken::Arrived::Other(_) | taken::Arrived::Unread => return None,
+                }
+            }
+            bare @ (TyForm::Enum(_) | TyForm::Arm(_)) => {
+                let (variant, enum_args) = match bare {
+                    TyForm::Enum(kinds::Enum { of, args, .. }) => (variant?, Some((of, args))),
+                    TyForm::Arm(kinds::ArmOf(arm_variant)) => {
+                        (variant.unwrap_or(arm_variant), None)
+                    }
+                    _ => return None,
+                };
+                let laid = self.names().layouts().payload(variant)?.ok()?;
+                let taken = laid.taken(FieldOwner::Record(target)).next()?;
+                let (&first, rest) = taken.through.split_first()?;
+                let spread = sigs.spread(first)?;
+                let first_ty = match enum_args {
+                    Some((of, args)) => {
+                        let params = symbols.under::<TypeParamId>(of);
+                        types.filled(spread, params, &args)
+                    }
+                    None => spread,
+                };
+                let TyForm::Record(kinds::RecordOf {
+                    of: rec,
+                    args: rec_args,
+                }) = types.bare(first_ty).clone()
+                else {
+                    return None;
+                };
+                if rest.is_empty() {
+                    return Some(types.unrefined(first_ty));
+                }
+                match types.reach(|node| sigs.spread(node), (rec, &rec_args), rest) {
+                    taken::Arrived::Holder(frames) => types.given(symbols, &frames),
+                    taken::Arrived::Other(_) | taken::Arrived::Unread => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(kind::Makes::intern(
+            &mut types,
+            TyForm::Record(kinds::RecordOf {
+                of: target,
+                args: given.into(),
+            }),
+        ))
     }
 
     /// Whether each value of `had` is one of `asked`, as it is, or none of

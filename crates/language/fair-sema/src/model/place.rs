@@ -518,6 +518,20 @@ impl Root {
         }
     }
 
+    /// The machine whose instance this root names, if any.
+    #[must_use]
+    pub(crate) const fn machine_instance(self) -> Option<MachineId> {
+        match self.0 {
+            RootOf::Instance(Whose::Machine(id) | Whose::AnyMember(id)) => Some(id),
+            RootOf::Instance(Whose::Doer)
+            | RootOf::Held(_)
+            | RootOf::Param(_)
+            | RootOf::Answering
+            | RootOf::Input(_)
+            | RootOf::Store(_) => None,
+        }
+    }
+
     /// Whether it is any one member of those a machine runs an instance for.
     #[must_use]
     pub const fn is_any_member(self) -> bool {

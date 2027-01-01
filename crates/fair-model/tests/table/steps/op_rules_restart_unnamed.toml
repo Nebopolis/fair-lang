@@ -1,0 +1,32 @@
+says = "A start of the process in a component whose op is served by rules alone, which no rule names."
+guide = "13, Lifespans: an op that rules serve lives in its component's lifespan, and a rule over memory alone is not asked at a clean end"
+does = "(and names_end (=> kept (= next now)))"
+others = ["(= next now)"]
+design = """
+# fair
+use std.process
+{uses}
+via process.runs
+enum phase = idle | busy | shut
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  rule r_serve must when Ops.Put then answer := true
+  {at component}
+{at folder}
+"""
+
+[lacks]
+occasion = "A rule on it would name it."
+"at machine" = "The design has no machine."
+"at call" = "No effect is called."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."

@@ -16,6 +16,7 @@ use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
     HeldRule, MachineRef, MemberRule, Overlap, Pair, Refinement, State, StepRef,
 };
+use fair_sema::model::lifespan::{EndRefinement, EndRule, EndStep};
 use fair_sema::model::lines::Narrowing;
 use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 use fair_sema::model::start::Start;
@@ -518,6 +519,69 @@ impl LeftWithin<'_> {
     }
 }
 
+/// A rule of the design, across an end step of a lifespan: after it where it
+/// held before, or across it where it reads what the end step leaves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KeepsEnd<'m> {
+    /// The rule, with the end step it is asked across.
+    pub rule: EndRule<'m>,
+}
+
+impl KeepsEnd<'_> {
+    /// What it asks, in words an undecided finding names it by.
+    pub(crate) fn asked(&self) -> CitedText<Cited> {
+        (CitedText::new().then(&self.rule.step().said()))
+            .text(" keeps ")
+            .cite(self.rule.rule().path())
+    }
+
+    /// Its break in one sentence, around `shown`, what shows it breaks.
+    pub(crate) fn broken(&self, shown: &CitedText<Cited>) -> CitedText<Cited> {
+        let said = (CitedText::new().then(&self.rule.step().said()))
+            .text(" breaks ")
+            .cite(self.rule.rule().path())
+            .then(shown);
+        let mut set = self.rule.reads_of_a_start().peekable();
+        if set.peek().is_none() {
+            return said;
+        }
+        let mut said = said.text("; starting anew sets ");
+        for (nth, place) in set.enumerate() {
+            let apart = if nth > 0 { said.text(", ") } else { said };
+            said = apart.then(&place.said());
+        }
+        said
+    }
+}
+
+/// A refinement a place's type asks, of the place after an end step of a
+/// lifespan that sets or writes it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EndWithin<'m> {
+    /// The refinement and the place whose type asks it.
+    pub refinement: EndRefinement<'m>,
+}
+
+impl EndWithin<'_> {
+    /// What it asks, in words an undecided finding names it by.
+    pub(crate) fn asked(&self) -> CitedText<Cited> {
+        (CitedText::new().then(&self.refinement.step().said()))
+            .text(" leaves a place it writes within the refinement ")
+            .cite(self.refinement.written().stated_by().path())
+            .text(" states")
+    }
+
+    /// Its break in one sentence, around `shown`, what shows it breaks.
+    pub(crate) fn broken(&self, shown: &CitedText<Cited>) -> CitedText<Cited> {
+        (CitedText::new().then(&self.refinement.step().said()))
+            .text(" leaves ")
+            .then(shown)
+            .text(" outside the refinement ")
+            .cite(self.refinement.written().stated_by().path())
+            .text(" states")
+    }
+}
+
 /// The rules that say what a step does, those of its calls and those that
 /// serve its op, can all hold where it is taken.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -533,6 +597,8 @@ pub enum Taken<'m> {
     Machine(StepRef<'m>),
     /// A step no machine takes, from every value it may be given.
     Lone(Lone<'m>),
+    /// An end step of a lifespan whose start-outcome rules say what it sets.
+    End(EndStep<'m>),
 }
 
 impl<'m> CanTake<'m> {
@@ -541,6 +607,7 @@ impl<'m> CanTake<'m> {
         match self.step {
             Taken::Machine(step) => step.failure(),
             Taken::Lone(step) => step.failure(),
+            Taken::End(step) => step.failure(),
         }
     }
 
@@ -549,6 +616,7 @@ impl<'m> CanTake<'m> {
         match self.step {
             Taken::Machine(step) => step.serves().next().is_some(),
             Taken::Lone(step) => step.doer().is_none(),
+            Taken::End(_) => true,
         }
     }
 
@@ -568,6 +636,9 @@ impl<'m> CanTake<'m> {
             } else {
                 " can all hold where it is called"
             }),
+            Taken::End(step) => of
+                .then(&step.said())
+                .text(" can all hold where it is taken"),
         }
     }
 
@@ -581,11 +652,12 @@ impl<'m> CanTake<'m> {
             } else {
                 " can be called"
             }),
+            Taken::End(step) => of.then(&step.said()).text(" can be taken"),
         };
-        let rules = if self.is_served() {
-            ", and the rules of its op cannot all hold: "
-        } else {
-            ", and the rules of its calls cannot all hold: "
+        let rules = match self.step {
+            Taken::End(_) => ", and the rules of its start cannot all hold: ",
+            _ if self.is_served() => ", and the rules of its op cannot all hold: ",
+            _ => ", and the rules of its calls cannot all hold: ",
         };
         taken.text(rules).then(shown)
     }
@@ -597,6 +669,7 @@ impl<'m> CanTake<'m> {
         let head = match self.step {
             Taken::Machine(step) => of.then(&step.said_of_machine()),
             Taken::Lone(step) => of.then(&step.said()),
+            Taken::End(step) => of.then(&step.said()),
         };
         head.text(" ").then(shown)
     }

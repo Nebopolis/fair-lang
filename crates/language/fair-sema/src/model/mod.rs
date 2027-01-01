@@ -6,16 +6,17 @@ pub mod applied;
 mod called_at;
 pub mod declared;
 pub mod effects;
+pub mod every;
 pub mod fixed;
 pub mod flow;
 pub mod handles;
 pub mod impact;
 mod instance_of;
+pub mod lifespan;
 pub mod lines;
 pub mod lone;
 pub mod machine;
 pub mod place;
-mod process;
 mod reach;
 pub mod recursion;
 pub mod rests;
@@ -57,7 +58,7 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
+    AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId, Walks};
@@ -174,6 +175,8 @@ pub struct Modelled {
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
     /// The steps no machine takes, built on the first ask.
     lone: OnceLock<Vec<lone::LoneStep>>,
+    /// The lifespans of the design and their end steps, built on the first ask.
+    lifespans: OnceLock<lifespan::Lifespans>,
     /// What the steps no machine takes write, built on the first ask.
     written_alone: OnceLock<lone::WrittenAlone>,
     /// What is named of the state by each callee that a rule names a call of.
@@ -270,6 +273,7 @@ impl Modelled {
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
             lone: OnceLock::new(),
+            lifespans: OnceLock::new(),
             written_alone: OnceLock::new(),
             named_reads: OnceLock::new(),
             told: OnceLock::new(),
@@ -315,6 +319,7 @@ impl Modelled {
             };
             place.root().is_instance()
                 || self.changes_beside_steps(place)
+                || self.resets_in_lifespan(place)
                 || machines.iter().any(is_written)
         };
         let clock = machine::clock(self);
@@ -595,13 +600,14 @@ impl Modelled {
         reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
     }
 
-    /// Whether some step is asked to keep `rule`: one of a machine, or one no
-    /// machine takes.
+    /// Whether some step is asked to keep `rule`: one of a machine, one no
+    /// machine takes, or a lifespan end step.
     pub(crate) fn is_held(&self, rule: RuleId) -> bool {
         let held = self.held.get_or_init(|| {
             (self.model.machines.modelled(Within::Every))
                 .flat_map(|(_, model)| model.rules.iter().map(|held| held.rule))
                 .chain(self.kept_alone())
+                .chain(self.kept_by_lifespans())
                 .collect()
         });
         held.contains(&rule)
@@ -634,6 +640,37 @@ impl Modelled {
     #[must_use]
     pub fn attr_chain(&self, node: Holder, record: RecordId) -> Vec<AttrSite> {
         self.model.attrs.chain(node, record)
+    }
+
+    /// The term given to `field` by the nearest attribute of `record` inherited
+    /// by `on` from a strict ancestor, or that ancestor attribute's body error
+    /// if its body failed to elaborate; none where no ancestor sets `field`.
+    #[must_use]
+    pub fn inherited_attr_field(
+        &self,
+        on: Holder,
+        record: RecordId,
+        field: FieldId,
+    ) -> Option<Result<fair_terms::TermRef<'_>, &fair_lang_base::Reported>> {
+        let bodies = self.bodies();
+        for site in self.attr_chain(on, record) {
+            if site.on == on {
+                continue;
+            }
+            let sets = bodies
+                .view(site)
+                .and_then(|v| v.parts().of())
+                .is_some_and(|of| of.given.iter().any(|(one, _)| *one == field));
+            if !sets {
+                continue;
+            }
+            return match bodies.open(site) {
+                Ok(Some(opened)) => opened.given(field).map(Ok),
+                Ok(None) => None,
+                Err(why) => Some(Err(why)),
+            };
+        }
+        None
     }
 
     /// Functions marked with the optional `observed` attribute.

@@ -1,0 +1,31 @@
+of = "core.lifespan"
+says = "One node carries at most one lifespan attribute; a second on the same node is an error naming both."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+enum tab_event = closed
+record tab_open {}
+  via attr { on = { `component` } }
+  via lifespan { ends = tab_event.closed }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+via process.runs
+component page
+  via tab_open
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+component page
+  via process.runs
+  via tab_open
+"""

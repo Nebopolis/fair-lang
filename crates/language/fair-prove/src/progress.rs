@@ -343,6 +343,21 @@ impl<'m> Runs<'_, 'm> {
                 }
             }
         }
+        for end in within.model().lifespan_ends() {
+            let Some((fair_sema::model::lifespan::CutStep::Machine(step), _)) = end.cut() else {
+                continue;
+            };
+            if !end.changes_var(value, element) {
+                continue;
+            }
+            match end.sends(element) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Some(Ok(unsent(step.first_pair())));
+                }
+                Err(why) => unread = unread.or(Some(why)),
+            }
+        }
         Some(match unread {
             Some(why) => Err(NoTerm::Failed(why.clone())),
             None => Ok(Concluded::computed(within.model(), true)),

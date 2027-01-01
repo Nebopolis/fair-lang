@@ -7,10 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Reported;
-use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{
-    AnswerId, ComponentId, Doer, FieldId, Group as _, MachineId, OpId, RuleId, Sym, VarId,
-};
+use fair_names::symbols::{AnswerId, ComponentId, Doer, Group as _, MachineId, OpId, RuleId, Sym};
 use fair_syntax::NodeRef;
 use fair_terms::{Callee, Passed, ReadBy};
 use fair_types::asks::{Ask, RefineId};
@@ -19,13 +16,17 @@ use fair_types::kind::TyId;
 use super::Modelled;
 use super::declared::{Any, Declared, kind};
 use super::effects::Site;
+use super::every::{
+    AskedRefinement, AskedRule, Everywhere, Holding, Keeps, Unmachined, asks_written, before_rules,
+    every_place, every_rule, keep_every,
+};
 use super::flow::{Served, served_by};
-use super::handles::{MachineRef, WrittenRefinement, asked_at, asked_of_each, field_ty};
-use super::machine::{Event, HeldWhen, Home, Within, is_near, kept_reads, primed, said_by, stood};
-use super::place::{Place, PlaceAt, Reach, Root};
+use super::handles::{MachineRef, WrittenRefinement, asked_at, field_ty};
+use super::machine::{Event, Home, Within, is_near, primed, said_by};
+use super::place::{Place, PlaceAt, Reach};
+use super::rests::GoalOf;
 use crate::form::BodyKey;
 use crate::form::stands::RuleStands;
-use crate::route::held_when;
 
 /// What a step no machine takes is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,7 +57,10 @@ pub(crate) struct LoneStep {
     says: Vec<RuleId>,
     /// Those graded `may`, each of which states an outcome the others allow.
     allows: Vec<RuleId>,
+    reads: Reach,
     writes: Reach,
+    /// The home serving the op, where this is a served op with no machine.
+    home: Option<Home>,
     /// The machine it changes one of the many instances of.
     member: Option<MachineId>,
     /// The rules it is asked to keep.
@@ -66,37 +70,6 @@ pub(crate) struct LoneStep {
     before: Vec<(RuleId, Option<MachineId>)>,
     /// What the type of a place it writes, or of one that holds it, asks.
     asks: Vec<(Place, TyId, Ask)>,
-}
-
-/// A rule a lone step is asked to keep.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Keeps {
-    rule: RuleId,
-    /// Whether it is of one state, and not of what a step does.
-    is_state: bool,
-    /// The machine of whose many instances it is asked of any one.
-    any: Option<MachineId>,
-}
-
-/// A rule of the design that every step is held to.
-struct Everywhere {
-    rule: RuleId,
-    reads: Reach,
-    is_state: bool,
-    /// Whether it says something of each step it is of, whatever that writes: one of what
-    /// steps leave, under no machine.
-    is_of_any_step: bool,
-    /// The machine it stands under and the collection of its instances, where
-    /// it reads one of many.
-    many: Option<(MachineId, Place)>,
-}
-
-/// A place of the design that holds a value of a type.
-struct Holding {
-    place: Place,
-    ty: TyId,
-    /// The machine of whose many instances it is one, or a part of one.
-    member: Option<MachineId>,
 }
 
 /// A step no machine takes: one call of an effect, an inherent op or a
@@ -115,20 +88,30 @@ impl PartialEq for Lone<'_> {
 
 impl Eq for Lone<'_> {}
 
-/// A rule of the design, across a step no machine takes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LoneRule<'m> {
-    step: Lone<'m>,
-    keeps: &'m Keeps,
+impl<'m> Unmachined<'m> for Lone<'m> {
+    fn model(&self) -> &'m Modelled {
+        self.model
+    }
+
+    fn at(&self) -> NodeRef {
+        self.of.at
+    }
+
+    fn op(&self) -> Option<OpId> {
+        Lone::op(self)
+    }
+
+    fn shows_types(&self) -> Option<GoalOf> {
+        (self.doer().filter(|_| self.is_of_definition())).map(|of: Doer| GoalOf::Types(of.symbol()))
+    }
 }
+
+/// A rule of the design, across a step no machine takes.
+pub type LoneRule<'m> = AskedRule<'m, Lone<'m>>;
 
 /// A refinement a step no machine takes is asked to leave true: one the type
 /// of a place it writes asks, or of a place that holds one.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct LoneRefinement<'m> {
-    step: Lone<'m>,
-    written: WrittenRefinement<'m>,
-}
+pub type LoneRefinement<'m> = AskedRefinement<'m, Lone<'m>>;
 
 impl<'m> Lone<'m> {
     /// The model it is of.
@@ -211,6 +194,18 @@ impl<'m> Lone<'m> {
     #[must_use]
     pub const fn is_asked_in_place(&self) -> bool {
         self.of.is_made && self.asks_its_caller()
+    }
+
+    /// The places it reads.
+    #[must_use]
+    pub(crate) const fn reads(&self) -> &'m Reach {
+        &self.of.reads
+    }
+
+    /// The home serving the op, where this is a served op with no machine.
+    #[must_use]
+    pub(crate) const fn home(&self) -> Option<Home> {
+        self.of.home
     }
 
     /// The places it writes.
@@ -317,52 +312,22 @@ impl<'m> Lone<'m> {
     }
 }
 
-impl<'m> LoneRule<'m> {
-    /// The step it is asked across.
-    #[must_use]
-    pub const fn step(&self) -> Lone<'m> {
-        self.step
-    }
-
-    /// The rule.
-    #[must_use]
-    pub fn rule(&self) -> Declared<'m, kind::Rule> {
-        Declared::of(self.step.model, self.keeps.rule.symbol())
-    }
-
-    /// Whether it is of one state, and not of what a step does.
-    #[must_use]
-    pub const fn is_state(&self) -> bool {
-        self.keeps.is_state
-    }
-
-    /// The machine of whose many instances it is asked of any one.
-    #[must_use]
-    pub fn any(&self) -> Option<MachineRef<'m>> {
-        self.step.model.machine(self.keeps.any?)?.ok()
-    }
-}
-
-impl<'m> LoneRefinement<'m> {
-    /// The step it is asked of.
-    #[must_use]
-    pub const fn step(&self) -> Lone<'m> {
-        self.step
-    }
-
-    /// The refinement, of the place whose type asks it.
-    #[must_use]
-    pub const fn written(&self) -> &WrittenRefinement<'m> {
-        &self.written
-    }
-}
-
 impl Modelled {
     /// Each step no machine takes, and each call of a provider's definition
     /// that writes, which is asked what its op promises wherever it is made.
     pub fn lone_steps(&self) -> impl Iterator<Item = Lone<'_>> {
         let each = self.lone.get_or_init(|| Building::of(self).each());
         each.iter().map(|of| Lone { model: self, of })
+    }
+
+    /// The lone step at `index`, where one exists.
+    #[must_use]
+    pub(crate) fn lone_at(&self, index: usize) -> Option<Lone<'_>> {
+        let each = self.lone.get_or_init(|| Building::of(self).each());
+        Some(Lone {
+            model: self,
+            of: each.get(index)?,
+        })
     }
 
     /// The call of the definition `answer`, given any values its types admit;
@@ -434,14 +399,11 @@ struct Building<'m> {
 
 impl<'m> Building<'m> {
     fn of(model: &'m Modelled) -> Building<'m> {
-        let mut building = Building {
+        Building {
             model,
-            everywhere: Vec::new(),
-            holding: Vec::new(),
-        };
-        building.everywhere = building.every_rule();
-        building.holding = building.every_place();
-        building
+            everywhere: every_rule(model),
+            holding: every_place(model),
+        }
     }
 
     fn each(&self) -> Vec<LoneStep> {
@@ -453,106 +415,6 @@ impl<'m> Building<'m> {
         }
         each.extend(self.served());
         each
-    }
-
-    /// Each rule of the design or of std that is held at every step: of a
-    /// state, or of what any step does. One on an event or an op is held at the
-    /// steps that take it.
-    fn every_rule(&self) -> Vec<Everywhere> {
-        let model = self.model;
-        let mut every = Vec::new();
-        for (rule, viewed) in model.bodies().every::<RuleId>() {
-            let parts = &viewed.parts().parts;
-            let route = model.bodies().route(viewed);
-            let is_allowed = route.asked().is_err_and(|not| not.allowed());
-            let is_named = parts.names_steps() || parts.ops().next().is_some();
-            let is_held = stood(parts.stands(), |_| true, || true, false);
-            if !is_held || is_allowed || is_named || viewed.opened().is_err() {
-                continue;
-            }
-            let Some(over) = (route.held_depth()).and_then(|depth| held_when(depth, None)) else {
-                continue;
-            };
-            let of = parts.machine();
-            let doer = of.map_or_else(Place::doer, |of| Place::instance(model, of));
-            let reads = kept_reads(model, &model.model().effects, viewed, &doer);
-            // One that reads no place is a law, which no step can break.
-            if reads.places().is_some_and(BTreeSet::is_empty) {
-                continue;
-            }
-            let reads_one = reads.touches(|read| read.meets(&doer));
-            let many = of.filter(|_| reads_one).and_then(|of| {
-                let each = model.machine(of)?.ok()?.collection()?.clone();
-                Some((of, each))
-            });
-            let is_state = matches!(over, HeldWhen::State);
-            every.push(Everywhere {
-                rule,
-                reads,
-                is_state,
-                is_of_any_step: !is_state && of.is_none(),
-                many,
-            });
-        }
-        every
-    }
-
-    /// Each place of the design that holds a value: each var and each instance
-    /// of a machine, and each field of one, at any depth.
-    fn every_place(&self) -> Vec<Holding> {
-        let model = self.model;
-        let mut every = Vec::new();
-        let symbols = model.signed().names().symbols();
-        for var in symbols.design_ids().filter_map(VarId::of) {
-            if let Ok(ty) = model.signed().sigs().of(var) {
-                let place = Place::at(Root::of(StatePlace::Var(var)), &[]);
-                self.fields_of((&place, *ty), None, &mut Vec::new(), &mut every);
-            }
-        }
-        for (id, machine) in model.model().machines.modelled(Within::Own) {
-            let machine = MachineRef::of(model, machine);
-            let doer = machine.doer();
-            if let Some(ty) = machine.instance_ty().filter(|_| doer.root().is_instance()) {
-                let member = machine.collection().map(|_| id);
-                self.fields_of((&doer, ty), member, &mut Vec::new(), &mut every);
-            }
-        }
-        every
-    }
-
-    /// Adds `place`, of the type `ty`, and each field of it that is no part of
-    /// a type in `within`.
-    fn fields_of(
-        &self,
-        (place, ty): (&Place, TyId),
-        member: Option<MachineId>,
-        within: &mut Vec<TyId>,
-        every: &mut Vec<Holding>,
-    ) {
-        let signed = self.model.signed();
-        let ty = signed.types().unrefined(ty);
-        if within.contains(&ty) {
-            return;
-        }
-        every.push(Holding {
-            place: place.clone(),
-            ty,
-            member,
-        });
-        let Some(record) = signed.types().ty(ty).laid_out_by() else {
-            return;
-        };
-        let Some(Ok(fields)) = signed.names().layouts().fields_of(record) else {
-            return;
-        };
-        let fields: Vec<FieldId> = fields.collect();
-        within.push(ty);
-        for field in fields {
-            if let Some(of_field) = field_ty(self.model, ty, &[field]) {
-                self.fields_of((&place.under(&[field]), of_field), member, within, every);
-            }
-        }
-        within.pop();
     }
 
     /// The type of what a call of `doer` gives as `passed`.
@@ -661,7 +523,7 @@ impl<'m> Building<'m> {
         }
         let from = usize::from(is_definition);
         for step in each.iter_mut().skip(from) {
-            let reads = call_given(doer, step.at, &step.given).carry(footprint.reads(), false);
+            let reads = step.reads.clone();
             self.holds(step, reads, (None, doer.symbol()));
         }
         let says =
@@ -682,6 +544,7 @@ impl<'m> Building<'m> {
         let footprint = model.model().effects.try_signature(Callee::from(doer))?;
         let at = Declared::<Any>::of(model, doer.symbol()).at()?;
         let site = call_given(doer, at, &given);
+        let reads = site.carry(footprint.reads(), false);
         let writes = site.carry(footprint.writes(), true);
         let of_one = member.and_then(|of| model.machine(of)?.ok());
         let instance = of_one.and_then(|of| of.instance_ty());
@@ -694,7 +557,7 @@ impl<'m> Building<'m> {
             field_ty(model, ty, place.path())
         };
         let among = of_one.and_then(|of| Some((of.collection()?, instance)));
-        let mut asks = self.asks(&writes, among, ty_of);
+        let mut asks = asks_written(model, &writes, among, ty_of);
         let left = model.left_by_type(&site);
         let said = model.said_after(&site);
         asks.retain(|(place, _, ask)| {
@@ -712,24 +575,14 @@ impl<'m> Building<'m> {
             given,
             says: footprint.rules().to_vec(),
             allows: footprint.allows().to_vec(),
+            reads,
             writes,
+            home: None,
             member,
             keeps: Vec::new(),
             before: Vec::new(),
             asks,
         })
-    }
-
-    /// Each refinement a write of `writes` may break, where that changes one
-    /// member of the collection `among`.
-    fn asks(
-        &self,
-        writes: &Reach,
-        among: Option<(&Place, Option<TyId>)>,
-        ty_of: impl Fn(&Place) -> Option<TyId>,
-    ) -> Vec<(Place, TyId, Ask)> {
-        let written: Vec<&Place> = writes.places().into_iter().flatten().collect();
-        asked_of_each(self.model, &written, among, ty_of)
     }
 
     /// Gives `step`, which reads `reads` and stands at `near`, the rules it is
@@ -758,36 +611,9 @@ impl<'m> Building<'m> {
             if !is_written && !is_of_all && !is_asked_near() {
                 continue;
             }
-            // One of every place is asked as it stands, and brings in no other.
-            if held.reads.places().is_some() {
-                read.join(held.reads.clone());
-            }
-            let keeps = |any| Keeps {
-                rule: held.rule,
-                is_state: held.is_state,
-                any,
-            };
-            let many = held.many.as_ref().map(|(of, _)| *of);
-            let is_own = many.is_some() && many == step.member;
-            if is_own || many.is_none() {
-                step.keeps.push(keeps(None));
-            }
-            // One that reads the others of its collection may break of one that is not changed.
-            let reads_others = || each.as_ref().is_some_and(|each| held.reads.meets(each));
-            if many.is_some() && (!is_own || reads_others()) {
-                step.keeps.push(keeps(many));
-            }
+            keep_every(held, step.member, each.as_ref(), &mut step.keeps, &mut read);
         }
-        let states = self.everywhere.iter().filter(|held| held.is_state);
-        let (told, every): (Vec<_>, Vec<_>) =
-            states.partition(|held| held.reads.places().is_some());
-        let is_kept = |held: &&Everywhere| step.keeps.iter().any(|keeps| keeps.rule == held.rule);
-        let every = every.into_iter().filter(is_kept);
-        let before = every.chain(read.gather(told, |held| &held.reads));
-        let many = |held: &Everywhere| held.many.as_ref().map(|(of, _)| *of);
-        let mut before: Vec<_> = before.map(|held| (held.rule, many(held))).collect();
-        before.sort_unstable();
-        step.before = before;
+        step.before = before_rules(&self.everywhere, &step.keeps, &mut read);
     }
 
     /// One call of each op of the design of which `allowed` and the rules of its contract say
@@ -826,7 +652,9 @@ impl<'m> Building<'m> {
                     .collect(),
                 says,
                 allows,
+                reads: Reach::NOTHING,
                 writes: sig.writes.iter().map(Place::of_op).collect(),
+                home: None,
                 member: None,
                 keeps: Vec::new(),
                 before: Vec::new(),
@@ -935,7 +763,7 @@ impl<'m> Building<'m> {
             let root = place.root().ty(model.signed().sigs(), None)?;
             field_ty(model, root, place.path())
         };
-        let asks = self.asks(&writes, None, ty_of);
+        let asks = asks_written(model, &writes, None, ty_of);
         let mut step = LoneStep {
             of: LoneOf::Served(op),
             at,
@@ -944,7 +772,9 @@ impl<'m> Building<'m> {
             given: Vec::new(),
             says,
             allows,
+            reads: reads.clone(),
             writes,
+            home: Some(home),
             member: None,
             keeps: Vec::new(),
             before: Vec::new(),

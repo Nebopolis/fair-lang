@@ -101,7 +101,7 @@ fn attr_of[R](n: NAME, r: TYPE[R]) → R?
 record stable {}
   via attr { on = { folder } }
 enum scope = own | subject | descendants | all
-record access { scope: scope = own, unless: condition? = none }
+record access { scope: scope = own, unless: condition = false }
   via attr { on = { `flow`, `section`, folder } }
 record latest {}
   given latest
@@ -124,6 +124,12 @@ record rests { at: set[KIND[variant]] given rests_at } where at ≠ {}
 record step_of { machine: KIND[`machine`] given step_of_machine, on: KIND[variant] given step_of_on }
   given step_of
   via attr { on = { `effect` } }
+record lifespan {
+  ends: KIND[variant] given lifespan_ends,
+  cuts: KIND[variant]? = none given lifespan_cuts
+}
+  given lifespan
+  via attr { on = { `record` }, reaches = false }
 record check_kind {}
 effect send[E](e: E)
   given send

@@ -301,6 +301,18 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     fn goal(&mut self, goal: &Goal<'m>) -> Result<Stated<'m, W, W::Truth>, NoTerm<'m>> {
         const WHOLE: (Part, Asks) = (Part::Goal, Asks::Always);
         let one = match &goal.0 {
+            GoalForms::Narrows(goal) if goal.narrowing.is_condition() => {
+                let (Some(child), Some(parent)) =
+                    (goal.narrowing.written(), goal.narrowing.inherited())
+                else {
+                    return Err(NoTerm::NO_TACTIC);
+                };
+                let mut w = (self.fresh)();
+                let mut s = Interpreting::over(self.within, Trusted::All);
+                s.read_by(self.bodies);
+                let claim = s.narrows(child, parent, &mut w);
+                question(WHOLE, (s, w), claim)
+            }
             GoalForms::Narrows(_)
             | GoalForms::Describes(_)
             | GoalForms::OverModel(_)
@@ -362,6 +374,21 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             GoalForms::LeftWithin(goal) => {
                 let of = (goal.refinement.step(), goal.refinement.clone());
                 let mut s = Interpreting::across_lone(self.within, of, Trusted::All)?;
+                let mut w = (self.fresh)();
+                let claim = s.still_meets(&mut w);
+                question((Part::Goal, Asks::Kept), (s, w), claim)
+            }
+            GoalForms::KeepsEnd(goal) => {
+                let of = (goal.rule.step(), goal.rule);
+                let mut s = Interpreting::across_end(self.within, of, false, Trusted::All)?;
+                let mut w = (self.fresh)();
+                s.read_by(self.bodies);
+                let claim = s.keeps_rule(&mut w);
+                question(WHOLE, (s, w), claim)
+            }
+            GoalForms::EndWithin(goal) => {
+                let of = (goal.refinement.step(), goal.refinement.clone());
+                let mut s = Interpreting::across_end(self.within, of, true, Trusted::All)?;
                 let mut w = (self.fresh)();
                 let claim = s.still_meets(&mut w);
                 question((Part::Goal, Asks::Kept), (s, w), claim)
@@ -439,7 +466,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         }
         let contract = crate::prover::contract(goal.rule)?;
         let stated = goal.rule.given_law().is_some();
-        let reads_state = crate::prover::reads_state(contract);
+        let reads_state = goal.rule.reads_state();
         let asks = match (stated, reads_state) {
             (true, _) => Asks::Stated,
             (false, true) => Asks::Sometimes,
@@ -501,6 +528,14 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                     )?)
                 })
             }
+            goal::Taken::End(step) => self.calls_hold(None, || {
+                Ok(Interpreting::across_end(
+                    within,
+                    (step, step),
+                    false,
+                    Trusted::All,
+                )?)
+            }),
         }
     }
 

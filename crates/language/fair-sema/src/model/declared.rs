@@ -22,7 +22,10 @@ use fair_names::symbols::{
     MachineId, ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, TypeParamId, VariantId,
 };
 use fair_names::with_kinds;
-use fair_terms::{Arose, Atom, CallRef, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
+use fair_terms::{
+    Arose, Atom, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
+    ReadBy, Terms,
+};
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId, Shapes};
 use fair_types::kind::{TyForm, TyId, Types};
@@ -2293,6 +2296,36 @@ impl<'m> Declared<'m, kind::Rule> {
         self.view()?.parts().parts.warrant().ok()
     }
 
+    /// Whether the rule reads any state place directly or through a called function body.
+    #[must_use]
+    pub fn reads_state(&self) -> bool {
+        let Some(contract) = self.sound() else {
+            return false;
+        };
+        let mut terms: Vec<fair_terms::TermRef<'_>> = contract
+            .when()
+            .into_iter()
+            .chain([contract.then()])
+            .collect();
+        let mut seen = BTreeSet::new();
+        while let Some(term) = terms.pop() {
+            if term.reads_state() {
+                return true;
+            }
+            for call in term.calls() {
+                let Some(callable) = call.callee.callable() else {
+                    continue;
+                };
+                if seen.insert(callable)
+                    && let Ok(Some(body)) = self.model.bodies().open(callable)
+                {
+                    terms.extend(body.roots());
+                }
+            }
+        }
+        false
+    }
+
     /// The events or ops named in the rule's `on` / `when` occasion list.
     #[must_use]
     pub fn on_events(&self) -> Vec<Declared<'m, Any>> {
@@ -2307,13 +2340,12 @@ impl<'m> Declared<'m, kind::Rule> {
         })
     }
 
-    /// Those of [`Self::on_events`] that a transition may take: each but what
-    /// happens to a process.
+    /// Those of [`Self::on_events`] that a transition may take: each but a
+    /// lifespan end or cut event.
     #[must_use]
     pub fn on_taken(&self) -> Vec<Declared<'m, Any>> {
-        let process = self.model.signed().names().process_events();
         let happens = |on: &Declared<'m, Any>| {
-            VariantId::of(on.sym()).is_some_and(|on| process.case(on).is_some())
+            VariantId::of(on.sym()).is_some_and(|on| self.model.is_lifespan_event(on))
         };
         let mut named = self.on_events();
         named.retain(|on| !happens(on));
@@ -3038,6 +3070,27 @@ impl<'m> ObligationRef<'m> {
                 Some((param, given))
             });
             model.unshown(callee, given)?;
+        }
+        // An attribute that lacks a required field in effect already reports
+        // `attrs.missing` (or its misuse error) and is asked no `where` whole.
+        if let BodyKey::Attribute(_) = of
+            && matches!(owed.arose, Arose::Built(_))
+            && let Form::Op(Operation::Make {
+                of: Constructed::Record(record),
+                fields,
+                ..
+            }) = owed.value.form()
+        {
+            let missing = fields.iter().any(|(field, source)| {
+                let FieldSource::Inherited(on) = *source else {
+                    return false;
+                };
+                model.bodies().view(Valued::Default(*field)).is_none()
+                    && model.inherited_attr_field(on, record, *field).is_none()
+            });
+            if missing {
+                return None;
+            }
         }
         Some(ObligationRef {
             model,

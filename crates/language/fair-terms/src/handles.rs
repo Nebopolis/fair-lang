@@ -190,7 +190,8 @@ impl BodyRead {
             Form::Atom(atom) => vec![BodyRead::Named(*atom)],
             Form::Op(Operation::Make { fields, .. }) => {
                 let default = |(field, source): &(_, FieldSource<_>)| {
-                    matches!(source, FieldSource::Default).then_some(BodyRead::Default(*field))
+                    matches!(source, FieldSource::Default | FieldSource::Inherited(_))
+                        .then_some(BodyRead::Default(*field))
                 };
                 fields.iter().filter_map(default).collect()
             }

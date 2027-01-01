@@ -1,0 +1,39 @@
+of = "core.lifespan ends"
+says = "A design-defined attribute carrying `via lifespan` starts its memory anew when its end event fires, without naming `std.process`."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+store.file saved_file { path = "saved.json", holds = int }
+enum tab_event = closed
+record tab_open {}
+  via attr { on = { `component` } }
+  via lifespan { ends = tab_event.closed }
+enum phase = idle | editing
+enum ev = edit
+record job { state: phase }
+component browser_tab
+  via tab_open
+  var draft: int
+  var saved: int
+    via store.kept { in = saved_file }
+  effect bump writes draft, saved
+    rule r_bump must then draft' := draft + 1 ∧ saved' := saved + 1
+  machine m over job.state on ev initial idle
+    idle on edit → editing do bump
+    editing on edit → stay
+  rule r_never_behind must then saved ≤ draft
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_reopen must when tab_event.closed then browser_tab.draft' := browser_tab.saved
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""
