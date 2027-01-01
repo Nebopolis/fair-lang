@@ -4506,7 +4506,7 @@ g6r8dj2q	record	language/prove		TimerArm	56809de7
 g6vts730	op	language	n842cyas	is_test_nameable	6646cc5a
 g6wp8djp	fn	foundation/os		end_words	608a4dba
 g6x29gf6	rule	language/sema		r_a_rule_of_what_a_rule_calls_is_reached	30e39397
-g70340gs	op	language/edits	stg67ejk	put_back	09acf097
+g70340gs	op	language/edits	stg67ejk	put_back	fa5f4556
 g73ce7mf	fn	foundation/os		whole_lines	723275fe
 g760s3g9	rule	foundation/form		r_an_input_not_there_or_never_handed_is_absent	a77b0c86
 g7k9chgr	case	language/names	bp72tyhf		b79e31cd
@@ -8293,6 +8293,7 @@ xvf73j66	rule	language/syntax		a_tuple_reads_where_each_item_does	67f39c1e
 xvg0n1n8	op	language	x4t569z6	fmt	ef2b5c7a
 xvnpsjjt	type	language/value		NonNeg	7a7898ee
 xvsfwxfx	fn	language/edits		is_as_written	ca92bfdd
+xvtvh5r4	fn	language/edits		freed_key	20271cc1
 xvw09t9v	fn	language/std_lib		capital	0b39fdaa
 xw1fjv1e	enum	language/sema		FlowItem	23f4d80b
 xw55sscb	case	language/solve	7pzbptqj		4f5e2518
