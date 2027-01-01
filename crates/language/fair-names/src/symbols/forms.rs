@@ -17,8 +17,7 @@ pub enum StatePlace {
     Var(VarId),
     /// The one instance of a machine whose state is no var's field.
     Instance(MachineId),
-    /// What a file, a dir or a log of the store, declared by a value
-    /// line, holds.
+    /// What a declared value that holds state holds.
     Store(ValueId),
 }
 
