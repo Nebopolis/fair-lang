@@ -26,6 +26,12 @@ pub(crate) enum Fault {
         first: NodePath,
         again: NodePath,
     },
+    /// Two commands of one program that take the same word.
+    WordClash {
+        word: String,
+        first: NodePath,
+        again: NodePath,
+    },
     /// A field `via cli.group` whose type holds no record.
     Ungrouped,
     /// A positional argument after one that may be left out or is a list.
@@ -69,7 +75,9 @@ pub(crate) enum Fault {
 impl Found for Fault {
     fn code(&self) -> &'static DeclaredCode {
         match self {
-            Fault::Clash { .. } | Fault::HeaderClash { .. } => SurfaceCode::Clash,
+            Fault::Clash { .. } | Fault::WordClash { .. } | Fault::HeaderClash { .. } => {
+                SurfaceCode::Clash
+            }
             Fault::Ungrouped => SurfaceCode::Ungrouped,
             Fault::Order { .. } => SurfaceCode::Order,
             Fault::Global | Fault::Unheaded => SurfaceCode::Global,
@@ -88,6 +96,10 @@ fair_base::words!(Fault: fair_deliver::FindingCites {
     Fault::Clash { written, first, again } => [
         "this command writes ", text(written), " for ", cite(first), " and for ", cite(again),
         ": give one of them another name, or make a group via cli.group { prefixed = true }",
+    ],
+    Fault::WordClash { word, first, again } => [
+        "this program takes the word ", text(word), " for ", cite(first), " and for ", cite(again),
+        ": give one of them another name or cli.word",
     ],
     Fault::Ungrouped => [
         "this field is via cli.group and holds no record, so it has no arguments to hold",
@@ -292,7 +304,24 @@ fn program_faults<'m>(cx: &'m Cx<'_>, out: &mut Report<'_, '_>, program: &Progra
     written(out, program.node, options, &mut seen);
     let mut taken = Vec::new();
     shared(out, program.node, variables(&mut eval, options), &mut taken);
+    let mut words: Vec<(String, Declared<'m, Any>)> = Vec::new();
     for command in &program.commands {
+        if let Some(word) = command.word_with(|term| {
+            let value = eval.value(term).ok()?;
+            Some(value.raw().optional_text()??.to_owned())
+        }) {
+            match words.iter().find(|(first, _)| *first == word) {
+                Some((_, first)) => {
+                    let fault = Fault::WordClash {
+                        word,
+                        first: first.path(),
+                        again: command.node.path(),
+                    };
+                    say(out, command.node, &fault);
+                }
+                None => words.push((word, command.node)),
+            }
+        }
         let mut seen = seen.clone();
         written(out, command.node, &command.arguments, &mut seen);
         let mut taken = taken.clone();

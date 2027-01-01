@@ -75,7 +75,7 @@ Ids live in `meta/ids.tsv`, and nothing in a `.fair` file is an id. Run `fair fm
 
 Write each contract the design talks through with `use std.proto` (`LANGUAGE.md` section 12, and std's `proto.fair`). For a contract another system owns, transcribe it from its .proto: an interface per service with a `via proto.source` attribute naming the file and package, an op per rpc, a record per message and an enum per enum. Transcribe it mechanically, and change it only to follow its source. A contract from another system is vendored into the repository first, so its tie paths sit under a crate's folder.
 
-A gRPC contract the project owns can be authored directly: each field and value carries `via proto.number { n = N }`, and a removed number goes in `via proto.reserved`.
+A gRPC contract the project owns can be authored directly: each field and value carries `via proto.number { n = N }`.
 
 ### 4. Write the vocabulary
 

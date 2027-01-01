@@ -66,15 +66,31 @@ pub struct Argument<'m> {
     pub variable: Option<fair_terms::TermRef<'m>>,
 }
 
-/// A command of a program: the variant or op, and its arguments in the order
-/// written.
+/// A command of a program: the variant or op, how its word is written, and
+/// its arguments in the order written.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Command<'m> {
     /// The variant or op that is the command.
     pub node: Declared<'m, Any>,
+    word: Option<fair_terms::TermRef<'m>>,
     /// Its own arguments, in the order written.
     pub arguments: Vec<Argument<'m>>,
+}
+
+impl<'m> Command<'m> {
+    /// The word this command is written as: what `word` evaluates its
+    /// `cli.word` to where it carries one, else its own name with `-` for
+    /// `_`. None where its `cli.word` does not compute.
+    pub fn word_with(
+        &self,
+        word: impl FnOnce(fair_terms::TermRef<'m>) -> Option<String>,
+    ) -> Option<String> {
+        match self.word {
+            Some(term) => word(term),
+            None => Some(self.node.name().as_str().replace('_', "-")),
+        }
+    }
 }
 
 /// A `cli.program`: the options every command of it takes and the commands.
@@ -434,6 +450,16 @@ impl<'m> Surface<'m> {
         attr.field_or_default(name)
     }
 
+    /// The term that names the word of the `cli.word` `command` carries.
+    fn word(&self, command: Declared<'m, Any>) -> Option<fair_terms::TermRef<'m>> {
+        let (word, name) = (
+            self.mark(self.roles.word)?,
+            self.field(self.roles.word_name)?,
+        );
+        let attr = command.attrs().find(|attr| attr.record() == word)?;
+        attr.field_or_default(name)
+    }
+
     fn args(&self, fields: Vec<Field<'m>>) -> Vec<Argument<'m>> {
         let mut out = Vec::new();
         self.walk(fields, (None, &[], false), &[], &mut out);
@@ -479,6 +505,7 @@ impl<'m> Surface<'m> {
         let mut commands: Vec<Command<'m>> = variants
             .map(|variant| Command {
                 node: variant.any(),
+                word: self.word(variant.any()),
                 arguments: self.args(
                     (variant.members())
                         .filter_map(Declared::as_kind::<kind::Field>)
@@ -490,6 +517,7 @@ impl<'m> Surface<'m> {
             (self.model.declared_by_design::<kind::Op>()).filter(|op| op.above() == Some(program));
         commands.extend(ops.map(|op| Command {
             node: op.any(),
+            word: self.word(op.any()),
             arguments: self.args(self.input(op)),
         }));
         commands

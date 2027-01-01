@@ -2775,7 +2775,7 @@
 9mdfya7j	fn	language/names		given_by	6ac353b2
 9mf6hc48	case	language/terms	5gjebbgm		5818c633
 9mgg77t7	case	language/terms	wjmjdyx5		bfa3246c
-9mxjfp3c	record	language/check		CommandLine	f96c9351
+9mxjfp3c	record	language/check		CommandLine	695e15fa
 9n3xwe47	fn	language/check		of_part	d5d7c015
 9nbeqa59	fn	foundation/os		made_executable	d89b8870
 9ne8f98b	op	model	dywedhbg	grounds	4e2969b2
@@ -6686,7 +6686,7 @@ q60cfcfj	case	docs/usage	vy11sgre		482630d4
 q60reask	provision	language/base	ptkavgw7		b8ceefba
 q65fg2mn	enum	language/elab		Form	eacde371
 q6ceqzq9	rule	foundation/os	pzxqv0d8	r_a_lock_makes_its_file_and_changes_none_that_stands	a823f81f
-q6h0ch64	fn	language/check		has_command_fault	87163dbd
+q6h0ch64	fn	language/check		has_command_fault	99beda15
 q6j6br27	op	foundation/os	tar7c44n	claim	ace24402
 q6s68x50	case	language/types	tde8jnvn		edf85072
 q72qeq27	fn	language/prove		leaves	d94600ee
@@ -8127,6 +8127,7 @@ w2dst4rv	rule	language/interp	j20s4prx	a_budget_of_all_takes_each_factor_once	2f
 w2ktskp7	section	language/deliverables		fields_of_a_kind	a2facb69
 w2xrww6d	op	language/deliverables	edvzvvxv	declares	06220db0
 w2yq9en7	fn	language/types		clashes	7b94e5c8
+w31w7fc4	record	language/check		CommandWord	15a501cc
 w3745xfs	fn	language/interp		moved	f47cc4d7
 w3gp3zxq	fn	language/value		in_range	2dbc1695
 w3h87zsm	rule	language/terms	9f22cd4k	a_join_settled_from_its_right_has_its_truth	04a7bf24

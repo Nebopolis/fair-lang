@@ -31,6 +31,7 @@ mod small;
 mod solve;
 mod std_text;
 mod steps;
+mod surface;
 mod type_tests;
 mod unread;
 mod writes;
