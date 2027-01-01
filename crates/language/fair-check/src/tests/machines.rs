@@ -406,3 +406,39 @@ rule r_take_answer_matches_phase for m must when LockApi.take then (answer := (p
         );
     });
 }
+
+#[test]
+fn a_target_hole_narrows_to_its_bound_states() {
+    let text = |rule: &str| {
+        format!(
+            "enum phase = idle | busy | shut\n\
+             enum event = go\n\
+             const dest: phase = ? ∈ {{ busy, shut }} interim busy\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               effect put writes p\n    \
+                 rule r_set must then p' := 1\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → dest do put\n\
+             {rule}\n"
+        )
+    };
+    design(&text("rule r must then p ≠ 2"), |_, checked| {
+        let errors: Vec<_> = checked
+            .findings()
+            .filter(|f| f.severity() == fair_base::Severity::Error)
+            .map(|f| f.code().to_string())
+            .collect();
+        assert_eq!(errors, Vec::<String>::new(), "{errors:?}");
+    });
+    design(&text("rule r for worker.turning must when go then state' ≠ shut"), |_, checked| {
+        let errors: Vec<_> = checked
+            .findings()
+            .filter(|f| f.severity() == fair_base::Severity::Error)
+            .map(|f| f.code().to_string())
+            .collect();
+        assert!(errors.contains(&"steps.breaks".to_owned()), "{errors:?}");
+    });
+}
