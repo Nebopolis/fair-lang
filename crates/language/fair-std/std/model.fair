@@ -1,0 +1,57 @@
+# fair
+fn inside[T](n: NAME, k: TYPE[T]) → set[T]
+  given inside
+fn owner_of(n: NAME) → NAME?
+  given owner_of
+fn folder_of(n: NAME) → KIND[folder]
+  given folder_of
+fn imports_of(f: KIND[folder]) → set[KIND[folder]]
+  given imports_of
+fn steps_of(n: KIND[`component` ∪ `machine`]) → set[KIND[transition ∪ `rule`]]
+  given steps_of
+fn takes_of(s: KIND[transition ∪ `rule`]) → set[KIND[`op` ∪ variant]]
+  given takes_of
+fn calls_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `op` ∪ provided]) → list[KIND[`effect` ∪ `op` ∪ provided]]
+  given calls_of
+fn sends_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `op` ∪ provided]) → set[KIND[variant ∪ `record`]]
+  given sends_of
+fn runs_over(m: KIND[`machine`]) → KIND[`record`]?
+  given runs_over
+fn reads_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `fn` ∪ `op` ∪ provided]) → set[NAME]
+  given reads_of
+fn writes_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `fn` ∪ `op` ∪ provided]) → set[NAME]
+  given writes_of
+fn ends_machine(t: KIND[transition]) → bool
+  given ends_machine
+fn served_by(o: KIND[`op`]) → set[KIND[`component`]]
+  given served_by
+fn open_in(n: KIND[`rule` ∪ `fn` ∪ `op`]) → set[NAME]
+  given open_in
+fn carried_to(f: KIND[`flow`]) → set[NAME]
+  given carried_to
+fn carried_back(f: KIND[`flow`]) → set[NAME]
+  given carried_back
+fn fields_of(n: KIND[`record` ∪ variant]) → list[KIND[field]]
+  given fields_of
+fn has_default(f: KIND[field]) → bool
+  given has_default
+fn holes_of(t: template) → set[text]
+  given holes_of
+fn written_name(n: NAME) → text
+  given written_name
+fn precedes(a: NAME, b: NAME) → bool
+  given precedes
+fn is_optional(t: TYPE) → bool
+  given is_optional
+fn is_collection(t: TYPE) → bool
+  given is_collection
+fn is_map(t: TYPE) → bool
+  given is_map
+fn record_of(t: TYPE) → KIND[`record`]?
+  given record_of
+fn carries(f: KIND[`flow`]) → set[NAME]
+  given carries
+fn walks_of(n: KIND[`fn` ∪ `op` ∪ provided]) → set[list[NAME]]
+  given walks_of
+fn elements_of(f: KIND[field]) → set[KIND[`record`]]
+  given elements_of

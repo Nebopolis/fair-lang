@@ -1,7 +1,7 @@
 //! Why a goal is not asked, sealed: the checks' own reasons, beside the
 //! reason sema gives a rule the checker does not ask.
 
-use fair_base::NodePath;
+use fair_base::{Cited, CitedText, NodePath};
 use fair_lang_base::Reported;
 use fair_sema::route::NotAsked;
 
@@ -28,6 +28,8 @@ pub(crate) enum Skipped {
     NoLifespan(Vec<NodePath>),
     /// A rule of what steps leave of an instance, each of which exits.
     OfExits,
+    /// A step rule reading an exiting instance primed across one exit step.
+    ExitsStep(NodePath, CitedText<Cited>),
     /// A rule the checker does not ask, for this reason.
     Unasked(NotAsked),
 }
@@ -64,6 +66,11 @@ fair_base::words!(Skip(Skipped): fair_base::Cited {
         "nothing is asked of this rule: each step it is of exits, and leaves no instance to read \
          primed. Read the instance unprimed",
     ],
+    Skipped::ExitsStep(rule, step) => [
+        "nothing is asked of ", cite(rule), " across ", then(step),
+        ": it exits and leaves no instance to read primed. Read the instance unprimed, or narrow \
+         `when` to non-exit events",
+    ],
     Skipped::Unasked(why) => [then(why)],
 });
 
@@ -84,6 +91,11 @@ impl Skip {
 
     /// A rule of what steps leave of an instance, each of which exits.
     pub(crate) const OF_EXITS: Skip = Skip(Skipped::OfExits);
+
+    /// A step rule reading an exiting instance primed across `step`.
+    pub(crate) const fn exits_step(rule: NodePath, step: CitedText<Cited>) -> Skip {
+        Skip(Skipped::ExitsStep(rule, step))
+    }
 
     /// A rule nothing is asked of, of the steps of `of` where it is of one's,
     /// whose `when` names `named`.
@@ -120,6 +132,7 @@ impl Skip {
             | Skipped::NoStep
             | Skipped::NoLifespan(_)
             | Skipped::OfExits
+            | Skipped::ExitsStep(..)
             | Skipped::Unasked(_) => false,
         }
     }

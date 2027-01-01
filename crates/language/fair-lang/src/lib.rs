@@ -33,8 +33,6 @@ mod blind;
 mod checked;
 /// Sound semantic comparison of two designs' findings.
 mod compare;
-/// What the cost check reads of each budgeted command, and the listing of them.
-mod costs;
 /// The values a design declares of a record, each read once.
 mod declares;
 /// The deliverables a design declares, read over the kinds.
@@ -69,8 +67,6 @@ mod notes;
 mod obligations;
 /// What kind of not-knowing an open item is.
 mod open;
-/// What a command wrote, read as text.
-mod output;
 /// What a small change of each line of a design meets.
 mod poke;
 /// Concrete expressions elaborated in a folder's scope, through a copy of the design.
@@ -107,7 +103,6 @@ mod wherein;
 pub(crate) use ask::StdModule;
 pub use ask::{Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped, View};
 pub use blind::{BlindName, Blinded};
-pub use costs::{CostEntry, Costs, WeighedCost};
 pub use region::Region;
 pub use topics::{Topic, TopicWord};
 
@@ -147,9 +142,7 @@ pub use fair_deliver::{
 };
 pub use fair_names::codes::CheckCode;
 pub use fair_sema::model::fixed::{Unfixed, Unknown};
-pub use fair_sema::model::view::OutputMisfit;
 pub use fair_std::wire_marks;
-pub use output::CommandOutput;
 pub use untaken::Untaken;
 
 pub(crate) use fair_edit::Labelled;

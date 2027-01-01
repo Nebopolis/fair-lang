@@ -1,21 +1,27 @@
 # fair
 use std.observed { observed }
-record timer { after: duration given timer_after }
-  given timer
+record timer { after: duration }
   via attr { on = { variant } }
 record blocking {}
-  given blocking
   via attr { on = { `effect`, `op` } }
 record responsive {}
-  given responsive
   via attr { on = { `component` } }
-record limit { most: duration given limit_most }
-  given limit
+record limit { most: duration }
   via attr { on = { `op`, `effect`, `fn`, `flow`, folder } }
-record cancel { stops: bool given cancel_stops }
-  given cancel
-  via attr { on = { `fn`, `op`, folder } }
-const waits: check_kind = _ {}
+fn limit_of(n: KIND[`op` ∪ `effect`], f: KIND[`flow`]?) → duration? = (
+  match (
+    match attr_of(n, limit) | none → none | @l → l.most,
+    match f | none → none | @line → (match attr_of(line, limit) | none → none | @l → l.most)
+  )
+  | (none, @b) → b
+  | (@a, none) → a
+  | (@a, @b) → (match a ≤ b | true → a | false → b)
+)
+  via ends_within
+fn timer_of(e: KIND[variant]) → duration? = match attr_of(e, timer) | none → none | @t → t.after
+  via comes_within
+fn is_blocking(e: KIND[`effect`]) → bool = attr_of(e, blocking) ≠ none
+  via waits_outside
 fn passed(deadline: time?) = deadline = none ∨ deadline ≤ now
 fn live(`until`: time?) = `until` = none ∨ now < `until`
 fn elapsed(last: time?, d: duration) = last = none ∨ last + d ≤ now

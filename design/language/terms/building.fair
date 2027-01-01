@@ -22,7 +22,6 @@ pub enum Arose =
   | default_of { of: FieldId }
   | in_field { of: FieldId }
   | built { of: Sym }
-  | written_by_step
   | within { of: Sym }
 pub enum Fact =
   | holds { of: TermRef }

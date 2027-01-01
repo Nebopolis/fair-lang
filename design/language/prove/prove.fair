@@ -27,7 +27,6 @@ pub enum GoalForm =
   | keeps
   | instances
   | still_meets
-  | keeps_limit
   subset computed = describes | over_model | over_declared
   subset sizable = for_inputs | holds | keeps | instances
   subset named = meets | for_inputs | can_give | holds | keeps | instances
@@ -45,15 +44,13 @@ pub opaque record Goal {
   pub form: GoalForm,
   claim: Claim,
   rests_on: DesignError? = none,
-  pub unwritten: bool = false,
   marked: Size? = none,
   names: set[Claim] = {},
   law: LawOrigin.asked? = none,
   pub holds_where_one_state_does: bool = false,
   narrows_condition: bool = false
 } where (
-  (unwritten ⇒ form = GoalForm.keeps_limit)
-  ∧ (marked ≠ none ⇒ form ∈ GoalForm.sizable)
+  (marked ≠ none ⇒ form ∈ GoalForm.sizable)
   ∧ (names ≠ {} ⇒ form ∈ GoalForm.named)
   ∧ (law ≠ none ⇒ form ∈ { GoalForm.for_inputs, GoalForm.holds } ∧ ¬ holds_where_one_state_does)
   ∧ (holds_where_one_state_does ⇒ form ∈ GoalForm.of_some_state)
@@ -64,7 +61,7 @@ pub opaque record Goal {
     self.form ∈ GoalForm.computed ∨ (self.form = GoalForm.narrows ∧ ¬ self.narrows_condition)
   )
 
-pub fn least_break(goal: Goal) → Size? ∈ Size? where goal.unwritten ⇒ self = none
+pub fn least_break(goal: Goal) → Size? ∈ Size?
   via observed.observed
 pub fn is_true(goal: Goal) → bool = least_break(goal) = none
 pub fn is_true_to(goal: Goal, size: Size) → bool = (

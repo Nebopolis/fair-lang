@@ -22,7 +22,6 @@ use fair_interp::library::Delivered as _;
 use fair_names::standard::StdError;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelValue};
-use fair_sema::model::view::ViewLayout;
 
 use crate::checked::{LanguageFindings, Unjoined};
 use crate::declares::Declares;
@@ -30,7 +29,7 @@ use crate::uses::Uses;
 use crate::{
     Checked, DesignChange, DesignFiles, DesignParts, DesignText, Error, Finding, FindingCites,
     FixedValue, Formatted, Ledger, Modelled, NodeLabel, NodeName, OpenItem, Part, Sheet, Shown,
-    Std, costs, found, views,
+    Std, found, views,
 };
 
 /// One literal value stated by a `const` node.
@@ -108,9 +107,6 @@ pub(crate) struct DesignRead {
     uses: OnceLock<Uses>,
     /// The check as the facade's values, with what its ledger says.
     found: OnceLock<(Unjoined, Ledger)>,
-    /// What the cost check reads of each command `via cost.budget`,
-    /// computed without running the full design check and proof ledger.
-    costs: OnceLock<Vec<costs::Placed>>,
     /// What the std the design reads lacks of what the readers read, which
     /// the load of std rules out, shown as a finding.
     fault: OnceLock<StdError>,
@@ -247,7 +243,6 @@ impl Design {
             delivered: OnceLock::new(),
             uses: OnceLock::new(),
             found: OnceLock::new(),
-            costs: OnceLock::new(),
             fault: OnceLock::new(),
             marks: OnceLock::new(),
             hole_marks: OnceLock::new(),
@@ -923,22 +918,6 @@ impl Design {
         }
     }
 
-    /// What the cost check reads of each command `via cost.budget`.
-    pub(crate) fn costed(&self) -> &[costs::Placed] {
-        self.read
-            .costs
-            .get_or_init(|| match fair_check::costs(self) {
-                Ok(costed) => costed
-                    .iter()
-                    .filter_map(|cost| costs::placed(self, cost))
-                    .collect(),
-                Err(why) => {
-                    let _ = self.read.fault.set(why);
-                    Vec::new()
-                }
-            })
-    }
-
     /// The check and its ledger as the facade's values, made once with default limits.
     fn found(&self) -> &(Unjoined, Ledger) {
         (self.read.found).get_or_init(|| match (self.std().kept(), Asking::of(self)) {
@@ -1013,18 +992,11 @@ impl Design {
     /// The check `core` of this design and its ledger as the facade's values.
     fn found_of(&self, core: Result<ModelCheck<'_, Design>, StdError>) -> (Unjoined, Ledger) {
         let (findings, mut open, rows) = match core {
-            Ok(core) => {
-                let _ = self.read.costs.get_or_init(|| {
-                    (core.costs().iter())
-                        .filter_map(|cost| costs::placed(self, cost))
-                        .collect()
-                });
-                (
-                    core.findings().map(|one| found::finding(&one)).collect(),
-                    core.open().map(|item| found::open(&item)).collect(),
-                    core.rows().map(|row| found::row(&row)).collect(),
-                )
-            }
+            Ok(core) => (
+                core.findings().map(|one| found::finding(&one)).collect(),
+                core.open().map(|item| found::open(&item)).collect(),
+                core.rows().map(|row| found::row(&row)).collect(),
+            ),
             Err(why) => {
                 let _ = self.read.fault.set(why);
                 (Vec::new(), Vec::new(), Vec::new())
@@ -1174,33 +1146,6 @@ impl Design {
     /// Where it names no node or several.
     pub fn resolve(&self, name: &NodeName) -> Result<NodeKey, Error> {
         self.keyed().named(name).map_err(Error::edit)
-    }
-
-    /// Each line where `output`, the text a command wrote, departs from the
-    /// layout of the view `name` names, in line order; none where it fits.
-    ///
-    /// # Errors
-    /// Where `name` names no node, a node that is no view laid out at a
-    /// command, or a view whose layout does not read.
-    pub fn view_output(
-        &self,
-        name: &NodeName,
-        output: &crate::CommandOutput,
-    ) -> Result<Vec<crate::OutputMisfit>, Error> {
-        use crate::error::Failed;
-        let key = self.resolve(name)?;
-        let record = ViewLayout::record(self.modelled());
-        let read = self
-            .declares()
-            .each(record, |value| Some(ViewLayout::read(value)))
-            .into_iter()
-            .find(|view| view.key == Some(key))
-            .map(|view| view.value);
-        match read {
-            Some(Ok(Some(layout))) => Ok(layout.misfits(&output.0)),
-            Some(Err(why)) => Err(Error(Failed::UnreadLayout(self.node_at(key), why))),
-            Some(Ok(None)) | None => Err(Error(Failed::NotLaidOut(self.node_at(key)))),
-        }
     }
 }
 

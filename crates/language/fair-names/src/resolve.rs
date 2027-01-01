@@ -97,6 +97,8 @@ pub(crate) struct Known {
     pub(crate) fact: Option<RecordId>,
     /// The mark that states an answer of the function it stands on.
     pub(crate) met_by: Option<RecordId>,
+    /// The mark that names rules showing what it stands on.
+    pub(crate) holds_by: Option<RecordId>,
     /// The mark of a field that no two members of a collection share the value of.
     pub(crate) unique: Option<RecordId>,
 }
@@ -124,9 +126,10 @@ impl NameTables {
             node_kinds: Cases::<NodeKind>::find(&names.symbols, &names.marks)?,
             fact: (names.marks.syms("fact").iter()).find_map(|sym| RecordId::of(*sym)),
             met_by: (names.marks.syms("met_by").iter()).find_map(|sym| RecordId::of(*sym)),
+            holds_by: (names.marks.syms("holds_by").iter()).find_map(|sym| RecordId::of(*sym)),
             unique: (names.marks.syms("unique").iter()).find_map(|sym| RecordId::of(*sym)),
         });
-        let left = names.settle(files, work, &known);
+        let left = names.settle(files, work, &known, modules.extra);
         Ok((names, known, modules, left))
     }
 
@@ -144,7 +147,7 @@ impl NameTables {
         let (mut names, work) = NameTables::walk(files, tables, (root, realm), modules, |_| None);
         names.marks = Arc::clone(&std.names.marks);
         let known = Arc::clone(&std.known);
-        let left = names.settle(files, work, &known);
+        let left = names.settle(files, work, &known, modules.extra);
         (names, known, modules, left)
     }
 
@@ -280,9 +283,15 @@ impl NameTables {
 
     /// Resolves what the walk listed, each kind after what it rests on,
     /// and gives what it leaves for the stages after it.
-    fn settle<'p>(&mut self, files: &Files, mut work: Work<'p>, items: &Known) -> Left<'p> {
+    fn settle<'p>(
+        &mut self,
+        files: &Files,
+        mut work: Work<'p>,
+        items: &Known,
+        extra: Option<ModuleId>,
+    ) -> Left<'p> {
         let imports = std::mem::take(&mut work.imports);
-        self.imports(files, (&work.uses, &work.uses_in), imports);
+        self.imports(files, (&work.uses, &work.uses_in), imports, extra);
         for paths in std::mem::take(&mut work.types) {
             for path in paths.each() {
                 self.type_path(files, path, true, items, &mut Vec::new());
@@ -522,6 +531,7 @@ impl NameTables {
         files: &Files,
         (uses, uses_in): (&[Node<'_, UseDecl>], &BTreeMap<FileId, ScopeId>),
         imports: BTreeMap<FileId, Unlinked<FileImports>>,
+        extra: Option<ModuleId>,
     ) {
         let mut edges: BTreeMap<ModuleId, BTreeMap<ModuleId, Span>> = BTreeMap::new();
         let mut bound: BTreeMap<FileId, BTreeMap<Name, Import>> = BTreeMap::new();
@@ -571,9 +581,20 @@ impl NameTables {
                     continue;
                 }
             };
-            if self.symbols.get(target.symbol()).realm() == Realm::Design
-                && Some(target.symbol()) != from
-            {
+            let target_sym = target.symbol();
+            let is_design = self.symbols.get(target_sym).realm() == Realm::Design;
+            let is_extra = self.symbols.is_design(self.root)
+                && extra.is_some_and(|extra| {
+                    let mut at = target_sym;
+                    while let Some(up) = at.above(&self.symbols) {
+                        if up == extra.symbol() {
+                            return true;
+                        }
+                        at = up;
+                    }
+                    false
+                });
+            if (is_design || is_extra) && Some(target_sym) != from {
                 edges
                     .entry(module.unwrap_or(target))
                     .or_default()

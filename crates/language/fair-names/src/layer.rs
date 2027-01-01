@@ -730,6 +730,19 @@ impl DeclaredFiles {
             .collect()
     }
 
+    /// The modules (design folders and `extra.*` modules) that a file of
+    /// `module` imports by a `use` line.
+    #[must_use]
+    pub fn imported_modules(&self, module: ModuleId) -> Vec<ModuleId> {
+        self.names
+            .imports
+            .get(&module)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect()
+    }
+
     /// The declarations that fill each role of `R`.
     ///
     /// # Errors
@@ -772,6 +785,13 @@ impl DeclaredFiles {
     #[must_use]
     pub fn is_answer_mark(&self, of: RecordId) -> bool {
         self.known.met_by == Some(of)
+    }
+
+    /// Whether `of` is the mark that names rules showing what it stands on,
+    /// std's `holds_by`, whose names must be exported where they cross folders.
+    #[must_use]
+    pub fn is_holds_by_mark(&self, of: RecordId) -> bool {
+        self.known.holds_by == Some(of)
     }
 
     /// Whether `of` is the mark of a field that no two members of a collection of its record

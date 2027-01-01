@@ -17,7 +17,6 @@ use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
 use crate::check::{HoldsDelivered, ModelCheck, ModelFindings};
-use crate::cost::CommandCost;
 use crate::deliver::Deliver;
 use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
@@ -206,22 +205,6 @@ pub fn check<D: HoldsDelivered + ?Sized>(design: &D) -> Result<ModelCheck<'_, D>
     check_with_limits(design, ProverLimits::defaults(), one_by_one)
 }
 
-/// Runs only the cost check of `design`, skipping the full design check and
-/// proof ledger.
-///
-/// # Errors
-/// The model's std marks no declaration for a role the checks read, which
-/// the load of std rules out.
-pub fn costs<D: HoldsDelivered + ?Sized>(design: &D) -> Result<Vec<CommandCost>, StdError> {
-    let stage = design.delivered();
-    let within = stage.interpreted();
-    let roles = CheckRoles::find(within.model())?;
-    let mut findings = Findings::default();
-    let mut report = crate::check::Report::into(&mut findings);
-    let (costs, _) = crate::cost::check(&Cx::of(within, roles), &mut report);
-    Ok(costs)
-}
-
 /// Runs the checks of `design` with custom prover work and timeline limits,
 /// its goals decided by `each`.
 ///
@@ -362,7 +345,7 @@ pub(crate) fn over_std<'m>(
 ) -> Ledger<'m> {
     let proving = Proving::within(ProverLimits::defaults(), one_by_one);
     let (kept, none) = (GoalFilter::About(keep), Findings::default());
-    let (_, _, ledger, _) = Drafted::of(within, roles, None, none, proving, kept).proved();
+    let (_, _, ledger) = Drafted::of(within, roles, None, none, proving, kept).proved();
     ledger
 }
 
@@ -370,7 +353,6 @@ pub(crate) fn over_std<'m>(
 /// and the row of each that is decided.
 pub(crate) struct Drafted<'m> {
     findings: Findings<'m>,
-    costs: Vec<CommandCost>,
     prover: Prover<'m>,
     entries: Vec<Entry<'m>>,
     rows: Vec<OnceLock<Row<'m>>>,
@@ -386,16 +368,16 @@ impl<'m> Drafted<'m> {
         filter: GoalFilter<'_>,
     ) -> Drafted<'m> {
         let mut draft = GoalDraft::default();
-        let costs = suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
+        suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
         apply_filter(&mut draft, within.model(), filter);
-        Drafted::over(within, proving, (findings, costs), draft.entries)
+        Drafted::over(within, proving, findings, draft.entries)
     }
 
     /// What was found with the goals `entries`, none of them decided.
     pub(crate) fn over(
         within: &'m Interpreted,
         proving: Proving,
-        (findings, costs): (Findings<'m>, Vec<CommandCost>),
+        findings: Findings<'m>,
         entries: Vec<Entry<'m>>,
     ) -> Drafted<'m> {
         let prover = if proving.profiled {
@@ -405,7 +387,6 @@ impl<'m> Drafted<'m> {
         };
         Drafted {
             findings,
-            costs,
             prover: (prover.with_limits(proving.limits)).shown_by(AnySize::over(within)),
             rows: entries.iter().map(|_| OnceLock::new()).collect(),
             entries,
@@ -426,12 +407,11 @@ impl<'m> Drafted<'m> {
         each: EachBelow,
     ) -> ModelCheck<'m, D> {
         each(self.entries.len(), &|nth| self.decide(nth));
-        let (findings, open, ledger, costs) = self.proved();
+        let (findings, open, ledger) = self.proved();
         ModelCheck {
             findings: ModelFindings::of(design, findings),
             open,
             ledger,
-            costs,
         }
     }
 
@@ -443,14 +423,14 @@ impl<'m> Drafted<'m> {
     }
 
     /// The findings, open items and ledger with every goal decided.
-    fn proved(self) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
+    fn proved(self) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>) {
         let rows = (self.entries.into_iter().zip(self.rows)).map(|(entry, row)| {
             (row.into_inner()).unwrap_or_else(|| Row::prove(entry, &self.prover))
         });
         let ledger = Ledger::of(rows.collect());
         let (mut findings, mut open) = (self.findings, OpenItems::default());
         ledger.render(&mut findings, &mut open);
-        (findings, open, ledger, self.costs)
+        (findings, open, ledger)
     }
 }
 
@@ -482,6 +462,9 @@ fn filter_places_only(draft: &mut GoalDraft<'_>, model: &Modelled, changed_spans
         let Ok(obliged) = &entry.asked else {
             return true;
         };
+        if obliged.goal.is_fast_eval() {
+            return true;
+        }
         collect_entry_nodes(entry, &mut nodes_buf);
         if nodes_buf
             .iter()

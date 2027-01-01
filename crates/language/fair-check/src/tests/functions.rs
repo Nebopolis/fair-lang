@@ -528,9 +528,9 @@ fn a_value_that_comes_back_to_itself_is_an_error_that_names_its_circle() {
         ),
         (
             "`a.one` → `a.k` → `a.one`",
-            "use std.cost\nuse std.world\ncomponent gateway\n\
-             fn k(n: int) → int = (count q ∈ world.declared(cost.quota) · q.most = none) + n\n\
-             cost.quota one { of = gateway, scope = \"a\", shared = \"b\", source = \"c\", most = k(1) }\n\
+            "use std.world\nrecord quota { most: int? }\n\
+             fn k(n: int) → int = (count q ∈ world.declared(quota) · q.most = none) + n\n\
+             quota one { most = k(1) }\n\
              fn uses(n: int) → int = (match one.most | none → n | _ → 2)\n",
         ),
         (

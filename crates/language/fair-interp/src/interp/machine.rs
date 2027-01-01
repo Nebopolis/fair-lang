@@ -150,6 +150,14 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
         both(taken.holds.clone(), &when, w)
     }
 
+    /// The truth of `term` before the step, with no locals bound: the
+    /// condition of a rule over a run at an implied `otherwise` pair.
+    pub fn holds_before(&mut self, term: TermRef<'m>, w: &mut W) -> W::Truth {
+        let goal = self.head().over(Opens::Goal, (Moment::Before, None));
+        let when = self.framed(goal, Vec::new(), |session| session.truth_term(term, w));
+        self.truth_or_failed(when, w)
+    }
+
     /// That the machine is in `state` before the step, where what the
     /// session interpreted so far read its state, and none where nothing
     /// did.

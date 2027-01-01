@@ -10897,8 +10897,6 @@ k1v34afz	k9fnwmfc:src/expr.rs	Elab::mismatch	carries	worker	4ed0f458.79f66eda
 k1v34afz	k9fnwmfc:src/expr.rs	Elab::peel	carries	worker	4ed0f458.c9569106
 k1v34afz	k9fnwmfc:src/expr.rs	Elab::type_as_value	carries	worker	4ed0f458.8fce531a
 k1v34afz	k9fnwmfc:src/lower.rs	Elab::lower_coerce	carries	worker	4ed0f458.40ce4c58
-k1v34afz	k9fnwmfc:src/ops.rs	Elab::writes	carries	worker	4ed0f458.795f55fa
-k1v34afz	k9fnwmfc:src/ops.rs	Elab::written	carries	worker	4ed0f458.ac8508ee
 k1v34afz	k9fnwmfc:tests/std/elab.rs	a_value_asked_as_a_sum_keeps_the_arm_it_is	tests	worker	4ed0f458.778125d2	decision: a value read for a sum keeps its arm
 k1z4efm0	szc3skfa:src/asks.rs	<ShapeTable as LayerEntries>::after	carries	worker	7fef4fa4.00b59295
 k1z4efm0	szc3skfa:src/asks.rs	ShapeTable	carries	worker	7fef4fa4.558ab6c2

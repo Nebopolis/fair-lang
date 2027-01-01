@@ -30,8 +30,8 @@ use super::handles::{AskedOf, AtTypes, CallAt, CallCheck, Entity, HeldRule, Unme
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
-    Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
-    Session, Settle, SkolemPlan, Standing, Trusted,
+    Across, Asker, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine,
+    Repr, Session, Settle, SkolemPlan, Standing, Trusted,
 };
 use super::suits::Condition;
 use super::theory::{Theory, World};
@@ -112,6 +112,8 @@ pub struct OneEach<'m> {
     pub gave: OpenValues,
     /// Each rule that states something of those, or of what one of these reads in turn.
     pub facts: Vec<Declared<'m, kind::Rule>>,
+    /// Who asked the goal that produced these values.
+    pub asker: Asker,
 }
 
 impl OpenValues {
@@ -254,15 +256,17 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|one| one.of.of.symbol()).collect();
         let told = &self.session.told;
-        let are_allowed = super::case::are_allowed(within, &gave, &of_state, (but, unsaid, told));
+        let asker = self.session.asker();
+        let are_allowed =
+            super::case::are_allowed(within, &gave, &of_state, (but, unsaid, told, asker));
         if are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))? {
             return Ok(Allowed::Found);
         }
         let is_of_all = but.is_none() && of_state.is_empty();
         let gave = is_of_all.then(|| OpenValues::of_each(&gave)).flatten();
         Ok(Allowed::Unfound(gave.and_then(|gave| {
-            let facts = within.facts_of(&gave, unsaid, told)?;
-            Some(OneEach { gave, facts })
+            let facts = within.facts_of(&gave, unsaid, told, asker)?;
+            Some(OneEach { gave, facts, asker })
         })))
     }
 

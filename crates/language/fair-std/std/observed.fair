@@ -1,19 +1,84 @@
 # fair
+use std.model { open_in, owner_of, reads_of, served_by }
 enum reporter = socket | sandbox | client | node | provider | filesystem | operator | system
 record observed {
-  by: reporter? = none given observed_by,
-  of: KIND[`component` ∪ `op`]? = none given observed_of
+  by: reporter? = none,
+  of: KIND[`component` ∪ `op`]? = none
 }
   given observed
   via attr { on = { `fn`, `op`, field, variant, provided } }
-record outside { version: text? = none given outside_version }
+record outside { version: text? = none }
   given outside
   via attr { on = { `component` } }
 record fact {
-  of: KIND[`component`] given fact_of,
+  of: KIND[`component`],
   source: text,
-  since: text? = none given fact_since
+  since: text? = none
 }
   given fact
   via attr { on = { `rule`, `fn`, `op` } }
-const world: check_kind = _ {}
+fn version_after(a: text, b: text) → bool
+  given version_after
+rule fact_of_is_outside must then (
+  ∀ n ∈ KIND[`rule` ∪ `fn` ∪ `op`] · (
+    match attr_of(n, fact)
+    | none → true
+    | @f → attr_of(f.of, outside) ≠ none
+  )
+)
+rule fact_since_within_version must then (
+  ∀ n ∈ KIND[`rule` ∪ `fn` ∪ `op`] · (
+    match attr_of(n, fact)
+    | none → true
+    | @f → (
+      match f.since
+      | none → true
+      | @since → (
+        match attr_of(f.of, outside)
+        | none → true
+        | @out → (
+          match out.version
+          | none → true
+          | @assumed → ¬ version_after(since, assumed)
+        )
+      )
+    )
+  )
+)
+fn is_outside_place(p: NAME) → bool = (
+  attr_of(p, outside) ≠ none
+  ∨ (match owner_of(p)
+    | none → false
+    | @o → (
+      attr_of(o, outside) ≠ none
+      ∨ (match owner_of(o) | none → false | @o2 → attr_of(o2, outside) ≠ none)
+    ))
+)
+rule fact_speaks_of_outside must then (
+  ∀ r ∈ KIND[`rule`] ·
+    attr_of(r, fact) ≠ none ⇒ (
+      open_in(r) ≠ {}
+      ∨ (∃ p ∈ reads_of(r) · is_outside_place(p))
+    )
+)
+rule observed_of_is_outside must then (
+  ∀ n ∈ KIND[`fn` ∪ `op` ∪ field ∪ variant ∪ provided] · (
+    match attr_of(n, observed)
+    | none → true
+    | @o → (
+      match o.of
+      | none → true
+      | @target → (
+        (target ∈ KIND[`component`] ⇒ attr_of(target, outside) ≠ none)
+        ∧ (target ∈ KIND[`op`] ⇒ (∀ c ∈ served_by(target) · attr_of(c, outside) ≠ none))
+      )
+    )
+  )
+)
+rule observed_drops_by_with_of should then (
+  ∀ n ∈ KIND[`fn` ∪ `op` ∪ field ∪ variant ∪ provided] · (
+    match attr_of(n, observed)
+    | none → true
+    | @o → ¬ (o.of ≠ none ∧ o.by ≠ none)
+  )
+)

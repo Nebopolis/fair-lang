@@ -22,20 +22,12 @@ of = "core.stable"
 why = "19, Cases (stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere): only changes severity when comparing two revisions for a removed export; a single design says nothing with it that can be false."
 
 [[nothing]]
-of = "cost.order log10"
-why = "10, Factors: a field `via cost.order { log10 }` holds about 10^log10 members: a hint that orders the listing and annotates the factor, and makes or clears no finding."
-
-[[nothing]]
-of = "cost.tolerate why"
-why = "10, Cost findings: prose reason printed on expected findings; no constraint makes one text false."
-
-[[nothing]]
 of = "observed.fact source"
 why = "14, World facts: prose citation naming where the outside fact comes from; no constraint makes one text false."
 
 [[nothing]]
 of = "view.view filter"
-why = "12, Components, interfaces, ops and flows: `view.lines` applies none of the view's `by`, `filter` or `page`, and `std.view` states no rule over `filter` beyond member resolution."
+why = "std.view states no rule over `filter` beyond member resolution."
 
 [[nothing]]
 of = "proto.source"
@@ -56,26 +48,6 @@ why = "12, Components, interfaces, ops and flows; std.http: marks `http.method.g
 [[nothing]]
 of = "cli.program name"
 why = "12, Components, interfaces, ops and flows: binary name for the generated CLI; only a generator reads the name text."
-
-[[nothing]]
-of = "cost.quota most"
-why = "10, Quotas: `most` and `per`, 1s unless given, may give its value as a hint, which annotates a finding and makes or clears none."
-
-[[nothing]]
-of = "cost.quota per"
-why = "10, Quotas: `most` and `per`, 1s unless given, may give its value as a hint, which annotates a finding and makes or clears none."
-
-[[nothing]]
-of = "cost.quota scope"
-why = "10, Quotas: prose text stating what the quota counts calls for, printed in `cost.rate` findings; no constraint makes one text false."
-
-[[nothing]]
-of = "cost.quota shared"
-why = "10, Quotas: prose text stating whose calls draw on one count, printed in `cost.rate` findings; no constraint makes one text false."
-
-[[nothing]]
-of = "cost.quota source"
-why = "10, Quotas: prose text stating where the service states the quota; no constraint makes one text false."
 
 [[nothing]]
 of = "deliver.check args"

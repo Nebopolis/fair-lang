@@ -10,7 +10,6 @@ use std::rc::Rc;
 use fair_lang_base::Rational;
 use fair_syntax::NodeRef;
 
-use crate::limit::Limit;
 use crate::moment::Moment;
 use fair_names::symbols::{AnswerId, Callable, Doer, Group as _, OpId, RuleId};
 use fair_sema::model::Modelled;
@@ -22,7 +21,7 @@ use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::model::start::{GivenIn, Start};
 use fair_sema::term::Contract;
-use fair_terms::{CallRef, Callee, LocalRef, Passed, PlaceRef, ReadBy, TermRef};
+use fair_terms::{CallRef, Callee, LocalRef, Passed, PlaceRef, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{Common, Interim, NoValue};
@@ -121,7 +120,7 @@ impl<'m, W: Theory<'m>> Argued<'m, W> {
 /// target call reads a step-wide call predicate.
 struct LaterCall<'m, W: World<'m>> {
     callee: Callee,
-    rules: &'m [RuleId],
+    rules: Vec<RuleId>,
     argued: Vec<Argued<'m, W>>,
     arg_types: Vec<TyId>,
     site: Site,
@@ -312,6 +311,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 rules
             }
         };
+        held.retain(|&id| self.sees_rule(id));
         held.sort_by_key(|a| symbols.path(a.symbol()));
         held.dedup();
         self.pending_held = held.iter().map(|id| HeldRule::new(*id)).collect();
@@ -494,7 +494,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(if let Some(ev) = only_event {
             events.iter().filter(|t| t.taken == ev).copied().collect()
         } else if only_own {
-            let own = step.own_events();
+            let own = step.own_events(self.within.waits());
             events
                 .iter()
                 .filter(|t| own.contains(&t.taken))
@@ -908,7 +908,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 site: call.site.clone(),
             });
             if let Ok(rules) = self.build_call_rules(
-                ((call.callee, &call.site), call.rules),
+                ((call.callee, &call.site), &call.rules),
                 (&call.argued, &call.types),
                 call.moments,
                 w,
@@ -1244,18 +1244,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = term.at();
         let given = |rule: &RuleId| GivenOf::Rule(*rule, Some(at));
         let places: Vec<Option<Atom>> = argued_ok.iter().map(|one| one.place.clone()).collect();
-        let ever_stated = self.carried_stated(callee, at, &places);
-        self.note_moment_stated(to, &ever_stated);
-        let writes = self.carry_reach(callee, at, &places, layer.footprint(callee).writes());
+        let mut writes = self.carry_reach(callee, at, &places, layer.footprint(callee).writes());
+        if let Some(served) = self.served_call(callee) {
+            writes.join(served.writes);
+        }
         let here = self.reached_here(w);
-        self.note_open_writes(to, &writes, &ever_stated, &here);
+        self.note_call_ends(to, (callee, at, &places), &writes, &here);
         let named = self.named_len();
-        for rule in made.rules {
+        for rule in &made.rules {
             let holds = opened_rule(self.model, *rule).and_then(|contract| {
-                let (mut head, mut bound) =
-                    self.callee_frame_of(site, &contract.params(), argued_ok, (from, to))?;
-                head.types.clone_from(types);
-                bind_result(contract, site, &mut bound);
+                let (head, bound) =
+                    self.call_rule_frame(callee, contract, (site, argued_ok, types), (from, to))?;
                 calls.push(Called {
                     rule: *rule,
                     given: given(rule),
@@ -1468,7 +1467,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if my_idx > k {
             later.push(LaterCall {
                 callee,
-                rules: made.rules,
+                rules: made.rules.clone(),
                 argued: argued_ok.to_vec(),
                 arg_types: arg_types.to_vec(),
                 site: site.clone(),
@@ -1491,7 +1490,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let callee = made.call.callee;
         let footprint = self.model.footprint(callee);
         let (given, moments) = ((argued, types), (from, to));
-        let must = self.rules_under((site, made.rules), given, moments)?;
+        let must = self.rules_under((site, &made.rules), given, moments)?;
         let may = self.rules_under((site, footprint.allows()), given, moments)?;
         let step = footprint.step();
         let places: Vec<Option<Atom>> = argued.iter().map(|one| one.place.clone()).collect();
@@ -1685,6 +1684,42 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if definition.is_none() {
             self.left_typed((callee, op), (argued, types), (from, to), at, parts, w);
         }
+    }
+
+    /// A frame of a rule `contract` of a call `callee` at `site`, from `now`
+    /// to `to`: either a rule serving an op called over a flow, or a rule of
+    /// an effect or definition.
+    pub(super) fn call_rule_frame(
+        &self,
+        callee: Callee,
+        contract: Contract<'m>,
+        (site, argued, types): (&Site, &[Argued<'m, W>], &TypesAre<'m, W>),
+        (now, to): (Moment, Moment),
+    ) -> Result<(Opening<'m, W>, BoundLocals<'m, W>), Why> {
+        let (mut head, bound) = if matches!(callee, Callee::Made(StepMade::Op(_))) {
+            let head = self.head().over(Opens::Callee, (now, Some(to)));
+            let rests = (self.rests_here(true), self.reaches);
+            let head = head.of_call(site.clone()).resting(rests);
+            let ans = contract.answering();
+            let mut bound: BoundLocals<'m, W> = Vec::new();
+            for (local, one) in ans.inputs.into_iter().zip(argued) {
+                let stands = one.bound()?;
+                if let Some(local) = local {
+                    bound.push((local, stands));
+                }
+            }
+            if let Some(answer) = ans.answer {
+                bound.push((answer, LocalBound::Place(site.result())));
+            }
+            (head, bound)
+        } else {
+            let (head, mut bound) =
+                self.callee_frame_of(site, &contract.params(), argued, (now, to))?;
+            bind_result(contract, site, &mut bound);
+            (head, bound)
+        };
+        head.types.clone_from(types);
+        Ok((head, bound))
     }
 
     /// A frame of the rule `contract` of the op the call `site` makes on a
@@ -2028,29 +2063,6 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
     }
 }
 
-impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, StepRef<'m>>> {
-    /// That the step keeps `limit` where it and each of `assumed` held
-    /// before it. A limit that does not read is not assumed.
-    pub fn keeps_limit(&mut self, limit: &Limit<'m>, assumed: &[Limit<'m>], w: &mut W) -> W::Truth {
-        let was_recording = self.recording;
-        self.recording = false;
-        self.ensure_taking(w);
-        for held in assumed.iter().chain([limit]) {
-            if let Ok(before) = self.limit_at(held, Moment::Before, w) {
-                let given = Given::new(GivenOf::Step, None, self.model);
-                self.assume(Ok(before), given, w);
-            }
-        }
-        self.recording = was_recording;
-        let asked = self.limit_at(limit, Moment::After, w);
-        self.recording = false;
-        self.assume_replaced_if_read(w);
-        self.give_stays(w);
-        self.recording = was_recording;
-        self.truth_or_failed(asked, w)
-    }
-}
-
 impl<'m, W: World<'m>> Session<'m, W> {
     /// That the rule `contract` holds, between `moments`, of any one of the many
     /// instances of the machine `of` there is once the step, which takes `op`, is
@@ -2089,11 +2101,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(then(is, &asked, w))
     }
 
-    /// That `limit` holds before any step, none where it does not read.
-    pub(crate) fn limit_held(&mut self, limit: &Limit<'m>, w: &mut W) -> Option<W::Truth> {
-        self.limit_at(limit, Moment::Before, w).ok()
-    }
-
     /// What the machine's state holds at `moment`.
     fn state_meant(
         &mut self,
@@ -2117,40 +2124,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             any.push(both(is, &leaves, w));
         }
         Ok(truths::any(any, w))
-    }
-
-    /// That `limit` holds at `moment`, its guard's names read of its
-    /// machine's instance: where each of its conditions holds, and its
-    /// machine is in a state its step leaves where it holds only there, its
-    /// count is at most its most.
-    fn limit_at(&mut self, limit: &Limit<'m>, moment: Moment, w: &mut W) -> Truthful<'m, W> {
-        let Some((term, op, [left, right])) = limit.bound() else {
-            return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-        };
-        let machine = limit.step().machine().declared().id();
-        let head = Opening {
-            instance: self.model.machine_instance(machine).into(),
-            ..self.head().over(Opens::Goal, (moment, None))
-        };
-        self.framed(head, Vec::new(), |session| {
-            let mut when = Vec::new();
-            if limit.left() {
-                when.push(session.state_left(limit.step(), moment, w)?);
-            }
-            for condition in limit.when() {
-                when.push(session.truth_term(*condition, w)?);
-            }
-            let when = truths::all(when, w);
-            let reach = truths::Reach::Opening(when.clone());
-            let bound = session.reached_by(reach, w, |s, w| {
-                if limit.inclusive() {
-                    s.ordered_past(op, left, right, w)
-                } else {
-                    s.ordered(term, op, left, right, w)?.into_truth(w)
-                }
-            })?;
-            Ok(then(when, &bound, w))
-        })
     }
 }
 

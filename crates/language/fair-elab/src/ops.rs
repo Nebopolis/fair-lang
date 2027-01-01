@@ -10,7 +10,7 @@ use fair_names::scope::{Resolution, Wants};
 use fair_names::symbols::Group as _;
 use fair_names::symbols::forms::{StatedId, ValueForm};
 use fair_syntax::{Expr, InfixFold, InfixOp, Needs, Node, NodeRef, PrefixFold, PrefixOp, Steps};
-use fair_terms::{Arith, Arose, AskHow, Domain, Logic, MemberIn, Modal, Ordered, SetMade, Timed};
+use fair_terms::{Arith, Domain, Logic, MemberIn, Modal, Ordered, SetMade, Timed};
 use fair_types::codes::TypesCode;
 use fair_types::fit::compare::{Comparable, Compared};
 use fair_types::fit::{Answer, Apart, Fit};
@@ -18,7 +18,7 @@ use fair_types::kind::{Base, Chars, Concat, Infer, OpenTy};
 use fair_types::num::{NumBase, NumKind, NumType};
 use fair_value::Common;
 
-use crate::elab::{Elab, InferFact};
+use crate::elab::Elab;
 use crate::expr::DraftTerm;
 
 type Number = (DraftTerm, NumKind);
@@ -334,40 +334,6 @@ impl<'a> Elab<'_, 'a> {
         match fields {
             Some(fields) => Common::Fields { at: joined, fields },
             None => Common::At(joined),
-        }
-    }
-
-    pub(super) fn writes(&mut self, then: DraftTerm, facts: &[InferFact]) {
-        let stated = self.draft.build.term_ref(then).conjuncts();
-        for one in &stated {
-            let Some((left, right)) = self.draft.build.term_ref(*one).equated() else {
-                continue;
-            };
-            let others = stated.iter().filter(|other| *other != one);
-            let mut around = facts.to_vec();
-            around.extend(others.map(|other| InferFact::Holds(*other)));
-            self.scoped(Vec::new(), around, |elab| {
-                elab.written(left, right);
-                elab.written(right, left);
-            });
-        }
-    }
-
-    fn written(&mut self, after: DraftTerm, value: DraftTerm) {
-        let bare_after = self.bare(after);
-        if !self.draft.build.term_ref(bare_after).reads_after() {
-            return;
-        }
-        let (have, want) = (self.ty_of(value), self.ty_of(bare_after));
-        match self.types.fit(have, want) {
-            Fit::Owed(how) => {
-                let owed = AskHow::Read {
-                    have,
-                    how: how.asked(),
-                };
-                self.asked_by(Arose::Write, |elab| elab.owes(value, want, owed));
-            }
-            Fit::Fits(_) | Fit::No(_) | Fit::Open(_) | Fit::Error(_) => {}
         }
     }
 

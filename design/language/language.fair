@@ -191,10 +191,6 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
   pub op eval_exprs_in(self, folder: path, exprs: list[text]) → list[Result[text, text]]
     rule r_each_expression_has_its_own_answer must then length(result) = length(exprs)
-  pub op view_output(self, view: text, output: text) → Result[list[OutputMisfit], Error]
-    rule r_a_view_that_is_not_there_is_refused must then (
-      node_named(self, view) = none ⇒ result is err
-    )
 
   pub op trace(self, key: NodeKey) → list[TracedStep]
     via met_by { answer = [TracedStep { holds = false, subject = key, what = "" }] }
@@ -226,16 +222,6 @@ pub opaque record Design { std: Std, files: DesignFiles }
       match result
       | Result.err { @error } → error is std_broken ∨ error = Error.no_row
       | Result.ok { @value } → (∀ g ∈ value · g.verdict = verdict_word(g.outcome))
-    )
-  pub op costs(self, region: Region?) → list[CostEntry] = (
-    each c ∈ found(self, default_limits).costs
-    where is_within(self, region, c.file, c.node)
-    by c.rank
-    by c.command
-    · c
-  )
-    rule r_the_costliest_command_comes_first must then (
-      ∀ a, b ∈ result · sets.precedes(result, a, b) ⇒ a.rank ≤ b.rank
     )
   pub op covered_items(self, covers: set[NodeKey], excluded: set[NodeKey]) → Result[
     list[NodeKey],
@@ -277,7 +263,6 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
   pub op project_surface(self) → text ∈ text where starts_with(self, "# derived surface view\n")
 
-pub record CostEntry { command: text, rank: (int where self ≥ 1), file: path, node: NodeKey? }
 pub record SynthesizedVector { node: NodeKey, call: text, gives: text }
 pub record KnownCall { function: text, claim: text }
 pub record ScopeHygiene {
@@ -294,7 +279,6 @@ pub record Walk { layers: list[list[NodeKey]] }
 pub record BlindName { name: text, word: text, stands_for: list[text] }
 pub record Blinded { copy: DesignChange, key: list[BlindName] }
 pub record OpenItem { node: NodeKey?, is_hole: bool, text: text, nodes: (int where self ≥ 0) }
-pub record OutputMisfit { line: (int where self ≥ 1), says: text }
 
 section language_findings
 

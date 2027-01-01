@@ -4,25 +4,25 @@
 //! alone says one, so the calls of the `do` list of a call so named are made
 //! one after another, and the state each leaves is a moment of its own.
 
-use fair_names::symbols::Doer;
+use fair_names::symbols::{Doer, Group as _, ValueId};
 use fair_sema::model::effects::Touch;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, PlaceAt, Reach};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, StepMade};
+use fair_terms::{CallRef, Callee, Passed};
 use fair_value::EvalValue;
 
 use crate::moment::Moment;
 
-use super::atom::Atom;
+use super::atom::{Atom, AtomOf};
 use super::case::call_shown;
 use super::gave::OfCall;
 use super::handles::{AtTypes, GivenOf, Why};
 use super::machine::opened_rule;
 use super::readback::Clash;
 use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
-use super::step::{Argued, Called, Parts, bind_result};
+use super::step::{Argued, Called, Parts};
 use super::theory::{Theory, World};
 use super::truths::{self, both, is_known, then};
 
@@ -147,15 +147,34 @@ impl<'m, W: World<'m>> Session<'m, W> {
         places: Vec<Option<Atom>>,
         moments: (Moment, Moment),
     ) -> NamedCall<'m, W> {
+        let places: Vec<Option<Atom>> = places
+            .into_iter()
+            .enumerate()
+            .map(|(nth, place)| {
+                place.or_else(|| {
+                    let id = made
+                        .args
+                        .get(nth)?
+                        .as_ref()
+                        .ok()?
+                        .declared
+                        .and_then(ValueId::of)
+                        .filter(|id| self.model.is_held_value(*id))?;
+                    Some(Atom::of(AtomOf::Held(self.model.root(id), moments.0)))
+                })
+            })
+            .collect();
         let given: Vec<Option<Place>> = (places.iter())
             .map(|atom| atom.as_ref().and_then(Atom::place))
             .collect();
         let call = (made.callee, made.site.at);
         let doer = &self.head().instance.place;
-        let (writes, mut touches) = self.model.call_reach(call, doer, &given);
-        // An op a flow carries reads the state of the component that takes it.
-        if matches!(made.callee, Callee::Made(StepMade::Op(_))) {
+        let (mut writes, mut touches) = self.model.call_reach(call, doer, &given);
+        // An op a flow carries reads the state of the component that takes it,
+        // and writes what its serving rules write.
+        if let Some(served) = self.served_call(made.callee) {
             touches.reads.clear();
+            writes.join(served.writes);
         }
         NamedCall {
             made,
@@ -394,26 +413,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Err(why) => parts.push((GivenOf::Step, Err(why))),
         }
         let site = &one.made.site;
-        let ever_stated = self.carried_stated(callee, site.at, &one.places);
-        self.note_moment_stated(moments.1, &ever_stated);
         for place in done_writes.iter().filter_map(|w| w.places()).flatten() {
             self.note_stated_place(Atom::held(place, moments.1), one.holds.clone());
         }
-        self.note_open_writes(moments.1, &one.writes, &ever_stated, &one.holds);
+        let call = (callee, site.at, &one.places[..]);
+        self.note_call_ends(moments.1, call, &one.writes, &one.holds);
         let first = self.named_len();
         let mut said: Parts<'m, W> = Vec::new();
         let mut rules: Vec<Called<'m, W>> = Vec::new();
-        for rule in layer.footprint(callee).rules() {
+        let served_rules = self
+            .served_call(callee)
+            .map_or_default(|served| served.rules);
+        let callee_rules = layer.footprint(callee).rules();
+        for &rule in callee_rules.iter().chain(&served_rules) {
             let there = truths::Reach::Opening(one.holds.clone());
             let holds = self.reached_by(there, w, |s, w| {
-                let contract = opened_rule(s.model, *rule)?;
-                let (mut head, mut bound) =
-                    s.callee_frame_of(site, &contract.params(), &argued, moments)?;
-                head.types.clone_from(&one.types);
-                bind_result(contract, site, &mut bound);
+                let contract = opened_rule(s.model, rule)?;
+                let (head, bound) =
+                    s.call_rule_frame(callee, contract, (site, &argued, &one.types), moments)?;
                 rules.push(Called {
-                    rule: *rule,
-                    given: GivenOf::Rule(*rule, Some(site.at)),
+                    rule,
+                    given: GivenOf::Rule(rule, Some(site.at)),
                     run: head.run.clone(),
                     types: one.types.clone(),
                     bound: bound.clone(),
@@ -422,14 +442,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     instance: None,
                 });
                 if is_known(&one.holds, true, w) {
-                    s.find_left((*rule, contract), (&head, &bound), w);
+                    s.find_left((rule, contract), (&head, &bound), w);
                 }
                 s.rule_in(contract, (head, bound), w)
             });
             if holds.is_err() {
-                self.note_unread_call_rules(moments.1, (callee, site.at, &one.places), [*rule]);
+                self.note_unread_call_rules(moments.1, (callee, site.at, &one.places), [rule]);
             }
-            said.push((GivenOf::Rule(*rule, Some(site.at)), holds));
+            said.push((GivenOf::Rule(rule, Some(site.at)), holds));
         }
         self.reached_by(truths::Reach::Opening(one.holds.clone()), w, |s, w| {
             s.answered(

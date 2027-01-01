@@ -17,7 +17,9 @@ use fair_names::symbols::{
     AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, OfHolder as _, VariantId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Op, Operation, QuantifiedType, TermRef, Terms, Written};
+use fair_terms::{
+    CallRef, Callee, Op, Operation, QuantifiedType, ReadDepth, TermRef, Terms, Written,
+};
 use fair_types::SignedFiles;
 use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
@@ -563,7 +565,16 @@ impl<K> Elaborating<K> {
     /// Keeps an elaborated rule body, classifying what its conditions read.
     pub fn rule(&mut self, terms: Terms, parts: RuleParts, scope: ScopeId) {
         let reads = rule_reads(&terms, &parts, &self.signed, &self.vocab);
-        self.keep(terms, Form::Rule(KeptRule { parts, reads }), scope);
+        let depth = rule_depth(&terms, &parts, &self.vocab);
+        self.keep(
+            terms,
+            Form::Rule(KeptRule {
+                parts,
+                reads,
+                depth,
+            }),
+            scope,
+        );
     }
 
     /// Keeps an elaborated effect or frame body.
@@ -693,6 +704,9 @@ pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
         || terms
             .fields_read()
             .any(|field| signed.roles().node_role(field).is_some())
+        || terms
+            .types_written()
+            .any(|ty| signed.types().ty(ty).asks_kinds())
 }
 
 fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Vocab) -> RuleReads {
@@ -712,6 +726,23 @@ fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Voc
     } else {
         RuleReads::Values
     }
+}
+
+/// How much of a run `rule` reads: a call of `last` or `since` reads across a
+/// run, just as temporal operators do.
+fn rule_depth(terms: &Terms, rule: &RuleParts, vocab: &Vocab) -> ReadDepth {
+    let calls_history = terms.calls().any(|call| {
+        call.callee
+            .fn_id()
+            .is_some_and(|fn_id| matches!(vocab.given_fn(fn_id), Some(GivenFn::History(_))))
+    });
+    if calls_history {
+        return ReadDepth::Run;
+    }
+    let each = rule.when.into_iter().chain([rule.then]);
+    each.map(|id| terms.term(id).extent())
+        .max()
+        .unwrap_or(ReadDepth::State)
 }
 
 /// Extracts `(ends, cuts)` variant ids from a `via lifespan` attribute body,

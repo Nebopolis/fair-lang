@@ -9,11 +9,9 @@ kind	prime-no-place	`'` is written on a value that names no place, a call's resu
 kind	stale-row	The case's ids table holds a row for a node the conversion left out, and the new core's check reports a row that names no node, as fmt drops it.
 kind	row-ambiguous	The new core's check reports what the ids follow finds: unnamed nodes of one kind with no row beside rows that name none of them, where the old core's expected findings list none.
 kind	contract-choice	A call of a function with no body gives any value its contract allows, and the solver confirms one that breaks the refinement the callee asks. The old core warned that what holds does not imply it.
-kind	effect-alone	The new core asks what an effect writes of the effect's own parameter types. The effect's parameter admits a value the caller's argument does not.
 kind	folder-rule-break	Right in the new core: the effect states a value for the folder's var that the folder rule forbids, and a machine of the folder calls it.
 kind	optional-read	The new core asks a guard before a value that may be none is read or passed where a value is asked. The old core narrowed a call's result by a guard on the same call and read an attribute's optional field.
 kind	unwritten-rule	A rule of the design that no step writes what it reads of holds from the first state on, and the new core holds it where values the evaluator confirms make it true. Here the effect at the folder's top writes the folder's own var, which the nearest name reads (amendment 16), and the rule reads the component's var of the same name, which no step writes.
-kind	write-ask	An effect's rule that states a primed place equal to a value owes the place's refinement of that value wherever the rule's other conjuncts hold. The new core reads the effect alone, with its primed places free, and finds a value before the call that breaks it. The old core asked the refinement only at the steps, under their guards.
 kind	hole-uncovered	Right in the new core: cases that leave out a value a hole admits are `matches.uncovered`, naming the value (LANGUAGE.md section 13). The old core said the cover was undecided.
 kind	unresolved-gap	A name the old core resolved that the new core does not: a field read bare in an effect no machine does, a std module not imported, a parameter read in an attribute's item. Each is a gap or a design written for the old rules, not yet decided.
 kind	doc-reach-rule	A value that names a node resolves whatever the node's visibility, and the `deliver` module's rule `d_public_covers` breaks on a public page that covers what its folder does not export. The old core reported the name unresolved.
@@ -28,7 +26,7 @@ kind	ambiguous-variant	A bare variant of several enums is `names.ambiguous` (rul
 kind	owed-prose	A node owes its prose: a hole its `asks`, a hole chosen among a set its `interim`, and a hold, an accept or a fact about the world its `why` (open.asks, open.interim, open.why).
 kind	converted-lines	A node with no row in the ids table is a no_row error on both sides, at the line its node starts. The converter moved, joined or left out nodes of the case, so the new text starts them on other lines.
 kind	unreached	A transition none of whose events a flow, a send, a timer or an observation brings is never taken: `composition.unreached` (D1, row 22).
-kind	silent	A function with no definition, no contract and no `via observed`, and an effect that states no reads, writes, calls, result, rule or attribute, is a question: `open.silent` (the question silence raises).
+kind	silent	A function with no definition, no contract and no `via observed`, an effect that states nothing of what it does, a place in `writes` that no rule states and no call writes, a step serving an op with a result that states no answer, or an op result arm that no serving step gives, is a question: `open.silent` (the question silence raises).
 kind	served-step	An op the rules of no machine serve is a step of the first machine of the component a flow carries it to, so the composition asks what raises it, and the rules on it are held across that step (D1).
 kind	d1-decided	The new core decides a goal the old core left undecided, or reads a write, a contract or an op's answer the old core did not: a break it shows is one the step or the function allows (D1).
 kind	d1-open	A goal the new core leaves undecided where the old core decided it: the solver's model and evaluation disagree, the model gives no value of a call, a function the checker computes does not settle within its bound, or a budget ends the search.
@@ -43,6 +41,8 @@ kind	one-weight	A code has one weight, its declaration's. An event a flow carrie
 kind	one-check	A state and an event no transition answers is the machines check's alone, one `machines.unhandled` per pair. The old core also gave a `composition.unhandled` per state for the pairs whose event comes from the outside, another folder, a timer or the world, a subset of those the machines check reports at the same machine.
 kind	path-keys	A store dir's path is a template over the record its `keys` field names, and a dir that names none takes `store.no_holes`, a record with no fields (LANGUAGE.md section 9). A template with holes over a record with no fields is `types.template`, as one over a type that is no record is, and the message names the `keys` field.
 kind	flow-item-form	A name on a flow's line that no flow carries, an op a step makes or a declaration that is no op, event or record, is a name used as another form than it is: the sema stage reports it as `types.form`, where the old core's check reported `flows.item`. The message is the same.
+kind	std-model-rules	The six checks of world.rs are std model rules (`model.breaks` / `model.undecided`) in place of `frames.writes`, `waits.blocks`, `process.exec`, `secrets.leak`, `secrets.logged`, `world.outside`, and `world.by`.
+kind	std-load-rules	The load check is a std model rule (`std.load.within_capacity`, `model.breaks` / `model.undecided`) in place of `load.over` and `load.unknown`.
 kind	undelivered-pair	A state and an event only guarded steps take is asked only where something delivers the event, the one input set of a machine's pair questions. Here nothing brings the event (`flows.unbrought`), so the pair is no question.
 kind	one-asker	A rule under a function is the function check's alone, asked of the function's inputs (LANGUAGE.md section 13): a rule under a function that reads the design's nodes is no longer also asked over the model.
 kind	checker-fault	A goal the solver faults on is the checker's own fault, a checker.fault error that joins no open item (LANGUAGE.md section 14). The old core said it was undecided.
@@ -172,7 +172,7 @@ interfaces__a_definition_with_no_body_and_only_may_rules_keeps_no_rule_of_its_op
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[names.no_row]	11	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[types.writes]	4	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[steps.breaks]	3	lone-step
-interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	note[open.silent]	1	new-case
+interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	note[open.silent]	3	silent
 interfaces__a_provisions_type_arguments_read_outside_its_providers_fields__01	+	error[names.no_row]	3	new-case
 interfaces__a_pure_op_in_do_whose_result_a_rule_reads_checks_clean__01	+	error[names.no_row]	6	new-case
 interfaces__a_recursive_definition_and_op_rules_that_reach_their_own_op_finish__01	-	error[steps.undecided]	1	decided-now
@@ -345,7 +345,6 @@ rules__a_call_made_only_where_its_gate_holds_is_not_made_where_the_step_states_t
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[names.clash]	1	baseline
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[names.no_row]	6	converted-lines
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[names.unresolved]	2	held
-rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[types.refinement]	1	write-ask
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	note[flows.unbrought]	1	baseline
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[machines.undecided]	1	unasked
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[steps.undecided]	3	lone-step
@@ -356,7 +355,7 @@ rules__a_call_of_itself_passes_the_rest_of_a_list_and_list_cases_cover_every_lis
 rules__a_call_of_itself_passes_the_rest_of_a_list_and_list_cases_cover_every_list__01	-	error[types.recursion]	1	baseline
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[types.form]	1	prime-no-place
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[flows.unbrought]	1	baseline
-rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[open.silent]	1	silent
+rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[open.silent]	5	silent
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[steps.undecided]	1	unasked
 rules__a_call_under_a_forall_is_read_and_not_made__01	-	error[steps.undecided]	1	s5-interim
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[steps.breaks]	3	stated-outcome
@@ -389,7 +388,6 @@ rules__a_contract_on_a_result_reaches_the_fields_of_what_equals_it__01	+	warning
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[names.no_row]	3	converted-lines
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[names.unresolved]	1	baseline
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[steps.breaks]	1	baseline
-rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[types.refinement]	1	write-ask
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	note[flows.unbrought]	1	baseline
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[steps.undecided]	1	unasked
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	-	error[names.no_row]	4	converted-lines
@@ -483,7 +481,6 @@ rules__a_once_file_written_again_breaks_s_once_never_rewritten__01	-	error[steps
 rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	+	error[steps.breaks]	1	d1-decided
 rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	+	note[flows.unbrought]	1	baseline
 rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	-	error[steps.undecided]	1	d1-decided
-rules__a_payload_refinement_an_observed_result_and_either_event_are_held__01	+	error[types.refinement]	1	effect-alone
 rules__a_payload_refinement_an_observed_result_and_either_event_are_held__01	+	note[flows.unbrought]	1	baseline
 rules__a_records_invariant_holds_before_a_step_and_is_asked_after_one__01	+	error[steps.breaks]	1	held
 rules__a_records_invariant_holds_before_a_step_and_is_asked_after_one__01	+	note[flows.unbrought]	1	baseline
@@ -508,7 +505,6 @@ rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[nam
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[names.unresolved]	1	baseline
 # The two breaks are of `r_always_ok` and `r_twice_breaks`. No step of `m2` breaks: the `∀` of `r_both` makes `mark(left)` and `mark(right)`, and each gives a result of its own (LANGUAGE.md section 10, Results).
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[steps.breaks]	2	d1-decided
-rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[types.refinement]	2	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	note[flows.unbrought]	3	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[steps.undecided]	2	unasked
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	-	error[names.no_row]	9	converted-lines
@@ -566,7 +562,6 @@ rules__a_step_finding_names_its_step__01	+	error[names.no_row]	6	new-case
 rules__a_step_finding_names_its_step__01	+	error[steps.undecided]	1	new-case
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[names.no_row]	3	converted-lines
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[steps.breaks]	2	d1-decided
-rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[types.refinement]	2	d1-decided
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[names.no_row]	3	converted-lines
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[steps.breaks]	1	baseline
@@ -577,14 +572,12 @@ rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	+	error[
 rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	-	error[steps.breaks]	1	held
 rules__a_step_that_calls_a_many_case_match_is_decided_by_the_case_it_takes__01	+	note[flows.unbrought]	1	new-case
-rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	error[types.refinement]	1	baseline
 rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[names.no_row]	18	new-case
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[steps.undecided]	2	stated-outcome
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[types.writes]	1	reads-exact
 rules__a_step_written_with_a_spread_states_the_other_fields_unchanged__01	+	note[flows.unbrought]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[steps.breaks]	2	call-precondition
-rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[types.refinement]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	note[flows.unbrought]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	-	error[steps.breaks]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	-	error[steps.undecided]	1	decided-now
@@ -607,7 +600,6 @@ rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[names.unresolved]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.breaks]	5	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.form]	2	baseline
-rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.refinement]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	5	lone-step
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.no_row]	16	converted-lines
@@ -762,11 +754,8 @@ rules__two_lists_written_out_under_two_conditions_hold__01	+	note[flows.unbrough
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__01	+	note[flows.unserved]	1	baseline
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	+	note[flows.unserved]	1	baseline
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	-	error[steps.undecided]	1	decided-now
+stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[model.breaks]	8	new-case
 stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[names.no_row]	24	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.clash]	4	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.global]	1	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.header]	1	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.unsent]	2	new-case
 stdlib__a_callers_headers_are_a_record_its_flow_to_a_service_carries__01	+	error[names.no_row]	9	new-case
 stdlib__a_commands_arguments_are_its_fields_written_as_options_by_place_or_as_a_group__01	+	error[names.no_row]	10	new-case
 stdlib__a_decimal_length_claim_breaks_at_ten__01	+	error[steps.breaks]	1	new-case
@@ -787,11 +776,9 @@ stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	error[flows.end]	1	ba
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	warning[flows.unraised]	1	baseline
 stdlib__a_flow_grants_its_ops_with_the_access_of_its_section_narrowed_by_its_own__01	+	error[names.unresolved]	1	unresolved-gap
 stdlib__a_flow_grants_its_ops_with_the_access_of_its_section_narrowed_by_its_own__01	+	note[flows.unserved]	2	baseline
+stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[model.breaks]	7	new-case
 stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[names.no_row]	7	new-case
 stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[names.unresolved]	1	new-case
-stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[surface.clash]	2	new-case
-stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[surface.global]	2	new-case
-stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[surface.header]	3	new-case
 stdlib__a_name_as_text_is_spelled_as_the_wire_says__01	+	error[names.no_row]	1	converted-lines
 stdlib__a_name_as_text_is_spelled_as_the_wire_says__01	+	error[steps.breaks]	1	break-moved
 stdlib__a_name_as_text_is_spelled_as_the_wire_says__01	-	error[names.no_row]	1	converted-lines
@@ -803,14 +790,12 @@ stdlib__a_read_of_a_file_gives_what_the_file_holds__01	-	error[types.field]	1	ba
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__01	+	error[names.no_row]	1	converted-lines
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__02	+	error[names.no_row]	1	keyed-via
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__02	-	error[names.sync]	4	baseline
+stdlib__a_result_variant_that_spreads_a_record_is_checked_as_the_fields_it_takes__01	+	error[model.breaks]	1	new-case
 stdlib__a_result_variant_that_spreads_a_record_is_checked_as_the_fields_it_takes__01	+	error[names.no_row]	3	new-case
-stdlib__a_result_variant_that_spreads_a_record_is_checked_as_the_fields_it_takes__01	+	error[surface.empty]	1	new-case
 stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[attrs.conflicts]	1	new-case
+stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[model.breaks]	6	new-case
 stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[names.no_row]	7	new-case
 stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[names.unresolved]	1	new-case
-stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[surface.body]	3	new-case
-stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[surface.empty]	1	new-case
-stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[surface.query]	2	new-case
 stdlib__a_routes_input_fields_are_its_holes_query_parameters_and_body__01	+	error[names.no_row]	9	new-case
 stdlib__a_second_path_the_check_does_not_know_is_under_a_known_path_as_evaluation_says__01	+	error[names.no_row]	5	new-case
 stdlib__a_second_path_the_check_does_not_know_is_under_a_known_path_as_evaluation_says__01	+	error[steps.breaks]	2	new-case
@@ -825,7 +810,6 @@ stdlib__a_template_takes_parameters_composes_and_applies__01	+	error[steps.undec
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[steps.breaks]	1	baseline
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[types.mismatch]	1	baseline
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[types.template]	1	baseline
-stdlib__a_view_at_a_command_lays_out_its_lines_as_a_table_or_as_fields__01	+	error[model.undecided]	1	unasked
 stdlib__a_view_at_an_op_that_names_nothing_has_its_names_error_and_its_rules_unasked__01	+	error[model.undecided]	1	unasked
 stdlib__a_view_shows_the_fields_and_functions_of_the_record_it_is_of__01	+	error[model.undecided]	1	unasked
 stdlib__an_attribute_reads_as_a_value_and_names_a_parameter__01	+	error[types.mismatch]	1	baseline
@@ -844,16 +828,12 @@ stdlib__an_input_that_is_a_sum_is_narrowed_when_it_drops_an_arm__02	-	error[name
 stdlib__an_op_a_view_is_at_is_served__01	+	note[flows.unserved]	1	baseline
 stdlib__an_op_a_view_is_at_is_served__02	+	note[flows.unserved]	1	baseline
 stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[attrs.conflicts]	1	new-case
-stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[surface.env]	4	new-case
-stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[surface.order]	1	new-case
+stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[model.breaks]	5	new-case
 stdlib__each_function_the_check_computes_meets_its_contract_and_laws__01	+	error[shapes.literal_rule]	2	literal-rule
 stdlib__the_types_of_an_optional_are_the_types_of_what_it_holds__01	-	error[steps.undecided]	1	decided-now
 stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[attrs.conflicts]	1	new-case
+stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[model.breaks]	8	new-case
 stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[names.no_row]	4	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.clash]	4	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.global]	1	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.order]	2	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.ungrouped]	1	new-case
 ties__a_file_written_atomic_needs_a_tied_function_that_renames_a_synced_temporary__01	+	error[parse.syntax]	1	removed-prose
 ties__a_file_written_atomic_needs_a_tied_function_that_renames_a_synced_temporary__01	-	error[names.no_row]	7	removed-prose
 ties__a_file_written_atomic_needs_a_tied_function_that_renames_a_synced_temporary__02	+	error[parse.syntax]	1	removed-prose
@@ -1137,3 +1117,82 @@ rules__a_write_sets_the_content_a_rule_states__01	+	error[steps.no_lifespan]	1	l
 stdlib__a_frame_names_the_store_files_it_writes__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	error[steps.no_lifespan]	1	lifespan
+reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	+	error[model.undecided]	1	unasked
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[model.undecided]	1	unasked
+stdlib__a_frame_names_the_store_files_it_writes__01	+	error[model.breaks]	1	std-model-rules
+stdlib__a_frame_names_the_store_files_it_writes__01	-	error[frames.writes]	1	std-model-rules
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[model.breaks]	2	std-model-rules
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.leak]	1	std-model-rules
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.logged]	1	std-model-rules
+world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[model.breaks]	2	std-model-rules
+world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	-	error[frames.writes]	1	std-model-rules
+world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	-	error[waits.blocks]	2	std-model-rules
+world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	error[model.breaks]	1	std-model-rules
+world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	-	error[frames.writes]	1	std-model-rules
+world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	-	error[waits.blocks]	1	std-model-rules
+world__an_observed_value_whose_of_names_its_source_drops_by__01	+	warning[model.breaks]	1	std-model-rules
+world__an_observed_value_whose_of_names_its_source_drops_by__01	-	warning[world.by]	1	std-model-rules
+world__an_of_that_names_a_component_with_no_outside_mark_is_no_outside__01	+	error[model.breaks]	1	std-model-rules
+world__an_of_that_names_a_component_with_no_outside_mark_is_no_outside__01	-	error[world.outside]	1	std-model-rules
+world__an_op_made_by_exec_ends_the_machine__01	+	error[model.breaks]	2	std-model-rules
+world__an_op_made_by_exec_ends_the_machine__01	-	error[process.exec]	2	std-model-rules
+world__a_component_its_flows_bring_more_calls_than_it_holds_is_over_its_capacity__01	+	error[model.breaks]	1	std-load-rules
+world__a_component_its_flows_bring_more_calls_than_it_holds_is_over_its_capacity__01	-	error[load.over]	1	std-load-rules
+world__a_fan_out_carries_a_rate_downstream_and_puts_the_callee_over__01	+	error[model.breaks]	1	std-load-rules
+world__a_fan_out_carries_a_rate_downstream_and_puts_the_callee_over__01	-	error[load.over]	1	std-load-rules
+world__a_flow_whose_load_is_not_known_names_the_missing_factor__01	+	error[model.undecided]	1	std-load-rules
+world__a_flow_whose_load_is_not_known_names_the_missing_factor__01	-	warning[load.unknown]	1	std-load-rules
+world__a_hedged_flow_with_its_own_tighter_limit_is_held_to_both__01	+	error[model.breaks]	1	std-load-rules
+world__a_hedged_flow_with_its_own_tighter_limit_is_held_to_both__01	-	error[load.over]	1	std-load-rules
+world__a_retry_multiplies_the_calls_a_flow_brings__01	+	error[model.breaks]	1	std-load-rules
+world__a_retry_multiplies_the_calls_a_flow_brings__01	-	error[load.over]	1	std-load-rules
+world__an_op_with_no_limit_makes_the_load_unknown__01	+	error[model.undecided]	1	std-load-rules
+world__an_op_with_no_limit_makes_the_load_unknown__01	-	warning[load.unknown]	1	std-load-rules
+interfaces__a_definition_frame_checks_writes_under_input__01	+	note[open.silent]	2	silent
+interfaces__every_definition_keeps_its_ops_contract_and_writes_only_what_its_op_writes__01	+	note[open.silent]	2	silent
+reading__another_folder_reads_a_var_its_components_entry_lists__01	+	note[open.silent]	1	silent
+rules__a_blocking_effect_reached_through_another_with_no_limit_breaks_naming_both__01	+	note[open.silent]	1	silent
+rules__a_blocking_effect_with_a_limit_inside_the_bound_holds__01	+	note[open.silent]	1	silent
+rules__a_blocking_effect_with_no_limit_breaks_the_bound_naming_it__01	+	note[open.silent]	1	silent
+rules__a_call_a_rule_only_reads_under_a_negation_is_not_a_step_that_blocks__01	+	note[open.silent]	2	silent
+rules__a_call_is_found_where_a_later_gated_call_breaks_its_rules__01	+	note[open.silent]	2	silent
+rules__a_call_made_only_where_its_gate_holds_is_not_made_where_the_step_states_the_gate_false__01	+	note[open.silent]	1	silent
+rules__a_call_made_only_where_its_gate_holds_is_not_made_where_the_step_states_the_gate_false__02	+	note[open.silent]	1	silent
+rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	note[open.silent]	3	silent
+rules__a_call_that_writes_a_place_its_callers_writes_omits_is_an_error__01	+	note[open.silent]	5	silent
+rules__a_call_under_a_negation_is_read_and_its_writes_need_no_frame__01	+	note[open.silent]	3	silent
+rules__a_detached_effect_on_the_path_is_not_waited_for__01	+	note[open.silent]	1	silent
+rules__a_limit_on_the_blocking_effect_a_step_reaches_caps_the_wait__01	+	note[open.silent]	1	silent
+rules__a_records_invariant_holds_before_a_step_and_is_asked_after_one__01	+	note[open.silent]	1	silent
+rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__01	+	note[open.silent]	1	silent
+rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__02	+	note[open.silent]	1	silent
+rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	note[open.silent]	1	silent
+rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	+	note[open.silent]	1	silent
+rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[open.silent]	1	silent
+rules__each_call_and_member_picks_its_own_disjunct__01	+	note[open.silent]	1	silent
+rules__set_laws_decide_a_rule_over_a_step__01	+	note[open.silent]	1	silent
+rules__the_refused_arm_of_an_op_is_a_step_the_rules_are_held_after__01	+	note[open.silent]	1	silent
+rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__01	+	note[open.silent]	1	silent
+rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	+	note[open.silent]	1	silent
+toolbox__a_tile_brief_gives_an_effects_result_in_its_signature__01	+	note[open.silent]	1	silent
+world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	note[open.silent]	1	silent
+compose__a_call_and_the_transition_it_reaches_are_held_to_the_rules_as_one_step__01	+	note[open.silent]	1	silent
+compose__an_op_a_machine_calls_on_itself_reaches_the_instance_its_key_picks__01	+	note[open.silent]	1	silent
+compose__an_op_a_machine_calls_on_itself_reaches_the_instance_its_key_picks__02	+	note[open.silent]	1	silent
+compose__an_op_a_machine_calls_reaches_the_callee_in_the_states_it_calls_it_from__01	+	note[open.silent]	1	silent
+compose__an_op_a_rule_calls_reaches_the_callee_in_the_states_its_conditions_allow__01	+	note[open.silent]	1	silent
+compose__two_machines_of_one_component_ruling_one_op_is_ambiguous__01	+	note[open.silent]	2	silent
+rules__a_call_limit_shorter_than_the_receivers_bound_caps_the_wait__01	+	note[open.silent]	1	silent
+rules__a_call_to_a_receiver_with_no_bound_breaks_the_bound__01	+	note[open.silent]	1	silent
+rules__a_call_waits_for_its_receivers_answer_within_the_bound__01	+	note[open.silent]	1	silent
+rules__a_cycle_of_waits_between_components_breaks_the_bound__01	+	note[open.silent]	2	silent
+rules__a_folder_rule_is_held_after_the_steps_of_each_machine_of_its_folder__05	+	note[open.silent]	1	silent
+rules__a_reply_walk_that_calls_back_into_the_outer_chain_breaks_naming_the_cycle__01	+	note[open.silent]	2	silent
+rules__a_rule_over_either_op_serves_each__01	+	note[open.silent]	2	silent
+rules__an_op_served_makes_its_calls_in_turn__01	+	note[open.silent]	1	silent
+rules__an_op_the_rules_serve_is_a_step_the_rules_are_held_after__01	+	note[open.silent]	1	silent
+rules__an_op_the_rules_serve_is_a_step_the_rules_are_held_after__02	+	note[open.silent]	1	silent
+rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	note[open.silent]	1	silent
+rules__an_ops_fields_are_bound_where_a_transition_writes_them__01	+	note[open.silent]	1	silent
+rules__an_ops_limit_is_a_bound_its_server_proves__01	+	note[open.silent]	3	silent
+world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	note[open.silent]	1	silent

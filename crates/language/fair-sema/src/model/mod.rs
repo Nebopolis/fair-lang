@@ -18,16 +18,16 @@ pub mod lines;
 pub mod lone;
 pub mod machine;
 pub mod place;
+pub mod query;
 mod reach;
 pub mod recursion;
 pub mod rests;
 pub mod roles;
 pub mod start;
 pub mod steps;
-pub mod surface;
 pub mod told;
+pub use reach::WaitSets;
 pub mod value;
-pub mod view;
 mod whole;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,7 +64,7 @@ use fair_names::symbols::{
     AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
-use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId, Walks};
+use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, Walks};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
@@ -503,13 +503,6 @@ impl Modelled {
         Some(Declared::of(self, sym))
     }
 
-    /// Any declaration at `node`, including unnamed declarations (`provides` and its `op` answers).
-    #[must_use]
-    pub fn any_declared_at(&self, node: NodeRef) -> Option<Declared<'_, Any>> {
-        let sym = self.declarations().any_declared_at(node)?;
-        Some(Declared::of(self, sym))
-    }
-
     /// The declaration the name or member written at `node` names, where
     /// it names one.
     #[must_use]
@@ -703,10 +696,16 @@ impl Modelled {
             .map(|result| result.map(|of| MachineRef::of(self, of)))
     }
 
-    /// The walk of what a call reaches, over this model's effects, attributes and bodies.
-    fn reaching(&self) -> reach::Reaching<'_> {
+    /// The walk of every call reachable from a step, ignoring whether waited for.
+    fn reaching_all(&self) -> reach::Reaching<'_, 'static> {
         let model = &self.model;
-        reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
+        reach::Reaching::all_calls(&model.elaborated, &model.effects)
+    }
+
+    /// The walk of what a call reaches, classifying waited calls and `waits_outside` effects.
+    fn reaching_waits<'a, 'w>(&'a self, waits: &'w WaitSets) -> reach::Reaching<'a, 'w> {
+        let model = &self.model;
+        reach::Reaching::with_waits(&model.elaborated, &model.effects, waits)
     }
 
     /// Whether some step is asked to keep `rule`: one of a machine, one no
@@ -782,13 +781,10 @@ impl Modelled {
         None
     }
 
-    /// Functions marked with the optional `observed` attribute.
-    pub fn observed_fns(&self) -> impl Iterator<Item = FnId> + '_ {
-        let applied = &self.model.attrs;
-        (self.vocab().observed.into_iter())
-            .flat_map(move |record| applied.carrying(record))
-            .filter_map(Sym::of_holder)
-            .filter_map(FnId::of)
+    /// Every function in std or the design carrying the wait mark `mark`.
+    pub fn wait_fns(&self, mark: crate::std_items::WaitMark) -> impl Iterator<Item = FnId> + '_ {
+        let record = self.vocab().waits[mark as usize];
+        self.applied().carrying(record).filter_map(FnId::of_holder)
     }
 
     /// Callables (`fn` or inherent `op`) marked with the optional `observed` attribute.
@@ -975,11 +971,6 @@ impl Modelled {
         self.model.elaborated.calls().recursion_scc(of)
     }
 
-    /// Every function reachable from `of` through calls.
-    pub fn functions_reached(&self, of: FnId) -> impl Iterator<Item = FnId> + '_ {
-        self.model.elaborated.calls().functions_reached(of)
-    }
-
     /// Every callable (`fn`, inherent `op`, or `provides` answer) reachable from `of` through
     /// calls, those in the conditions of the types that a body names included.
     pub fn callables_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + use<> {
@@ -1067,23 +1058,55 @@ impl Modelled {
         open
     }
 
-    /// Whether `rule` itself calls a function, a definition or an op of the
-    /// design that no body gives.
-    pub(crate) fn calls_open(&self, rule: crate::term::Contract<'_>) -> bool {
+    /// Whether `sym` carries `via observed.observed`.
+    #[must_use]
+    pub fn is_observed(&self, sym: Sym) -> bool {
+        self.observed_mark()
+            .is_some_and(|mark| Declared::<Any>::of(self, sym).carries(mark))
+    }
+
+    /// Whether `terms` read a design function, definition or op carrying
+    /// `via observed.observed` (directly or through bodies they call).
+    #[must_use]
+    pub fn reads_observed<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+    ) -> bool {
+        self.given_reads(terms, false)
+            .into_iter()
+            .any(|sym| self.is_observed(sym))
+    }
+
+    /// Whether `terms` directly call a function, a definition or an op of the
+    /// design that no body gives and that is not `via observed.observed`.
+    #[must_use]
+    pub fn calls_unbuilt_open<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+    ) -> bool {
         let sigs = self.signed().sigs();
         let symbols = self.signed().names().symbols();
-        let terms = rule.when().into_iter().chain([rule.then()]);
-        let mut called = terms.flat_map(fair_terms::TermRef::calls);
+        let mut called = terms.into_iter().flat_map(fair_terms::TermRef::calls);
         called.any(|call| {
             let of = match call.callee.read_by(sigs) {
                 Some(ReadBy::Fn(of)) => Callable::Fn(of),
                 Some(ReadBy::Method(of)) => Callable::Method(of),
                 Some(ReadBy::Answer(of)) => Callable::Answer(of),
-                Some(ReadBy::Op(op)) => return symbols.is_design(op.symbol()),
+                Some(ReadBy::Op(op)) => {
+                    let sym = op.symbol();
+                    return symbols.is_design(sym) && !self.is_observed(sym);
+                }
                 None => return false,
             };
-            symbols.is_design(of.symbol()) && self.is_open(of)
+            let sym = of.symbol();
+            symbols.is_design(sym) && self.is_open(of) && !self.is_observed(sym)
         })
+    }
+
+    /// Whether `rule` itself calls a function, a definition or an op of the
+    /// design that no body gives and that is not `via observed.observed`.
+    pub(crate) fn calls_open(&self, rule: crate::term::Contract<'_>) -> bool {
+        self.calls_unbuilt_open(rule.when().into_iter().chain([rule.then()]))
     }
 
     /// Whether no body gives what a call of `of`, a function, a definition or an op,
@@ -1107,10 +1130,12 @@ impl Modelled {
     }
 
     /// Whether what `terms` give is known from their locals alone: nothing they
-    /// read, at any depth, may change, is left open or has no body.
+    /// read, nor any refinement of `types` or of a type they test or range over,
+    /// rests on state, an open value, or a function with no body.
     pub(crate) fn turn_on_locals<'t>(
         &self,
         terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+        types: impl IntoIterator<Item = TyId>,
     ) -> bool {
         let deps_of = |of: Sym, body: Option<fair_terms::TermRef<'_>>| {
             if let Some(root) = body {
@@ -1129,29 +1154,52 @@ impl Modelled {
             is_computed.then(fair_terms::PureBodyDeps::default)
         };
         let bodies = self.bodies();
+        let signed = self.signed();
         let valued = |of: Valued| bodies.sound(of).map(|opened| opened.root());
         let mut seen = BTreeSet::new();
+        let mut seen_refines = BTreeSet::new();
+        let mut seen_types = BTreeSet::new();
         let mut open: Vec<_> = terms
             .into_iter()
             .map(fair_terms::TermRef::pure_deps)
             .collect();
-        while let Some(deps) = open.pop() {
-            let Some(deps) = deps else {
-                return false;
-            };
-            let calls = deps.calls.into_iter().map(|of| {
-                let body = bodies.sound(of).map(|opened| opened.root());
-                (of.symbol(), body)
-            });
-            let atoms = deps.atoms.into_iter().map(|atom| match atom {
-                Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
-                Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
-            });
-            let defaults =
-                (deps.defaults.into_iter()).map(|of| (Sym::from(of), valued(Valued::Default(of))));
-            for (of, body) in calls.chain(atoms).chain(defaults) {
-                if seen.insert(of) {
-                    open.push(deps_of(of, body));
+        let mut pending_types: Vec<TyId> = types.into_iter().collect();
+        while !open.is_empty() || !pending_types.is_empty() {
+            while let Some(deps) = open.pop() {
+                let Some(deps) = deps else {
+                    return false;
+                };
+                let calls = deps.calls.into_iter().map(|of| {
+                    let body = bodies.sound(of).map(|opened| opened.root());
+                    (of.symbol(), body)
+                });
+                let atoms = deps.atoms.into_iter().map(|atom| match atom {
+                    Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
+                    Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
+                });
+                let defaults = (deps.defaults.into_iter())
+                    .map(|of| (Sym::from(of), valued(Valued::Default(of))));
+                for (of, body) in calls.chain(atoms).chain(defaults) {
+                    if seen.insert(of) {
+                        open.push(deps_of(of, body));
+                    }
+                }
+                pending_types.extend(deps.types);
+            }
+            while let Some(ty) = pending_types.pop() {
+                if !seen_types.insert(ty) {
+                    continue;
+                }
+                for ask in signed.asks(ty) {
+                    if !seen_refines.insert(ask.refine)
+                        || !signed.shapes().apart_by(ask.refine).is_empty()
+                    {
+                        continue;
+                    }
+                    let Some(opened) = bodies.sound(ask.refine) else {
+                        return false;
+                    };
+                    open.push(opened.root().body().pure_deps());
                 }
             }
         }
@@ -1466,7 +1514,9 @@ impl Modelled {
         let mut found = BTreeSet::new();
         let mut open = vec![callee];
         while let Some(next) = open.pop() {
-            open.extend((self.calls_of(next).into_iter()).filter(|made| found.insert(*made)));
+            open.extend(
+                (self.callee_calls_of(next).into_iter()).filter(|made| found.insert(*made)),
+            );
         }
         found
     }
@@ -1501,7 +1551,7 @@ impl Modelled {
     /// The callees that the body of `callee` makes a call of: those its `do`
     /// list names, or its rules where it has none, or those of the op a call
     /// through an interface reads.
-    fn calls_of(&self, callee: Callee) -> Vec<Callee> {
+    fn callee_calls_of(&self, callee: Callee) -> Vec<Callee> {
         let footprint = self.footprint(callee);
         if footprint.lists_calls() {
             let calls = footprint.does().iter().filter_map(|site| site.call());
@@ -1641,54 +1691,6 @@ impl Modelled {
                 return reads;
             }
         }
-    }
-
-    /// What the calls that the rules of `doer`, an effect or a writing
-    /// definition, say are made write, as its body names each place.
-    fn named_writes(&self, doer: Doer) -> Reach {
-        if self.lists_calls(doer) {
-            return Reach::NOTHING;
-        }
-        self.of_rules(doer, |rule, ours, terms| {
-            self.model
-                .effects
-                .writes(self, &self.model.held, rule, ours, terms)
-        })
-    }
-
-    /// Whether a rule of `doer` states what a call of its `do` list, or one
-    /// its rules name, leaves of a place the call writes.
-    #[must_use]
-    pub fn states_called(&self, doer: Doer) -> bool {
-        let states = self.of_rules(doer, |rule, (_, place), terms| {
-            machine::primed(rule, place, terms)
-        });
-        let mut writes = self.named_writes(doer);
-        if let EffectCalls::Calls(calls) = self.effect_calls(doer) {
-            let ours = (doer.symbol(), &Place::doer());
-            for (callee, call) in calls.into_iter().flatten() {
-                if let Some(site) = effects::Site::of(self, ours, call) {
-                    writes.join(site.carry(self.footprint(callee).writes(), true));
-                }
-            }
-        }
-        states.meets(&writes)
-    }
-
-    /// What `reach` gives of the `then` of each rule of `doer`, joined.
-    fn of_rules(
-        &self,
-        doer: Doer,
-        reach: impl Fn(Viewed<'_, KeptRule>, (Sym, &Place), &[TermId]) -> Reach,
-    ) -> Reach {
-        let mut out = Reach::NOTHING;
-        for rule in self.footprint(Callee::from(doer)).rules() {
-            if let Some(viewed) = self.bodies().view(*rule) {
-                let ours = (viewed.built().owner(), &Place::doer());
-                out.join(reach(viewed, ours, &[viewed.parts().parts.then]));
-            }
-        }
-        out
     }
 
     /// What a call of `callee` at `at` writes, and each thing it touches, made

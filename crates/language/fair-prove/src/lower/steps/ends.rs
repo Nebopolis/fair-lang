@@ -9,10 +9,14 @@ use fair_sema::model::handles::{Branded, Own, Per, State, States, StepRef, Taker
 use super::{Guards, Level, Taken, Truths, from, leaves, reached};
 use crate::lower::NoTerm;
 
-/// Plain truths, where a const that chooses a state takes each of them, or none.
-struct Chosen(bool);
+/// Plain truths, where a const that chooses a state takes each state its
+/// callback admits when the flag is true, or none when false.
+struct Chosen<'a, F>(bool, &'a mut F);
 
-impl<'m, 'b> Truths<'m, 'b> for Chosen {
+impl<'m, 'b, F> Truths<'m, 'b> for Chosen<'_, F>
+where
+    F: FnMut(Own<'b, States<'m>>, Own<'b, State<'m>>) -> bool,
+{
     type T = bool;
 
     fn truth(&mut self, holds: bool) -> bool {
@@ -32,7 +36,13 @@ impl<'m, 'b> Truths<'m, 'b> for Chosen {
         set: Own<'b, States<'m>>,
         state: Own<'b, State<'m>>,
     ) -> Result<bool, NoTerm<'m>> {
-        Ok(set.contains(*state) && (self.0 || !set.chooses()))
+        if !set.contains(*state) {
+            return Ok(false);
+        }
+        if !set.chooses() {
+            return Ok(true);
+        }
+        Ok(self.0 && (self.1)(set, state))
     }
 }
 
@@ -68,32 +78,66 @@ fn close<'m, 'b>(
     Ok(())
 }
 
-/// The ways on of `m`, whose cases' guards are `guards`. `is_taken` says
-/// whether, whatever holds in a state, some event takes one of some takers of its pairs.
+/// Whether every target state `step` may enter moves on from `state`:
+/// into `known` when `has_end` is true, and out of `state` otherwise.
+fn step_goes_on<'m, 'b>(
+    step: Own<'b, StepRef<'m>>,
+    state: Own<'b, State<'m>>,
+    known: &Among<'m, 'b>,
+    has_end: bool,
+    may_be: &mut impl FnMut(Own<'b, States<'m>>, Own<'b, State<'m>>) -> bool,
+) -> bool {
+    let Some(set) = step.target_set() else {
+        return step.exits();
+    };
+    let mut any = false;
+    for to in set.members() {
+        if set.chooses() && !may_be(set, to) {
+            continue;
+        }
+        any = true;
+        if if has_end {
+            !*known.get(to)
+        } else {
+            to == state
+        } {
+            return false;
+        }
+    }
+    any
+}
+
+/// The ways on of `m`, whose cases' guards are `guards`. `may_be` says whether
+/// a state set that chooses may hold a state; `is_taken` says whether, whatever
+/// holds in a state, some event takes one of some takers of its pairs.
 ///
 /// # Errors
 /// Why a part of its tables does not read.
 pub(crate) fn ways_on<'m, 'b>(
     m: Branded<'m, 'b>,
     guards: &Guards<'m, 'b>,
+    mut may_be: impl FnMut(Own<'b, States<'m>>, Own<'b, State<'m>>) -> bool,
     mut is_taken: impl FnMut(Own<'b, State<'m>>, Vec<Own<'b, Taker<'m>>>) -> bool,
 ) -> Result<WaysOn<'m>, NoTerm<'m>> {
     let has_end = m.machine().has_end();
     let possible = (guards, Level::Possible);
-    let may_come = reached(&mut Chosen(true), m, possible)?;
+    let may_come = reached(&mut Chosen(true, &mut may_be), m, possible)?;
     let mut known = m.per_state(|state| state.may_stay());
     // One no case leaves is a finding of its own.
     for state in m.states() {
-        *known.get_mut(state) |= !leaves(&mut Chosen(true), state, possible)?;
+        *known.get_mut(state) |= !leaves(&mut Chosen(true, &mut may_be), state, possible)?;
     }
     if has_end {
-        let comes = reached(&mut Chosen(false), m, (guards, Level::Taken))?;
+        let comes = reached(&mut Chosen(false, &mut may_be), m, (guards, Level::Taken))?;
         let mut may_end = m.per_state(|state| *known.get(state));
         close(m, &mut may_end, |state, may_end| {
             for step in guards.cases(Level::Possible) {
-                let to = step.target_set().into_iter().flat_map(|set| set.members());
-                let ends = step.exits() || to.into_iter().any(|to| *may_end.get(to));
-                if ends && from(&mut Chosen(true), step, state)? {
+                let ends = step.exits()
+                    || step.target_set().is_some_and(|set| {
+                        set.members()
+                            .any(|to| (!set.chooses() || may_be(set, to)) && *may_end.get(to))
+                    });
+                if ends && from(&mut Chosen(true, &mut may_be), step, state)? {
                     return Ok(true);
                 }
             }
@@ -104,13 +148,6 @@ pub(crate) fn ways_on<'m, 'b>(
             return Ok(WaysOn::NoneFrom(*state));
         }
     }
-    let goes_on = |step: Own<'b, StepRef<'m>>, state: Own<'b, State<'m>>, known: &Among<'m, 'b>| {
-        let Some(set) = step.target_set() else {
-            return step.exits();
-        };
-        let mut to = set.members().peekable();
-        to.peek().is_some() && to.all(|to| if has_end { *known.get(to) } else { to != state })
-    };
     // How many takers of each state were asked of last.
     let mut asked = m.per_state(|_| 0);
     close(m, &mut known, |state, known| {
@@ -119,10 +156,11 @@ pub(crate) fn ways_on<'m, 'b>(
         }
         let mut takers = Vec::new();
         for (step, taken) in guards.0.iter() {
-            let Some(taken) = taken.as_ref().filter(|_| goes_on(step, state, known)) else {
+            let goes_on = step_goes_on(step, state, known, has_end, &mut may_be);
+            let Some(taken) = taken.as_ref().filter(|_| goes_on) else {
                 continue;
             };
-            if !from(&mut Chosen(false), step, state)? {
+            if !from(&mut Chosen(false, &mut may_be), step, state)? {
                 continue;
             }
             match taken {

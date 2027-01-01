@@ -26,7 +26,7 @@ use fair_model::{
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
-use crate::cli::{CheckArgs, Cli, Command, OutputFrom, OutsideArgs};
+use crate::cli::{CheckArgs, Cli, Command, OutsideArgs};
 
 /// Exit status distinguishing pass, finding failure, and usage/load error.
 enum Outcome {
@@ -282,15 +282,11 @@ fn answer(
         Command::Map { dir, unproved } => run_map(designs, &dir, unproved, out, err),
         Command::Blind { dir, out: to } => run_blind(designs, &dir, &to, out),
         Command::Poke { dir, scope } => run_poke(designs, &dir, scope.as_deref(), out),
-        Command::View { view, output, dir } => run_view(designs, &dir, &view, &output, out),
         Command::Reference { topic } => {
             let std = load_std()?;
             let part = std.topic(topic.as_ref())?;
             write!(out, "{}", std.reference(&part))?;
             Ok(Outcome::Pass)
-        }
-        Command::Costs { dir, region, json } => {
-            run_costs(designs, &dir, region.as_deref(), json, out)
         }
         Command::Version => {
             writeln!(
@@ -405,9 +401,7 @@ fn run_inspect(
         | Command::Blind { .. }
         | Command::Map { .. }
         | Command::Walk { .. }
-        | Command::View { .. }
         | Command::Reference { .. }
-        | Command::Costs { .. }
         | Command::Version => unreachable!("handled in run"),
     }
 }
@@ -882,45 +876,6 @@ fn run_poke(
     let met: Vec<_> = met.into_iter().collect::<Result<_, _>>()?;
     let report = poking.reported(met.into_iter().flatten().collect());
     writeln!(out, "{report}")?;
-    Ok(Outcome::Pass)
-}
-
-fn run_view(
-    designs: &Designs,
-    dir: &Path,
-    view: &fair_lang::NodeName,
-    output: &OutputFrom,
-    out: &mut dyn Write,
-) -> Result<Outcome, AppError> {
-    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let rendered = output.read()?;
-    let misfits = design.view_output(view, &rendered)?;
-    for misfit in &misfits {
-        writeln!(out, "{misfit}")?;
-    }
-    Ok(if misfits.is_empty() {
-        Outcome::Pass
-    } else {
-        Outcome::Fail
-    })
-}
-
-fn run_costs(
-    designs: &Designs,
-    dir: &Path,
-    region: Option<&str>,
-    json: bool,
-    out: &mut dyn Write,
-) -> Result<Outcome, AppError> {
-    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let region = region.map(|words| design.region(words)).transpose()?;
-    let costs = design.costs(region.as_ref());
-    if json {
-        fair_form::Printout::of(&fair_form::Json(&costs))?.write_to(out)?;
-        writeln!(out)?;
-    } else {
-        writeln!(out, "{costs}")?;
-    }
     Ok(Outcome::Pass)
 }
 

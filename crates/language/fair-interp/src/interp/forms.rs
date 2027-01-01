@@ -185,6 +185,14 @@ impl SkolemPlan<'_> {
     pub fn binds(&self) -> bool {
         !self.vars.is_empty()
     }
+
+    /// Whether this part reads an observed function and calls no unbuilt open
+    /// function, so it is a claim asked like any other rather than stated.
+    #[must_use]
+    pub fn is_observed_claim(&self, model: &Modelled) -> bool {
+        let terms = || self.guards.iter().copied().chain([self.body]);
+        !model.calls_unbuilt_open(terms()) && model.reads_observed(terms())
+    }
 }
 
 /// An equation of a stated law that defines what no body gives: what a call
@@ -1539,7 +1547,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Ok(LocalBound::Provided(atom, from, by)) if path.fields.is_empty() => {
                         return self.provided_at(&atom.at(next), (from, t.ty()), &by, at, w);
                     }
-                    Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => {
+                    Ok(LocalBound::Value(value)) => {
+                        let of = value.declared.and_then(ValueId::of);
+                        let Some(id) = of.filter(|id| self.model.is_held_value(*id)) else {
+                            return self.atom(&any, t.ty(), at, w);
+                        };
+                        return self.primed_held(
+                            PrimedHeld::Store(id),
+                            declared.ty(),
+                            &path.fields,
+                            (next, at),
+                            w,
+                        );
+                    }
+                    Ok(LocalBound::Provided(..)) => {
                         return self.atom(&any, t.ty(), at, w);
                     }
                     Err(_) => {
@@ -1753,6 +1774,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let low = self.meant(low, w)?;
         let high = self.meant(high, w)?;
         let (low_ty, high_ty, ty, at) = (low.ty, high.ty, t.ty(), t.at());
+        if w.tracks_value_cost() {
+            let Shape::Set(member) = *self.shape(ty)? else {
+                return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+            };
+            let sort = self.sort_of(ty, w)?;
+            let low = self.fit_value(low, member, w)?;
+            let high = self.fit_value(high, member, w)?;
+            return Meant::answer(w.range(low, high, &sort), ty, w);
+        }
         self.folded(
             [low, high],
             ty,
@@ -1988,35 +2018,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             },
             w,
         )
-    }
-
-    /// That the count `left`, or `right` where `op` is `≥`, stays at most
-    /// one past its most, the other side: what a step a guard `≤` or `≥`
-    /// allows that adds one reaches.
-    pub(super) fn ordered_past(
-        &mut self,
-        op: Ordered,
-        left_t: TermRef<'m>,
-        right_t: TermRef<'m>,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let (left, right) = (self.meant(left_t, w)?, self.meant(right_t, w)?);
-        self.reads_into([&left, &right]);
-        let ((count, _), (most, ty)) = op.ordered((left, left_t.ty()), (right, right_t.ty()));
-        let (ty, at) = (self.resolved(ty), right_t.at());
-        let one = known_of(Value::Num(Rational::from(1)), ty);
-        let past = self.folded(
-            [most, one],
-            ty,
-            |[most, one]| most.add(one, (ty, ty), at),
-            |s, [most, one], w| {
-                let sort = s.sort_of(ty, w)?;
-                let (most, one) = (s.value(most, w)?, s.value(one, w)?);
-                Ok(w.add(most, one, &sort))
-            },
-            w,
-        )?;
-        self.number_order(false, count, past, w)
     }
 
     /// `left op right` for an operator of arithmetic, in the term `t`.

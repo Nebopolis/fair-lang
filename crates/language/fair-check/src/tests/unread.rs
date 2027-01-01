@@ -38,7 +38,10 @@ fn a_secret_whose_component_does_not_compute_is_said_not_to_be_checked() {
     let home = "fn home(n: int) → KIND[`component`]\n  \
         | _ when len(l) < 100 → node\n  | _ → server\n";
     let found = codes("home(0)", "{ issuer }", home);
-    assert_eq!(found, ["secrets.undecided"]);
+    assert!(
+        !found.is_empty() && found.iter().all(|c| c == "model.undecided"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -48,31 +51,41 @@ fn a_secret_given_to_a_set_that_does_not_compute_is_no_leak() {
         | _ when len(l) < 100 → {}\n  | _ → { node, issuer }\n";
     let found = codes("server", "who(0)", who);
     assert!(
-        !found.iter().any(|code| code == "secrets.leak"),
+        !found.iter().any(|code| code == "model.breaks"),
         "no flow leaks: {found:?}"
     );
     assert!(
-        found.iter().any(|code| code == "secrets.undecided"),
+        found.iter().any(|code| code == "model.undecided"),
         "{found:?}"
     );
 }
 
 #[test]
 fn a_level_a_part_and_a_journey_that_do_not_compute_are_said_not_to_be_checked() {
-    let found = found(
+    let level = found(
         "use std.world\nconst how: world.design_level = ?\nvia world.level { kind = how }\n\
-        interface Api\n  op Get(int) → int\ncomponent whole\n\
-        const which: KIND[`component`] = ?\ncomponent part\n  \
-        via world.part_of { of = which }\nconst goal: KIND[`op`] = ?\n\
-        world.journey trip { from = Api.Get, to = goal }\n",
+         var x: int\neffect work writes x\n  rule r_w must then x' := 1\n",
     );
-    for code in [
-        "levels.undecided",
-        "refinement.undecided",
-        "journeys.undecided",
-    ] {
-        assert!(found.iter().any(|one| one == code), "{code}: {found:?}");
-    }
+    assert!(
+        level.iter().any(|one| one == "model.undecided"),
+        "level: {level:?}"
+    );
+    let part = found(
+        "use std.world\ncomponent whole\nconst which: KIND[`component`] = ?\n\
+         component part\n  via world.part_of { of = which }\n",
+    );
+    assert!(
+        part.iter().any(|one| one == "model.undecided"),
+        "part: {part:?}"
+    );
+    let journey = found(
+        "use std.world\ninterface Api\n  op Get(int) → int\nconst goal: KIND[`op`] = ?\n\
+         world.journey trip { from = Api.Get, to = goal }\n",
+    );
+    assert!(
+        journey.iter().any(|one| one == "model.undecided"),
+        "journey: {journey:?}"
+    );
 }
 
 #[test]
@@ -83,7 +96,7 @@ fn a_fact_whose_outside_is_a_hole_is_said_not_to_be_checked() {
         fn v(n: int) → int\n  via observed.fact { of = who, source = \"x\" }\n",
     );
     assert!(
-        found.iter().any(|code| code == "world.undecided"),
+        found.iter().any(|code| code == "model.undecided"),
         "{found:?}"
     );
 }
@@ -169,4 +182,74 @@ fn a_rule_across_steps_says_nothing_of_a_step_that_rests_on_an_error() {
             assert_eq!(told, ["names.unresolved"], "{more}{asked}");
         }
     }
+}
+
+#[test]
+fn a_wait_function_that_cannot_be_computed_for_one_op_is_reported_once_at_that_op() {
+    let text = "\
+use std.clock
+record flag { skip: bool }
+  via attr { on = { `op`, `effect` } }
+const open_flag: bool = ?
+fn custom_not_waited(n: KIND[`op` ∪ `effect`]) → bool = (
+  match attr_of(n, flag) | none → false | @f → f.skip
+)
+  via not_waited
+interface Api
+  op Good(int) → int
+    via clock.limit { most = 1s }
+  op Bad(int) → int
+    via flag { skip = open_flag }
+component srv
+component cli
+flow cli → srv { Api.Good, Api.Bad }
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let waits: Vec<_> = checked
+        .findings()
+        .filter(|f| f.code().to_string() == "waits.undecided")
+        .collect();
+    assert_eq!(waits.len(), 1, "expected one waits.undecided: {waits:?}");
+    let rendered = fair_base::Plainly(&waits[0].message()).to_string();
+    assert!(
+        rendered.contains("custom_not_waited") && rendered.contains("Api.Bad"),
+        "{rendered}"
+    );
+    let full = format!("# fair\n{text}");
+    let start = usize::try_from(waits[0].span().start()).expect("small file");
+    assert!(
+        full[start..].starts_with("op Bad"),
+        "finding stands at Api.Bad, got {:?}",
+        &full[start..full.len().min(start + 24)]
+    );
+}
+
+#[test]
+fn a_comes_within_function_that_cannot_be_computed_does_not_count_as_a_timer() {
+    let text = "\
+record pulse { wait: duration }
+  via attr { on = { variant } }
+const open_wait: duration = ?
+fn custom_timer(e: KIND[variant]) → duration? = (
+  match attr_of(e, pulse) | none → none | @p → p.wait
+)
+  via comes_within
+enum st = idle | done
+enum ev = tick via pulse { wait = open_wait }
+record job { s: st }
+machine m over job.s on ev initial idle terminal done otherwise stay
+  idle on tick → done
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let codes: Vec<_> = checked.findings().map(|f| f.code().to_string()).collect();
+    assert!(
+        codes.iter().any(|c| c == "waits.undecided"),
+        "expected waits.undecided: {codes:?}"
+    );
+    assert!(
+        codes.iter().any(|c| c == "flows.unbrought"),
+        "uncomputable comes_within must not count as a timer: {codes:?}"
+    );
 }

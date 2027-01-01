@@ -785,6 +785,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let model = self.model;
         for (rule, kept) in model.promised(callee) {
+            if !self.sees_rule(rule) {
+                continue;
+            }
             if kept.is_contract() && !self.may_rest_on(callee) {
                 continue;
             }

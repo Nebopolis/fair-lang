@@ -94,7 +94,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut cursor = CallStop::All;
         let stage0_takings = match settle.root {
             DesignStep::Machine(step) => {
-                let only_own = settle.root.has_sent_event();
+                let only_own = settle.root.has_sent_event(self.within.waits());
                 let (takings, _) = self.take_step_between(
                     plan,
                     &stage0.calls,
@@ -200,7 +200,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.model
             .state_rules_for(&settle.between)
             .into_iter()
-            .filter(|(id, _)| *id != settle.rule.id())
+            .filter(|(id, _)| *id != settle.rule.id() && self.sees_rule(*id))
             .map(|(id, many)| match many {
                 Some(machine) => HeldRule::of_every(id, machine),
                 None => HeldRule::new(id),
@@ -431,7 +431,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         let held: Vec<HeldRule<'m>> = model
             .state_rules_for(reads)
             .into_iter()
-            .filter(|(id, _)| *id != rule.id())
+            .filter(|(id, _)| *id != rule.id() && self.sees_rule(*id))
             .map(|(id, many)| match many {
                 Some(machine) => HeldRule::of_every(id, machine),
                 None => HeldRule::new(id),

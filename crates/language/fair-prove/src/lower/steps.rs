@@ -602,6 +602,30 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         Solved::of(self.x, self.m, guards)?.verdict(asked)
     }
 
+    /// Whether `otherwise` is taken on `pair` (no explicit taker of `pair` is
+    /// taken) and `when`, if any, holds before the step.
+    pub(crate) fn untaken_where(
+        mut self,
+        pair: Own<'b, Pair<'m>>,
+        when: Option<TermRef<'m>>,
+    ) -> Concluding<'m> {
+        let (taken, _) = one_taken(self.x.s, pair.takers(), self.x.w.domain());
+        let mut parts = vec![self.x.w.domain().not(taken)];
+        if let Some(when) = when {
+            parts.push(self.x.s.holds_before(when, self.x.w.domain()));
+        }
+        if let Some(in_st) = self.x.s.in_state(pair.state(), self.x.w.domain()) {
+            parts.push(in_st);
+        }
+        let conj = all_of(self.x.w.domain(), &parts);
+        let Solves { w, s } = &mut self.x;
+        let satisfied = w.satisfy(s, conj, KeepsCalls::Kept, |_, _| Ok(()))?;
+        Ok(match satisfied {
+            Satisfied::Cannot(used) => Concluded::Breaks(Witness::contradicts(&used)),
+            Satisfied::Can => Concluded::Holds(Evidence::Satisfied),
+        })
+    }
+
     /// Whether the case `step` is taken on some pair where `when` holds
     /// before the step: a start of a rule over a run whose condition it is.
     pub(crate) fn taken_where(
@@ -671,6 +695,22 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
                 confirmed(read.guarded(taken), true)?;
             }
             Ok(Witness::Pair(**pair, read.named()))
+        })
+    }
+
+    /// Asks the solver whether the choice `set` cannot take `state`, whatever
+    /// the choice is.
+    pub(crate) fn not_in(
+        mut self,
+        set: Own<'b, States<'m>>,
+        state: Own<'b, State<'m>>,
+    ) -> Concluding<'m> {
+        let is_in = self.x.s.in_set(set, state, self.x.w.domain());
+        let Solves { w, s } = &mut self.x;
+        let asked = w.domain().not(is_in);
+        w.decide(s, asked, |read, _| {
+            confirmed(read.in_set(set, state), true)?;
+            Ok(Witness::Choices(read.named()))
         })
     }
 

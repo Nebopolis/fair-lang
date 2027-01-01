@@ -1,0 +1,43 @@
+of = "process.exec"
+says = "A transition calls an effect that calls an op marked `via process.exec` followed by another call and moves to a non-terminal state."
+guide = "14, Cases (world__an_op_made_by_exec_ends_the_machine); reference kinds (process.exec)"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+use std.process
+enum phase = idle | up | done
+enum ev = go | step_up | finish
+record job { state: phase }
+interface p
+  op start()
+    via process.exec
+component os
+  via observed.outside
+component app
+  var saved: bool
+  effect save writes saved
+    rule r_save must then saved' := true
+  effect relaunch do p.start
+flow os → app { ev }
+flow app → os { p.start }
+"""
+
+[right]
+"b.fair" = """
+# fair
+machine m of app over job.state on ev initial idle terminal done otherwise stay
+  idle on go → done do app.relaunch
+  idle on step_up → up
+  up on finish → done do app.save
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+machine m of app over job.state on ev initial idle terminal done otherwise stay
+  idle on go → up do app.relaunch, app.save
+  idle on step_up → up
+  up on finish → done do app.save
+"""

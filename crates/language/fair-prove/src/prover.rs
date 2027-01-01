@@ -9,17 +9,17 @@ use std::sync::{Mutex, PoisonError};
 
 use fair_lang_base::Reported;
 
-use fair_interp::eval::{Eval, Met};
+use fair_interp::eval::{Eval, Met, ModelBreak, ModelBreaks, ModelUndecided};
 use fair_interp::interp::courses::Course;
 use fair_interp::interp::handles::{CallCheck, Given};
 use fair_interp::interp::interpreted::{Interpreted, Told};
 use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
 use fair_interp::interp::session::{
-    Bodies, Giving, Interpreting, OverDesign, OverMachine, Settle, SkolemPlan, Trusted,
+    Asker, Bodies, Giving, Interpreting, OverDesign, OverMachine, Settle, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Any, Declared, kind};
-use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
+use fair_sema::model::handles::{Branded, MachineRef, Own, Pair, State, StepRef, StepTaking};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
 use fair_sema::term::Contract;
@@ -141,45 +141,112 @@ impl<'a> ByEval<'a> {
     /// every state.
     fn over_model(&mut self, goal: OverModel<'a>) -> Concluding<'a> {
         let contract = contract(goal.rule)?;
-        let holds = self.eval.holds(contract)?;
-        Ok(if holds {
-            Concluded::Holds(Evidence::Computed)
-        } else {
-            Concluded::Breaks(Witness::Bound(Box::default()))
-        })
+        match self.eval.model_breaks(contract) {
+            ModelBreaks::Holds => Ok(Concluded::Holds(Evidence::Computed)),
+            ModelBreaks::Breaks { breaks, undecided } => {
+                let uncomputed = collect_uncomputed(undecided)?;
+                Ok(Concluded::Breaks(Witness::ModelBreaks(breaks, uncomputed)))
+            }
+            ModelBreaks::Undecided(undecided) => Err(undecided_no_term(undecided)),
+        }
     }
 
     /// The rule over a record's declared values, for each tuple of
-    /// them whose latest-declared member is `goal.at`'s last: it breaks on the
-    /// first false tuple, else is not decided on the first that does not
-    /// compute, else rests on the error of the first member whose line
-    /// holds one, else holds.
+    /// them whose latest-declared member is `goal.at`'s last: collects all
+    /// breaking and undecided assignments, else rests on the error of the
+    /// first member whose line holds one, else holds.
     fn over_declared(&mut self, goal: &OverDeclared<'a>) -> Concluding<'a> {
-        let (mut undecided, mut failed): (Option<ModelNoValue<'a>>, Option<ModelNoValue<'a>>) =
-            (None, None);
+        let mut breaks: Vec<ModelBreak<'a>> = Vec::new();
+        let mut undecided: Vec<ModelUndecided<'a>> = Vec::new();
+        let mut failed: Option<ModelNoValue<'a>> = None;
         for tuple in goal.at.tuples() {
             // A value whose own line holds an error shows that error, and the goal rests on it.
             if let Some(why) = tuple.unvalued() {
                 if why.error().is_some() {
                     failed.get_or_insert(why);
                 } else {
-                    undecided.get_or_insert(why);
+                    undecided.push(ModelUndecided {
+                        why,
+                        bindings: Box::default(),
+                    });
                 }
                 continue;
             }
-            match self.eval.holds_over(&tuple) {
-                Ok(true) => {}
-                Ok(false) => return Ok(Concluded::Breaks(Witness::Bound(tuple.bound()))),
-                Err(why) => {
-                    undecided.get_or_insert(why);
+            match self.eval.breaks_over(&tuple) {
+                ModelBreaks::Holds => {}
+                ModelBreaks::Breaks {
+                    breaks: found,
+                    undecided: more,
+                } => {
+                    breaks.extend(found);
+                    undecided.extend(more);
+                }
+                ModelBreaks::Undecided(more) => {
+                    for one in more {
+                        if one.why.error().is_some() {
+                            failed.get_or_insert(one.why);
+                        } else {
+                            undecided.push(one);
+                        }
+                    }
                 }
             }
         }
-        match undecided.or(failed) {
+        if !breaks.is_empty() {
+            let uncomputed = collect_uncomputed(undecided.into())?;
+            return Ok(Concluded::Breaks(Witness::ModelBreaks(
+                breaks.into(),
+                uncomputed,
+            )));
+        }
+        if !undecided.is_empty() {
+            return Err(undecided_no_term(undecided.into()));
+        }
+        match failed {
             Some(why) => Err(NoTerm::from(why)),
             None => Ok(Concluded::Holds(Evidence::Computed)),
         }
     }
+}
+
+fn collect_uncomputed(
+    undecided: Box<[ModelUndecided<'_>]>,
+) -> Result<Box<[crate::verdict::Uncomputed<'_>]>, NoTerm<'_>> {
+    let mut out = Vec::new();
+    for one in undecided {
+        match crate::verdict::Uncomputed::of_bindings(
+            one.why,
+            crate::verdict::What::Goal,
+            one.bindings,
+        ) {
+            Ok(u) => out.push(u),
+            Err(NoTerm::Faulted(f)) => return Err(NoTerm::Faulted(f)),
+            Err(NoTerm::Failed(_) | NoTerm::Undecided(_)) => {}
+        }
+    }
+    Ok(out.into())
+}
+
+fn undecided_no_term(undecided: Box<[ModelUndecided<'_>]>) -> NoTerm<'_> {
+    let mut items = Vec::new();
+    let mut err = None;
+    for one in undecided {
+        match crate::verdict::Uncomputed::of_bindings(
+            one.why,
+            crate::verdict::What::Goal,
+            one.bindings,
+        ) {
+            Ok(u) => items.push(u),
+            Err(e) => {
+                err.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(first) = items.first().cloned() {
+        let rest: Box<[_]> = items.into_iter().skip(1).collect();
+        return NoTerm::Undecided(Blocker::Uncomputed(first.with_rest(rest)));
+    }
+    err.unwrap_or(NoTerm::UNCONFIRMED)
 }
 
 /// What the search for values where a law of ops with no body cannot hold
@@ -633,10 +700,11 @@ impl<'a> BySolver<'_, 'a> {
         let of = match goal.target {
             ValueOf::Callable(of) => of,
             ValueOf::Valued(of) => {
+                let who = Asker::Folder(of.declared().module().id());
                 if let Some(interim) = of.interim() {
                     let met = self.solve(|w| {
                         let mut s: Interpreting<'a, _, OverDesign> =
-                            Interpreting::over(self.within, Trusted::Shown);
+                            Interpreting::over(self.within, who, Trusted::Shown);
                         s.leave_contracts();
                         let asked = s.valued_answer_meets(of, interim, w.domain());
                         w.decide(&mut s, asked, |_, _| {
@@ -647,10 +715,11 @@ impl<'a> BySolver<'_, 'a> {
                         return Ok(Concluded::Holds(by));
                     }
                 }
-                return self.can_satisfy(|s, w| s.may_hold_value(of, w));
+                return self.can_satisfy(who, |s, w| s.may_hold_value(of, w));
             }
             ValueOf::Refined(of) => {
-                return self.can_satisfy(|s, w| s.may_inhabit(of, w));
+                let who = Asker::Folder(of.stated_by().module().id());
+                return self.can_satisfy(who, |s, w| s.may_inhabit(of, w));
             }
         };
         let mut said = self.prover.can_be_met(of);
@@ -671,6 +740,7 @@ impl<'a> BySolver<'_, 'a> {
     /// consistent.
     fn can_satisfy(
         &self,
+        who: Asker,
         ask: impl for<'e, 's> Fn(
             &mut Interpreting<'a, Solving<'a, 'e, 's>, OverDesign>,
             &mut Solving<'a, 'e, 's>,
@@ -678,7 +748,7 @@ impl<'a> BySolver<'_, 'a> {
     ) -> Concluding<'a> {
         let said = self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Shown);
+                Interpreting::over(self.within, who, Trusted::Shown);
             s.leave_contracts();
             let asked = ask(&mut s, w.domain());
             w.satisfy(&mut s, asked, KeepsCalls::Kept, |_, _| Ok(()))
@@ -688,7 +758,7 @@ impl<'a> BySolver<'_, 'a> {
             Satisfied::Cannot(_) => {
                 let consistent = self.solve(|w| {
                     let mut s: Interpreting<'a, _, OverDesign> =
-                        Interpreting::over(self.within, Trusted::Shown);
+                        Interpreting::over(self.within, who, Trusted::Shown);
                     s.leave_contracts();
                     let _ = ask(&mut s, w.domain());
                     let always = w.domain().truth_of(true);
@@ -745,9 +815,10 @@ impl<'a> BySolver<'_, 'a> {
         of: Declared<'a, kind::CallableDecl>,
         unsaid: &[Declared<'a, Any>],
     ) -> Option<Concluding<'a>> {
+        let asker = Asker::Folder(of.module().id());
         let named = self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Promises);
+                Interpreting::over(self.within, asker, Trusted::Promises);
             s.rest_on_none_of(unsaid);
             s.call_meets(of, w.domain())?;
             s.give_laws(w.domain());
@@ -757,7 +828,7 @@ impl<'a> BySolver<'_, 'a> {
         let mut shown = Vec::new();
         for each in named.ok().flatten()? {
             let mut each = each.into_iter();
-            let found = each.find_map(|one| Some((one, self.steps_go(one, unsaid)?)));
+            let found = each.find_map(|one| Some((one, self.steps_go(asker, one, unsaid)?)));
             if let Some((course, by)) = found {
                 courses.push(course);
                 shown.push(by);
@@ -786,7 +857,12 @@ impl<'a> BySolver<'_, 'a> {
 
     /// What shows that each step goes as `course` says, resting on no contract of `unsaid`:
     /// none where the solver does not find so.
-    fn steps_go(&self, course: Course, unsaid: &[Declared<'a, Any>]) -> Option<Evidence<'a>> {
+    fn steps_go(
+        &self,
+        who: Asker,
+        course: Course,
+        unsaid: &[Declared<'a, Any>],
+    ) -> Option<Evidence<'a>> {
         let budget = Cell::new((self.prover.limits.work_budget() / BESIDE_SHARE).max(1));
         let asking = BySolver {
             budget: &budget,
@@ -794,7 +870,7 @@ impl<'a> BySolver<'_, 'a> {
         };
         let steps = asking.solve_for(lower::Seeks::Proof, |w| {
             let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Promises);
+                Interpreting::over(self.within, who, Trusted::Promises);
             s.rest_on_none_of(unsaid);
             let asked = s.steps_go(course, w.domain());
             w.decide(&mut s, asked, |_, _| Err(NoTerm::UNCONFIRMED))
@@ -811,10 +887,11 @@ impl<'a> BySolver<'_, 'a> {
         &self,
         of: Declared<'a, kind::CallableDecl>,
     ) -> Result<Option<Witness<'a>>, NoTerm<'a>> {
+        let who = Asker::Folder(of.module().id());
         let satisfied = |is_called: bool| {
             self.solve(|w| {
                 let mut s: Interpreting<'a, _, OverDesign> =
-                    Interpreting::over(self.within, Trusted::Promises);
+                    Interpreting::over(self.within, who, Trusted::Promises);
                 let asked = if is_called {
                     s.call_meets(of, w.domain())
                 } else {
@@ -859,8 +936,10 @@ impl<'a> BySolver<'_, 'a> {
         trusted: Trusted,
         unsaid: &[Declared<'a, Any>],
     ) -> Concluding<'a> {
+        let who = Asker::Folder(of.module().id());
         self.solve_for(lower::Seeks::Answers, |w| {
-            let mut s: Interpreting<'a, _, OverDesign> = Interpreting::over(self.within, trusted);
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, who, trusted);
             s.rest_on_none_of(unsaid);
             s.give_courses(self.courses);
             // Most contracts can be met whatever the calls they make give.
@@ -964,8 +1043,9 @@ impl<'a> BySolver<'_, 'a> {
     fn answer_meets(&self, goal: &CanGive<'a>) -> Concluding<'a> {
         match goal.target {
             ValueOf::Callable(of) => self.solve(|w| {
+                let who = Asker::Folder(of.module().id());
                 let mut s: Interpreting<'a, _, OverDesign> =
-                    Interpreting::over(self.within, self.trusted);
+                    Interpreting::over(self.within, who, self.trusted);
                 s.read_by(self.bodies);
                 let asked = s.answer_meets(of, goal.alone, w.domain());
                 w.decide(&mut s, asked, |read, _| {
@@ -981,9 +1061,10 @@ impl<'a> BySolver<'_, 'a> {
                 let Some(answer) = of.met_by() else {
                     return Err(NoTerm::NO_TACTIC);
                 };
+                let who = Asker::Folder(of.declared().module().id());
                 self.solve(|w| {
                     let mut s: Interpreting<'a, _, OverDesign> =
-                        Interpreting::over(self.within, self.trusted);
+                        Interpreting::over(self.within, who, self.trusted);
                     s.read_by(self.bodies);
                     let asked = s.valued_answer_meets(of, answer, w.domain());
                     w.decide(&mut s, asked, |_, _| {
@@ -1051,7 +1132,7 @@ impl<'a> BySolver<'_, 'a> {
     fn starts_so(&self, rule: Declared<'a, kind::Rule>, start: &Start<'a>) -> Concluding<'a> {
         self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, self.trusted);
+                Interpreting::over(self.within, Asker::Everything, self.trusted);
             s.starts(start, w.domain());
             let always = w.domain().truth_of(true);
             let said = w.satisfy(&mut s, always, KeepsCalls::Kept, |read, _| {
@@ -1115,24 +1196,48 @@ impl<'a> BySolver<'_, 'a> {
     fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
         machine.branded(|m| {
             let guards = Guards::of(m, |step| self.prover.guard(m, step));
-            let mut used = Vec::new();
-            let ways = lower::ways_on(m, &guards, |state, takers| {
-                let mut said = self.on_machine(m, |w, mut s| {
-                    Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
-                });
-                if !matches!(said, Ok(Concluded::Holds(_))) {
-                    said = self.on_machine(m, |w, mut s| {
-                        Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
+            let mut choice_used = Vec::new();
+            let mut taken_used = Vec::new();
+            let mut may_choose = BTreeMap::new();
+            let ways = lower::ways_on(
+                m,
+                &guards,
+                |set, state| {
+                    let Some(choice) = set.choice() else {
+                        return set.contains(*state);
+                    };
+                    *may_choose.entry((choice, state.id())).or_insert_with(|| {
+                        let said = self.on_machine(m, |w, mut s| {
+                            Machine::new(w, &mut s, m).not_in(set, state)
+                        });
+                        match said {
+                            Ok(Concluded::Holds(by)) => {
+                                choice_used.push(by);
+                                false
+                            }
+                            _ => true,
+                        }
+                    })
+                },
+                |state, takers| {
+                    let mut said = self.on_machine(m, |w, mut s| {
+                        Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
                     });
-                }
-                let Ok(Concluded::Holds(by)) = said else {
-                    return false;
-                };
-                used.push(by);
-                true
-            })?;
+                    if !matches!(said, Ok(Concluded::Holds(_))) {
+                        said = self.on_machine(m, |w, mut s| {
+                            Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
+                        });
+                    }
+                    let Ok(Concluded::Holds(by)) = said else {
+                        return false;
+                    };
+                    taken_used.push(by);
+                    true
+                },
+            )?;
+            choice_used.extend(taken_used);
             match ways {
-                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&used))),
+                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&choice_used))),
                 WaysOn::NoneFrom(state) => Ok(Concluded::Breaks(Witness::Held(state))),
                 WaysOn::Untold(states) => {
                     *untold = states;
@@ -1160,10 +1265,6 @@ impl<'a> BySolver<'_, 'a> {
                 let mut s = Interpreting::across(within, asked.refinement.clone(), self.trusted)?;
                 lower::across::still_meets(w, &mut s)
             }
-            StepGoal::KeepsLimit(asked) => {
-                let mut s = Interpreting::across(within, asked.step, self.trusted)?;
-                lower::across::keeps_limit(w, &mut s, asked)
-            }
         })
     }
 
@@ -1181,8 +1282,10 @@ impl<'a> BySolver<'_, 'a> {
             goal::Taken::Machine(_) | goal::Taken::End(_) => Ok(stated),
             goal::Taken::Lone(step) => {
                 let before = CallCheck::before(step.model());
+                let asker = Asker::Folder(step.declared().module().id());
                 self.solve(|w| {
-                    let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                    let mut s =
+                        Interpreting::across_lone(within, (step, step), asker, self.trusted)?;
                     lower::across::can_be_called(w, &mut s, &before)
                 })
             }
@@ -1238,12 +1341,15 @@ impl<'a> BySolver<'_, 'a> {
                 Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
             }
             goal::Taken::Lone(step) => {
-                let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                let asker = Asker::Folder(step.declared().module().id());
+                let mut s = Interpreting::across_lone(within, (step, step), asker, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
                 Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
             }
             goal::Taken::End(step) => {
-                let mut s = Interpreting::across_end(within, (step, step), false, self.trusted)?;
+                let asker = Asker::of_file(step.model(), step.at().file);
+                let mut s =
+                    Interpreting::across_end(within, (step, step), false, asker, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
                 Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
             }
@@ -1272,11 +1378,14 @@ impl<'a> BySolver<'_, 'a> {
                 lower::across::of_calls(w, &mut s, asks)
             }
             goal::Taken::Lone(step) => {
-                let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                let asker = Asker::Folder(step.declared().module().id());
+                let mut s = Interpreting::across_lone(within, (step, step), asker, self.trusted)?;
                 lower::across::of_calls(w, &mut s, asks)
             }
             goal::Taken::End(step) => {
-                let mut s = Interpreting::across_end(within, (step, step), false, self.trusted)?;
+                let asker = Asker::of_file(step.model(), step.at().file);
+                let mut s =
+                    Interpreting::across_end(within, (step, step), false, asker, self.trusted)?;
                 lower::across::of_calls(w, &mut s, asks)
             }
         })
@@ -1315,8 +1424,9 @@ impl<'a> BySolver<'_, 'a> {
         else {
             return Err(NoTerm::NO_TACTIC);
         };
+        let who = Asker::of_file(self.within.model(), child.at().file);
         self.solve(|w| {
-            let mut s = Interpreting::over(self.within, self.trusted);
+            let mut s = Interpreting::over(self.within, who, self.trusted);
             s.read_by(self.bodies);
             let asked = s.narrows(child, parent, w.domain());
             w.decide(&mut s, asked, |read, _| {
@@ -1344,8 +1454,9 @@ impl<'a> BySolver<'_, 'a> {
     /// Whether a value meets all that its type asks, or the thing at `alone` of those.
     fn meets_said(&self, goal: &Meets<'a>, alone: Option<usize>) -> Concluding<'a> {
         let given = goal.obligation.given_in();
+        let who = Asker::of(self.within.model(), goal.obligation.owner().sym());
         self.solve(|w| {
-            let mut s = Interpreting::where_given(self.within, &given, self.trusted);
+            let mut s = Interpreting::where_given(self.within, &given, who, self.trusted);
             s.read_by(self.bodies);
             let asked = s.meets(goal.obligation, (&given, alone), w.domain());
             w.decide(&mut s, asked, |read, _| {
@@ -1372,12 +1483,13 @@ impl<'a> BySolver<'_, 'a> {
             }
         }
         let trial = goal.trial()?;
+        let who = trial.asker(self.within.model());
         self.solve(|w| {
             let trusted = match goal.trusted() {
                 Trusted::All => self.trusted,
                 own => own,
             };
-            let mut s = Interpreting::over(self.within, trusted);
+            let mut s = Interpreting::over(self.within, who, trusted);
             s.read_by(self.bodies);
             let asked = s.inputs(&trial, part, w.domain());
             // An input that breaks a part breaks the rule, which is what is evaluated there.
@@ -1390,9 +1502,10 @@ impl<'a> BySolver<'_, 'a> {
 
     /// What a step no machine takes does to a rule of the design.
     fn keeps_alone(&self, goal: KeepsAlone<'a>) -> Concluding<'a> {
+        let asker = Asker::Folder(goal.rule.rule().module().id());
         self.solve(|w| {
             let of = (goal.rule.step(), goal.rule);
-            let mut s = Interpreting::across_lone(self.within, of, self.trusted)?;
+            let mut s = Interpreting::across_lone(self.within, of, asker, self.trusted)?;
             s.read_by(self.bodies);
             lower::across::keeps_alone(w, &mut s)
         })
@@ -1400,18 +1513,20 @@ impl<'a> BySolver<'_, 'a> {
 
     /// What a step no machine takes leaves of a refinement of a place it writes.
     fn left_within(&self, goal: &LeftWithin<'a>) -> Concluding<'a> {
+        let asker = Asker::Folder(goal.refinement.step().declared().module().id());
         self.solve(|w| {
             let of = (goal.refinement.step(), goal.refinement.clone());
-            let mut s = Interpreting::across_lone(self.within, of, self.trusted)?;
+            let mut s = Interpreting::across_lone(self.within, of, asker, self.trusted)?;
             lower::across::left_within(w, &mut s)
         })
     }
 
     /// What an end step of a lifespan does to a rule of the design.
     fn keeps_end(&self, goal: KeepsEnd<'a>) -> Concluding<'a> {
+        let asker = Asker::Folder(goal.rule.rule().module().id());
         self.solve(|w| {
             let of = (goal.rule.step(), goal.rule);
-            let mut s = Interpreting::across_end(self.within, of, false, self.trusted)?;
+            let mut s = Interpreting::across_end(self.within, of, false, asker, self.trusted)?;
             s.read_by(self.bodies);
             lower::across::keeps_end(w, &mut s)
         })
@@ -1419,9 +1534,10 @@ impl<'a> BySolver<'_, 'a> {
 
     /// What an end step of a lifespan leaves of a refinement of a place it writes.
     fn end_within(&self, goal: &EndWithin<'a>) -> Concluding<'a> {
+        let asker = Asker::of_file(self.within.model(), goal.refinement.step().at().file);
         self.solve(|w| {
             let of = (goal.refinement.step(), goal.refinement.clone());
-            let mut s = Interpreting::across_end(self.within, of, true, self.trusted)?;
+            let mut s = Interpreting::across_end(self.within, of, true, asker, self.trusted)?;
             lower::across::end_within(w, &mut s)
         })
     }
@@ -1467,6 +1583,22 @@ impl<'a> BySolver<'_, 'a> {
         match implied {
             Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_)) => return implied,
             Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_) | NoTerm::Faulted(_)) => {}
+        }
+        // Any conjunct of a plain rule that reads an observed function and no
+        // unbuilt open function is a claim asked like any other, not stated.
+        if !goal.rule.is_assumed() {
+            let model = self.within.model();
+            for part in Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans(contract) {
+                if part.is_observed_claim(model) {
+                    let said = self.with_capped_budget(implied_cap, |s| {
+                        s.implied(contract, Some(&part), false, Trusted::Shown)
+                    });
+                    match said {
+                        Ok(Concluded::Holds(_)) => {}
+                        other => return other,
+                    }
+                }
+            }
         }
         let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
         // Bodies and contracts first, so a clash of other laws hides no break of its own.
@@ -1535,7 +1667,7 @@ impl<'a> BySolver<'_, 'a> {
     fn can_all_give(&self, one: &OneEach<'a>) -> Result<bool, NoTerm<'a>> {
         let promised = self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Shown);
+                Interpreting::over(self.within, one.asker, Trusted::Shown);
             let asked = s.may_all_give(&one.gave, w.domain());
             w.decide(&mut s, asked, |_, _| Err(NoTerm::UNCONFIRMED))
         });
@@ -1790,7 +1922,7 @@ impl<'a> BySolver<'_, 'a> {
     ) -> Result<Sought<'a>, NoTerm<'a>> {
         if let Trusted::Besides(_) = trusted {
             let theirs = self.solve(|w| {
-                let mut s = Interpreting::over(self.within, trusted);
+                let mut s = Interpreting::over(self.within, Asker::Everything, trusted);
                 s.take_shown(self.shown);
                 // The law's own truth is left out: its calls alone are read.
                 let _ = s.rule_truth_stated(plan, inputs, w.domain());
@@ -1929,7 +2061,7 @@ impl<'a> BySolver<'_, 'a> {
         gave: &OpenValues,
     ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
         self.solve(|w| {
-            let mut s = Interpreting::over(self.within, Trusted::Shown);
+            let mut s = Interpreting::over(self.within, Asker::Everything, Trusted::Shown);
             s.pin_open(gave.clone());
             s.divert_pinned();
             // The law's truth is left out: its calls alone gather what their contracts state.
@@ -1962,7 +2094,7 @@ impl<'a> BySolver<'_, 'a> {
         held: Option<&OpenValues>,
     ) -> Result<HeldAt<'a>, NoTerm<'a>> {
         let held = self.solve(|w| {
-            let mut s = Interpreting::over(self.within, trusted);
+            let mut s = Interpreting::over(self.within, Asker::Everything, trusted);
             s.take_shown(self.shown);
             s.pin_open(held.cloned().unwrap_or_default());
             let asked = s.rule_truth_stated(plan, inputs, w.domain());
@@ -2004,7 +2136,7 @@ impl<'a> BySolver<'_, 'a> {
     ) -> (FailsUnder<'a>, Option<Vec<EvalValue>>) {
         let may = RefCell::new(None);
         let fails = self.solve(|w| {
-            let mut s = Interpreting::over(self.within, trusted);
+            let mut s = Interpreting::over(self.within, Asker::Everything, trusted);
             s.take_shown(self.shown);
             s.pin_open(gave.clone());
             let asked = s.rule_truth_stated(plan, None, w.domain());
@@ -2038,8 +2170,9 @@ impl<'a> BySolver<'_, 'a> {
         reads_state: bool,
         trusted: Trusted,
     ) -> Concluding<'a> {
+        let who = Asker::of(self.within.model(), contract.then().body().owner());
         self.solve(|w| {
-            let mut s = Interpreting::over(self.within, trusted);
+            let mut s = Interpreting::over(self.within, who, trusted);
             s.read_by(self.bodies);
             if let Some(plan) = &skolem {
                 let asked = s.rule_truth_skolem(plan, w.domain());
@@ -2292,6 +2425,22 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// Whether `otherwise` can be taken on `pair` (no explicit taker covers it)
+    /// where `when`, if any, holds before the step.
+    pub(crate) fn untaken_where(
+        &self,
+        pair: Pair<'a>,
+        when: Option<TermRef<'a>>,
+    ) -> Concluding<'a> {
+        pair.branded(|m, owned| {
+            self.with_solver(1, |solver| {
+                solver.on_machine(m, |w, mut s| {
+                    Machine::new(w, &mut s, m).untaken_where(owned, when)
+                })
+            })
+        })
+    }
+
     /// Whether `step` is taken on some pair where `when` holds before the step.
     pub(crate) fn step_taken_where(&self, step: StepRef<'a>, when: TermRef<'a>) -> Concluding<'a> {
         step.branded(|m, owned| {
@@ -2319,8 +2468,9 @@ impl<'a> Prover<'a> {
                 let solver = BySolver { tells, ..by };
                 solver.rested(|s| {
                     s.solve(|w| {
+                        let who = Asker::Folder(rule.module().id());
                         let mut session: Interpreting<'a, _, OverDesign> =
-                            Interpreting::over(within, s.trusted);
+                            Interpreting::over(within, who, s.trusted);
                         session.read_by(s.bodies);
                         let asked = session.settles_at_start(rule, target, reads, w.domain());
                         w.decide(&mut session, asked, |read, _| {
@@ -2430,11 +2580,6 @@ impl<'a> Prover<'a> {
     }
 
     fn decide_inner(&self, goal: Goal<'a>) -> Result<Decided<'a>, Reported> {
-        if goal.unwritten() {
-            crate::profile::set_tactic("unwritten");
-            let kept = Verdict::Concluded(Concluded::Holds(Evidence::Unwritten));
-            return Ok(Decided::of(goal, kept));
-        }
         if let Some(why) = goal.failure() {
             return Err(why.clone());
         }

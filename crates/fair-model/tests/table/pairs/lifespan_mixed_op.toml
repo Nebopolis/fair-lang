@@ -1,0 +1,40 @@
+of = "core.lifespan (lifespan event mixed with op)"
+says = "A rule whose `when` names a lifespan event together with an op is still asked at the lifespan's end."
+guide = "13, Lifespans: a rule whose occasion names the end or cut event is always asked there"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+use std.process
+use std.process { process_event }
+interface Api
+  op Go()
+component client
+  via observed.outside
+flow client → host { Api.Go }
+enum phase = idle | busy
+record job { state: phase }
+component host
+  via process.runs
+  var x: int
+  effect set_one writes x
+    rule r_set must then x' := 1
+  machine m over job.state initial idle terminal busy
+    idle on Api.Go → busy do set_one
+  rule r must when process_event.restarted ∨ Api.Go then x' = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process { process_event }
+rule r_start must when process_event.restarted then host.x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process { process_event }
+rule r_start must when process_event.restarted then host.x' := 2
+"""

@@ -11,7 +11,6 @@ use crate::elaborated::HasTerms;
 use crate::form::{Does, EffectParts, KeptRule, stands::RuleStands};
 use crate::std_items::GivenFn;
 use crate::term::{Viewed, Viewing};
-use fair_base::NodePath;
 use fair_lang_base::{Diagnosed, Diags};
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
@@ -92,6 +91,7 @@ pub struct Footprint {
     reads: Reach,
     writes: Reach,
     stated: Reach,
+    callee_writes: Reach,
     declared_writes: Reach,
     rules: Vec<RuleId>,
     allows: Vec<RuleId>,
@@ -158,6 +158,13 @@ impl Footprint {
         &self.stated
     }
 
+    /// The places written by any call it makes, through its `do` list or its
+    /// rules when it has none.
+    #[must_use]
+    pub const fn callee_writes(&self) -> &Reach {
+        &self.callee_writes
+    }
+
     /// The places its own `writes` line declares, before its `do` list's calls
     /// are joined and without splitting record places into fields.
     #[must_use]
@@ -189,25 +196,6 @@ impl Footprint {
     #[must_use]
     pub(crate) fn lists_calls(&self) -> bool {
         !self.does.is_empty()
-    }
-}
-
-/// What a call waits on without bound.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Waiting {
-    through: Option<NodePath>,
-}
-
-impl Waiting {
-    pub(super) const fn through_path(through: Option<NodePath>) -> Waiting {
-        Waiting { through }
-    }
-
-    /// What the call reaches that waits, none where what it calls waits
-    /// itself.
-    #[must_use]
-    pub const fn through(&self) -> Option<&NodePath> {
-        self.through.as_ref()
     }
 }
 
@@ -638,6 +626,7 @@ impl Effects {
                 reads: drafted.reads,
                 writes: drafted.writes,
                 stated: drafted.stated,
+                callee_writes: drafted.callee_writes,
                 declared_writes: drafted.declared_writes,
                 rules: rules.remove(&id).unwrap_or_default(),
                 allows: allows.remove(&id).unwrap_or_default(),
@@ -753,6 +742,26 @@ fn propagate_drafts(
         if !grew {
             break;
         }
+    }
+    for at in 0..drafts.len() {
+        if !drafts[at].0.makes_step() {
+            continue;
+        }
+        let owner = drafts[at].0.symbol();
+        let mut by_calls = Reach::NOTHING;
+        for one in &drafts[at].1.does {
+            if let Err(why) = one.reach(owner) {
+                by_calls.everything(why);
+            }
+        }
+        for site in drafts[at].1.sites.iter().chain(&drafts[at].1.rule_sites) {
+            let writes = index.get(&site.callee).map_or_else(
+                || &effects.signature(site.callee).writes,
+                |own| &drafts[*own].1.writes,
+            );
+            by_calls.join(site.carry(writes, true));
+        }
+        drafts[at].1.callee_writes = by_calls;
     }
 }
 
@@ -899,6 +908,7 @@ struct Drafted {
     after: Reach,
     writes: Reach,
     stated: Reach,
+    callee_writes: Reach,
     declared_writes: Reach,
     sites: Vec<Site>,
     rule_sites: Vec<Site>,
@@ -914,6 +924,7 @@ impl Drafted {
             after: Reach::NOTHING,
             writes,
             stated: Reach::NOTHING,
+            callee_writes: Reach::NOTHING,
             declared_writes,
             sites: Vec::new(),
             rule_sites: Vec::new(),
@@ -1176,7 +1187,7 @@ pub(crate) fn said<P: ?Sized>(
 
 /// The place `term` names before the step: a var, instance or parameter path,
 /// or a declared store value.
-pub(crate) fn named_place(_held: &Held, term: TermRef<'_>, doer: &Place) -> Option<Place> {
+pub(crate) fn named_place(term: TermRef<'_>, doer: &Place) -> Option<Place> {
     term.place()
         .and_then(|path| Place::of(&path, doer))
         .or_else(|| term.refers().and_then(ValueId::of).map(Place::of_store))
@@ -1412,7 +1423,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
     /// The place `term` names: a place it reads, or what the store's
     /// value it is holds.
     fn named(&self, term: TermRef<'_>) -> Option<Place> {
-        named_place(self.held, term, &self.doer)
+        named_place(term, &self.doer)
     }
 
     /// Reads what an effect's line names and the calls of its `do` list.
@@ -1622,6 +1633,12 @@ impl CallSite {
             CallSiteOf::Call(call) => Some(call),
             CallSiteOf::Unwind | CallSiteOf::Failed(_) => None,
         }
+    }
+
+    /// Whether this entry is `unwind`.
+    #[must_use]
+    pub(crate) const fn is_unwind(&self) -> bool {
+        matches!(self.0, CallSiteOf::Unwind)
     }
 
     /// The call's callee and term, or why an unwind or a failed entry of the

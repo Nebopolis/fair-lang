@@ -22,6 +22,7 @@ enum Skip =
   | untaken { named: (list[Node] where self ≠ []) }
   | no_step
   | of_exits
+  | exits_step
   | `may`
   | assumed
   subset owes_nothing = contract | of_call | `may` | assumed
@@ -52,7 +53,7 @@ fn why_unasked(route: language.sema.Route, its: Steps) → Skip? = (
     )
   )
 
-record Draft { found: map[Key, Finding], entries: list[Entry], costs: list[CommandCost] }
+record Draft { found: map[Key, Finding], entries: list[Entry] }
 
 fn drafted(design: Delivered) → Result[Draft, StdError]
   rule asks_all_that_is_owed must then (
@@ -64,17 +65,6 @@ fn drafted(design: Delivered) → Result[Draft, StdError]
       ∀ key ∈ sets.keys(draft.found) · is_of_what_was_seen(design, key, lookup(draft.found, key))
     )
     | _ → true
-  )
-  rule lists_each_cost_by_rank must then (
-    match result
-    | Result.ok { value = @draft } → (
-      (∀ at ∈ design.seen · is_listed(draft.costs, at.1)) ∧ draft.costs = ranked(draft.costs)
-    )
-    | _ → true
-  )
-  rule sees_no_regime_where_each_limit_is_kept must then (
-    result is ok ∧ kept_limits(design.proposed_limits, design.steps) = design.proposed_limits
-    ⇒ (∀ at ∈ design.seen · ¬ has_regime(at.1))
   )
   rule says_all_that_was_seen_wrong must then (
     match result
@@ -110,26 +100,6 @@ fn says(found: map[Key, Finding], node: Node, owed: SaidCode) → bool = (
     ∧ key.code.spelled() = owed.0
     ∧ (match lookup(found, key) | none → false | @finding → rank(finding.severity) ≤ rank(owed.1))
   )
-)
-
-fn is_listed(costs: list[CommandCost], seen: Seen) → bool = (
-  match seen
-  | Seen.command { @command, @reading, @covering } → (
-    ∃ cost ∈ costs
-    · (
-      cost.command = command
-      ∧ (
-        match cost.weighed
-        | none → true
-        | @weighed → grade_place(weighed.grade) ≤ grade_place(grade_of(reading, covering))
-      )
-    )
-  )
-  | _ → true
-)
-
-fn has_regime(seen: Seen) → bool = (
-  match seen | Seen.command { @reading, etc } → reading.unbounded_regimes ≠ {} | _ → false
 )
 
 record Row { entry: Entry, outcome: SaidOutcome } where breaks_as_its_rule_binds(
@@ -449,8 +419,7 @@ fn pairs_of[K, V](held: map[K, V]) → set[(K, V)] = sets.entries(held)
 fn checked(draft: Draft, prover: Prover) → ModelCheck = ModelCheck {
   found = findings_by_key(pairs_of(draft.found) ∪ found_by_rows(draft.entries, prover)),
   left_open = open_by_key(waits_by_rows(draft.entries, prover)),
-  ledger = rows_of(draft.entries, prover),
-  costs = draft.costs
+  ledger = rows_of(draft.entries, prover)
 }
   rule says_what_became_of_each_row must then ∀ row ∈ result.ledger · is_said(result.found, row)
     via holds_by {

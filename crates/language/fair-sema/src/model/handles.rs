@@ -28,6 +28,7 @@ use fair_types::asks::{Ask, PartStep, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
 use super::effects::{CallReach, CallSite, Site, StopsIn};
+use super::every::{CannotAsk, NotHere, StepAsk};
 use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
@@ -35,7 +36,7 @@ use super::machine::{
     StepId, StepTake, TakerId, clock, stood,
 };
 use super::place::{Part, Place, Reach, ReachAt, ReachesAll, Root};
-use super::reach::Times;
+use super::reach::{Times, WaitSets};
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
 use fair_value::EvalValue;
@@ -522,6 +523,9 @@ pub trait Graded<'m>: Copy {
 pub trait Stepping<'m>: Clone {
     /// The step the handle is asked across.
     fn step(&self) -> StepRef<'m>;
+
+    /// The folder of the goal asked across the step.
+    fn module(&self) -> Declared<'m, kind::Module>;
 }
 
 /// A rule a step is asked to keep, whose session asks whether the step
@@ -550,6 +554,15 @@ pub struct StepRule<'m, K> {
 /// A rule a machine is held to, across one of its steps.
 pub type HeldRule<'m> = StepRule<'m, MachineHeld>;
 
+/// Outcome of deciding whether a machine step asks a held rule.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StepRuleAsk<'m> {
+    /// The step asks this rule.
+    Asked(HeldRule<'m>),
+    /// The rule speaks of this step, but cannot be asked across it (an error).
+    Cannot(HeldRule<'m>, CannotAsk),
+}
+
 /// A rule over the collection a machine runs an instance for each member
 /// of, asked of two instances across one step of one of them.
 pub type MemberRule<'m> = StepRule<'m, MemberHeld>;
@@ -574,17 +587,29 @@ impl<'m, K: Clone> Stepping<'m> for StepRule<'m, K> {
     fn step(&self) -> StepRef<'m> {
         self.step
     }
+
+    fn module(&self) -> Declared<'m, kind::Module> {
+        Declared::<kind::Rule>::of(self.step.machine.model, self.rule.symbol()).module()
+    }
 }
 
 impl<'m> Stepping<'m> for Refinement<'m> {
     fn step(&self) -> StepRef<'m> {
         Refinement::step(self)
     }
+
+    fn module(&self) -> Declared<'m, kind::Module> {
+        Refinement::step(self).machine().declared().module()
+    }
 }
 
 impl<'m> Stepping<'m> for StepRef<'m> {
     fn step(&self) -> StepRef<'m> {
         *self
+    }
+
+    fn module(&self) -> Declared<'m, kind::Module> {
+        self.machine().declared().module()
     }
 }
 
@@ -873,11 +898,14 @@ impl<'m> MachineRef<'m> {
     /// declaration order (`VariantId` / `Sym` order), inner over its events
     /// and case-taken ops deduplicated in declaration order (`Sym` order,
     /// matching `Declared` rather than grouping variants before ops).
-    pub fn owed_pairs(&self) -> impl Iterator<Item = Pair<'m>> + use<'m> {
+    pub fn owed_pairs<'w>(
+        &self,
+        waits: &'w WaitSets,
+    ) -> impl Iterator<Item = Pair<'m>> + use<'m, 'w> {
         let machine = *self;
         self.pairs().filter(move |pair| {
             let event = pair.event();
-            !machine.answers(event) && !pair.state().is_terminal() && machine.delivers(event)
+            !machine.answers(event) && !pair.state().is_terminal() && machine.delivers(event, waits)
         })
     }
 
@@ -945,25 +973,31 @@ impl<'m> MachineRef<'m> {
     /// read through their interface. From any other component, its send
     /// raises it.
     #[must_use]
-    pub fn delivers(&self, event: Declared<'_, kind::Event>) -> bool {
-        self.declared().brings(event.id())
+    pub fn delivers(&self, event: Declared<'_, kind::Event>, waits: &WaitSets) -> bool {
+        self.declared().brings(event.id(), waits)
     }
 
-    /// Each place `event` may come from, as the flow line where it is one: none for a timer, the world or a send.
-    pub fn origins(
+    /// Each flow line carrying `event` to this machine's component.
+    pub fn incoming_flows(
         &self,
         event: Declared<'_, kind::Event>,
-    ) -> impl Iterator<Item = Option<LineRef<'m>>> + use<'m> {
+    ) -> impl Iterator<Item = LineRef<'m>> + use<'m> {
         let model = self.model;
-        let origins = self.declared().sources(event.id());
-        (origins.into_iter()).map(move |origin| origin.flow().map(|flow| LineRef::of(model, flow)))
+        let home = model
+            .flows()
+            .home(self.of.machine)
+            .and_then(Home::component);
+        let item = event.id().item();
+        (model.flow_lines().iter())
+            .filter(move |(_, flow)| home == Some(flow.to) && flow.states(item))
+            .map(move |(id, _)| LineRef::of(model, id))
     }
 
     /// How `event` may come to it.
     #[must_use]
-    pub fn comes(&self, event: Event) -> Comes<'m> {
+    pub fn comes(&self, event: Event, waits: &WaitSets) -> Comes<'m> {
         let model = self.model;
-        let sources = self.declared().sources(event);
+        let sources = self.declared().sources(event, waits);
         let is_free = |one: &EventSource| match one {
             EventSource::Observed => true,
             EventSource::Flow(line) => LineRef::of(model, *line).is_from_outside(),
@@ -977,7 +1011,7 @@ impl<'m> MachineRef<'m> {
         for machine in each.filter_map(|one| one.model()?.ok()) {
             for step in machine.steps() {
                 // One whose calls do not read may send it.
-                let Ok(crossings) = step.crossings() else {
+                let Ok(crossings) = step.all_crossings() else {
                     return Comes::Unsaid;
                 };
                 let brings = crossings.filter(|(one, _)| one.brings(event.item(), *self));
@@ -1039,14 +1073,14 @@ impl<'m> MachineRef<'m> {
     /// (currently sent by a machine, or carried solely by internal flows from
     /// non-outside components in this folder with no `observed` or timer source).
     #[must_use]
-    pub fn is_sent_event(&self, event: Event) -> bool {
-        if matches!(self.comes(event), Comes::Sent(_)) {
+    pub fn is_sent_event(&self, event: Event, waits: &WaitSets) -> bool {
+        if matches!(self.comes(event, waits), Comes::Sent(_)) {
             return true;
         }
         let Event::Variant(_) = event else {
             return false;
         };
-        let sources = self.declared().sources(event);
+        let sources = self.declared().sources(event, waits);
         !sources.is_empty()
             && sources.iter().all(|source| match source {
                 EventSource::Flow(line) => {
@@ -1545,6 +1579,14 @@ impl<'m> StepRef<'m> {
         Some(opened.terms.term(term))
     }
 
+    /// Types this step's `gives` expression can produce, recursing into `match` arms.
+    #[must_use]
+    pub fn answer_tys(&self) -> Option<Vec<TyId>> {
+        let mut out = Vec::new();
+        super::declared::collect_term_tys(self.answer()?, &mut out);
+        Some(out)
+    }
+
     /// The viewed guard for this step, paired with its transition body's terms.
     ///
     /// # Errors
@@ -1607,15 +1649,31 @@ impl<'m> StepRef<'m> {
         }
     }
 
-    /// Whether its guard turns on its event alone: where it can hold at all, some
-    /// value of the event has it hold in each state its machine may be in.
+    /// Whether its guard turns on its event alone, and nothing that the event's
+    /// type (or the op's input types) asks rests on state, an open value, or a
+    /// function with no body: where it can hold at all, some value of the event
+    /// has it hold in each state its machine may be in.
     #[must_use]
     pub fn tests_its_event_alone(&self) -> bool {
         match self.step_guard() {
             Ok(StepGuard::Always) => true,
             Ok(StepGuard::Case(case)) => {
                 let model = self.machine.model;
-                model.turn_on_locals(case.holds().chain(case.fails()))
+                let signed = model.signed();
+                let mut types = Vec::new();
+                match case.on() {
+                    StepOn::Event(_) => {
+                        if let Ok(sig) = signed.sigs().of(self.machine.declared().id()) {
+                            types.extend(sig.on);
+                        }
+                    }
+                    StepOn::Op(served) => {
+                        if let Ok(sig) = signed.sigs().of(served.op) {
+                            types.extend(sig.inputs.iter().map(|input| input.value.ty));
+                        }
+                    }
+                }
+                model.turn_on_locals(case.holds().chain(case.fails()), types)
             }
             Ok(StepGuard::Untaken) | Err(_) => false,
         }
@@ -1668,37 +1726,68 @@ impl<'m> StepRef<'m> {
         Some(States::of(self.machine, set))
     }
 
-    /// Each send and op call it makes, as the flow tables hold them: those written in its own
-    /// case of its transition, up to the call it stops after where it is a crash, in the rules
-    /// it serves and in the effects those reach, at any depth. Each arrives only from the home of its machine, with how many times the step
-    /// makes it: each is waited for in turn where the step waits for it.
+    /// Every send and op call this step reaches, whether waited for or not,
+    /// with how many times it is reached from the step's home.
     ///
     /// # Errors
     /// A body of it holds errors, so its calls are not known.
-    pub fn crossings(
+    pub fn all_crossings(
         &self,
     ) -> Result<impl Iterator<Item = (Crossing<'m>, NonZeroU32)> + use<'m>, &'m Reported> {
         let model = self.machine.model;
-        let written = self.written_in()?;
+        let rows = self.collect_crossings(&mut model.reaching_all(), |home, row, times, out| {
+            if let Some(calls) = NonZeroU32::new(times.waited.saturating_add(times.unwaited)) {
+                out.push((Crossing::of(*self, row, home), calls));
+            }
+        })?;
+        Ok(rows.into_iter())
+    }
+
+    /// Every send and op call this step reaches, with whether the step waits
+    /// for its answer under `waits` and how many times it is reached.
+    ///
+    /// # Errors
+    /// A body of it holds errors, so its calls are not known.
+    pub fn waited_crossings(
+        &self,
+        waits: &WaitSets,
+    ) -> Result<impl Iterator<Item = (Crossing<'m>, bool, NonZeroU32)> + use<'m>, &'m Reported>
+    {
+        let model = self.machine.model;
+        let rows =
+            self.collect_crossings(&mut model.reaching_waits(waits), |home, row, times, out| {
+                let not_waited = row
+                    .called()
+                    .is_some_and(|op| waits.not_waited.contains(&op.sym()));
+                for (waited, calls) in [(true, times.waited), (false, times.unwaited)] {
+                    if let Some(calls) = NonZeroU32::new(calls) {
+                        let waited_call = waited && row.called().is_some() && !not_waited;
+                        out.push((Crossing::of(*self, row, home), waited_call, calls));
+                    }
+                }
+            })?;
+        Ok(rows.into_iter())
+    }
+
+    fn collect_crossings<T>(
+        &self,
+        reaching: &mut super::reach::Reaching<'m, '_>,
+        mut emit: impl FnMut(Home, SentRef<'m>, Times, &mut Vec<T>),
+    ) -> Result<Vec<T>, &'m Reported> {
+        let model = self.machine.model;
+        let written = self.written_in(reaching)?;
         let mut rows = Vec::new();
-        // A machine with no home makes no call that crosses.
         let Some(home) = model.flows().home(self.machine.of.machine) else {
-            return Ok(rows.into_iter());
+            return Ok(rows);
         };
         for ((body, stop), times) in written {
-            let sent = model.flows().written(body);
-            let own = sent.filter(|(_, sent)| sent.made && self.comes_to(sent, stop));
-            let made: Vec<SentRef<'m>> = own.map(|(_, sent)| SentRef::of(model, sent)).collect();
-            // One row for the calls of the body the step waits for, and one for those it does not.
-            for (waited, calls) in [(true, times.waited), (false, times.unwaited)] {
-                if let Some(calls) = NonZeroU32::new(calls) {
-                    let row =
-                        |row: &SentRef<'m>| (Crossing::of(*self, *row, (home, waited)), calls);
-                    rows.extend(made.iter().map(row));
-                }
+            let own = (model.flows().written(body))
+                .filter(|(_, sent)| sent.made && self.comes_to(sent, stop));
+            for (_, sent) in own {
+                emit(home, SentRef::of(model, sent), times, &mut rows);
             }
         }
-        Ok(rows.into_iter())
+        Ok(rows)
     }
 
     /// Whether it comes to `sent`, written in its transition's `do` lists, where it stands in
@@ -1761,12 +1850,14 @@ impl<'m> StepRef<'m> {
 
     /// The bodies its calls are written in, each with how many calls reach it, those the step
     /// waits for and those it does not: its transition's, its served rules', and those of the
-    /// effects they reach with their rules, once for each call of the effect. An effect `via
-    /// process.detached` is not waited for, nor is what it calls; an effect `via clock.blocking`
-    /// is one call, which its limit caps, so what it calls is not waited for either. A list that
+    /// effects they reach with their rules, once for each call of the effect. A `not_waited`
+    /// effect is not waited for, nor is what it calls; a `waits_outside` effect is one call,
+    /// which its `ends_within` bound caps, so what it calls is not waited for either. A list that
     /// a crash stops it within stands beside its body.
-    fn written_in(&self) -> Result<BTreeMap<(BodyKey, Option<StopsIn>), Times>, &'m Reported> {
-        let model = self.machine.model;
+    fn written_in(
+        &self,
+        reaching: &mut super::reach::Reaching<'m, '_>,
+    ) -> Result<BTreeMap<(BodyKey, Option<StopsIn>), Times>, &'m Reported> {
         let once = Times {
             waited: 1,
             unwaited: 0,
@@ -1783,7 +1874,6 @@ impl<'m> StepRef<'m> {
         for body in own {
             bodies.entry((body, None)).or_default().add(once);
         }
-        let mut reaching = model.reaching();
         for made in self.made()? {
             for (body, times) in &reaching.of(made).bodies {
                 bodies.entry((*body, None)).or_default().add(*times);
@@ -1846,11 +1936,11 @@ impl<'m> StepRef<'m> {
                 }
             };
             if made {
-                rows.push(Crossing::of(*self, SentRef::of(model, sent), (home, true)));
+                rows.push(Crossing::of(*self, SentRef::of(model, sent), home));
             }
         }
         // Sends inside completed top-level callees and partially completed nested `do` lists.
-        let mut reaching = model.reaching();
+        let mut reaching = model.reaching_all();
         let mut bodies: BTreeMap<(BodyKey, Option<StopsIn>), Times> = BTreeMap::new();
         for call in self.step.calls.get(..ended_top).unwrap_or_default() {
             if let Some(site) = call.site().call() {
@@ -1871,22 +1961,22 @@ impl<'m> StepRef<'m> {
         for ((body, stop), _) in bodies {
             for (_, sent) in model.flows().written(body) {
                 if sent.made && self.comes_to(sent, stop) {
-                    rows.push(Crossing::of(*self, SentRef::of(model, sent), (home, true)));
+                    rows.push(Crossing::of(*self, SentRef::of(model, sent), home));
                 }
             }
         }
         rows
     }
 
-    /// Each effect `via clock.blocking` its calls reach, at any depth, that no
-    /// `process.detached` on the path cuts off, with the effect the step calls where that is
-    /// another. A blocking effect is one call, so what it calls is not walked.
+    /// Each `waits_outside` effect its calls reach, at any depth, that no
+    /// `not_waited` on the path cuts off, with the effect the step calls where that is
+    /// another. A `waits_outside` effect is one call, so what it calls is not walked.
     ///
     /// # Errors
     /// A body of it holds errors, so its calls are not known.
-    pub fn blocks(&self) -> Result<Vec<Blocking<'m>>, &'m Reported> {
+    pub fn blocks(&self, waits: &WaitSets) -> Result<Vec<Blocking<'m>>, &'m Reported> {
         let model = self.machine.model;
-        let mut reaching = model.reaching();
+        let mut reaching = model.reaching_waits(waits);
         let mut found: Vec<Blocking<'m>> = Vec::new();
         for made in self.made()? {
             for (effect, through, times) in CalleeRef::of(model, made).blocks(&mut reaching) {
@@ -2057,20 +2147,20 @@ impl<'m> StepRef<'m> {
     /// Events of this step that are not solely brought by a send from another
     /// machine: events the step can take on its own.
     #[must_use]
-    pub fn own_events(&self) -> Vec<Event> {
+    pub fn own_events(&self, waits: &WaitSets) -> Vec<Event> {
         self.step
             .events()
-            .filter(|event| !self.machine.is_sent_event(*event))
+            .filter(|event| !self.machine.is_sent_event(*event, waits))
             .collect()
     }
 
     /// Whether every event this step takes is solely brought by a send from another machine.
     #[must_use]
-    pub(super) fn is_sent_only(&self) -> bool {
+    pub(super) fn is_sent_only(&self, waits: &WaitSets) -> bool {
         let mut any = false;
         for event in self.step.events() {
             any = true;
-            if !self.machine.is_sent_event(event) {
+            if !self.machine.is_sent_event(event, waits) {
                 return false;
             }
         }
@@ -2128,10 +2218,21 @@ impl<'m> StepRef<'m> {
 
     /// Each rule of its machine asked across it, in the machine's order.
     pub fn held_rules(&self) -> impl Iterator<Item = HeldRule<'m>> + use<'m> {
+        self.step_rules().filter_map(|one| match one {
+            StepRuleAsk::Asked(held) => Some(held),
+            StepRuleAsk::Cannot(..) => None,
+        })
+    }
+
+    /// Each rule of its machine that this step either asks or cannot ask (an error),
+    /// in the machine's order.
+    pub fn step_rules(&self) -> impl Iterator<Item = StepRuleAsk<'m>> + use<'m> {
         let step = *self;
-        (step.machine.rules())
-            .filter(move |rule| step.asks(*rule))
-            .map(move |rule| StepRule::new(step, rule.id()))
+        (step.machine.of.rules.iter()).filter_map(move |held| match step.ask_of(held) {
+            StepAsk::Asked => Some(StepRuleAsk::Asked(StepRule::new(step, held.rule))),
+            StepAsk::Cannot(why) => Some(StepRuleAsk::Cannot(StepRule::new(step, held.rule), why)),
+            StepAsk::Elsewhere(_) => None,
+        })
     }
 
     /// Each rule of its machine asked of two instances across it, in the
@@ -2160,66 +2261,75 @@ impl<'m> StepRef<'m> {
         (self.machine.of.rules.iter()).any(|held| {
             held.rule == id
                 && held.over.is_state()
-                && self.leaves_held(held)
                 && held.reads.meets(&each)
                 && !held.reads.meets(&written)
         })
     }
 
-    /// Whether the rule `held` says something of what it leaves: nothing of an
-    /// instance that exits, except a step rule of a machine that runs many
-    /// where the step's calls write what it reads. A machine with one
-    /// instance is over then, with its state rules, and one with many has others.
-    fn leaves_held(&self, held: &super::machine::MachineRule) -> bool {
-        if !self.exits() {
-            return true;
-        }
-        let mine = self.machine.doer();
-        let reads_it = held.reads_after.touches(|place| place.meets(&mine));
-        if held.of != Some(self.machine.of.machine) {
-            return !reads_it;
-        }
-        let has_others = self.machine.of.each.is_some();
-        if reads_it {
-            has_others
-                && (self.asked_of_any(held.rule).is_some()
-                    || !held.over.is_state() && held.reads.meets(&self.step.writes))
-        } else {
-            has_others || !held.over.is_state()
-        }
-    }
-
-    /// Whether `rule`, which its machine is held to, is asked across it.
-    #[must_use]
-    pub(crate) fn asks(&self, rule: Declared<'_, kind::Rule>) -> bool {
-        let id = rule.id();
-        let Some(held) = self.machine.of.rules.iter().find(|held| held.rule == id) else {
-            return false;
-        };
+    /// Whether `held` is asked across this step, asked elsewhere or kept by scope,
+    /// or cannot be asked across this step.
+    pub(crate) fn ask_of(&self, held: &super::machine::MachineRule) -> StepAsk {
         // An op that `otherwise refuse` answers takes no step.
         if self.refuses() && self.step.by == StepBy::Otherwise {
-            return false;
+            return StepAsk::Elsewhere(NotHere::NoStep);
         }
         // The error of a step is told. A rule beside its machine that names no place, or that
         // is of each step whatever it writes, does not rest on it.
         let is_own = held.of == Some(self.machine.of.machine);
         let is_of_any = held.reads.places().is_none() || !held.over.is_state();
         if self.rests_on_error() && !is_own && is_of_any {
-            return false;
+            return StepAsk::Elsewhere(NotHere::StepOnError);
         }
-        let many = self.runs_many(held);
-        let asked = if let Some(across) = held.over.across() {
-            across.takes(self.step.completes())
-        } else {
-            let changes = many.is_some_and(|of| self.moves_any(held, of));
-            let is_written = if self.exits() {
-                held.reads.meets(&self.step.writes)
-            } else {
-                held.reads.meets(&self.written())
-            };
-            is_written || changes && !self.asks_of_members(rule)
-        };
-        asked && self.leaves_held(held)
+        let mine = self.machine.doer();
+        // A rule whose reads reach every place (e.g. calling an unbodied function) is not
+        // treated as reading only the exiting instance, since it may read what the step writes.
+        let reads_mine_after = held
+            .reads_after
+            .places()
+            .is_some_and(|places| places.iter().any(|place| place.meets(&mine)));
+        let has_others = self.machine.of.each.is_some();
+
+        match &held.over {
+            HeldWhen::Across(across) => {
+                if !across.takes(self.step.completes()) {
+                    return StepAsk::Elsewhere(NotHere::OtherOccasion);
+                }
+                if !self.exits() || !reads_mine_after {
+                    return StepAsk::Asked;
+                }
+                if has_others && is_own && held.reads.meets(&self.step.writes) {
+                    StepAsk::Asked
+                } else if !across.is_every() || held.reads_after.meets(&self.step.writes) {
+                    StepAsk::Cannot(CannotAsk::ExitsInstance)
+                } else {
+                    StepAsk::Elsewhere(NotHere::InstanceExited)
+                }
+            }
+            HeldWhen::State => {
+                let many = self.runs_many(held);
+                let changes = many.is_some_and(|of| self.moves_any(held, of));
+                let is_written = if self.exits() {
+                    held.reads.meets(&self.step.writes)
+                } else {
+                    held.reads.meets(&self.written())
+                };
+                if !is_written && !changes {
+                    return StepAsk::Elsewhere(NotHere::Unwritten);
+                }
+                let rule = Declared::of(self.machine.model, held.rule.symbol());
+                if !is_written && self.asks_of_members(rule) {
+                    return StepAsk::Elsewhere(NotHere::AskedOfMembers);
+                }
+                if !self.exits() || has_others {
+                    return StepAsk::Asked;
+                }
+                if is_own || reads_mine_after {
+                    StepAsk::Elsewhere(NotHere::InstanceExited)
+                } else {
+                    StepAsk::Asked
+                }
+            }
+        }
     }
 
     /// The machine the rule `held`, which its machine is held to, stands under,
@@ -2315,7 +2425,7 @@ impl<'m> StepRef<'m> {
     /// A body of the step does not read.
     pub(super) fn unmade_sends(&self) -> Result<Option<UnmadeSend>, &'m Reported> {
         let model = self.machine.model;
-        let written = self.written_in()?;
+        let written = self.written_in(&mut model.reaching_all())?;
         for (body, stop) in written.into_keys() {
             for (_, sent) in model.flows().written(body) {
                 if sent.made || !self.comes_to(sent, stop) {
@@ -2710,33 +2820,33 @@ impl<'m> Declared<'m, kind::Machine> {
 
     /// Each of its events that nothing brings, whether or not its model builds.
     #[must_use]
-    pub fn unbrought(&self) -> Vec<Declared<'m, kind::Variant>> {
+    pub fn unbrought(&self, waits: &WaitSets) -> Vec<Declared<'m, kind::Variant>> {
         let model = self.model;
         let events = model.flows().events(self.id()).unwrap_or_default();
         (events.iter().copied())
-            .filter(|event| !self.brings(Event::Variant(*event)))
+            .filter(|event| !self.brings(Event::Variant(*event), waits))
             .map(|event| Declared::of(model, event.symbol()))
             .collect()
     }
 
-    fn brings(&self, event: Event) -> bool {
+    fn brings(&self, event: Event, waits: &WaitSets) -> bool {
         let model = self.model;
-        (self.sources(event).into_iter()).any(|origin| {
+        (self.sources(event, waits).into_iter()).any(|origin| {
             origin.delivers(|id| matches!(event, Event::Op(_)) || LineRef::of(model, id).crosses())
         })
     }
 
-    /// Where `event` may come from: for a variant, its timer, the world,
+    /// Where `event` may come from: for a variant, a `comes_within` source, the world,
     /// each send whose value may be it and each flow to the machine's
     /// component that carries it; for an op, each flow to the component
     /// that carries it.
-    fn sources(&self, event: Event) -> Vec<EventSource> {
+    fn sources(&self, event: Event, waits: &WaitSets) -> Vec<EventSource> {
         let model = self.model;
         let flows = model.flows();
         let item = event.item();
         let mut found = Vec::new();
         if let Event::Variant(variant) = event {
-            if flows.timed(variant) {
+            if waits.timed.contains(&variant) {
                 found.push(EventSource::Timer);
             }
             if flows.observed(variant) {
@@ -2752,52 +2862,6 @@ impl<'m> Declared<'m, kind::Machine> {
             .filter(|(_, flow)| home == Some(flow.to) && flow.states(item));
         found.extend(to.map(|(id, _)| EventSource::Flow(id)));
         found
-    }
-}
-
-impl<'m> Declared<'m, kind::Component> {
-    /// Each step of its machines.
-    pub(crate) fn steps(&self) -> impl Iterator<Item = StepRef<'m>> + use<'m> {
-        let model = self.model;
-        let machines =
-            (model.flows().component(self.id())).map_or(&[][..], |row| &row.machines[..]);
-        let found: Vec<StepRef<'m>> = (machines.iter())
-            .filter_map(|machine| model.machines().get(*machine)?.ok())
-            .flat_map(|of| {
-                let machine = MachineRef::of(model, of);
-                machine.steps().collect::<Vec<_>>()
-            })
-            .collect();
-        found.into_iter()
-    }
-
-    /// Each call its steps make, and each that a rule of an op it serves makes at the top,
-    /// with where it is written and what it writes there.
-    #[must_use]
-    pub fn component_calls(&self) -> Vec<(CalleeRef<'m>, NodeRef, ReachAt<'m>)> {
-        let model: &'m Modelled = self.model;
-        let component = self.id();
-        let mut out: Vec<_> = self.steps().flat_map(|step| step.calls()).collect();
-        let symbols = model.signed().names().symbols();
-        for (rule, viewed) in model.bodies().every::<RuleId>() {
-            let parts = viewed.parts();
-            let served = parts
-                .parts
-                .ops()
-                .any(|op| model.flows().served_in(op, component));
-            let home = symbols.component_of(rule);
-            if !served || home != Some(component) || parts.parts.doer().is_some() {
-                continue;
-            }
-            for term in parts.parts.when.into_iter().chain([parts.parts.then]) {
-                let (calls, _) = viewed.built().term(term).step_effects(model.signed());
-                for call in calls {
-                    let callee = CalleeRef::of(model, call.callee);
-                    out.push((callee, call.term.at(), callee.writes()));
-                }
-            }
-        }
-        out
     }
 }
 

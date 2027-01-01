@@ -60,66 +60,11 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     StepsCode::DECLARED,
     FlowsCode::DECLARED,
     CompositionCode::DECLARED,
-    SecretsCode::DECLARED,
-    WorldCode::DECLARED,
-    LevelsCode::DECLARED,
-    RefinementCode::DECLARED,
-    JourneysCode::DECLARED,
-    ProcessCode::DECLARED,
-    FramesCode::DECLARED,
     WaitsCode::DECLARED,
-    LoadCode::DECLARED,
-    CostCode::DECLARED,
     DeliverCode::DECLARED,
     ShapesCode::DECLARED,
-    SurfaceCode::DECLARED,
     CheckerCode::DECLARED,
 ];
-
-/// The codes of the `surface` kind: a command of a `cli.program`, an op
-/// `via http.route`, a record `via http.headers` or a result variant
-/// `via http.status` written so that a program or a client cannot read it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "surface")]
-pub(crate) enum SurfaceCode {
-    /// Two commands of one program that take the same word, two arguments of
-    /// one command written as one option, or two headers of one request
-    /// written under one name.
-    #[codes(code = "clash", severity = Error)]
-    Clash,
-    /// A field `via cli.group` whose type holds no record.
-    #[codes(code = "ungrouped", severity = Error)]
-    Ungrouped,
-    /// A positional argument after one that may be left out or is a list.
-    #[codes(code = "order", severity = Error)]
-    Order,
-    /// A positional argument among a program's options, or a field of a
-    /// record `via http.headers` that goes in the query or the body.
-    #[codes(code = "global", severity = Error)]
-    Global,
-    /// An argument `via cli.env` written once for each element or entry, or
-    /// two arguments of one command that take one environment variable.
-    #[codes(code = "env", severity = Error)]
-    Env,
-    /// A header whose type is a record or a map.
-    #[codes(code = "header", severity = Error)]
-    Header,
-    /// A query parameter that is also a hole of its route's path, or whose
-    /// type is a record or a map.
-    #[codes(code = "query", severity = Error)]
-    Query,
-    /// A field that is the whole body beside another field of that body, or
-    /// a field left for the body of a get or delete route.
-    #[codes(code = "body", severity = Error)]
-    Body,
-    /// A result variant that carries a field at a status that has no body.
-    #[codes(code = "empty", severity = Error)]
-    Empty,
-    /// An `http.headers` that no request carries: on an interface that is
-    /// no `http.service`, or on a flow that carries no op `via http.route`.
-    #[codes(code = "unsent", severity = Error)]
-    Unsent,
-}
 
 /// The codes of the `checker` kind: what the checker could not ask for a
 /// fault of its own.
@@ -290,194 +235,15 @@ pub(crate) enum CompositionCode {
     Undecided,
 }
 
-/// The codes of the `secrets` kind, std.secret's: where a secret may go.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "secrets")]
-pub(crate) enum SecretsCode {
-    /// A secret a flow carries out of the component it stays in.
-    #[codes(code = "leak", severity = Error)]
-    Leak,
-    /// A value that says where a secret may go, which did not compute,
-    /// so where the secret goes was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `world` kind, std.observed's: what a fact or an
-/// observed value names as the outside, and the version a fact holds from.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "world")]
-pub(crate) enum WorldCode {
-    /// A fact or observed value whose `of` names no outside.
-    #[codes(code = "outside", severity = Error)]
-    Outside,
-    /// A rule that is a fact of the outside and says only what the design defines.
-    #[codes(code = "own", severity = Error)]
-    Own,
-    /// A fact that holds from a later version than the design assumes.
-    #[codes(code = "version", severity = Error)]
-    Version,
-    /// An observed value that names its source by both `by` and `of`.
-    #[codes(code = "by", severity = Warning)]
-    By,
-    /// A project component or node writes a path owned by an outside component (`world.owns`).
-    #[codes(code = "clobbers", severity = Error)]
-    Clobbers,
-    /// Two `must` guarantees in a `world` folder share an occasion with no disjoint `when` guard.
-    #[codes(code = "overlap", severity = Warning)]
-    Overlap,
-    /// A value of a fact, an observed value or an outside, which did not
-    /// compute, so it was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `levels` kind (`std.world.level`): disallowed forms or cross-level references.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "levels")]
-pub(crate) enum LevelsCode {
-    /// A form disallowed at this folder's declared abstraction level.
-    #[codes(code = "form", severity = Error)]
-    Form,
-    /// A `world` folder referencing a non-outside component from a lower level.
-    #[codes(code = "reach", severity = Error)]
-    Reach,
-    /// A folder's level that did not compute, so the folder was read as detail.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `refinement` kind (`std.world.part_of`): component boundary flow conservation.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "refinement")]
-pub(crate) enum RefinementCode {
-    /// A component participates in a `world.part_of` cycle.
-    #[codes(code = "cycle", severity = Error)]
-    Cycle,
-    /// An external incoming flow on a refined component is served by no refining part.
-    #[codes(code = "uncovered_ingress", severity = Error)]
-    UncoveredIngress,
-    /// An external outgoing flow on a refined component is emitted by no refining part.
-    #[codes(code = "uncovered_egress", severity = Error)]
-    UncoveredEgress,
-    /// A refining part has an external flow with an outside component unlisted on the refined component.
-    #[codes(code = "unlisted_boundary", severity = Error)]
-    UnlistedBoundary,
-    /// A component whose `world.part_of` did not compute, so what it refines was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `journeys` kind (`std.world.journey`): end-to-end reachability.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "journeys")]
-pub(crate) enum JourneysCode {
-    /// A declared journey has no directed flow or step path from `from` to `to`.
-    #[codes(code = "broken", severity = Error)]
-    Broken,
-    /// A journey that did not compute, so its path was not looked for.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `process` kind, std.process's: an op made by exec ends
-/// its machine's step and machine.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "process")]
-pub(crate) enum ProcessCode {
-    /// A step by exec that does not end its machine, or a call that follows it.
-    #[codes(code = "exec", severity = Error)]
-    Exec,
-}
-
-/// The codes of the `frames` kind, std.store's: a framed component's step
-/// writes only what its frame names.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "frames")]
-pub(crate) enum FramesCode {
-    /// A step that writes what its frame omits.
-    #[codes(code = "writes", severity = Error)]
-    Writes,
-    /// A frame that did not compute, so the component's writes were not
-    /// checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `waits` kind, std.time's: a responsive component's step
-/// makes no call that waits, and an op's server answers within the op's limit.
+/// The codes of the `waits` kind: an op's server answers within its bound,
+/// and wait functions compute for the ops, effects, and events checked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "waits")]
 pub(crate) enum WaitsCode {
-    /// A responsive step that calls something that waits.
-    #[codes(code = "blocks", severity = Error)]
-    Blocks,
     /// A call of an op that its server may answer after the op's limit.
     #[codes(code = "late", severity = Error)]
     Late,
-}
-
-/// The codes of the `load` kind, std.load's: the calls the flows to a
-/// component bring to hold at once fit its capacity, and no flow whose
-/// calls grow without bound reaches a capacity or a quota.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "load")]
-pub(crate) enum LoadCode {
-    /// A component whose flows bring more calls at once than it holds.
-    #[codes(code = "over", severity = Error)]
-    Over,
-    /// A flow whose calls grow without bound, from or to a component with a
-    /// capacity or on a quota: a bounded number of calls upstream exhausts it.
-    #[codes(code = "unbounded", severity = Error)]
-    Unbounded,
-    /// A flow to a component with a capacity whose load the check cannot compute.
-    #[codes(code = "unknown", severity = Warning)]
-    Unknown,
-    /// A `load.fan_out` that states a bound on calls that grow without bound.
-    #[codes(code = "conflict", severity = Warning)]
-    Conflict,
-}
-
-/// The codes of the `cost` kind, std.cost's: in every state the design
-/// allows, a budgeted command reads no factor twice in one product, and no
-/// product past its budget's ceiling, and makes its calls to other
-/// services the same way.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "cost")]
-pub(crate) enum CostCode {
-    /// A command that reads, or makes calls in, a product with a factor
-    /// to a power of 2 or more: an error, and expected where it is tolerated.
-    #[codes(code = "blowup", graded)]
-    Blowup,
-    /// A command that reads, or makes calls in, a product with a factor
-    /// past its budget's ceiling: an error, and expected where it is tolerated.
-    #[codes(code = "over_budget", graded)]
-    OverBudget,
-    /// A command whose calls on a quota grow with a factor: an error, and
-    /// expected where it is tolerated.
-    #[codes(code = "rate", graded)]
-    Rate,
-    /// A command under a time limit whose calls grow with a factor, so it
-    /// cannot finish for a large input: an error, and expected where it is
-    /// tolerated.
-    #[codes(code = "unfinished", graded)]
-    Unfinished,
-    /// A command within its budget whose cost in some state rests on a
-    /// limit a transition breaks, many times what the state's guard
-    /// implies: a warning, and expected where it is tolerated.
-    #[codes(code = "regime", graded)]
-    Regime,
-    /// A command whose calls grow with a factor and go on after its
-    /// caller stops waiting: a warning, and expected where it is tolerated.
-    #[codes(code = "outlives", graded)]
-    Outlives,
-    /// A command that has no body and no `cost.uses` or `cost.runs`, or calls
-    /// a function or op whose reads are not known.
-    #[codes(code = "unknown", severity = Error)]
-    Unknown,
-    /// A command whose body or budget has no meaning the check reads, a
-    /// field whose union joins nothing, or a tolerance that names a field
-    /// whose factor makes no breach of its kind it covers, or names none.
+    /// A wait function did not compute for an op, effect, or event.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
 }

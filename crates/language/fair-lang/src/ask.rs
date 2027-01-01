@@ -260,7 +260,7 @@ pub struct NodeVia {
     /// Normalized attribute name with leading `"std.core."`, `"std.observed."`, or `"std."`
     /// stripped (for example `"restrict"`, `"reject"`, `"must_use"`, `"outside"`, `"observed"`,
     /// `"fact"`, `"wire"`, `"wire_name"`, `"clock.limit"`, `"store.file"`, `"cost.table"`,
-    /// `"cost.budget"`, `"cost.tolerate"`).
+    /// `"cost.budget"`).
     pub name: String,
     /// Written text of the attribute clause or storage declaration head.
     pub text: String,
@@ -1143,11 +1143,12 @@ impl Design {
             ));
         }
         let model = self.modelled();
+        let waits = self.bare_interpreted().waits();
         for node in (nodes.iter()).filter(|node| node.kind.is_machine()) {
             let machine = (self.declared(node.key)).and_then(Declared::as_kind::<kind::Machine>);
             add(
                 Counted::Brought,
-                machine.is_none_or(|machine| machine.unbrought().is_empty()),
+                machine.is_none_or(|machine| machine.unbrought(waits).is_empty()),
             );
             // A machine a component holds, or one written `of` it, is the component's.
             add(

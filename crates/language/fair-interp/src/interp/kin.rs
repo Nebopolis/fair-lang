@@ -9,7 +9,7 @@ use fair_names::layout::LaidOut;
 use fair_names::symbols::{Generic, Group as _, VariantId};
 use fair_syntax::NodeRef;
 use fair_terms::Logic;
-use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
+use fair_types::kind::{Base, RefTy, RefValue, TyForm, TyId, kinds};
 use fair_types::num::Shared;
 use fair_types::provide::Provisions;
 use fair_value::{CheckerFault, Interim, NoValue, Value};
@@ -259,8 +259,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 around.push((had, asked));
                 let arms = self.arms_met((had, by.part(asked)), among.as_deref(), around);
                 around.pop();
-                let (met, all) = arms?;
-                (met.is_empty() && all > 0).then_some(false)
+                let (met, all, all_settled) = arms?;
+                if met.is_empty() && all > 0 {
+                    Some(false)
+                } else if all_settled {
+                    Some(true)
+                } else {
+                    None
+                }
             }
             Kin::Held(held) => part(self, held, asked)?.filter(|all| !all),
             Kin::OfHeld(of) => part(self, had, of)?,
@@ -341,26 +347,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The arms that `own` shares with the type `by`, as [`Self::arms_shared`] has them, at
-    /// which some value of `own` may be of it, with how many it shares in all.
+    /// which some value of `own` may be of it, with how many it shares in all and whether
+    /// every arm and part is settled to hold.
     fn arms_met(
         &mut self,
         (own, by): (TyId, Asked),
         among: Option<&[VariantId]>,
         around: &mut Vec<(TyId, TyId)>,
-    ) -> Result<(Vec<LaidArm>, usize), Why> {
+    ) -> Result<(Vec<LaidArm>, usize, bool), Why> {
         let shared = self.arms_shared((own, by.ty), among)?;
-        let (all, mut met) = (shared.len(), Vec::new());
+        let (all, mut met, mut all_settled) = (shared.len(), Vec::new(), among.is_none());
         for (arm, parts) in shared {
             let mut meets = true;
             for (part, of) in &parts {
                 let (_, held) = self.part_at(own, arm, *part)?;
-                meets &= self.settled_within(held, by.part(*of), around)? != Some(false);
+                let settled = self.settled_within(held, by.part(*of), around)?;
+                meets &= settled != Some(false);
+                all_settled &= settled == Some(true);
             }
             if meets {
                 met.push((arm, parts));
             }
         }
-        Ok((met, all))
+        Ok((met, all, all_settled))
     }
 
     /// That `value` is a value of the type `asked`: `x ∈ T`.
@@ -424,7 +433,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Each | Kin::Provides(_) | Kin::None => known(true),
             Kin::Never => known(false),
             Kin::Whole => self.is_whole(value, w),
-            Kin::Unsaid => Err(Why::from(NoValue::Unread(ty))),
+            Kin::Unsaid => match (value.whole(), self.model.signed().types().kind(ty)) {
+                (Some(node @ Value::Node(_)), TyForm::Ref(RefTy::Kind(_) | RefTy::Name(_))) => {
+                    known(node.is_of(self.model.signed(), ty)?)
+                }
+                _ => Err(Why::from(NoValue::Unread(ty))),
+            },
             Kin::Absent => {
                 let present = self.optional_is(value, own, w)?;
                 Self::negate_truth(present, truth_ty, w)
@@ -915,7 +929,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Each => self.fitted_to(value, asked, w)?,
             Kin::Provides(by) => self.provided_value(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
-            Kin::Unsaid => return Err(Why::from(NoValue::Unread(asked))),
+            Kin::Unsaid => match (types.kind(had), types.kind(asked)) {
+                (TyForm::Ref(_), TyForm::Ref(_)) => value.retyped(asked),
+                _ => return Err(Why::from(NoValue::Unread(asked))),
+            },
             Kin::Whole => self.folded(
                 [value],
                 asked,
@@ -1060,8 +1077,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let mut takes: Vec<(usize, Asked, bool)> = Vec::new();
-        let as_it_is = arms.iter().map(|arm| Asked::arm(*arm)).enumerate();
-        let as_another = arms.iter().map(|arm| Asked::read(*arm)).enumerate();
+        let order = self.model.signed().arm_order(arms);
+        let as_it_is = order.iter().map(|&nth| (nth, Asked::arm(arms[nth])));
+        let as_another = order.iter().map(|&nth| (nth, Asked::read(arms[nth])));
         for (nth, arm) in as_it_is.chain(as_another) {
             // The same reading of the value tells no more of it.
             if takes.iter().any(|(taken, ..)| *taken == nth)
@@ -1123,7 +1141,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let (own, to) = (value.ty, by.ty);
-        let (arms, _) = self.arms_met((own, by), among, &mut Vec::new())?;
+        let (arms, _, _) = self.arms_met((own, by), among, &mut Vec::new())?;
         let made = |s: &mut Self, arm: ArmOf, parts: &[(PartOf, TyId)], w: &mut W| {
             s.part_by_part(value, to, |s| {
                 let mut each = Vec::with_capacity(parts.len());

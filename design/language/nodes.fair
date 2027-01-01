@@ -149,7 +149,6 @@ record Found {
   findings: list[Finding],
   rows: list[GoalRow],
   open: set[OpenItem],
-  costs: set[CostEntry],
   tried: list[Poked]
 }
 
@@ -214,7 +213,6 @@ fn found(design: Design, limits: ProverLimits) → Found ∈ Found where (
       findings = each_found_unread(design.unread()),
       rows = [],
       open = {},
-      costs = {},
       tried = []
     }
   }

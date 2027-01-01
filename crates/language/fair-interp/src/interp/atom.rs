@@ -168,6 +168,30 @@ impl Atom {
         }
     }
 
+    /// The declaration it is a value of, where it is one: the last part it is read
+    /// through, else the local, parameter or const it is.
+    pub(super) fn origin(&self) -> Option<Sym> {
+        if let Some(part) = self.parts.last() {
+            return Some(part.symbol());
+        }
+        match self.root {
+            AtomOf::Local(sym) => Some(sym),
+            AtomOf::CallArg(_, Passed::Param(param)) => Some(param.symbol()),
+            AtomOf::Const(id) => Some(id.symbol()),
+            AtomOf::Held(..)
+            | AtomOf::Event(_)
+            | AtomOf::OpArg(..)
+            | AtomOf::CallArg(_, Passed::Answering | Passed::Input(_))
+            | AtomOf::Undecided(_)
+            | AtomOf::Temporal(_)
+            | AtomOf::Made(_)
+            | AtomOf::Result(_)
+            | AtomOf::Answer(_)
+            | AtomOf::Taken
+            | AtomOf::Rank(..) => None,
+        }
+    }
+
     /// The atom it is a part of, with that part.
     pub(super) fn parent(&self) -> Option<(Atom, Part)> {
         let (part, rest) = self.parts.split_last()?;

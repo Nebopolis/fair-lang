@@ -1,11 +1,10 @@
 //! Attributes as written, flow lines and sends as their owner answers
 //! them, each a handle borrowed from the model.
 
-use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use fair_base::{Cited, CitedText};
-use fair_lang_base::{Rational, Reported};
+use fair_lang_base::Reported;
 use fair_syntax::NodeRef;
 
 use crate::elaborated::HasTerms as _;
@@ -14,20 +13,16 @@ use crate::form::{AttrParts, AttrSite};
 use crate::model::declared::kind;
 use crate::term::Opened;
 use fair_names::layout::{LaidOut, Layout};
-use fair_names::symbols::{
-    EffectId, EnumId, FieldId, Group as _, Holder, LineAt, OfHolder as _, OpId, RecordId, Sym,
-    Symbols,
-};
-use fair_terms::{Callee, StepMade, TermRef};
-use fair_types::kind::TyId;
+use fair_names::symbols::{FieldId, Group as _, Holder, LineAt, OfHolder as _, Sym};
+use fair_terms::TermRef;
 
 use super::Modelled;
 use super::applied::{AttrMisuse, Effect, HasAttrs as _, WrittenAttr, WrittenId};
-use super::declared::{Any, CallWait, CalleeRef, Declared, Limitable};
+use super::declared::{Any, Declared};
 use super::flow::{HasFlows as _, Landing, NotTaken, Sent};
 use super::handles::{MachineRef, State, StepRef};
 use super::machine::{Event, Home};
-use super::place::said_through;
+use super::reach::WaitSets;
 
 /// What an attribute is written on: a declaration, which may have no node of its own, or a
 /// line.
@@ -133,16 +128,6 @@ impl<'m> AttrRef<'m> {
     #[must_use]
     pub fn states_an_answer(&self) -> bool {
         self.record().id() == self.model.vocab().met_by
-    }
-
-    /// Whether this `observed` attribute writes `by` and its body reads.
-    #[must_use]
-    pub fn observed_writes_by(&self) -> bool {
-        let Some(by) = self.model.vocab().observed_by else {
-            return false;
-        };
-        let by = Declared::<kind::Field>::of(self.model, Sym::from(by));
-        self.model.observed_mark() == Some(self.record()) && self.gives(by).is_some()
     }
 
     /// Where it stands, as a message says it: a declaration's path, or a line.
@@ -484,6 +469,7 @@ impl<'m> LineRef<'m> {
     /// raises: the entry's node, its first item, and why.
     pub fn unraised(
         &self,
+        waits: &WaitSets,
     ) -> impl Iterator<Item = (NodeRef, Declared<'m, kind::Item>, Unraised)> + use<'m> {
         let from = self.from();
         let mut out = Vec::new();
@@ -504,7 +490,7 @@ impl<'m> LineRef<'m> {
         for (carried_at, items) in self.entries() {
             let home = Some(from);
             if items.is_empty()
-                || !items.iter().all(Declared::raised_by_send)
+                || !items.iter().all(|i| i.raised_by_send(waits))
                 || items.iter().any(|i| sends_of(*i, home))
             {
                 continue;
@@ -548,81 +534,10 @@ impl<'m> LineRef<'m> {
         ops.filter(move |op| model.flows().line_carries(line, FlowItem::Op(op.id())))
     }
 
-    /// The flows to its sender whose items bring the calls this flow's fan-out multiplies:
-    /// each flow to its sender carrying an item that starts a step of its sender reaching a
-    /// call or send over this flow, or every flow to its sender when no step of its sender
-    /// makes one or a step's body holds errors.
+    /// Whether this flow line carries `etc`.
     #[must_use]
-    pub fn feeds(&self) -> Vec<LineRef<'m>> {
-        let sender = self.from();
-        let all: Vec<LineRef<'m>> = sender.flows_in().collect();
-        if all.is_empty() {
-            return all;
-        }
-        let sender_home = Home::Component(sender.id());
-        let mut steps = Vec::new();
-        let mut reaches_out = BTreeSet::new();
-        let mut intra = Vec::new();
-        for machine in sender.machines() {
-            let Some(Ok(model)) = machine.model() else {
-                return all;
-            };
-            for step in model.steps() {
-                let Ok(crossings) = step.crossings() else {
-                    return all;
-                };
-                let key = (machine.id(), step.id);
-                let mut internal_takers = Vec::new();
-                for (crossing, _) in crossings {
-                    for arrival in crossing.arrivals() {
-                        if arrival.landing.line == Some(self.id) {
-                            reaches_out.insert(key);
-                        }
-                        if arrival.landing.to == sender_home {
-                            internal_takers.extend(arrival.landing.takers.iter().copied());
-                        }
-                    }
-                }
-                if !internal_takers.is_empty() {
-                    intra.push((key, internal_takers));
-                }
-                steps.push((key, step));
-            }
-        }
-        if reaches_out.is_empty() {
-            return all;
-        }
-        loop {
-            let before = reaches_out.len();
-            for (key, takers) in &intra {
-                if takers.iter().any(|taker| reaches_out.contains(taker)) {
-                    reaches_out.insert(*key);
-                }
-            }
-            if reaches_out.len() == before {
-                break;
-            }
-        }
-        let mut items = BTreeSet::new();
-        for (key, step) in steps {
-            if !reaches_out.contains(&key) {
-                continue;
-            }
-            for event in step.step.events() {
-                items.insert(match event {
-                    Event::Op(op) => FlowItem::Op(op),
-                    Event::Variant(var) => FlowItem::Event(var),
-                });
-            }
-        }
-        let flows = self.model.flows();
-        all.into_iter()
-            .filter(|in_line| {
-                items
-                    .iter()
-                    .any(|&item| flows.line_carries(in_line.line(), item))
-            })
-            .collect()
+    pub(crate) fn carries_more(&self) -> bool {
+        matches!(self.line().extent, crate::flow::Extent::More)
     }
 
     /// Whether it may carry `item`.
@@ -654,193 +569,6 @@ impl<'m> LineRef<'m> {
         match (flows.component(line.from), flows.component(line.to)) {
             (Some(from), Some(to)) => from.side.is_outside() || from.folder != to.folder,
             (None, _) | (_, None) => false,
-        }
-    }
-
-    /// Each declaration `marked` picks that what it carries holds, with the path it is held through.
-    #[must_use]
-    pub fn held_marks(&self, marked: &dyn Fn(Declared<'m, Any>) -> bool) -> Vec<HeldMark<'m>> {
-        let mut out = Vec::new();
-        for named in &self.line().items {
-            for item in named.items() {
-                Carried {
-                    model: self.model,
-                    marked,
-                    start: HeldAt::at(item.symbol()),
-                    out: &mut out,
-                }
-                .carry(*item);
-            }
-        }
-        out
-    }
-}
-
-/// Where a value sits within what an item holds: the item it starts at,
-/// and each variant and field it goes through.
-#[derive(Clone, Debug)]
-struct HeldAt {
-    from: Sym,
-    through: Vec<Sym>,
-}
-
-impl HeldAt {
-    const fn at(from: Sym) -> HeldAt {
-        HeldAt {
-            from,
-            through: Vec::new(),
-        }
-    }
-
-    fn member(&self, member: Sym) -> HeldAt {
-        let mut through = self.through.clone();
-        through.push(member);
-        HeldAt {
-            from: self.from,
-            through,
-        }
-    }
-
-    fn said(&self, symbols: &Symbols) -> CitedText<Cited> {
-        let item = CitedText::new().cite(symbols.path(self.from));
-        said_through(item, self.through.iter().copied(), symbols)
-    }
-}
-
-/// The declarations `marked` picks that a value holds, the first path to each.
-struct HeldWalk<'a, 'm> {
-    model: &'m Modelled,
-    marked: &'a dyn Fn(Declared<'m, Any>) -> bool,
-    seen: BTreeSet<TyId>,
-    found: Vec<(Sym, HeldAt)>,
-}
-
-impl<'a, 'm> HeldWalk<'a, 'm> {
-    fn new(model: &'m Modelled, marked: &'a dyn Fn(Declared<'m, Any>) -> bool) -> Self {
-        HeldWalk {
-            model,
-            marked,
-            seen: BTreeSet::new(),
-            found: Vec::new(),
-        }
-    }
-
-    fn mark(&mut self, on: Sym, path: &HeldAt) {
-        let picked = (self.marked)(Declared::of(self.model, on));
-        if picked && !self.found.iter().any(|(one, _)| *one == on) {
-            self.found.push((on, path.clone()));
-        }
-    }
-
-    fn ty(&mut self, ty: TyId, path: &HeldAt) {
-        if !self.seen.insert(ty) {
-            return;
-        }
-        let model = self.model;
-        let holds = model.signed().holds(ty);
-        for of in holds.records {
-            self.record(of, path);
-        }
-        for of in holds.enums {
-            self.enumeration(of, path);
-        }
-        for part in holds.parts {
-            self.ty(part, path);
-        }
-        // A value of an interface holds what any of its providers holds.
-        for of in holds.interfaces {
-            let sigs = model.signed().sigs();
-            let providers: Vec<TyId> = (model.signed().shapes().provisions_of(of).into_iter())
-                .filter_map(|one| sigs.of(one).ok())
-                .map(|sig| sig.provider)
-                .collect();
-            for provider in providers {
-                self.ty(provider, path);
-            }
-        }
-    }
-
-    fn record(&mut self, of: RecordId, path: &HeldAt) {
-        self.mark(of.symbol(), path);
-        let Some(Ok(layout)) = LaidOut::found(self.model.signed().names().layouts(), of) else {
-            return;
-        };
-        let fields: Vec<FieldId> = layout.members().iter().map(|one| one.member).collect();
-        for field in fields {
-            let path = path.member(field.symbol());
-            self.mark(field.symbol(), &path);
-            if let Ok(ty) = self.model.signed().sigs().of(field) {
-                self.ty(*ty, &path);
-            }
-        }
-    }
-
-    fn enumeration(&mut self, of: EnumId, path: &HeldAt) {
-        for variant in self.model.signed().names().symbols().variants(of).to_vec() {
-            let Ok(fields) = self.model.signed().sigs().payload(variant) else {
-                continue;
-            };
-            for (field, ty) in fields {
-                let path = path.member(variant.symbol()).member(field.symbol());
-                self.mark(field.symbol(), &path);
-                self.ty(ty, &path);
-            }
-        }
-    }
-
-    fn into_marks(self, back: bool) -> Vec<HeldMark<'m>> {
-        let (model, symbols) = (self.model, self.model.signed().names().symbols());
-        (self.found.into_iter())
-            .map(|(on, path)| HeldMark {
-                member: Declared::of(model, on),
-                said: path.said(symbols),
-                back,
-            })
-            .collect()
-    }
-}
-
-/// What the items a line names carry: an op its input there and its result back.
-struct Carried<'a, 'm, 'o> {
-    model: &'m Modelled,
-    marked: &'a dyn Fn(Declared<'m, Any>) -> bool,
-    start: HeldAt,
-    out: &'o mut Vec<HeldMark<'m>>,
-}
-
-impl Carried<'_, '_, '_> {
-    fn types(&mut self, types: Vec<TyId>, back: bool) {
-        let mut walk = HeldWalk::new(self.model, self.marked);
-        for ty in types {
-            walk.ty(ty, &self.start);
-        }
-        self.out.extend(walk.into_marks(back));
-    }
-
-    fn carry(&mut self, item: FlowItem) {
-        match item {
-            FlowItem::Op(op) => {
-                let sig = self.model.signed().sigs().of(op).ok();
-                let inputs: Vec<TyId> =
-                    sig.map_or_default(|sig| sig.inputs.iter().map(|one| one.value.ty).collect());
-                let result = sig.and_then(|sig| sig.result.map(|one| one.ty));
-                self.types(inputs, false);
-                self.types(result.into_iter().collect(), true);
-            }
-            FlowItem::Event(variant) => {
-                let fields = self
-                    .model
-                    .signed()
-                    .sigs()
-                    .payload(variant)
-                    .unwrap_or_default();
-                self.types(fields.into_iter().map(|(_, ty)| ty).collect(), false);
-            }
-            FlowItem::Data(record) => {
-                let mut walk = HeldWalk::new(self.model, self.marked);
-                walk.record(record, &self.start);
-                self.out.extend(walk.into_marks(false));
-            }
         }
     }
 }
@@ -918,28 +646,18 @@ impl<'m> SentRef<'m> {
     }
 }
 
-/// A send or an op call as one step makes it: the row of the flow table, with where it
-/// arrives from the step's home and whether the step waits for it.
+/// A send or an op call as one step makes it: the row of the flow table and
+/// the step's home.
 #[derive(Clone, Copy, Debug)]
 pub struct Crossing<'m> {
     pub(crate) row: SentRef<'m>,
     step: StepRef<'m>,
     by: Home,
-    waited: bool,
 }
 
 impl<'m> Crossing<'m> {
-    pub(crate) const fn of(
-        step: StepRef<'m>,
-        row: SentRef<'m>,
-        (by, waited): (Home, bool),
-    ) -> Crossing<'m> {
-        Crossing {
-            row,
-            step,
-            by,
-            waited,
-        }
+    pub(crate) const fn of(step: StepRef<'m>, row: SentRef<'m>, by: Home) -> Crossing<'m> {
+        Crossing { row, step, by }
     }
 
     /// Whether it is a send, and not the call of an op.
@@ -975,18 +693,6 @@ impl<'m> Crossing<'m> {
         let here = landings.filter(move |landing| landing.from == by);
         let machine_input = here.filter(|landing| !matches!(landing.item, FlowItem::Data(_)));
         machine_input.map(move |landing| Arrival { model, landing })
-    }
-
-    /// How the step waits for it: for the answer of the op it calls, unless the op or an
-    /// effect on the path from the step is `via process.detached`, or the call is written in an
-    /// effect `via clock.blocking`, whose limit caps it (see `StepRef::blocks`); never for a send.
-    #[must_use]
-    pub fn waits(&self) -> CallWait {
-        let Some(op) = self.row.sent.makes.call().filter(|_| self.waited) else {
-            return CallWait::NotWaited;
-        };
-        let callee = Callee::Made(StepMade::Op(op));
-        CalleeRef::of(self.row.model, callee).waits()
     }
 
     /// Whether the call is answered by an event that each state the step enters leaves on, so
@@ -1049,11 +755,11 @@ impl<'m> Reply<'m> {
     /// A send the answer reads does not read.
     pub(crate) fn brought_by(&self, arrival: Arrival<'m>) -> Result<bool, &'m Reported> {
         let receiver = arrival.receiver();
-        let origins = self
+        let mut flows = self
             .events
             .iter()
-            .flat_map(|event| self.machine.origins(*event));
-        if origins.flatten().any(|line| line.from().any() == receiver) {
+            .flat_map(|event| self.machine.incoming_flows(*event));
+        if flows.any(|line| line.from().any() == receiver) {
             return Ok(true);
         }
         let model = self.machine.model;
@@ -1112,20 +818,13 @@ impl<'m> Arrival<'m> {
         self.landing.item.as_event()
     }
 
-    /// The least `most` of the `clock.limit`s in effect on the call it brings, the op's and its
-    /// flow line's, each as `value` computes it. None for a send, and where no limit is in effect.
-    ///
-    /// # Errors
-    /// The first limit `value` fails on.
-    pub fn limit<E>(
-        &self,
-        value: impl FnMut(TermRef<'m>) -> Result<Rational, E>,
-    ) -> Result<Option<Rational>, E> {
+    /// The op this arrival brings, none for an event or data.
+    #[must_use]
+    pub fn op(&self) -> Option<Declared<'m, kind::Op>> {
         let FlowItem::Op(op) = self.landing.item else {
-            return Ok(None);
+            return None;
         };
-        let line = self.landing.line.map(|id| LineRef::of(self.model, id));
-        Declared::<kind::Op>::of(self.model, Sym::from(op)).limit(line, value)
+        Some(Declared::of(self.model, Sym::from(op)))
     }
 
     /// Each step of the receiver's machines that takes what it brings: a transition on the op or the event, or the step that serves the op by its rules. None where no machine of the receiver takes it.
@@ -1162,49 +861,6 @@ impl<'m> Arrival<'m> {
         };
         let event = Event::Variant(variant);
         machine.events().any(|e| e.id() == event)
-    }
-}
-
-/// A declaration a mark picks that a value carried holds.
-#[derive(Clone, Debug)]
-pub struct HeldMark<'m> {
-    member: Declared<'m, Any>,
-    said: CitedText<Cited>,
-    back: bool,
-}
-
-impl<'m> HeldMark<'m> {
-    /// The marked declaration.
-    #[must_use]
-    pub const fn member(&self) -> Declared<'m, Any> {
-        self.member
-    }
-
-    /// The path it is held through.
-    #[must_use]
-    pub fn said(&self) -> CitedText<Cited> {
-        self.said.clone()
-    }
-
-    /// Whether it is carried back to the sender, not there.
-    #[must_use]
-    pub const fn back(&self) -> bool {
-        self.back
-    }
-}
-
-impl<'m> Declared<'m, Any> {
-    /// Each declaration `marked` picks that a value of it holds, with the path it is held through.
-    #[must_use]
-    pub fn held_marks(&self, marked: &dyn Fn(Declared<'m, Any>) -> bool) -> Vec<HeldMark<'m>> {
-        let mut walk = HeldWalk::new(self.model, marked);
-        let at = HeldAt::at(self.sym());
-        if let Some(record) = RecordId::of(self.sym()) {
-            walk.record(record, &at);
-        } else if let Some(of) = EnumId::of(self.sym()) {
-            walk.enumeration(of, &at);
-        }
-        walk.into_marks(false)
     }
 }
 
@@ -1245,77 +901,6 @@ impl<'m> Declared<'m, kind::Record> {
     }
 }
 
-impl<'m> Declared<'m, kind::Event> {
-    /// The wait its timer's attribute gives, where a timer raises it; none for an op.
-    #[must_use]
-    pub fn timer_after(&self) -> Option<TermRef<'m>> {
-        let model = self.model;
-        let vocab = model.vocab();
-        let timer = vocab.timer?;
-        let after = vocab.timer_after?;
-        let applied = model.applied();
-        let written = (applied.own(Holder::Decl(self.sym())).iter())
-            .map(|id| applied.get(*id))
-            .find(|one| one.record == timer)?;
-        let term = written.gives(after)?;
-        let opened = model.bodies().sound(written.site)?;
-        Some(opened.terms.term(term))
-    }
-}
-
-impl<'m, K: Limitable> Declared<'m, K> {
-    /// How a call of it waits: not at all when `via process.detached` cuts it off.
-    #[must_use]
-    pub fn waits(&self) -> CallWait {
-        let sym = self.sym();
-        let made = if let Some(op) = OpId::of(sym) {
-            StepMade::Op(op)
-        } else if let Some(effect) = EffectId::of(sym) {
-            StepMade::Effect(effect)
-        } else {
-            return CallWait::NotWaited;
-        };
-        CalleeRef::of(self.model, Callee::Made(made)).waits()
-    }
-
-    /// The terms of the `most` of each `clock.limit` in effect on a call of it, over `line`
-    /// where one carries the call: the nearest the declaration's chain gives and the nearest
-    /// the line's gives. None where the call is not waited for.
-    fn limits(&self, line: Option<LineRef<'m>>) -> Vec<TermRef<'m>> {
-        if matches!(self.waits(), CallWait::NotWaited) {
-            return Vec::new();
-        }
-        let model = self.model;
-        let nodes = self.at().into_iter().chain(line.map(|line| line.at()));
-        nodes.filter_map(|node| model.limit_at(node)).collect()
-    }
-
-    /// Whether a `clock.limit` is in effect on a call of it over `line`, whatever its value.
-    #[must_use]
-    pub fn limited(&self, line: Option<LineRef<'m>>) -> bool {
-        !self.limits(line).is_empty()
-    }
-
-    /// The least `most` of the `clock.limit`s in effect on a call of it, over
-    /// `line` where one carries the call, each as `value` computes it. None
-    /// where no limit is in effect.
-    ///
-    /// # Errors
-    /// The first limit `value` fails on.
-    pub fn limit<E>(
-        &self,
-        line: Option<LineRef<'m>>,
-        mut value: impl FnMut(TermRef<'m>) -> Result<Rational, E>,
-    ) -> Result<Option<Rational>, E> {
-        let mut least: Option<Rational> = None;
-        for term in self.limits(line) {
-            let wait = value(term)?;
-            least = Some(least.map_or(wait, |least| least.min(wait)));
-        }
-        Ok(least)
-    }
-}
-
 impl<'m> Declared<'m, kind::Component> {
     /// Each flow line to it.
     pub fn flows_in(&self) -> impl Iterator<Item = LineRef<'m>> + use<'m> {
@@ -1325,7 +910,7 @@ impl<'m> Declared<'m, kind::Component> {
 
     /// Whether it is the outside.
     #[must_use]
-    pub(crate) fn is_outside(&self) -> bool {
+    pub fn is_outside(&self) -> bool {
         let row = self.model.flows().component(self.id());
         row.is_some_and(|row| row.side.is_outside())
     }
@@ -1366,13 +951,13 @@ impl<'m> Declared<'m, kind::Machine> {
 }
 
 impl Declared<'_, kind::Item> {
-    /// Whether a send raises it: data, or an event its own component's
-    /// timer does not raise. An op is called, not sent.
+    /// Whether a send raises it: data, or an event no `comes_within` function
+    /// raises on its own. An op is called, not sent.
     #[must_use]
-    pub(crate) fn raised_by_send(&self) -> bool {
+    pub(crate) fn raised_by_send(&self, waits: &WaitSets) -> bool {
         match self.id() {
             FlowItem::Data(_) => true,
-            FlowItem::Event(event) => !self.model.flows().timed(event),
+            FlowItem::Event(event) => !waits.timed.contains(&event),
             FlowItem::Op(_) => false,
         }
     }
@@ -1448,15 +1033,6 @@ impl Modelled {
     ) -> Option<AttrRef<'_>> {
         let (_, chain) = self.effects_at(node).find(|(found, _)| *found == record)?;
         chain.first().copied()
-    }
-
-    /// The term of the `most` of the nearest `clock.limit` in effect on `node`, where one is.
-    pub fn limit_at(&self, node: NodeRef) -> Option<TermRef<'_>> {
-        let vocab = self.vocab();
-        let (limit, most) = (vocab.limit?, vocab.limit_most?);
-        let limit = Declared::<kind::Record>::of(self, Sym::from(limit));
-        let most = Declared::<kind::Field>::of(self, Sym::from(most));
-        self.nearest(node, limit)?.gives(most)
     }
 
     /// The node of each line that declares no symbol.

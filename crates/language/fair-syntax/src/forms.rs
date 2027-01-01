@@ -1663,24 +1663,91 @@ rule! {
         .kept()
 }
 
-rule! {
-    /// A transition of a machine.
-    pub(crate) TransitionRule in Store = "trans": Id<Transition> => path()
+fn transition_head() -> impl ShapeRead<Store, Out = TransitionHead> + Write<Store> {
+    path()
         .sep(comma())
         .then(word(Kw::On).before(Hole::<PatRule>::new().sep(comma())))
         .then(word(Kw::When).before(Hole::<ImplRule>::new()).opt())
         .is::<TransitionHead>()
+}
+
+fn branch_head() -> impl ShapeRead<Store, Out = Branch> + Write<Store> {
+    mark(Punct::Bar)
+        .before(GuardShape)
+        .then(Hole::<TargetRule>::new())
+        .is::<Branch>()
+}
+
+fn flow_head() -> impl ShapeRead<Store, Out = FlowHead> + Write<Store> {
+    word(Kw::Flow)
+        .before(path())
+        .skip(mark(Punct::Arrow))
+        .then(path())
+        .then(
+            path()
+                .sep_end(comma(), Etc::any())
+                .is::<FlowCarries>()
+                .braced(),
+        )
+        .is::<FlowHead>()
+}
+
+fn finish_line(out: crate::print::Printer<'_, Store>) -> Option<String> {
+    let text = out.finish(&[]).ok()?;
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then_some(line)
+}
+
+rule! {
+    /// A transition of a machine.
+    pub(crate) TransitionRule in Store = "trans": Id<Transition> => transition_head()
         .fork(Hole::<TargetRule>::new(), Hole::<BranchRule>::new(), part())
         .kept()
 }
 
 rule! {
     /// One case of a transition.
-    pub(crate) BranchRule in Store = "tcase": Over<Branch, PartLine> => mark(Punct::Bar)
-        .before(GuardShape)
-        .then(Hole::<TargetRule>::new())
-        .is::<Branch>()
+    pub(crate) BranchRule in Store = "tcase": Over<Branch, PartLine> => branch_head()
         .over(part())
+}
+
+impl crate::handle::Node<'_, Transition> {
+    /// The transition (or its `case`th branch) printed as a single line without
+    /// child parts or comments.
+    #[must_use]
+    pub fn line_text(self, case: Option<u32>) -> Option<String> {
+        let tree = self.tree();
+        let mut out = crate::print::Printer::without_comments(tree.store, tree.file);
+        match (&self.get().head.0, case) {
+            (crate::tree::Forks::Line(head, target), _) => {
+                out.one(&transition_head(), head);
+                out.one(&Hole::<TargetRule>::new(), target);
+            }
+            (crate::tree::Forks::Under(head, cases), Some(nth)) => {
+                let branch = cases
+                    .iter()
+                    .filter_map(|line| line.is().ok()?.head.as_ref().ok())
+                    .nth(nth as usize)?;
+                out.one(&transition_head(), head);
+                out.one(&branch_head(), branch);
+            }
+            (crate::tree::Forks::Under(head, _), None) => out.one(&transition_head(), head),
+            (crate::tree::Forks::Failed(..), _) => return None,
+        }
+        finish_line(out)
+    }
+}
+
+impl crate::handle::Node<'_, FlowDecl> {
+    /// The flow printed as a single line without child parts or comments.
+    #[must_use]
+    pub fn line_text(self) -> Option<String> {
+        let head = self.get().head.as_ref().ok()?;
+        let tree = self.tree();
+        let mut out = crate::print::Printer::without_comments(tree.store, tree.file);
+        out.one(&flow_head(), head);
+        finish_line(out)
+    }
 }
 
 rule! {
@@ -1779,12 +1846,7 @@ rule! {
 
 rule! {
     /// A flow between two components.
-    pub(crate) FlowRule in Store = "flow": Id<FlowDecl> => word(Kw::Flow)
-        .before(path())
-        .skip(mark(Punct::Arrow))
-        .then(path())
-        .then(path().sep_end(comma(), Etc::any()).is::<FlowCarries>().braced())
-        .is::<FlowHead>()
+    pub(crate) FlowRule in Store = "flow": Id<FlowDecl> => flow_head()
         .over(part())
         .kept()
 }

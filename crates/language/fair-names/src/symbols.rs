@@ -1130,10 +1130,12 @@ impl Symbols {
     /// machine, its section or its folder.
     #[must_use]
     pub(crate) fn within(&self, line: LineAt) -> Option<Sym> {
-        self.0
-            .layers()
-            .find_map(|layer| layer.lines.get(&line))
-            .copied()
+        self.0.layers().find_map(|layer| {
+            layer.lines.get(&line).copied().or_else(|| match line {
+                LineAt::Transition(t) => layer.lines.get(&LineAt::Case(t, 0)).copied(),
+                LineAt::Flow(_) | LineAt::Case(..) => None,
+            })
+        })
     }
 
     /// Every line of the files of the layers this table keeps that
@@ -1142,6 +1144,14 @@ impl Symbols {
         let kept: Vec<&SymbolTable> = self.0.kept().collect();
         kept.into_iter()
             .rev()
+            .flat_map(|layer| layer.lines.keys().copied())
+    }
+
+    /// Every line of every layer this table stands on, std and imported
+    /// projects included.
+    pub fn all_lines(&self) -> impl Iterator<Item = LineAt> + '_ {
+        self.0
+            .layers()
             .flat_map(|layer| layer.lines.keys().copied())
     }
 
@@ -1454,8 +1464,10 @@ impl From<Routine> for Generic {
 pub enum LineAt {
     /// A flow.
     Flow(NodeId<Id<FlowDecl>>),
-    /// A transition of a machine.
+    /// A single-target transition of a machine.
     Transition(NodeId<Id<Transition>>),
+    /// One case of a branched transition of a machine, by 0-based case index.
+    Case(NodeId<Id<Transition>>, u32),
 }
 
 impl LineAt {
@@ -1464,7 +1476,7 @@ impl LineAt {
     pub(crate) const fn as_flow(self) -> Option<NodeId<Id<FlowDecl>>> {
         match self {
             LineAt::Flow(at) => Some(at),
-            LineAt::Transition(_) => None,
+            LineAt::Transition(_) | LineAt::Case(..) => None,
         }
     }
 
@@ -1472,7 +1484,7 @@ impl LineAt {
     #[must_use]
     pub(crate) const fn as_transition(self) -> Option<NodeId<Id<Transition>>> {
         match self {
-            LineAt::Transition(at) => Some(at),
+            LineAt::Transition(at) | LineAt::Case(at, _) => Some(at),
             LineAt::Flow(_) => None,
         }
     }
@@ -1482,7 +1494,7 @@ impl LineAt {
     pub fn node(self) -> NodeRef {
         match self {
             LineAt::Flow(at) => at.into(),
-            LineAt::Transition(at) => at.into(),
+            LineAt::Transition(at) | LineAt::Case(at, _) => at.into(),
         }
     }
 
@@ -1491,7 +1503,7 @@ impl LineAt {
     pub(crate) const fn named(self) -> &'static str {
         match self {
             LineAt::Flow(_) => "a flow",
-            LineAt::Transition(_) => "a transition",
+            LineAt::Transition(_) | LineAt::Case(..) => "a transition",
         }
     }
 }

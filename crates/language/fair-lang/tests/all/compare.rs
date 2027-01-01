@@ -1616,10 +1616,12 @@ fn ids_only_deliverables_edit_rechecks_d_public_members_and_reflecting_rule() {
     assert_ne!(before.deliverables(), after.deliverables());
 
     let cmp_drop = assert_matches_full(&before, &after, ComparePath::Deliverables);
-    assert!(!has_file(
-        before.check(Vec::new()).findings(),
-        "refl/refl.fair"
-    ));
+    assert!(!before.check(Vec::new()).findings().iter().any(|f| {
+        f.at().to_string().contains("refl/refl.fair")
+            && fair_base::Plainly(f.text())
+                .to_string()
+                .contains("r_grouped")
+    }));
     assert!(!cmp_drop.cleared.is_empty(), "{cmp_drop:?}");
     assert!(
         has_file(&cmp_drop.refused, "refl/refl.fair"),
@@ -2636,10 +2638,13 @@ fn a_value_is_asked_of_again_where_a_rule_that_it_is_given_changes() {
     let user = "# fair\nuse base { cap }\nfn half(n: (int where self ≥ 5)) → int = n - 1\n\
         rule r_half must then half(cap) ≥ 4\n";
     let before = keyed_of(&[
-        ("base/base.fair", &base("rule r_cap must then cap ≥ 5\n")),
+        (
+            "base/base.fair",
+            &base("pub rule r_cap must then cap ≥ 5\n"),
+        ),
         ("use/use.fair", user),
     ]);
-    for rule in ["rule r_cap must then cap ≥ 2\n", ""] {
+    for rule in ["pub rule r_cap must then cap ≥ 2\n", ""] {
         let text = base(rule);
         let after = apply_written(&before, &[("base/base.fair", &text)]);
         let refused = assert_scoped(&before, &after).refused;

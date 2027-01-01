@@ -8,7 +8,6 @@ use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::eval::Eval;
-use crate::growth::Factor;
 use crate::moment::Moment;
 use fair_names::symbols::{
     AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, ProvisionId, RecordId,
@@ -52,6 +51,26 @@ pub(super) enum ArmOf {
 }
 
 impl ArmOf {
+    /// The arm indices in the order they are tried when placing a value:
+    /// sum arms follow [`SignedFiles::arm_order`], and other data shapes keep
+    /// their declared order.
+    pub(super) fn order(
+        arms: impl ExactSizeIterator<Item = ArmOf>,
+        signed: &SignedFiles,
+    ) -> Vec<usize> {
+        let len = arms.len();
+        let sum_tys: Option<Vec<TyId>> = arms
+            .map(|arm| match arm {
+                ArmOf::Arm(_, ty) => ty,
+                _ => None,
+            })
+            .collect();
+        match sum_tys {
+            Some(ref tys) if !tys.is_empty() => signed.arm_order(tys),
+            _ => (0..len).collect(),
+        }
+    }
+
     /// Whether the known `value` is of this arm.
     ///
     /// # Errors
@@ -117,6 +136,11 @@ impl<'m> ArmAt<'m> {
     /// Whether it is an optional's absent arm.
     pub(crate) const fn is_absent(self) -> bool {
         matches!(self.of, ArmOf::Absent)
+    }
+
+    /// Whether it is a tuple arm.
+    pub(crate) const fn is_tuple(self) -> bool {
+        matches!(self.of, ArmOf::Tuple(_))
     }
 
     /// Whether `value` is of this arm, for reading a model back.
@@ -330,6 +354,17 @@ impl<'m> DeclaredData<'m> {
         DeclaredData { arms }
     }
 
+    /// The record or enum symbol this data declaration is of, where it is one.
+    pub(crate) fn declared_sym(&self) -> Option<Sym> {
+        let (first, _) = self.arms.first()?;
+        let symbols = first.model.signed().names().symbols();
+        match first.of {
+            ArmOf::Record(of) => Some(of.symbol()),
+            ArmOf::Variant(of) => symbols.enum_of(of).map(fair_names::symbols::Group::symbol),
+            ArmOf::Absent | ArmOf::Held | ArmOf::Arm(..) | ArmOf::Tuple(_) => None,
+        }
+    }
+
     /// Its name where it is written as data: its declaration's path, or the
     /// word of a structure the language gives, with how many types it is of.
     #[must_use]
@@ -402,7 +437,15 @@ impl<'m, S> DataShape<'m, S> {
         &'s self,
         value: &'v EvalValue,
     ) -> Result<Option<MatchedArm<'m, 'v, 's, S>>, NoValue> {
-        for (arm, parts) in &self.arms {
+        let Some((first, _)) = self.arms.first() else {
+            return Ok(None);
+        };
+        let order = ArmOf::order(
+            self.arms.iter().map(|(arm, _)| arm.of),
+            first.model.signed(),
+        );
+        for nth in order {
+            let (arm, parts) = &self.arms[nth];
             if !arm.holds(value)? {
                 continue;
             }
@@ -613,28 +656,10 @@ impl<'m> Entity<'m> {
         &self.atom
     }
 
-    /// The collection it is, where its value is one: the last field it is
-    /// read through, else the local or const it is.
-    pub(crate) fn sized(&self) -> Factor {
-        if let Some(field) = self.atom.parts.last().and_then(|part| part.field()) {
-            return Factor::field(field);
-        }
-        match self.atom.root {
-            AtomOf::Local(sym) => Factor::input(sym),
-            AtomOf::CallArg(_, fair_terms::Passed::Param(param)) => Factor::input(param.symbol()),
-            AtomOf::Const(id) => Factor::input(id.symbol()),
-            AtomOf::Held(..)
-            | AtomOf::Event(_)
-            | AtomOf::OpArg(..)
-            | AtomOf::CallArg(_, fair_terms::Passed::Answering | fair_terms::Passed::Input(_))
-            | AtomOf::Undecided(_)
-            | AtomOf::Temporal(_)
-            | AtomOf::Made(_)
-            | AtomOf::Result(_)
-            | AtomOf::Answer(_)
-            | AtomOf::Taken
-            | AtomOf::Rank(..) => Factor::UNNAMED,
-        }
+    /// The declaration this value comes from, where it is one: the last field it is
+    /// read through, else the local, parameter, or const it is.
+    pub(crate) fn origin(&self) -> Option<Sym> {
+        self.atom.origin()
     }
 
     /// Whether it is a const of the design, or a part of one: the same value
@@ -649,6 +674,12 @@ impl<'m> Entity<'m> {
     #[must_use]
     pub const fn is_input(&self) -> bool {
         self.input
+    }
+
+    /// Whether it records whether a rule's call was made in the step.
+    #[must_use]
+    pub const fn is_made(&self) -> bool {
+        matches!(self.atom.root, AtomOf::Made(_))
     }
 
     /// Whether it is what a place holds after a call of the step wrote it.
@@ -807,6 +838,24 @@ impl<'m> Given<'m> {
                 .map(|id| self.model.handle(id)),
             _ => None,
         }
+    }
+
+    /// Whether this given comes from a type refinement or contract rather than a rule.
+    pub(crate) const fn is_refinement(&self) -> bool {
+        matches!(
+            self.of,
+            GivenOf::Asks(..) | GivenOf::Contract(..) | GivenOf::Typed | GivenOf::Bound
+        )
+    }
+
+    /// Whether it is what the type of the declaration `of` says, which holds of every value
+    /// of it: the type of a value that only holds one of `of` says it of that one.
+    pub(crate) fn types_each(&self, of: Sym) -> bool {
+        let shapes = self.model.signed().shapes();
+        let writes_it =
+            matches!(self.of, GivenOf::Asks(refine, _) if shapes.refine_owner(refine) == of);
+        let is_its = self.about.as_ref().and_then(Atom::origin) == Some(of);
+        self.is_refinement() && (writes_it || is_its)
     }
 
     /// Whether the goal is stated to rest on it: a rule given in place of the body of

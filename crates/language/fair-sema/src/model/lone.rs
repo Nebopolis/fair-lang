@@ -17,14 +17,15 @@ use super::Modelled;
 use super::declared::{Any, Declared, kind};
 use super::effects::Site;
 use super::every::{
-    AskedRefinement, AskedRule, Everywhere, Holding, Keeps, Unmachined, asks_written, before_rules,
-    every_place, every_rule, keep_every,
+    AskedRefinement, AskedRule, Everywhere, Holding, Keeps, StepAsk, Unmachined, asks_written,
+    before_rules, every_place, every_rule, keep_every, lone_rule_ask,
 };
 use super::flow::{HasFlows as _, Served, served_by};
 use super::handles::{MachineRef, WrittenRefinement, asked_at, field_ty};
-use super::machine::{Event, Home, Within, is_near, primed, said_by};
+use super::machine::{Event, Home, Within, primed, said_by};
 use super::place::{Place, PlaceAt, Reach};
 use super::rests::GoalOf;
+use crate::elaborated::HasTerms;
 use crate::flow::FlowItem;
 use crate::form::BodyKey;
 use crate::form::stands::RuleStands;
@@ -71,6 +72,46 @@ pub(crate) struct LoneStep {
     before: Vec<(RuleId, Option<MachineId>)>,
     /// What the type of a place it writes, or of one that holds it, asks.
     asks: Vec<(Place, TyId, Ask)>,
+}
+
+/// What a call over a flow does where it is served.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ServedCall {
+    /// The rules that say what it does.
+    pub rules: Vec<RuleId>,
+    /// Each place it may write.
+    pub writes: Reach,
+    /// The places that one of its rules states in some state.
+    pub stated: Reach,
+    /// The places that something else of the step may leave at another value: a rule graded
+    /// `may`, or a call that the step makes itself.
+    pub open: Reach,
+}
+
+impl Default for ServedCall {
+    fn default() -> Self {
+        ServedCall {
+            rules: Vec::new(),
+            writes: Reach::NOTHING,
+            stated: Reach::NOTHING,
+            open: Reach::NOTHING,
+        }
+    }
+}
+
+impl ServedCall {
+    /// Takes in a step whose rules, read in `doer`, are `says`, with those graded `may` in
+    /// `allows`.
+    fn take(&mut self, model: &Modelled, doer: &Place, says: &[RuleId], allows: &[RuleId]) {
+        let new = says.iter().filter(|rule| !self.rules.contains(rule));
+        let new: Vec<RuleId> = new.copied().collect();
+        self.stated
+            .join(model.stated_by_rules(doer, new.iter().copied()));
+        self.open
+            .join(model.stated_by_rules(doer, allows.iter().copied()));
+        self.rules.extend(new);
+    }
 }
 
 /// A step no machine takes: one call of an effect, an inherent op or a
@@ -143,8 +184,17 @@ impl<'m> Lone<'m> {
 
     /// Whether this lone step is an op served by rules with no machine.
     #[must_use]
-    pub(super) const fn is_served_op(&self) -> bool {
+    pub const fn is_served_op(&self) -> bool {
         matches!(self.of.of, LoneOf::Served(_))
+    }
+
+    /// Whether this lone step's home component is outside the design.
+    #[must_use]
+    pub fn is_outside(&self) -> bool {
+        self.of
+            .home
+            .and_then(Home::component)
+            .is_some_and(|c| Declared::<kind::Component>::of(self.model, c.symbol()).is_outside())
     }
 
     /// Whether this lone step may write any place in `reads`.
@@ -243,6 +293,18 @@ impl<'m> Lone<'m> {
     #[must_use]
     pub(crate) const fn home(&self) -> Option<Home> {
         self.of.home
+    }
+
+    /// The component this step belongs to, if any.
+    #[must_use]
+    pub fn component(&self) -> Option<ComponentId> {
+        self.of.home.and_then(Home::component).or_else(|| {
+            self.model
+                .signed()
+                .names()
+                .symbols()
+                .component_of(self.declared().id())
+        })
     }
 
     /// The places it writes.
@@ -365,6 +427,53 @@ impl Modelled {
             model: self,
             of: each.get(index)?,
         })
+    }
+
+    /// What a call of `op` over a flow from `from` does where it is served. It
+    /// writes what each component that such a flow carries `op` to writes, by
+    /// its rules alone or in a step of its machines that takes `op`. What it
+    /// states is known only where there is one such component.
+    #[must_use]
+    pub fn served_call(&self, from: Option<ComponentId>, op: OpId) -> ServedCall {
+        let mut dests: BTreeSet<ComponentId> = BTreeSet::new();
+        for (_, flow) in self.flow_lines().iter() {
+            if from.is_none_or(|caller| flow.from == caller) && flow.may_carry(FlowItem::Op(op)) {
+                dests.insert(flow.to);
+            }
+        }
+        let one_dest = dests.len() == 1;
+        let mut call = ServedCall::default();
+        for server in dests {
+            let home = Home::Component(server);
+            for lone in self.lone_steps() {
+                if matches!(lone.of.of, LoneOf::Served(one) if one == op)
+                    && lone.of.home == Some(home)
+                {
+                    call.writes.join(lone.of.writes.clone());
+                    if one_dest {
+                        call.take(self, &Place::doer(), lone.says(), lone.allows());
+                    }
+                }
+            }
+            let machines = self.model().flows.component(server);
+            for &machine in machines.iter().flat_map(|one| &one.machines) {
+                let Some(Ok(model)) = self.machine(machine) else {
+                    continue;
+                };
+                for step in model.steps().filter(|step| step.event_op() == Some(op)) {
+                    call.writes.join(step.writes().raw().clone());
+                    for (_, _, writes) in step.calls() {
+                        call.open.join(writes.raw().clone());
+                    }
+                    if one_dest && step.serves_op() {
+                        let says: Vec<RuleId> = step.serves().map(|rule| rule.id()).collect();
+                        let allows: Vec<RuleId> = step.allows().map(|rule| rule.id()).collect();
+                        call.take(self, &model.doer(), &says, &allows);
+                    }
+                }
+            }
+        }
+        call
     }
 
     /// The call of the definition `answer`, given any values its types admit;
@@ -626,7 +735,6 @@ impl<'m> Building<'m> {
     /// asked to keep and those given before it.
     fn holds(&self, step: &mut LoneStep, reads: Reach, near: (Option<ComponentId>, Sym)) {
         let clock = self.model.clock();
-        let symbols = self.model.signed().names().symbols();
         let mut written = step.writes.clone();
         let each = (step.member)
             .and_then(|of| self.model.machine(of)?.ok()?.collection().cloned())
@@ -637,18 +745,12 @@ impl<'m> Building<'m> {
         let mut read = reads;
         read.join(written.clone());
         for held in &self.everywhere {
-            // One of many instances is what the collection says it is.
-            let is_of = |(_, each): &(MachineId, Place)| written.touches(|one| one.meets(each));
-            let is_written = held.reads.meets(&written) || held.many.as_ref().is_some_and(is_of);
-            let is_timed = held.reads.meets(&clock);
-            let is_of_all =
-                held.is_of_any_step && !is_timed && symbols.component_of(held.rule).is_none();
-            let is_asked_near =
-                || (is_timed || held.is_of_any_step) && is_near(self.model, held.rule, near);
-            if !is_written && !is_of_all && !is_asked_near() {
-                continue;
+            match lone_rule_ask(self.model, held, &written, &clock, near) {
+                StepAsk::Asked => {
+                    keep_every(held, step.member, each.as_ref(), &mut step.keeps, &mut read);
+                }
+                StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => {}
             }
-            keep_every(held, step.member, each.as_ref(), &mut step.keeps, &mut read);
         }
         step.before = before_rules(&self.everywhere, &step.keeps, &mut read);
     }

@@ -33,7 +33,7 @@ The arrows show the order of the work, and not which crate uses which. A few wor
 - A *question* is what a prover is asked about a goal: a claim, with everything that may be assumed. One goal can need several.
 - *Std* is the standard library, the `.fair` texts in `crates/language/fair-std/std/`. It goes through the same steps once, before any design, and does not load when it has a fault.
 
-The core language defines high-level concepts, and std provides each concrete mechanism. Rust gives no meaning to a concrete mechanism that std names: lifespans are the first example, where the core reads `std.core.lifespan` and `std.process` defines processes with it. What a mechanism means is said in std's `.fair`, Rust in std's own package may compute it, and a design takes std as correct, so a wrong answer of std's Rust is a bug in std. Cost, load, the command line, web interfaces, views and waits still get their meaning from Rust (ML-7981).
+The core language defines high-level concepts, and std provides each concrete mechanism. Rust gives no meaning to a concrete mechanism that std names: lifespans are the first example, where the core reads `std.core.lifespan` and `std.process` defines processes with it. What a mechanism means is said in std's `.fair`, Rust in std's own package may compute it, and a design takes std as correct, so a wrong answer of std's Rust is a bug in std. Files still get their meaning from Rust (ML-7981).
 
 A fault in a design never stops the check. A line that does not parse keeps its place in the tree and holds its error, and the lines around it still parse. `fair_elab::design` puts later faults in the model, and the check reports them as findings.
 
@@ -84,7 +84,7 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 | `fair-terms` | The small set of core terms | The types of its parts |
 | `fair-elab` | Each expression is typed once and lowered to core terms | The names and types that the crates before it settled |
 | `fair-sema` | The model of a design: machines, flows, attributes, and what each step reads and writes | The core terms of `fair-elab` |
-| `fair-interp` | One meaning for each form of core term, over any *domain*: plain values, costs or solver formulas | The model |
+| `fair-interp` | One meaning for each form of core term, over any *domain*: plain values, walks or solver formulas | The model |
 | `fair-extra` | `.fair` texts about Claude Code, Anthropic, Linux and systemd, versioned apart from std | The facts it states of those products |
 | `fair-std` | The texts of std and the functions that std computes in Rust | `fair-elab` to read them |
 | `fair-deliver` | What a project ships, read from the `deliver` records of a design | The kinds that a caller declares |
@@ -193,7 +193,6 @@ You load `Std` once and share it between designs. A `Design` is a cheap handle o
 | `delivered` | The model, with the *deliverables* resolved: what the project says it ships |
 | `uses` | Every name that the design's files write |
 | `found` | The findings and the ledger of the check |
-| `costs` | What each command reads, where the design limits its cost |
 
 An edited design is a new `Design`, so nothing that is kept ever has to be cleared.
 
@@ -214,7 +213,7 @@ The operator `⊆` says that one set lies within another. First ask whether you 
 | Core term | `crates/language/fair-terms/src/forms.rs` | `Operation::Subset`. `handles.rs`, `anti_theatre.rs` and `shown.rs` beside it match on it |
 | Typing | `crates/language/fair-elab/src/ops.rs` and `lower.rs` | The check that both sides are sets, and `lower_subset`, which makes the term |
 | Meaning | `crates/language/fair-interp/src/interp/forms.rs` | `subset_of`, which gives the term its one meaning through the trait `Theory` in `theory.rs`. `compared.rs` and `precondition.rs` match on the term too |
-| Domains | `crates/language/fair-interp/src/eval/domain.rs`, `crates/language/fair-interp/src/cost.rs` and `crates/language/fair-prove/src/lower/solving.rs` | `Theory::subset` for values, for costs and for the solver. Values use `ValueOf::subset` in `crates/language/fair-value/src/lib.rs` |
+| Domains | `crates/language/fair-interp/src/eval/domain.rs`, `crates/language/fair-interp/src/cost.rs` and `crates/language/fair-prove/src/lower/solving.rs` | `Theory::subset` for values, for walks and for the solver. Values use `ValueOf::subset` in `crates/language/fair-value/src/lib.rs` |
 | Recorded question | `crates/language/fair-core/src/write.rs` | `Theory::subset`, which writes the word `subset` |
 | SMT-LIB | `crates/fair-model/tests/questions/smt.rs` | The word `subset` as a script for Z3 |
 | Comparison, Lean | `crates/language/fair-compare/src/read.rs`, and `Syntax.lean`, `Decode.lean` and `Prim.lean` in `lean/FairCore/` | The word `subset`, with its meaning for each reader |
@@ -237,13 +236,13 @@ To see how an operator is recorded, run `fair questions DIR` on a small design t
 
 ### A finding code
 
-`journeys.broken` reports a *journey*, a declared route through the system, that no path of flows and steps completes. A finding code touches five places:
+`deliver.path` reports a deliverable whose path is invalid, so it is left out. A finding code touches five places:
 
-1. The code is a variant of `JourneysCode` in `crates/language/fair-check/src/codes.rs`. Its attribute gives the word and the severity, and its doc comment is the text that `fair reference kinds` prints.
+1. The code is a variant of `DeliverCode` in `crates/language/fair-check/src/codes.rs`. Its attribute gives the word and the severity, and its doc comment is the text that `fair reference kinds` prints.
 2. `KINDS` in the same file lists the enum. `crates/language/fair-lang/src/language.rs` gathers the kinds of every crate, and does not compile when two codes have the same spelling.
-3. The check is `crates/language/fair-check/src/journeys.rs`. `BrokenJourney` says which code it has and what sentence it prints, and `check` puts it in the `Report`.
+3. The check is `crates/language/fair-check/src/deliver.rs`. `Undelivered` says which code it has and what sentence it prints, and `Deliver::check` puts it in the `Report`.
 4. `run` in `crates/language/fair-check/src/suite.rs` calls the check. It passes each check a `Report` to add findings to. A check that needs proofs gets an `Asked` instead, and adds goals to it.
-5. The test is `journeys_check_reachability` in `crates/language/fair-lang/tests/all/world_levels.rs`.
+5. The tests live in `crates/language/fair-check/src/tests/`.
 
 Parsing, names, types, elaboration and the model declare codes of their own. Look in `src/code.rs` of `fair-syntax`, and in `src/codes.rs` of `fair-names`, `fair-types`, `fair-elab` and `fair-sema`.
 

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_base::{NodePath, OutOfRange};
 use fair_interp::eval::Eval;
 use fair_lang_base::{Rational, Reported};
-use fair_sema::model::declared::{CallWait, Declared, kind};
+use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{State, StepRef, StepTaking};
 use fair_sema::model::lines::{Arrival, Crossing, Reply};
 use fair_solve::{Answer, BoolS, Engine, Sx, TimeS, TimeUnit, Unanswered};
@@ -532,12 +532,13 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
     ) -> Result<Ran<'m>, Held<'m>> {
         let (mut at, mut made, mut hit) = (start, Vec::new(), false);
         let mut limits = Vec::new();
-        for (row, times) in step.crossings()? {
+        let waits = self.prover.within().waits();
+        for (row, waited, times) in step.waited_crossings(waits)? {
             made.push(row);
             if let Some(reply) = reply {
                 hit |= reply.is(&row)?;
             }
-            if !matches!(row.waits(), CallWait::Answer(_)) {
+            if !waited {
                 continue;
             }
             if row.deferred()? {
@@ -555,7 +556,7 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
                 at = self.call(row, at)?;
             }
         }
-        for (effect, through, times) in step.blocks()? {
+        for (effect, through, times) in step.blocks(waits)? {
             at = self.blocked(effect, through, times.get(), at)?;
         }
         Ok(Ran {
@@ -566,11 +567,18 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
         })
     }
 
+    fn arrival_limit(&mut self, arrival: Arrival<'m>) -> Result<Option<Rational>, Held<'m>> {
+        arrival
+            .op()
+            .map_or(Ok(None), |op| self.eval.ends_within(op, arrival.line()))
+            .map_err(|why| Held::from(NoTerm::from(why)))
+    }
+
     /// The most a call takes, the slowest limit of its arrivals; none where an arrival has no limit.
     fn cap(&mut self, row: &Crossing<'m>) -> Result<Option<Rational>, Held<'m>> {
         let mut slowest = Some(Rational::from(0));
         for arrival in row.arrivals() {
-            let limit = (self.eval.arrival_limit(arrival)).map_err(NoTerm::from)?;
+            let limit = self.arrival_limit(arrival)?;
             slowest = slowest
                 .zip(limit)
                 .map(|(slowest, limit)| slowest.max(limit));
@@ -587,7 +595,7 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
         times: u32,
         at: Point,
     ) -> Result<Point, Held<'m>> {
-        let limit = self.eval.limit(effect, None).map_err(NoTerm::from)?;
+        let limit = self.eval.ends_within(effect, None).map_err(NoTerm::from)?;
         // Each of its calls waits up to the limit, one after the other; a total no number holds
         // is past any bound.
         let total = limit.and_then(|most| most.checked_mul(Rational::from(i128::from(times))).ok());
@@ -612,7 +620,7 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
         }
         let end = self.timeline.point()?;
         for arrival in arrivals {
-            let cap = self.eval.arrival_limit(arrival).map_err(NoTerm::from)?;
+            let cap = self.arrival_limit(arrival)?;
             let takers: Vec<_> = arrival.takers().collect();
             let mut stalled = takers
                 .is_empty()
@@ -689,12 +697,13 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
                 limits: ran.limits.clone(),
             }]);
         }
+        let waits = self.prover.within().waits();
         let mut entries = Vec::new();
         for step in entering {
             let (mut made, mut limits) = (ran.made.clone(), ran.limits.clone());
-            for (row, _) in step.crossings()? {
+            for (row, waited, _) in step.waited_crossings(waits)? {
                 made.push(row);
-                if matches!(row.waits(), CallWait::Answer(_)) && row.deferred()? {
+                if waited && row.deferred()? {
                     limits.extend(self.cap(&row)?);
                 }
             }
@@ -852,7 +861,7 @@ impl<'p, 'm, 'e> Walk<'p, 'm, 'e> {
         let mut saw_guarded = false;
         let mut undecided: Option<NoTerm<'m>> = None;
         for (event, steps) in by_event {
-            let Ok(timer) = self.eval.timer(event) else {
+            let Ok(timer) = self.eval.comes_within(event) else {
                 return Err(Cut::Unread);
             };
             let Some(wait) = timer else {

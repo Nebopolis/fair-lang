@@ -7,15 +7,16 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use crate::eval::Eval;
+use crate::eval::{Eval, WaitError};
 use crate::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
 use crate::range::RangeValue;
 use fair_names::marks::Given;
 use fair_names::standard::StdError;
-use fair_names::symbols::{Callable, ConstId, Group as _, RecordId, RuleId, Sym, ValueId};
+use fair_names::symbols::{Callable, ConstId, Group as _, Holder, RecordId, RuleId, Sym, ValueId};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelPartial};
-use fair_sema::model::{Modelled, StdModel};
+use fair_sema::model::{Modelled, StdModel, WaitSets};
+use fair_sema::std_items::WaitMark;
 use fair_sema::std_items::role::CoreNative;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::{Again, Ask, Said, Tested};
@@ -29,6 +30,7 @@ use super::picks::{Picks, PicksOf};
 use fair_types::kind::TyForm;
 
 use super::readback::{OpenValues, Pin};
+use super::session::Asker;
 use super::suits::{first_least, tries};
 
 /// A model with std's natives and, for a design, its deliverables: the door
@@ -57,7 +59,14 @@ pub struct Interpreted {
     said: Mutex<SaidOfTypes>,
     /// The refinements of each such type, each after those its condition rests on.
     in_turn: Mutex<HashMap<TyId, Arc<[Ask]>>>,
+    /// Walks computed for each callable/op so far, keyed by symbol.
+    walks: Mutex<CachedWalks>,
+    /// What the design's wait functions answer of its events, ops, and effects,
+    /// alongside any wait function failures.
+    waits: OnceLock<(WaitSets, Vec<WaitError>)>,
 }
+
+type CachedWalks = HashMap<Sym, Result<BTreeSet<Vec<Sym>>, NoValue>>;
 
 /// What a type says of a value of it, with the parts where that stops.
 pub(super) type SaidUpTo = (Said, Vec<Again>);
@@ -148,6 +157,8 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
+            waits: OnceLock::new(),
         })
     }
 
@@ -166,6 +177,8 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
+            waits: OnceLock::new(),
         }
     }
 
@@ -185,7 +198,24 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
+            waits: OnceLock::new(),
         }
+    }
+
+    /// Walks of `sym` computed once in this interpretation.
+    pub(crate) fn walks_cached(
+        &self,
+        sym: Sym,
+        compute: impl FnOnce() -> Result<BTreeSet<Vec<Sym>>, NoValue>,
+    ) -> Result<BTreeSet<Vec<Sym>>, NoValue> {
+        let kept = || (self.walks.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = kept().get(&sym) {
+            return found.clone();
+        }
+        let result = compute();
+        kept().insert(sym, result.clone());
+        result
     }
 
     /// A few values of `ty` that meet all it asks of one, made once: none where
@@ -273,9 +303,66 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            walks: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            waits: OnceLock::new(),
         }
+    }
+
+    /// What the design's wait functions answer of its events, ops, and effects, computed once.
+    #[must_use]
+    pub fn waits(&self) -> &WaitSets {
+        &self.waits_computed().0
+    }
+
+    /// Wait functions that did not compute for an op, effect, or event of the design.
+    #[must_use]
+    pub fn wait_errors(&self) -> &[WaitError] {
+        &self.waits_computed().1
+    }
+
+    fn waits_computed(&self) -> &(WaitSets, Vec<WaitError>) {
+        self.waits.get_or_init(|| {
+            let model = self.model();
+            let mut eval = Eval::over(self);
+            let mut sets = WaitSets::default();
+            let mut errors = Vec::new();
+            for v in model.every::<kind::Variant>() {
+                let sym = v.sym();
+                let args = [EvalValue::Node(Holder::Decl(sym))];
+                match eval.min_wait(WaitMark::ComesWithin, sym, &args, v.at()) {
+                    Ok(Some(_)) => {
+                        sets.timed.insert(v.id());
+                    }
+                    Ok(None) => {}
+                    Err(err) => errors.push(err),
+                }
+            }
+            let mut check = |mark, sym, at, target: &mut BTreeSet<Sym>| {
+                let args = [EvalValue::Node(Holder::Decl(sym))];
+                match eval.any_wait(mark, sym, &args, at) {
+                    Ok(true) => {
+                        target.insert(sym);
+                    }
+                    Ok(false) => {}
+                    Err(err) => errors.push(err),
+                }
+            };
+            for op in model.every::<kind::Op>() {
+                check(WaitMark::NotWaited, op.sym(), op.at(), &mut sets.not_waited);
+            }
+            for ef in model.every::<kind::Effect>() {
+                check(WaitMark::NotWaited, ef.sym(), ef.at(), &mut sets.not_waited);
+                check(
+                    WaitMark::WaitsOutside,
+                    ef.sym(),
+                    ef.at(),
+                    &mut sets.waits_outside,
+                );
+            }
+            (sets, errors)
+        })
     }
 
     /// The design's folders as an evaluation reads them, or none for std's.
@@ -299,8 +386,13 @@ impl Interpreted {
     #[must_use]
     pub fn stated_beside(&self, rule: RuleId) -> Vec<Sym> {
         let laws = self.laws();
+        let symbols = self.model.signed().names().symbols();
         let linked = laws
-            .linked(laws.stated_of(rule), Beside::rule(Some(rule)))
+            .linked(
+                laws.stated_of(rule),
+                Beside::rule(Some(rule), Asker::Everything),
+                symbols,
+            )
             .unwrap_or_default();
         let mut beside: Vec<Sym> = linked.into_iter().map(Linked::symbol).collect();
         for of in laws.stated_of(rule) {
@@ -321,7 +413,9 @@ impl Interpreted {
         rule: Declared<'m, kind::Rule>,
     ) -> impl Iterator<Item = Declared<'m, kind::CallableDecl>> {
         let laws = self.laws();
-        let of_themselves = laws.of_themselves(laws.stated_of(rule.id()));
+        let symbols = self.model.signed().names().symbols();
+        let of_themselves =
+            laws.of_themselves(laws.stated_of(rule.id()), Asker::Everything, symbols);
         of_themselves.map(|by| self.model.handle(by))
     }
 
@@ -399,15 +493,18 @@ impl Interpreted {
         gave: &OpenValues,
         unsaid: &BTreeSet<Sym>,
         told: &Told,
+        asker: Asker,
     ) -> Option<Vec<Declared<'_, kind::Rule>>> {
         let of: Vec<Sym> = gave.0.iter().map(|(by, _)| by.of.symbol()).collect();
         let is_apart = |by| told.is_apart(by);
+        let symbols = self.model.signed().names().symbols();
         let beside = Beside {
             but: None,
             unsaid,
             is_apart: &is_apart,
+            asker,
         };
-        let linked = self.laws().linked(&of, beside)?;
+        let linked = self.laws().linked(&of, beside, symbols)?;
         let reads_unsaid =
             |rule| (self.laws().stated_of(rule).iter()).any(|by| unsaid.contains(by));
         let mut facts = Vec::with_capacity(linked.len());

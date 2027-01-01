@@ -5,7 +5,6 @@ use super::Design;
 use crate::codes::{FlowsCode, StepsCode};
 use fair_base::DeclaredCode;
 use fair_sema::model::declared::kind;
-use fair_sema::model::lines::LineRef;
 
 /// A server whose machine sends `tick` to itself, and the outside that
 /// sends it `go`.
@@ -57,12 +56,11 @@ fn the_delivery_query_answers_the_component_that_brings_an_event() {
             .expect("the machine is modelled")
             .expect("the machine reads");
         let go = model.events().next().expect("go is the first event");
-        assert!(model.delivers(go));
-        let each = model.origins(go).map(|origin| {
-            let from = |line: LineRef<'_>| line.from().name().as_str().to_owned();
-            origin.map_or_else(|| "other".to_owned(), from)
-        });
-        each.collect::<Vec<_>>()
+        assert!(model.delivers(go, design.interpreted().waits()));
+        model
+            .incoming_flows(go)
+            .map(|line| line.from().name().as_str().to_owned())
+            .collect::<Vec<_>>()
     });
     assert_eq!(from, ["client"]);
 }

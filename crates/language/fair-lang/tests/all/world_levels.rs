@@ -6,7 +6,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
-use fair_base::{DesignFile, DesignPath};
+use fair_base::{DesignFile, DesignPath, Plainly};
 use fair_form::Format as _;
 use fair_lang::{Declarations, Design, DesignText, Std, fixture};
 
@@ -35,7 +35,12 @@ fn check_findings(files: &[(&str, &str)]) -> Vec<(String, String)> {
         .findings()
         .iter()
         .filter(|found| found.key().code.to_string() != "names.no_row")
-        .map(|found| (found.key().code.to_string(), format!("{found:?}")))
+        .map(|found| {
+            (
+                found.key().code.to_string(),
+                Plainly(found.text()).to_string(),
+            )
+        })
         .collect()
 }
 
@@ -171,12 +176,22 @@ pub component inner
         ),
     ]);
     assert!(
-        findings.iter().any(|(c, _)| c == "levels.form"),
-        "expected levels.form for machine/effect in world folder, got: {findings:#?}"
+        findings.iter().any(|(c, m)| c == "model.breaks"
+            && m.contains("world_has_no_machine_or_effect")
+            && m.contains("bad_m")),
+        "expected model.breaks for machine in world folder, got: {findings:#?}"
     );
     assert!(
-        findings.iter().any(|(c, _)| c == "levels.reach"),
-        "expected levels.reach for world flow to detail component, got: {findings:#?}"
+        findings.iter().any(|(c, m)| c == "model.breaks"
+            && m.contains("world_has_no_machine_or_effect")
+            && m.contains("bad_fx")),
+        "expected model.breaks for effect in world folder, got: {findings:#?}"
+    );
+    assert!(
+        findings.iter().any(|(c, m)| c == "model.breaks"
+            && m.contains("world_flow_stays_at_world_or_outside")
+            && m.contains("detail.inner")),
+        "expected model.breaks for world flow to detail component, got: {findings:#?}"
     );
 }
 
@@ -230,12 +245,12 @@ flow back → ext { msg.resp }
 ",
     )]);
     assert!(
-        !clean.iter().any(|c| c.starts_with("refinement.")),
+        !clean.iter().any(|c| c == "model.breaks"),
         "expected clean refinement, got: {clean:?}"
     );
 
     // 2. Missing ingress, missing egress, and unlisted outside flow.
-    let broken = check_codes(&[(
+    let broken = check_findings(&[(
         "project.fair",
         r"# fair 1.0
 
@@ -258,20 +273,72 @@ flow part → ext { msg.sneaky }
 ",
     )]);
     assert!(
-        broken.iter().any(|c| c == "refinement.uncovered_ingress"),
-        "expected uncovered_ingress, got: {broken:?}"
+        broken.iter().any(|(c, m)| c == "model.breaks"
+            && m.contains("whole_ingress_taken_by_part")
+            && m.contains("sys")
+            && m.contains("ext")
+            && m.contains("msg.req")),
+        "expected uncovered ingress naming whole, other side, and item, got: {broken:#?}"
     );
     assert!(
-        broken.iter().any(|c| c == "refinement.uncovered_egress"),
-        "expected uncovered_egress, got: {broken:?}"
+        broken.iter().any(|(c, m)| c == "model.breaks"
+            && m.contains("whole_egress_sent_by_part")
+            && m.contains("sys")
+            && m.contains("ext")
+            && m.contains("msg.resp")),
+        "expected uncovered egress naming whole, other side, and item, got: {broken:#?}"
     );
     assert!(
-        broken.iter().any(|c| c == "refinement.unlisted_boundary"),
-        "expected unlisted_boundary, got: {broken:?}"
+        broken.iter().any(|(c, m)| c == "model.breaks"
+            && m.contains("part_sends_no_unlisted_outside_flow")
+            && m.contains("sys")
+            && m.contains("ext")
+            && m.contains("msg.sneaky")),
+        "expected unlisted boundary naming whole, other side, and item, got: {broken:#?}"
+    );
+}
+
+#[test]
+fn piecewise_refinement_allows_lower_event_and_rejects_cycles() {
+    // 1. Lower-level detail event on a part of a world component is allowed.
+    let lower_event = check_codes(&[
+        ("project.fair", "# fair 1.0\n"),
+        (
+            "world/world.fair",
+            r"# fair 1.0
+use std.world { level, design_level }
+use std.observed
+via level { kind = design_level.world }
+
+pub component ext
+  via observed.outside
+pub component sys
+pub interface Api
+  op Call()
+flow sys → ext { Api.Call }
+",
+        ),
+        (
+            "detail/detail.fair",
+            r"# fair 1.0
+use std.world
+use world
+
+enum detail_ev = heartbeat
+component part
+  via world.part_of { of = world.sys }
+flow part → world.ext { world.Api.Call }
+flow part → world.ext { detail_ev.heartbeat }
+",
+        ),
+    ]);
+    assert!(
+        !lower_event.iter().any(|c| c == "model.breaks"),
+        "expected detail-level event on part of world whole to pass, got: {lower_event:?}"
     );
 
-    // 3. Refinement cycle.
-    let cyclic = check_codes(&[(
+    // 4. Refinement cycle (direct and transitive).
+    let cyclic = check_findings(&[(
         "project.fair",
         r"# fair 1.0
 
@@ -281,12 +348,17 @@ component a
   via world.part_of { of = b }
 
 component b
+  via world.part_of { of = c }
+
+component c
   via world.part_of { of = a }
 ",
     )]);
     assert!(
-        cyclic.iter().any(|c| c == "refinement.cycle"),
-        "expected refinement.cycle, got: {cyclic:?}"
+        cyclic
+            .iter()
+            .any(|(c, m)| c == "model.breaks" && m.contains("parts_form_no_cycle")),
+        "expected parts_form_no_cycle model.breaks, got: {cyclic:#?}"
     );
 }
 
@@ -304,8 +376,8 @@ component builder
 "#,
     )]);
     assert!(
-        clobber.iter().any(|c| c == "world.clobbers"),
-        "expected world.clobbers for .claude.json, got: {clobber:?}"
+        clobber.iter().any(|c| c == "model.breaks"),
+        "expected model.breaks for .claude.json, got: {clobber:?}"
     );
 
     let clean = check_codes(&[(
@@ -320,104 +392,8 @@ component builder
 "#,
     )]);
     assert!(
-        !clean.iter().any(|c| c == "world.clobbers"),
-        "unexpected world.clobbers for safe path: {clean:?}"
-    );
-}
-
-#[test]
-fn world_overlap_warns_on_unguarded_must_rules_on_same_occasion() {
-    let overlapping = check_codes(&[
-        (
-            "project.fair",
-            r"# fair 1.0
-",
-        ),
-        (
-            "world/world.fair",
-            r"# fair 1.0
-use std.world { level, design_level }
-via level { kind = design_level.world }
-
-pub interface Api
-  op Launch(int) → int
-
-rule g_one must when Api.Launch then answer ≥ 0
-rule g_two must when Api.Launch then answer ≤ 10
-",
-        ),
-    ]);
-    assert!(
-        overlapping.iter().any(|c| c == "world.overlap"),
-        "expected world.overlap warning, got: {overlapping:?}"
-    );
-
-    let guarded = check_codes(&[
-        (
-            "project.fair",
-            r"# fair 1.0
-",
-        ),
-        (
-            "world/world.fair",
-            r"# fair 1.0
-use std.world { level, design_level }
-via level { kind = design_level.world }
-
-pub interface Api
-  op Launch(int) → int
-
-rule g_one must when Api.Launch ∧ input > 0 then answer ≥ 0
-rule g_two must when Api.Launch ∧ input ≤ 0 then answer ≤ 0
-",
-        ),
-    ]);
-    assert!(
-        !guarded.iter().any(|c| c == "world.overlap"),
-        "unexpected world.overlap for guarded rules: {guarded:?}"
-    );
-}
-
-/// A world folder whose machine is held to the rules `rules`.
-fn world_machine(rules: &str) -> Vec<String> {
-    let world = format!(
-        r"# fair 1.0
-use std.world {{ level, design_level }}
-via level {{ kind = design_level.world }}
-
-enum state = idle | ready
-enum event = load {{ full: bool }} | stop
-record bin {{ state: state }}
-machine m over bin.state on event initial idle
-  idle on load → ready
-  idle on stop → stay
-  ready on load, stop → idle
-{rules}"
-    );
-    check_codes(&[
-        ("project.fair", "# fair 1.0\n"),
-        ("world/world.fair", world.as_str()),
-    ])
-}
-
-#[test]
-fn world_overlap_counts_a_field_pattern_as_a_guard_of_its_event_alone() {
-    let patterned = world_machine(
-        "rule g_one for m must when load { full = true } then state' = ready\n\
-         rule g_two for m must when load { full = false } then state' = idle\n",
-    );
-    assert!(
-        !patterned.iter().any(|c| c == "world.overlap"),
-        "unexpected world.overlap for rules each guarded by a pattern: {patterned:?}"
-    );
-
-    let other_event = world_machine(
-        "rule g_one for m must when load { full = true } ∨ stop then state' = idle\n\
-         rule g_two for m must when stop then state' = idle\n",
-    );
-    assert!(
-        other_event.iter().any(|c| c == "world.overlap"),
-        "expected world.overlap on the event no pattern guards: {other_event:?}"
+        !clean.iter().any(|c| c == "model.breaks"),
+        "unexpected model.breaks for safe path: {clean:?}"
     );
 }
 
@@ -454,13 +430,59 @@ const ok_journey: journey = journey { from = Entry.Go, to = Downstream.Run }
 const dead_journey: journey = journey { from = Entry.Go, to = Unreachable.Dead }
 ",
     )]);
+    let broken: Vec<_> = findings
+        .iter()
+        .filter(|(c, _)| c.as_str() == "model.breaks")
+        .collect();
+    assert_eq!(
+        broken.len(),
+        1,
+        "expected exactly one model.breaks for dead_journey, got: {findings:#?}"
+    );
     assert!(
-        findings
-            .iter()
-            .filter(|(c, _)| c.as_str() == "journeys.broken")
-            .count()
-            == 1,
-        "expected exactly one journeys.broken for dead_journey, got: {findings:#?}"
+        broken[0].1.contains("Entry.Go") && broken[0].1.contains("Unreachable.Dead"),
+        "expected journey break to name both ends, got: {}",
+        broken[0].1
+    );
+
+    // Journey reaching through a machine step's send, effect call, and state record.
+    let through_step = check_codes(&[(
+        "project.fair",
+        r"# fair 1.0
+
+use std.world { journey }
+use std.observed
+
+enum phase = idle | done
+enum ev = kicked | finished
+record job { state: phase }
+
+component client
+  via observed.outside
+component sink
+  via observed.outside
+interface Api
+  op Start()
+  op Report()
+
+component worker
+  var j: job
+  effect notify writes j.state
+    rule r_n must then send(ev.finished) ∧ Api.Report() ∧ j.state' := phase.done
+  machine m over j.state on ev initial idle terminal done otherwise stay
+    idle on Api.Start → done do notify
+
+flow client → worker { Api.Start }
+flow worker → sink { ev.finished, Api.Report }
+
+world.journey to_record { from = Api.Start, to = job }
+world.journey to_sent { from = Api.Start, to = ev.finished }
+world.journey to_called { from = Api.Start, to = Api.Report }
+",
+    )]);
+    assert!(
+        !through_step.iter().any(|c| c == "model.breaks"),
+        "expected journeys through machine step, effect, send, and record to pass, got: {through_step:?}"
     );
 }
 

@@ -15,7 +15,6 @@ use fair_names::symbols::{EffectId, FieldId, FnId, Group as _, RecordId, VarId};
 use fair_terms::Op;
 
 use crate::form::AttrParts;
-use crate::model::view::LineLayout;
 use crate::term::{Viewed, Viewing};
 
 pub mod role;
@@ -74,7 +73,6 @@ pub const CORE_WORDS: &[Words] = &[
     ModelRole::WORDS,
     InterpRole::WORDS,
     CoreNative::WORDS,
-    LineLayout::WORDS,
     DeliveryMode::WORDS,
 ];
 
@@ -104,6 +102,19 @@ pub(crate) struct LifespanRoles {
     pub(crate) cuts: FieldId,
 }
 
+/// Which of the four wait questions a marked function answers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WaitMark {
+    /// Most time a call of an op or effect waits.
+    EndsWithin = 0,
+    /// Most time until a waited event arrives.
+    ComesWithin = 1,
+    /// Whether an effect waits for something outside the design.
+    WaitsOutside = 2,
+    /// Whether a caller goes on without waiting for an op or effect.
+    NotWaited = 3,
+}
+
 /// The mark of a flow that promises how items arrive, with its field and enum cases.
 #[derive(Clone, Debug, Diagnosed)]
 pub(crate) struct DeliversRoles {
@@ -123,46 +134,6 @@ pub struct WireRoles {
     pub name: RecordId,
     /// That spelling.
     pub text: FieldId,
-}
-
-/// The marks of std.cli and std.http that say how a command and a route are
-/// written, each with the fields the surface check reads.
-#[derive(Clone, Copy, Debug, Diagnosed)]
-pub(crate) struct SurfaceRoles {
-    pub(crate) program: Option<RecordId>,
-    pub(crate) program_options: Option<FieldId>,
-    pub(crate) word: Option<RecordId>,
-    pub(crate) word_name: Option<FieldId>,
-    pub(crate) positional: Option<RecordId>,
-    pub(crate) group: Option<RecordId>,
-    pub(crate) group_prefixed: Option<FieldId>,
-    pub(crate) env: Option<RecordId>,
-    pub(crate) env_name: Option<FieldId>,
-    pub(crate) service: Option<RecordId>,
-    pub(crate) headers: Option<RecordId>,
-    pub(crate) headers_from: Option<FieldId>,
-    pub(crate) route: Option<RecordId>,
-    pub(crate) route_path: Option<FieldId>,
-    pub(crate) route_method: Option<FieldId>,
-    pub(crate) bodiless: Option<RecordId>,
-    pub(crate) query: Option<RecordId>,
-    pub(crate) header: Option<RecordId>,
-    pub(crate) header_name: Option<FieldId>,
-    pub(crate) body: Option<RecordId>,
-    pub(crate) status: Option<RecordId>,
-    pub(crate) status_code: Option<FieldId>,
-}
-
-/// The record of a view, the fields that state its layout, and the mark
-/// that gives a variant the word its lines spell it as.
-#[derive(Clone, Copy, Debug, Diagnosed)]
-pub(crate) struct ViewRoles {
-    pub(crate) record: RecordId,
-    pub(crate) of: FieldId,
-    pub(crate) at: FieldId,
-    pub(crate) shows: FieldId,
-    pub(crate) layout: FieldId,
-    pub(crate) word: Option<(RecordId, FieldId)>,
 }
 
 /// The declarations of std the checker reads by their roles, found once
@@ -214,34 +185,16 @@ pub struct Vocab {
     pub(crate) rule_advice: Option<RecordId>,
     /// The optional `say` field of `std.core.rule_advice`.
     pub(crate) rule_advice_say: Option<FieldId>,
+    /// The mark of a library function stating which collections a function or op reads through.
+    pub(crate) reads_through: RecordId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
-    /// The optional channel field of `observed`.
-    pub(crate) observed_by: Option<FieldId>,
-    /// The optional source field of `observed`.
-    pub(crate) observed_of: Option<FieldId>,
     /// The optional mark of a component that is the outside.
     pub(crate) outside: Option<RecordId>,
-    /// The optional version field of `outside`.
-    pub(crate) outside_version: Option<FieldId>,
     /// The optional mark of a world fact (`std.observed.fact`).
     pub(crate) fact: Option<RecordId>,
-    /// The optional mark of a component refining a higher-level component (`std.world.part_of`).
-    pub(crate) component_refines: Option<RecordId>,
-    /// The optional target component field of `std.world.part_of`.
-    pub(crate) refines_of: Option<FieldId>,
-    /// The optional mark of an event its own component's timer raises.
-    pub(crate) timer: Option<RecordId>,
-    /// The optional wait field of `timer`.
-    pub(crate) timer_after: Option<FieldId>,
-    /// The optional mark of a call that is given up after a time.
-    pub(crate) limit: Option<RecordId>,
-    /// The optional wait field of `limit`.
-    pub(crate) limit_most: Option<FieldId>,
-    /// The optional mark of a call whose program is not waited for.
-    pub(crate) detached: Option<RecordId>,
-    /// The optional mark of an effect whose call blocks the caller.
-    pub(crate) blocking: Option<RecordId>,
+    /// The four `std.core` marks of functions that say what ends a wait, indexed by [`WaitMark`].
+    pub(crate) waits: [RecordId; 4],
     /// The optional mark of a var or a field that a start of its lifespan
     /// leaves as it was.
     pub(crate) kept: Option<RecordId>,
@@ -249,44 +202,10 @@ pub struct Vocab {
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
     edge_to: Option<FieldId>,
-    /// The marks of std.cli and std.http that say how a command and a route
-    /// are written.
-    pub(crate) surface: SurfaceRoles,
-    /// The record of a view and the fields that state its layout.
-    pub(crate) view: ViewRoles,
     /// The functions of std the checker computes, by their marks.
     pub(crate) ops: Given<Op>,
     /// The functions the checker gives and how.
     pub(crate) gives: Gives,
-}
-
-impl SurfaceRoles {
-    fn of(model: &Given<ModelRole>) -> SurfaceRoles {
-        SurfaceRoles {
-            program: ModelRole::cli_program(model),
-            program_options: ModelRole::cli_program_options(model),
-            word: ModelRole::cli_word(model),
-            word_name: ModelRole::cli_word_name(model),
-            positional: ModelRole::cli_positional(model),
-            group: ModelRole::cli_group(model),
-            group_prefixed: ModelRole::cli_group_prefixed(model),
-            env: ModelRole::cli_env(model),
-            env_name: ModelRole::cli_env_name(model),
-            service: ModelRole::http_service(model),
-            headers: ModelRole::http_headers(model),
-            headers_from: ModelRole::http_headers_from(model),
-            route: ModelRole::http_route(model),
-            route_path: ModelRole::http_route_path(model),
-            route_method: ModelRole::http_route_method(model),
-            bodiless: ModelRole::http_bodiless(model),
-            query: ModelRole::http_query(model),
-            header: ModelRole::http_header(model),
-            header_name: ModelRole::http_header_name(model),
-            body: ModelRole::http_body(model),
-            status: ModelRole::http_status(model),
-            status_code: ModelRole::http_status_code(model),
-        }
-    }
 }
 
 impl Vocab {
@@ -360,32 +279,19 @@ impl Vocab {
             reads_held: ModelRole::reads_held(&model),
             rule_advice: ModelRole::rule_advice(&model),
             rule_advice_say: ModelRole::rule_advice_say(&model),
+            reads_through: ModelRole::reads_through(&model),
             observed: ModelRole::observed(&model),
-            observed_by: ModelRole::observed_by(&model),
-            observed_of: ModelRole::observed_of(&model),
             outside: ModelRole::outside(&model),
-            outside_version: ModelRole::outside_version(&model),
             fact: ModelRole::fact(&model),
-            component_refines: ModelRole::component_refines(&model),
-            refines_of: ModelRole::refines_of(&model),
-            timer: ModelRole::timer(&model),
-            timer_after: ModelRole::timer_after(&model),
-            limit: ModelRole::limit(&model),
-            limit_most: ModelRole::limit_most(&model),
-            detached: ModelRole::detached(&model),
-            blocking: ModelRole::blocking(&model),
+            waits: [
+                ModelRole::ends_within(&model),
+                ModelRole::comes_within(&model),
+                ModelRole::waits_outside(&model),
+                ModelRole::not_waited(&model),
+            ],
             kept: ModelRole::kept(&model),
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
-            surface: SurfaceRoles::of(&model),
-            view: ViewRoles {
-                record: ModelRole::view(&model),
-                of: ModelRole::view_of(&model),
-                at: ModelRole::view_at(&model),
-                shows: ModelRole::view_shows(&model),
-                layout: ModelRole::view_layout(&model),
-                word: ModelRole::cli_word(&model).zip(ModelRole::cli_word_name(&model)),
-            },
             ops,
             gives,
         })
@@ -401,6 +307,12 @@ impl Vocab {
     #[must_use]
     pub const fn wire(&self) -> WireRoles {
         self.wire
+    }
+
+    /// The mark of a library function stating which collections a function or op reads through.
+    #[must_use]
+    pub const fn reads_through(&self) -> RecordId {
+        self.reads_through
     }
 
     /// Whether `callee` is std's `send` effect.
@@ -477,21 +389,6 @@ impl Vocab {
     #[must_use]
     pub const fn reads_held(&self) -> Option<RecordId> {
         self.reads_held
-    }
-
-    /// The `std.observed.fact` record, where the library marks it.
-    #[must_use]
-    pub const fn fact(&self) -> Option<RecordId> {
-        self.fact
-    }
-
-    /// The `std.world.part_of` record and its `of` field, where the library marks them.
-    #[must_use]
-    pub const fn component_refines(&self) -> Option<(RecordId, FieldId)> {
-        match (self.component_refines, self.refines_of) {
-            (Some(record), Some(field)) => Some((record, field)),
-            _ => None,
-        }
     }
 
     /// The function `mark` marks a law, where it is a function's sound

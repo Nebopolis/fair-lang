@@ -15,18 +15,6 @@ pub enum ModelFn {
     OpsOf,
     /// Every flow of the design.
     Flows,
-    /// Every component of the design.
-    #[role(optional)]
-    Components,
-    /// Every machine of the design.
-    #[role(optional)]
-    Machines,
-    /// The components that refine a given component.
-    #[role(optional)]
-    RefinedBy,
-    /// Every rule carrying `observed.fact`.
-    #[role(optional)]
-    WorldFacts,
     /// The values the design declares of a record type.
     #[role(optional)]
     Declared,
@@ -40,8 +28,90 @@ pub enum ModelFn {
     AttrOf,
     /// The name of a member as the wire spells it.
     NameOf,
-    /// The lines a view's layout writes of a list of values.
-    ViewLines,
+    /// Nodes of a kind inside a declaration.
+    #[role(optional)]
+    Inside,
+    /// Immediate enclosing declaration of a node.
+    #[role(optional)]
+    OwnerOf,
+    /// Folder in which a node is declared, or the node itself when it is a folder.
+    #[role(optional)]
+    FolderOf,
+    /// Folders and `extra.*` modules imported by a folder.
+    #[role(optional)]
+    ImportsOf,
+    /// Transition cases and served-op rules of a machine or component.
+    #[role(optional)]
+    StepsOf,
+    /// Events or ops taken by a transition case or rule.
+    #[role(optional)]
+    TakesOf,
+    /// Step-making callees called by a step, rule, effect, op, or definition, in order.
+    #[role(optional)]
+    CallsOf,
+    /// Items sent directly by a step, rule, effect, op, or definition.
+    #[role(optional)]
+    SendsOf,
+    /// Record holding a machine's state, where its state is a field of a record.
+    #[role(optional)]
+    RunsOver,
+    /// Places read by a step, rule, effect, function, op, or definition.
+    #[role(optional)]
+    ReadsOf,
+    /// Places written by a step, rule, effect, op, or definition.
+    #[role(optional)]
+    WritesOf,
+    /// Whether a transition case ends its machine (`exit` or terminal state).
+    #[role(optional)]
+    EndsMachine,
+    /// Components whose machines or rules serve an op.
+    #[role(optional)]
+    ServedBy,
+    /// Functions, ops, consts, and rules in words with no body or value that a node rests on.
+    #[role(optional)]
+    OpenIn,
+    /// Records and fields carried forward along a flow.
+    #[role(optional)]
+    CarriedTo,
+    /// Records and fields answered back along a flow.
+    #[role(optional)]
+    CarriedBack,
+    /// Laid-out fields of a record or variant, in written order.
+    #[role(optional)]
+    FieldsOf,
+    /// Whether a field declares a default value.
+    #[role(optional)]
+    HasDefault,
+    /// Hole names of a template.
+    #[role(optional)]
+    HolesOf,
+    /// Name of a declaration as written in the design.
+    #[role(optional)]
+    WrittenName,
+    /// Whether one node appears before another in the design.
+    #[role(optional)]
+    Precedes,
+    /// Whether `none` is a value of a type.
+    #[role(optional)]
+    IsOptional,
+    /// Whether a type (beside `none` and refinements) is a list or set.
+    #[role(optional)]
+    IsCollection,
+    /// Whether a type (beside `none` and refinements) is a map.
+    #[role(optional)]
+    IsMap,
+    /// The record that lays out a type (beside `none` and refinements), if any.
+    #[role(optional)]
+    RecordOf,
+    /// Items (ops, events, and records) a flow may carry, expanding `etc`.
+    #[role(optional)]
+    Carries,
+    /// Nested collection walks made by a function, op, or provided definition.
+    #[role(optional)]
+    WalksOf,
+    /// Records held directly as members of a collection field.
+    #[role(optional)]
+    ElementsOf,
 }
 
 /// The functions of std that read when an occasion last took place.
@@ -126,49 +196,30 @@ pub enum ModelRole {
     /// The advice text field of `rule_advice`.
     #[role(field, optional)]
     RuleAdviceSay,
+    /// The mark of a function whose value states which collections a function or op reads through.
+    #[role(record)]
+    ReadsThrough,
     /// The mark of a fact the world decides.
     #[role(record, optional)]
     Observed,
-    /// The channel a fact the world decides arrives through.
-    #[role(field, optional)]
-    ObservedBy,
-    /// What a fact or an observed value names as the outside.
-    #[role(field, optional)]
-    ObservedOf,
     /// The mark of a component that is the outside.
     #[role(record, optional)]
     Outside,
-    /// The version of the outside a component stands for.
-    #[role(field, optional)]
-    OutsideVersion,
     /// The mark of a world fact about an outside component (`std.observed.fact`).
     #[role(record, optional)]
     Fact,
-    /// Declares a component refines a higher-level component (`std.world.part_of`).
-    #[role(record, optional)]
-    ComponentRefines,
-    /// The target component field of `std.world.part_of`.
-    #[role(field, optional)]
-    RefinesOf,
-    /// The mark of an event its own component's timer raises.
-    #[role(record, optional)]
-    Timer,
-    /// How long a timer waits before it raises its event.
-    #[role(field, optional)]
-    TimerAfter,
-    /// The mark of an op, effect, function, flow or folder whose call is
-    /// given up after a time.
-    #[role(record, optional)]
-    Limit,
-    /// How long a caller waits before it gives a call up.
-    #[role(field, optional)]
-    LimitMost,
-    /// The mark of an op, effect or function whose program is not waited for.
-    #[role(record, optional)]
-    Detached,
-    /// The mark of an effect whose call blocks the caller.
-    #[role(record, optional)]
-    Blocking,
+    /// The mark of a function that says the most a call of an op or effect waits.
+    #[role(record)]
+    EndsWithin,
+    /// The mark of a function that says the most after which an event comes.
+    #[role(record)]
+    ComesWithin,
+    /// The mark of a function that says whether an effect waits on something outside the design.
+    #[role(record)]
+    WaitsOutside,
+    /// The mark of a function that says whether a caller goes on without an op or effect.
+    #[role(record)]
+    NotWaited,
     /// The mark of a var or a field that a start of its lifespan leaves as
     /// it was.
     #[role(record, optional)]
@@ -179,92 +230,6 @@ pub enum ModelRole {
     /// The node an edge of a graph leads to.
     #[role(field, optional)]
     EdgeTo,
-    /// The mark of an enum or interface whose variants or ops are a
-    /// program's commands.
-    #[role(record, optional)]
-    CliProgram,
-    /// The record whose fields every command of a program takes.
-    #[role(field, optional)]
-    CliProgramOptions,
-    /// The mark of a field that is an argument written by its place.
-    #[role(record, optional)]
-    CliPositional,
-    /// The mark of a field whose record's fields are the command's
-    /// arguments.
-    #[role(record, optional)]
-    CliGroup,
-    /// Whether a group's options are written with its field's name before
-    /// theirs.
-    #[role(field, optional)]
-    CliGroupPrefixed,
-    /// The mark of a field that takes an environment variable's value where
-    /// it is not written.
-    #[role(record, optional)]
-    CliEnv,
-    /// The name of the environment variable.
-    #[role(field, optional)]
-    CliEnvName,
-    /// The mark of an interface whose ops are served over HTTP.
-    #[role(record, optional)]
-    HttpService,
-    /// The mark of an interface or a flow whose calls carry a record's
-    /// fields as headers.
-    #[role(record, optional)]
-    HttpHeaders,
-    /// The record whose fields are those headers.
-    #[role(field, optional)]
-    HttpHeadersFrom,
-    /// The mark of an op served over HTTP at one route.
-    #[role(record, optional)]
-    HttpRoute,
-    /// The template a route's op is served at.
-    #[role(field, optional)]
-    HttpRoutePath,
-    /// The method a route's op is served by.
-    #[role(field, optional)]
-    HttpRouteMethod,
-    /// The mark of a method that sends no body.
-    #[role(record, optional)]
-    HttpBodiless,
-    /// The mark of a field that is a query parameter.
-    #[role(record, optional)]
-    HttpQuery,
-    /// The mark of a field that is a request header.
-    #[role(record, optional)]
-    HttpHeader,
-    /// The name a header is written under.
-    #[role(field, optional)]
-    HttpHeaderName,
-    /// The mark of a field whose value is the whole body.
-    #[role(record, optional)]
-    HttpBody,
-    /// The mark of a result variant that answers with a status.
-    #[role(record, optional)]
-    HttpStatus,
-    /// The status a result variant answers with.
-    #[role(field, optional)]
-    HttpStatusCode,
-    /// The mark of a view.
-    #[role(record)]
-    View,
-    /// The surface a view is at.
-    #[role(field)]
-    ViewAt,
-    /// The members a view shows.
-    #[role(field)]
-    ViewShows,
-    /// How a command writes the elements of its answer as lines.
-    #[role(field)]
-    ViewLayout,
-    /// The type a view shows the values of.
-    #[role(field)]
-    ViewOf,
-    /// The mark of a variant written on a command line as a word of its own.
-    #[role(record, optional)]
-    CliWord,
-    /// That word.
-    #[role(field, optional)]
-    CliWordName,
 }
 
 /// The core's functions std's natives compute, each by its word.

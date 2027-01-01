@@ -45,8 +45,7 @@ pub fn std(files: StdFiles, claims: Claims) → Result[StdModel, StdError] ∈ R
       first_refusal.it_is_none_where_no_stage_refuses,
       elaborated.it_holds_each_body_read,
       bodies_read.it_reads_each_body_asked,
-      language.sema.footprints_on.the_grounds_stay,
-      language.sema.machines_on.the_grounds_stay
+      language.sema.over_std.keeps_bodies
     }
   }
 pub fn design(std: StdModel, parsed: Parsed) → ModelledDesign ∈ ModelledDesign where reads_whole(
@@ -59,8 +58,7 @@ pub fn design(std: StdModel, parsed: Parsed) → ModelledDesign ∈ ModelledDesi
     rules = {
       elaborated.it_holds_each_body_read,
       bodies_read.it_reads_each_body_asked,
-      language.sema.footprints_on.the_grounds_stay,
-      language.sema.machines_on.the_grounds_stay
+      language.sema.over.keeps_bodies
     }
   }
 pub record ModelledDesign { model: Modelled }

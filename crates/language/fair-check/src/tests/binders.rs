@@ -806,11 +806,14 @@ fn a_rule_that_reads_no_state_is_asked_by_itself_beside_any_machine() {
             record task {{ state: state, seen: int }}\nvar top: int\n\
             machine m over task.state on event initial idle terminal busy otherwise stay\n\
             \x20 idle on go → busy do up(seen)\n\
-            fn good(n: int) → bool\n  via observed\nfn size_of(n: int) → int\n  via observed\n\
+            fn good(n: int) → bool\n  via observed\nfn size_of(n: int) → int\n\
             fn kept(s: set[int]) → set[int] = each n ∈ s where good(n) · n\n{rules}\
             effect up(n: int) writes seen, top\n  rule r_up must then {then}\n"
         ));
-        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
+        found.retain(|(code, _)| {
+            *code != FlowsCode::Unbrought.declared()
+                && *code != crate::codes::OpenCode::Silent.declared()
+        });
         assert_eq!(found, breaking(breaks), "{rules}{then}");
     }
 }

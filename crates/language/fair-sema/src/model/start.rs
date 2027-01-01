@@ -288,6 +288,8 @@ impl<'m> ObligationRef<'m> {
         let mut read = self.model.reads_where(text, [self.owed], &doer);
         let written = self.written_since(&doer);
         let is_kept = |reads: &Reach| written.as_ref().is_some_and(|by| !by.meets(reads));
+        let symbols = self.model.signed().names().symbols();
+        let from = symbols.module_of(text.owner());
         let mut rules = Vec::new();
         if read.touches(|place| !place.root().given_by_call()) {
             let ours = machine.map(|of| of.of.machine);
@@ -295,11 +297,11 @@ impl<'m> ObligationRef<'m> {
                 (line.is_some() || !one.asks)
                     && (!one.ends || one.under == ours)
                     && (one.stays || is_kept(&one.reads))
+                    && symbols.seen_from(one.rule.symbol(), from)
             };
             let given = self.model.at_starts().iter().filter(holds);
             rules = read.gather(given.collect(), |one| &one.reads);
         }
-        let symbols = self.model.signed().names().symbols();
         rules.sort_by_key(|one| symbols.path(one.rule.symbol()));
         let mut steps = Vec::new();
         if let (Some(of), Some(line)) = (machine, line)
@@ -359,6 +361,7 @@ impl Modelled {
             of.each.as_ref().unwrap_or(&of.state)
         };
         let mut read: Reach = machine.iter().map(stands).cloned().collect();
+        let symbols = self.signed().names().symbols();
         let mut left = Vec::with_capacity(all.len());
         for (at, one) in all.iter().enumerate() {
             let is_before = nth.is_some_and(|nth| at < nth);
@@ -374,7 +377,6 @@ impl Modelled {
             }
         }
         let mut given = read.gather(left, |one| &one.reads);
-        let symbols = self.signed().names().symbols();
         given.sort_by_key(|one| symbols.path(one.rule.symbol()));
         let rules = (given.into_iter().chain(asked)).map(|one| self.start_rule(one));
         let is_read = |other: &MachineRef<'m>| {

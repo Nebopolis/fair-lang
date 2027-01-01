@@ -15,6 +15,6 @@ fn is_gone(removed_for: duration) → bool = removed_for > keep_removed
 
 view.view listed {
   of = note,
-  at = command { program = "notes", words = ["list"], layout = view.line_layout.table },
+  at = command { program = "notes", words = ["list"] },
   shows = [title, words]
 }

@@ -28,7 +28,6 @@ fn breaks_under(form: GoalForm) → text?
     GoalForm.keeps,
     GoalForm.still_meets
   } → "steps.breaks"
-  | GoalForm.keeps_limit → none
 
 fn undecided_under(form: GoalForm) → text?
   | GoalForm.meets → "types.undecided"
@@ -54,7 +53,6 @@ fn undecided_under(form: GoalForm) → text?
     GoalForm.still_meets,
     GoalForm.answers
   } → "steps.undecided"
-  | GoalForm.keeps_limit → none
 
 record Owed {
   node: Node,

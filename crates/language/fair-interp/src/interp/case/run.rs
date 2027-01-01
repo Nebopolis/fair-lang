@@ -18,9 +18,10 @@ use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
 use fair_names::symbols::{RuleId, Sym};
+use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{
-    Comes, HeldRule, Kept as KeptBy, MachineRef, MemberRule, State, StepRef, Stepping,
+    Comes, Graded as _, HeldRule, Kept as KeptBy, MachineRef, MemberRule, State, StepRef, Stepping,
 };
 use fair_sema::model::machine::Event;
 use fair_sema::model::place::{Part, Place, Root};
@@ -36,7 +37,7 @@ use crate::eval::{Evaluator, GivenHolds, Vocabulary};
 use crate::interp::atom::{Atom, AtomOf};
 use crate::interp::handles::{CallAt, Entity};
 use crate::interp::recorded::Stood;
-use crate::interp::session::{Across, Interpreting, Session, Trusted};
+use crate::interp::session::{Across, Asker, Interpreting, Session, Trusted};
 use crate::moment::Moment;
 
 /// What is asked of the runs of a machine.
@@ -58,6 +59,17 @@ pub enum OfRuns<'q, 'm> {
 }
 
 impl<'m> OfRuns<'_, 'm> {
+    /// Who asks this run goal.
+    pub(super) fn asker(&self, model: &Modelled) -> Asker {
+        match self {
+            OfRuns::Step(goal) => Asker::Folder(goal.rule().module().id()),
+            OfRuns::Member(goal) => Asker::Folder(goal.rule().module().id()),
+            OfRuns::Along(contract, _) => Asker::of(model, contract.then().body().owner()),
+            OfRuns::Takes(step, _) => Asker::Folder(step.machine().declared().module().id()),
+            OfRuns::Ends(machine, _) => Asker::Folder(machine.declared().module().id()),
+        }
+    }
+
     /// The machine whose runs it is asked of.
     fn machine(&self) -> MachineRef<'m> {
         match self {
@@ -618,11 +630,11 @@ impl<'m> Runs<'m> {
     }
 
     /// How `event` may come to it.
-    fn comes(&self, event: Event) -> Comes<'m> {
+    fn comes(&self, event: Event, waits: &fair_sema::model::WaitSets) -> Comes<'m> {
         let mut known = self.comes.borrow_mut();
         let comes = known
             .entry(event)
-            .or_insert_with(|| self.machine.comes(event));
+            .or_insert_with(|| self.machine.comes(event, waits));
         comes.clone()
     }
 }
@@ -934,7 +946,7 @@ impl<'m> Cases<'_, 'm> {
         Interpreting<'m, Evaluator<'m, InRun<'m>>>,
         Evaluator<'m, InRun<'m>>,
     ) {
-        let s = Interpreting::over(self.within, Trusted::All);
+        let s = Interpreting::over(self.within, self.asker(), Trusted::All);
         let w = Evaluator::new(InRun(self.case.clone()));
         (s.at_case(Some(self.case.clone())), w)
     }
@@ -1104,7 +1116,7 @@ impl<'m> Cases<'_, 'm> {
         let place = |id| (all.iter()).position(|one| one.machine.declared().id() == id);
         let to = place(machine.declared().id());
         let comes = event.zip(to.and_then(|to| all.get(to)));
-        let by = match comes.map(|(event, to)| to.comes(event)) {
+        let by = match comes.map(|(event, to)| to.comes(event, self.within.waits())) {
             Some(Comes::Freely) => return Ok(None),
             Some(Comes::Unsaid) | None => {
                 self.running(Running::doubts);
@@ -1152,7 +1164,7 @@ impl<'m> Cases<'_, 'm> {
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<BTreeSet<usize>, Said> {
         let mut called = BTreeSet::new();
-        for (one, _) in step.crossings().map_err(|_| self.no_answer(None))? {
+        for (one, _) in step.all_crossings().map_err(|_| self.no_answer(None))? {
             if !one.is_send() {
                 let each = machines.iter();
                 let each = each.filter(|(_, machine)| one.reaches(*machine));
@@ -1173,7 +1185,7 @@ impl<'m> Cases<'_, 'm> {
         s: &mut OverStep<'m, StepRef<'m>>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<(), Said> {
-        let crossings = step.crossings().map_err(|_| self.no_answer(None))?;
+        let crossings = step.all_crossings().map_err(|_| self.no_answer(None))?;
         let mut lands: BTreeMap<NodeRef, Vec<usize>> = BTreeMap::new();
         for (crossing, _) in crossings {
             let to = machines

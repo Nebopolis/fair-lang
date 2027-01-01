@@ -29,10 +29,8 @@ pub(crate) enum NativeFn {
     FixedPath,
     /// The members of a list, each after those its edges lead to.
     TopoOrder,
-    /// Every folder of the design.
-    Folders,
-    /// The folders a folder's files import.
-    Imports,
+    /// Whether one version string comes after another.
+    VersionAfter,
     /// The folder of the grouping deliverable whose scope holds a folder.
     GroupOf,
     /// The folder of the member whose scope holds a folder.
@@ -45,12 +43,11 @@ impl NativeFn {
     /// Whether it computes its value from the design being evaluated.
     pub(crate) const fn reads_design(self) -> bool {
         match self {
-            NativeFn::PathOf | NativeFn::FixedPath | NativeFn::TopoOrder => false,
-            NativeFn::Folders
-            | NativeFn::Imports
-            | NativeFn::GroupOf
-            | NativeFn::MemberOf
-            | NativeFn::PublicOf => true,
+            NativeFn::PathOf
+            | NativeFn::FixedPath
+            | NativeFn::TopoOrder
+            | NativeFn::VersionAfter => false,
+            NativeFn::GroupOf | NativeFn::MemberOf | NativeFn::PublicOf => true,
         }
     }
 }
@@ -137,21 +134,20 @@ impl Natives for StdNatives {
             NativeFn::PathOf => path_of(function, &reads.store, &call, eval),
             NativeFn::FixedPath => fixed_path(function, &reads.store, &call, eval),
             NativeFn::TopoOrder => topo_order(&call, eval),
-            NativeFn::Folders => {
-                let read = DeliverCall::over(call, eval);
-                read.set(read.folders()?.all().iter().collect())
-            }
-            NativeFn::Imports => {
-                let read = DeliverCall::over(call, eval);
-                read.set(read.folders()?.imports(&read.of()?).iter().collect())
-            }
+            NativeFn::VersionAfter => version_after(&call),
             NativeFn::GroupOf => {
                 let read = DeliverCall::over(call, eval);
-                Ok(read.one(read.delivered()?.group_of(&read.of()?)))
+                match read.folder(0)? {
+                    Some(folder) => Ok(read.one(read.delivered()?.group_of(&folder))),
+                    None => Ok(EvalValue::None),
+                }
             }
             NativeFn::MemberOf => {
                 let read = DeliverCall::over(call, eval);
-                Ok(read.one(read.delivered()?.member_of(&read.of()?)))
+                match read.folder(0)? {
+                    Some(folder) => Ok(read.one(read.delivered()?.member_of(&folder))),
+                    None => Ok(EvalValue::None),
+                }
             }
             // No grouping deliverable names no member public.
             NativeFn::PublicOf => {
@@ -311,22 +307,15 @@ impl DeliverCall<'_> {
         self.folders.ok_or_else(|| self.call.outside())
     }
 
-    /// The folder the argument at `nth` names; none for `none`.
+    /// The folder the argument at `nth` names; none for `none` or an external folder.
     fn folder(&self, nth: usize) -> Result<Option<FolderPath>, NoValue> {
         // `KIND[folder]?` fixes `none` and a node.
         let value = self.call.get(nth)?;
         match value {
             EvalValue::None => Ok(None),
-            EvalValue::Node(_) => {
-                (self.folders()?.folder(value).map(Some)).ok_or_else(|| self.call.outside())
-            }
+            EvalValue::Node(_) => Ok(self.folders()?.folder(value)),
             _ => Err(self.call.outside()),
         }
-    }
-
-    /// The folder the first argument names.
-    fn of(&self) -> Result<FolderPath, NoValue> {
-        self.folder(0)?.ok_or_else(|| self.call.outside())
     }
 
     /// The set of the values that name `each`.
@@ -355,4 +344,70 @@ fn edges(
         .into_iter()
         .map(|(from, to)| (from.clone(), to.clone()))
         .collect())
+}
+
+/// One run of a version. Numbers are ordered by their value and come before
+/// every other run.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Run {
+    /// A number: how many digits it has after its leading zeros, then them.
+    Number(usize, Box<str>),
+    /// Characters that are no digits.
+    Other(Box<str>),
+}
+
+/// Splits a version string into runs of digits and other characters, without `.`.
+fn version_runs(text: &str) -> Vec<Run> {
+    let mut runs = Vec::new();
+    for part in text.split('.') {
+        let each: Vec<char> = part.chars().collect();
+        for run in each.chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit()) {
+            let said: String = run.iter().collect();
+            runs.push(if run.iter().all(char::is_ascii_digit) {
+                let digits = said.trim_start_matches('0');
+                Run::Number(digits.len(), digits.into())
+            } else {
+                Run::Other(said.into())
+            });
+        }
+    }
+    runs
+}
+
+/// Whether version string `a` comes after version string `b`.
+fn version_after(call: &NativeCall<'_>) -> Evaluated {
+    let (EvalValue::Text(a), EvalValue::Text(b)) = (call.get(0)?, call.get(1)?) else {
+        return Err(call.outside());
+    };
+    Ok(EvalValue::Truth(version_runs(a) > version_runs(b)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_runs;
+
+    #[test]
+    fn versions_are_ordered_by_the_value_of_each_run_of_digits() {
+        let ordered = [
+            "1",
+            "1.0",
+            "1.0a",
+            "1.2",
+            "1.2b",
+            "1.10",
+            "1.010.1",
+            "2.9b",
+            "2.10",
+            "v2",
+            "v10",
+            "v18446744073709551616",
+        ];
+        for (at, earlier) in ordered.iter().enumerate() {
+            for (after, later) in ordered.iter().enumerate() {
+                let says = version_runs(later) > version_runs(earlier);
+                assert_eq!(says, after > at, "{later} after {earlier}");
+            }
+        }
+        assert!(version_runs("1.02") <= version_runs("1.2"));
+    }
 }

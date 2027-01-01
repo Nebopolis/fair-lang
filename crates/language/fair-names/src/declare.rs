@@ -1198,8 +1198,12 @@ impl<'p> FileWalk<'_, 'p> {
     }
 
     fn transition(&mut self, node: Node<'p, Transition>, machine: MachineId, scope: ScopeId) {
-        let line = LineAt::Transition(node.place());
-        let holder = self.symbols.line(line, machine.symbol());
+        let transition_holder = if node.is_branched() {
+            Holder::Line(LineAt::Transition(node.place()))
+        } else {
+            self.symbols
+                .line(LineAt::Transition(node.place()), machine.symbol())
+        };
         let step = node.head().ok();
         // What the event's pattern binds, its guard, cases and calls read.
         let bound = (step.into_iter().flat_map(InStore::<TransitionHead>::on))
@@ -1212,7 +1216,16 @@ impl<'p> FileWalk<'_, 'p> {
             }
             self.target(target, machine, inner);
         }
-        self.parts(node.case_parts(), holder, scope);
+        if node.is_branched() {
+            for (nth, parts) in node.case_parts_each() {
+                let case_holder = self
+                    .symbols
+                    .line(LineAt::Case(node.place(), nth), machine.symbol());
+                self.parts(parts.into_iter(), case_holder, scope);
+            }
+        } else {
+            self.parts(node.case_parts(), transition_holder, scope);
+        }
         if let Some(step) = step {
             for from in step.from() {
                 self.state(from, machine, scope);
@@ -1224,7 +1237,7 @@ impl<'p> FileWalk<'_, 'p> {
                 self.expr(when, inner);
             }
         }
-        self.parts(node.under(), holder, scope);
+        self.parts(node.under(), transition_holder, scope);
     }
 
     /// A line at the top of a file that declares no symbol: it stands in

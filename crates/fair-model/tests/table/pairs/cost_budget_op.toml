@@ -1,0 +1,30 @@
+of = "cost.budget on op"
+says = "An interface op with a plain budget states `cost.uses` over its input list, breaking the budget."
+guide = "10, Walks"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+record card { id: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+interface Api
+  op Check(xs: list[card]) → int
+    via cost.budget
+    via cost.uses { n = 1 }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+interface Api
+  op Check(xs: list[card]) → int
+    via cost.budget
+    via cost.uses { rows = xs }
+"""

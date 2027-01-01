@@ -350,11 +350,13 @@ fn in_order<'p, 'm>(made: &'p Made<'m>, found: &mut Vec<&'p Made<'m>>) {
 }
 
 /// Whether a rule, or a machine whose step it is, says what the call `made` does, and
-/// nothing else asks it. An op called on a value is asked that once, of whatever it is given.
+/// nothing else asks it. An op (on a value or served over a flow) is asked that once, of
+/// whatever it is given.
 fn states_anything(model: &Modelled, made: &Made<'_>) -> bool {
     let callee = made.call.callee;
-    let is_on_value = callee.stepped_on_value(model.signed().sigs()).is_some();
-    !is_on_value && (!made.rules.is_empty() || model.footprint(callee).step().is_some())
+    let is_op = matches!(callee, Callee::Made(fair_terms::StepMade::Op(_)))
+        || callee.stepped_on_value(model.signed().sigs()).is_some();
+    !is_op && (!made.rules.is_empty() || model.footprint(callee).step().is_some())
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {

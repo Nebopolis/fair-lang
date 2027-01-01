@@ -24,6 +24,5 @@ mod sorted;
 mod std_names;
 mod tuples;
 mod vectors_roundtrip;
-mod view_output;
 mod walk;
 mod world_levels;

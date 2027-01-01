@@ -25,6 +25,7 @@ mod named;
 mod orders;
 mod parameters;
 mod passes;
+mod queries;
 mod served;
 mod shapes;
 mod small;
@@ -88,8 +89,20 @@ pub(crate) struct Design {
 impl Design {
     /// `text`, after the file's first line, as the design.
     pub(crate) fn load(text: &str) -> Design {
-        let text = format!("# fair\n{text}");
-        let read = fair_deliver::fixture::design(&[("a/x.fair", &text)]);
+        Self::load_files(&[("a/x.fair", text)])
+    }
+
+    /// Multiple files of a design, each with `# fair` prepended.
+    pub(crate) fn load_files(files: &[(&str, &str)]) -> Design {
+        let texts: Vec<(&str, String)> = files
+            .iter()
+            .map(|(path, text)| (*path, format!("# fair\n{text}")))
+            .collect();
+        let refs: Vec<(&str, &str)> = texts
+            .iter()
+            .map(|(path, text)| (*path, text.as_str()))
+            .collect();
+        let read = fair_deliver::fixture::design(&refs);
         let deliverables = std::sync::Arc::new(Deliverables::default());
         let delivered = fair_deliver::DeliveredDesign::new(&read.interpreted, deliverables);
         Design { delivered }
