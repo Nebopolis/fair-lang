@@ -1,0 +1,38 @@
+of = "store.file: primed parameter in nested effect call"
+says = "An effect taking a `store.file` and called from another effect's rule reads `f'` as the file it was given."
+guide = "10, Calls a rule names: each rule of the effect holds across the call with its arguments"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+use std.process
+use std.store
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase }
+store.file sheet { path = "/tmp/sheet", holds = text }
+component worker
+  via process.runs
+  effect wrap writes sheet
+    rule r_wrap must then put(sheet)
+  machine m over job.state on ev initial idle terminal busy
+    idle on go → busy do wrap
+  rule r must when go then store.content(sheet') = "a"
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+effect put(f: store.file[text]) writes f
+  rule r_put must then store.content(f') := "a"
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+effect put(f: store.file[text]) writes f
+  rule r_put must then store.content(f') := "b"
+"""

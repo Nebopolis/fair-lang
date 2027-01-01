@@ -33,3 +33,5 @@ fn carried_back(f: KIND[`flow`]) → set[NAME]
   given carried_back
 fn held_in(n: NAME) → set[NAME]
   given held_in
+fn carries(f: KIND[`flow`]) → set[NAME]
+  given carries

@@ -1,0 +1,45 @@
+of = "TARGET: \"exit\" (other machine rule on exit step)"
+says = "A rule of another machine whose reads reach all places is still asked across an exit step that writes what it depends on."
+guide = "11, `exit` as the target: any other state rule that does not read the instance is asked of what the step's calls write"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed | fin via observed.observed
+enum other_ev = tick via observed.observed
+record job { state: phase }
+record other { state: phase }
+component ext
+  via observed.outside
+var jobs: set[job]
+var side: other
+var flag: int
+fn same(n: int) → int
+  via observed.observed { of = ext }
+rule r_same must then ∀ n ∈ int · same(n) = n
+  via observed.fact { of = ext, source = "test" }
+machine m2 over side.state on other_ev initial idle terminal busy
+  idle on tick → busy
+  rule r must then same(flag) ≠ 2
+machine m1 over job.state on ev initial idle for j ∈ jobs
+  idle on go → busy
+  busy on go → stay
+  idle on fin → stay
+  busy on fin → exit do set_flag
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect set_flag writes flag
+  rule r_set must then flag' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect set_flag writes flag
+  rule r_set must then flag' := 2
+"""

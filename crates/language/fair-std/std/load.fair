@@ -1,19 +1,109 @@
 # fair
-record rate { most: ratio given rate_most, per: duration = 1s given rate_per } where (
-  0 ≤ most ∧ 0ms < per
-)
-  given rate
+use std.clock { limit }
+use std.graph
+use std.model { calls_of, carries, sends_of, steps_of, takes_of }
+use std.process { detached }
+use std.sets
+record rate { most: ratio, per: duration = 1s } where 0 ≤ most ∧ 0ms < per
   via attr { on = { `flow` }, conflicts = { fan_out } }
-record fan_out { calls: ratio given fan_out_calls } where 0 ≤ calls
-  given fan_out
+record fan_out { calls: ratio } where 0 ≤ calls
   via attr { on = { `flow` } }
-record retries { most: int given retries_most } where 0 ≤ most
-  given retries
+record retries { most: int } where 0 ≤ most
   via attr { on = { `flow` } }
-record hedged { copies: int given hedged_copies } where 1 ≤ copies
-  given hedged
+record hedged { copies: int } where 1 ≤ copies
   via attr { on = { `flow` } }
-record capacity { most: int given capacity_most } where 0 ≤ most
-  given capacity
+record capacity { most: int } where 0 ≤ most
   via attr { on = { `component` } }
-const load: check_kind = _ {}
+fn unstated_rate(f: KIND[`flow`]) → ratio
+fn unstated_limit(o: KIND[`op`]) → duration
+fn copies_of(f: KIND[`flow`]) → int = (
+  match attr_of(f, hedged) | none → 1 | @h → h.copies
+)
+fn tries_of(f: KIND[`flow`]) → int = (
+  match attr_of(f, retries) | none → 1 | @r → 1 + r.most
+)
+fn call_edges → set[graph.edge[NAME]] = sets.union_all(
+  each caller ∈ KIND[`effect` ∪ provided] ·
+    each callee ∈ calls_of(caller) ·
+      graph.edge { from = caller, to = callee }
+)
+fn emitted_by_called(n: NAME) → set[NAME] = (
+  match n
+  | @o ∈ KIND[`op`] → { o }
+  | @k ∈ KIND[`effect` ∪ provided] → sends_of(k)
+  | _ → {}
+)
+fn emitted_by(s: KIND[transition ∪ `rule`]) → set[NAME] = (
+  sends_of(s)
+  ∪ sets.union_all(
+    each called ∈ graph.reach(call_edges, sets.set_of(calls_of(s))) · emitted_by_called(called)
+  )
+)
+fn steps_reaching(f: KIND[`flow`]) → set[KIND[transition ∪ `rule`]] = (
+  match (
+    each s ∈ steps_of(f.from) where emitted_by(s) ∩ carries(f) ≠ {} · s
+  )
+  | @direct when direct = {} → {}
+  | @direct → graph.reach(
+    sets.union_all(
+      each a ∈ steps_of(f.from) ·
+        each b ∈ steps_of(f.from) where emitted_by(a) ∩ takes_of(b) ≠ {} ·
+          graph.edge { from = b, to = a }
+    ),
+    direct
+  )
+)
+fn feeds_of(f: KIND[`flow`]) → set[KIND[`flow`]] = (
+  match steps_reaching(f)
+  | @reaching when reaching = {} → (each g ∈ flows where g.to = f.from · g)
+  | @reaching → (
+    each g ∈ flows
+    where g.to = f.from ∧ carries(g) ∩ sets.union_all(each s ∈ reaching · takes_of(s)) ≠ {}
+    · g
+  )
+)
+fn arrives_on(f: KIND[`flow`]) → ratio = (
+  match attr_of(f, rate)
+  | none → (
+    match attr_of(f, fan_out)
+    | none → unstated_rate(f)
+    | @fo → (
+      match feeds_of(f)
+      | @feeds when feeds = {} → unstated_rate(f)
+      | @feeds → (sum g ∈ feeds · arrives_on(g) × copies_of(g) × tries_of(g)) × fo.calls
+    )
+  )
+  | @r → r.most / (r.per / 1ms)
+)
+fn waited_ops(f: KIND[`flow`]) → set[KIND[`op`]] = (
+  each o ∈ ops where o ∈ carries(f) ∧ attr_of(o, detached) = none · o
+)
+fn limit_of(o: KIND[`op`], f: KIND[`flow`]) → duration = (
+  match attr_of(o, limit)
+  | none → (match attr_of(f, limit) | none → unstated_limit(o) | @b → b.most)
+  | @a → (
+    match attr_of(f, limit)
+    | none → a.most
+    | @b → (match a.most ≤ b.most | true → a.most | false → b.most)
+  )
+)
+fn held_for(f: KIND[`flow`]) → duration = (
+  match waited_ops(f) = {}
+  | true → 0ms
+  | false → (max o ∈ waited_ops(f) · limit_of(o, f))
+)
+fn flow_load(f: KIND[`flow`]) → ratio = (
+  match waited_ops(f) = {}
+  | true → 0
+  | false → arrives_on(f) × copies_of(f) × tries_of(f) × (held_for(f) / 1ms)
+)
+fn total_load(c: KIND[`component`]) → ratio = sum f ∈ flows where f.to = c · flow_load(f)
+rule within_capacity must then (
+  ∀ `component` ∈ KIND[`component`] · (
+    match attr_of(`component`, capacity)
+    | none → true
+    | @cap → (
+      ∀ holds ∈ { cap.most } · ∀ brings ∈ { total_load(`component`) } · brings ≤ holds
+    )
+  )
+)

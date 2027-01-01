@@ -348,6 +348,38 @@ rule r_flow must then (
 }
 
 #[test]
+fn carries_takes_of_and_sends_of() {
+    let text = "\
+use std.model { carries, inside, sends_of, steps_of, takes_of }
+enum st = idle | busy
+enum ev = req | ack | note
+record box { s: st }
+interface Api
+  op Fast(int) → int
+  op Slow(int) → int
+component client
+component worker
+  var b: box
+  effect emit_ack do send(ack)
+  machine m over b.s on ev initial idle otherwise stay
+    idle on req → busy do emit_ack
+    busy on Api.Fast → idle do send(note)
+  rule r_slow must when Api.Slow then answer := input
+flow client → worker { Api.Fast, etc }
+rule r_queries must then (
+  (∀ f ∈ flows · carries(f) = { Api.Fast, Api.Slow, ev.req, ev.ack, ev.note })
+  ∧ (∀ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) ⊆ { ev.req, Api.Fast })
+  ∧ (∃ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) = { ev.req } ∧ sends_of(t) = {})
+  ∧ (∃ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) = { Api.Fast } ∧ sends_of(t) = { ev.note })
+  ∧ sends_of(worker.emit_ack) = { ev.ack }
+  ∧ takes_of(worker.r_slow) = { Api.Slow }
+  ∧ worker.r_slow ∈ steps_of(worker)
+)
+";
+    assert_eq!(model_findings(text), Vec::new());
+}
+
+#[test]
 fn version_after_and_path_overlaps() {
     let text = "\
 use std.observed { version_after }

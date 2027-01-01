@@ -81,6 +81,9 @@ pub enum ModelFn {
     /// Records and fields held at any depth in a declaration.
     #[role(optional)]
     HeldIn,
+    /// Items (ops, events, and records) a flow may carry, expanding `etc`.
+    #[role(optional)]
+    Carries,
 }
 
 /// The functions of std that read when an occasion last took place.

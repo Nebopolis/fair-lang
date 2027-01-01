@@ -512,6 +512,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Err(_) => self.held_atom(local, moment)?,
             },
         };
+        if !path.fields.is_empty()
+            && root
+                .held_at()
+                .is_some_and(|(r, _)| self.model.store_of(r).is_some())
+        {
+            return None;
+        }
         Some(root.under(&path.fields))
     }
 

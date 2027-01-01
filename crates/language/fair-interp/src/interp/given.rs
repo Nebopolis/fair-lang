@@ -402,6 +402,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::CarriedTo => query_set(layer.carried(node, false))?,
             ModelFn::CarriedBack => query_set(layer.carried(node, true))?,
             ModelFn::HeldIn => query_set(layer.held_in(node))?,
+            ModelFn::Carries => query_set(layer.carries(node))?,
             ModelFn::Ops
             | ModelFn::OpsOf
             | ModelFn::Fields

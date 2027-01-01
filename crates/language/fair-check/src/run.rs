@@ -218,7 +218,7 @@ pub fn costs<D: HoldsDelivered + ?Sized>(design: &D) -> Result<Vec<CommandCost>,
     let roles = CheckRoles::find(within.model())?;
     let mut findings = Findings::default();
     let mut report = crate::check::Report::into(&mut findings);
-    let (costs, _) = crate::cost::check(&Cx::of(within, roles), &mut report);
+    let costs = crate::cost::check(&Cx::of(within, roles), &mut report);
     Ok(costs)
 }
 

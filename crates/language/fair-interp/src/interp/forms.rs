@@ -8,6 +8,7 @@ use std::convert::Infallible;
 
 use fair_base::OutOfRange;
 use fair_lang_base::{NumError, Rational};
+use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     ConstId, FieldId, Group as _, Holder, RecordId, Sym, ValueId, VariantId,
 };
@@ -1496,6 +1497,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Ok(LocalBound::Place(atom)) => atom.at(next),
                     Ok(LocalBound::Provided(atom, from, by)) if path.fields.is_empty() => {
                         return self.provided_at(&atom.at(next), (from, t.ty()), &by, at, w);
+                    }
+                    Ok(LocalBound::Value(value)) if path.fields.is_empty() => {
+                        if let Some(id) = value.declared.and_then(ValueId::of) {
+                            Atom::of(AtomOf::Held(Root::of(StatePlace::Store(id)), next))
+                        } else {
+                            return self.atom(&any, t.ty(), at, w);
+                        }
                     }
                     Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => {
                         return self.atom(&any, t.ty(), at, w);
