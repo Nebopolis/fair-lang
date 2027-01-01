@@ -545,7 +545,7 @@ fn at_size<'q, 'm>(
     }
     if cases.spent() {
         return AtSize::Spent {
-            taken: told.size.held > 0 || told.size.unread > 0,
+            taken: told.size.held > 0,
         };
     }
     if let Some(unmade) = cases.unmade() {

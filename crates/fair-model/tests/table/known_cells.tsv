@@ -292,6 +292,7 @@ false-but-silent	file_written	when_cases	state	folder,component,machine	b
 false-but-silent	file_written	when_guard	state	folder,component,machine	b
 false-but-silent	file_written	written_twice	state	folder,component,machine	b
 false-but-silent	var	op_over_flow	event_if	folder,component,machine	b
+false-but-undecided	dir_entries	any_arguments	state	machine	a
 false-but-undecided	dir_entries	called_twice	state	machine	b
 false-but-undecided	dir_entries	component_effect	state	machine	b
 false-but-undecided	dir_entries	crash_named	state	machine	b
@@ -1029,7 +1030,6 @@ guide-unclear	var	op_over_flow_machine	changes	folder,component,machine	a
 guide-unclear	var	op_over_flow_machine	event	folder,component,machine	a
 guide-unclear	var	op_over_flow_machine	event_if	folder,component,machine	b
 guide-unclear	var	op_over_flow_machine	never	folder,component,machine	a
-other-breaks	dir_entries	any_arguments	state	machine	a
 other-breaks	file_kind	any_arguments	state	machine	a
 other-breaks	file_kind	called_twice	state	machine	b
 other-breaks	file_kind	component_effect	state	machine	b

@@ -822,7 +822,8 @@ impl Modelled {
                 let parts = &viewed.parts().parts;
                 let route = self.bodies().route(viewed);
                 let is_allowed = route.asked().is_err_and(|not| not.allowed());
-                let is_of_design = matches!(parts.stands(), crate::form::stands::RuleStands::Design);
+                let is_of_design =
+                    matches!(parts.stands(), crate::form::stands::RuleStands::Design);
                 if !is_allowed || !is_of_design || viewed.opened().is_err() {
                     continue;
                 }

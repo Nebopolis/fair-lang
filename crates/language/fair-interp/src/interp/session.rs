@@ -24,7 +24,7 @@ use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::lone::Lone;
-use fair_sema::model::place::{Place, Reach};
+use fair_sema::model::place::{Place, Reach, Root};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
@@ -42,7 +42,7 @@ use super::gave::OfCall;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
-use super::outcome::{StatedCall, Stating, Telling};
+use super::outcome::Telling;
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -1365,12 +1365,18 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
-    /// Active collector of stated places while reading one call's or served step's rules.
-    pub(super) stating: Option<Stating<W::Truth>>,
-    /// Stated outcomes recorded for each call or served step taken so far.
-    pub(super) stated_calls: Vec<StatedCall<W::Truth>>,
-    /// `(call_idx, atom)` pairs whose stay sentence has already been emitted.
-    pub(super) emitted_stays: HashSet<(usize, Atom)>,
+    /// Each place stated at a moment during this step, with the whole reach truth where it is stated.
+    pub(super) stated_places: Vec<(Atom, W::Truth)>,
+    /// Static fact per moment: places that some rule ending at that moment states in some state.
+    pub(super) moment_stated: HashMap<Moment, Reach>,
+    /// `(moment, root)` pairs for which no stay sentence may be given.
+    pub(super) no_stay: HashSet<(Moment, Root)>,
+    /// Moments for which no stay sentence may be given for any root.
+    pub(super) no_stay_all: HashSet<Moment>,
+    /// Whether a `may` rule is currently being read to collect stated places, with its call depth.
+    pub(super) in_may: Option<usize>,
+    /// Atoms whose stay sentence has already been emitted (one per place and moment).
+    pub(super) emitted_stays: HashSet<Atom>,
     /// Stay sentences assumed so far, checked by readback.
     pub(super) stays: Vec<W::Truth>,
     /// Each two calls that the rules of one body name, whose order is said by
@@ -1498,8 +1504,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             given: StepGiven::Before,
             turns: Vec::new(),
             telling: None,
-            stating: None,
-            stated_calls: Vec::new(),
+            stated_places: Vec::new(),
+            moment_stated: HashMap::new(),
+            no_stay: HashSet::new(),
+            no_stay_all: HashSet::new(),
+            in_may: None,
             emitted_stays: HashSet::new(),
             stays: Vec::new(),
             unordered: Vec::new(),

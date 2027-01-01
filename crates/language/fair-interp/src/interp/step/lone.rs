@@ -107,7 +107,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 &plan.calls[..]
             };
             for made in made {
-                session.made_call(plan, made, None, (&mut parts, &mut calls), cursor, w);
+                session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
             }
             if let Some(end) = end {
                 let before_end = plan.before(Moment::After);
@@ -167,7 +167,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let moments = (Moment::Before, Moment::After);
         match cursor {
             CallStop::All => {
-                let saved = self.enter_stating(Moment::After, self.lone_ever_stated(lone));
+                let ever = self.lone_ever_stated(lone);
+                self.note_moment_stated(Moment::After, &ever);
+                let here = self.reached_here(w);
+                self.note_open_writes(Moment::After, lone.writes(), &ever, &here);
                 let named = self.named_len();
                 for rule in lone.says() {
                     let given = match lone.doer() {
@@ -188,20 +191,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let frame = (self.head()).over(Opens::Callee, (moments.0, Some(moments.1)));
                         self.rule_in(contract, (frame, bound), w)
                     });
+                    if holds.is_err() {
+                        self.note_unread_lone_rules(lone, [*rule]);
+                    }
                     parts.push((given, holds));
                 }
-                if let Ok(may) = self.lone_rules(lone, lone.allows()) {
-                    for rule in &may {
-                        self.collect_may_rule(rule, w);
+                match self.lone_rules(lone, lone.allows()) {
+                    Ok(may) => {
+                        for rule in &may {
+                            self.collect_may_rule(rule, w);
+                        }
                     }
+                    Err(_) => self.note_unread_lone_rules(lone, lone.allows().iter().copied()),
                 }
                 self.named_calls(named, parts, w);
                 if self.plan().is_some_and(|plan| plan.replaces)
                     && let Some(each) = lone.member().and_then(|of| of.collection())
                 {
-                    self.note_stated_place(Atom::held(each, Moment::After), w.truth_of(true));
+                    self.note_stated_place(Atom::held(each, Moment::After), here);
                 }
-                self.leave_stating(saved, None, lone.at());
                 self.settle_gaves((parts, calls), w);
             }
             CallStop::At {
@@ -310,6 +318,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
             lone.says().iter().chain(lone.allows()).copied(),
         )
     }
+
+    /// Marks the roots stated by unread `rules` of `lone` at `Moment::After` as unsettled.
+    fn note_unread_lone_rules(&mut self, lone: Lone<'m>, rules: impl IntoIterator<Item = RuleId>) {
+        let raw = self.model.stated_by_rules(&Place::doer(), rules);
+        let reach = match lone.site() {
+            Some(site) => site.carry(&raw, true),
+            None => raw,
+        };
+        self.note_unsettled(Moment::After, &reach);
+    }
 }
 
 impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
@@ -358,6 +376,14 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
             let when = session.meant(when, w);
             (session.joined(Logic::Implies, when, chosen, ty, w)?).into_truth(w)
         })?;
+        let first_promised = self
+            .model
+            .promised(ReadBy::Op(op))
+            .next()
+            .map(|(rule, _)| rule);
+        if first_promised != Some(self.over.of.rule().id()) {
+            return Ok(rule_holds);
+        }
         let stays = self.op_contract_stays(op, answer.id(), contract.then().at(), w)?;
         if stays.is_empty() {
             return Ok(rule_holds);

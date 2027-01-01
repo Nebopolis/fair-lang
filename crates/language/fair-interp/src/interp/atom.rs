@@ -13,6 +13,7 @@ use fair_names::symbols::forms::FormLocal;
 use fair_names::symbols::{ConstId, FieldId, Group as _, OpId, Sym, Symbols, VarId};
 use fair_sema::model::machine::Event;
 use fair_sema::model::place::{Place, Root, said_through};
+use fair_terms::Passed;
 
 /// The run a body is read in. A body a step reads more than once names a
 /// call of its own in each run, though its node is one.
@@ -79,7 +80,7 @@ pub(super) enum AtomOf {
     /// The `0`-based input parameter carried by an op served by a step.
     OpArg(OpId, usize),
     /// An arbitrary argument supplied for a parameter omitted by a bare call.
-    CallArg(Site, Option<Sym>, usize),
+    CallArg(Site, Passed),
     /// A value the design leaves undecided, by the node of its term.
     Undecided(NodeRef),
     /// What an operator over the states of a run gives, by the node of
@@ -273,13 +274,14 @@ impl Atom {
                 Event::Variant(variant) => of.cite(symbols.path(variant.symbol())),
                 Event::Op(_) => of.text(FormLocal::Input(0).into()),
             },
-            AtomOf::OpArg(_, 0) | AtomOf::CallArg(_, None, 0) => {
+            AtomOf::OpArg(_, 0) | AtomOf::CallArg(_, Passed::Input(0)) => {
                 of.text(FormLocal::Input(0).into())
             }
-            AtomOf::OpArg(_, index) | AtomOf::CallArg(_, None, index) => {
+            AtomOf::OpArg(_, index) | AtomOf::CallArg(_, Passed::Input(index)) => {
                 of.text(&format!("input#{index}"))
             }
-            AtomOf::CallArg(_, Some(sym), _) => of.cite(symbols.path(sym)),
+            AtomOf::CallArg(_, Passed::Param(param)) => of.cite(symbols.path(param.symbol())),
+            AtomOf::CallArg(_, Passed::Answering) => of.text(FormLocal::This.into()),
             AtomOf::Undecided(_) | AtomOf::Temporal(..) => of.text("?"),
             AtomOf::Made(..) => of.text("made"),
             AtomOf::Result(..) => of.text(FormLocal::Result.into()),

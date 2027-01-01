@@ -8755,7 +8755,7 @@ yb4yzh16	rule	language/terms	yb42p2ky	comes_of_a_failed_pattern	f11d8efc
 yb5nd9w8	fn	language/elab		builds	7c07e8df
 ybbtk547	rule	language/sema		r_a_rule_over_what_nothing_changes_holds_before_each_step_near_it	33e87385
 ybejs1r7	case	language/solve	akb2bd0h		5395e320
-ybfvw1tc	const	language/check		fault_code	5a421bae
+ybfvw1tc	const	language/check		fault_code	f7c552c4
 ybk2p8n3	fn	language/sema		rule_reads	ab21608a
 ybmp07y7	rule	cli		r_a_design_with_an_error_is_compared_with_nothing	bbe23543
 ybn8jq2x	case	language/types	rj09xteg		b1ff45f9

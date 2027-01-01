@@ -395,7 +395,7 @@ impl Callee {
 
 /// What one argument of a call gives its callee: a parameter, the value an op
 /// is called on, or one of the op's inputs.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Passed {
     /// A parameter of a function or an effect.
     Param(ParamId),

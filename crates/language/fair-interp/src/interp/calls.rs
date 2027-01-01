@@ -2518,51 +2518,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(reading) = reading {
             match reading {
                 super::session::CallReading::Make | super::session::CallReading::Chosen => {
-                    if self.stating.as_ref().is_some_and(|s| s.in_may) {
-                        self.collect_may_call((t, callee, args), w)?;
-                        return Ok(super::forms::known_of(Value::Truth(true), t.ty()));
-                    }
-                    let site = self.head().site(at);
-                    let own = Atom::of(AtomOf::Made(site.clone()));
-                    let own = self.atom(&own, t.ty(), at, w);
-                    // Of two members listed that are one term, a readback has the
-                    // first's call alone, and reads the other's by its arguments.
-                    if let (now, Some(next)) = self.moments()
-                        && let Ok(own) = own
+                    if let Some(made) =
+                        self.record_named_call((t, callee, args), (&written, types), w)?
                     {
-                        // A call is made only where its site is reached.
-                        let around = self.reach.iter().map(|(_, reach)| reach.truth().clone());
-                        let mut reached: Vec<W::Truth> = around.collect();
-                        reached.push(own.clone().into_truth(w)?);
-                        let holds = truths::all(reached, w);
-                        let at_types = self.call_types(callee, t);
-                        let mut made_args: Vec<Meaning<'m, W>> =
-                            written.iter().cloned().map(Ok).collect();
-                        let mut made_types = types;
-                        let mut places: Vec<Option<Atom>> = args
-                            .iter()
-                            .map(|arg| self.place_at(&arg.place()?, now))
-                            .collect();
-                        for (one, ty) in
-                            self.omitted_args((callee, &site, at), &at_types, made_args.len(), w)?
-                        {
-                            made_args.push(one.value);
-                            made_types.push(ty);
-                            places.push(one.place);
-                        }
-                        let made = MadeAt {
-                            callee,
-                            taken: Some(holds.clone()),
-                            args: made_args,
-                            types: made_types,
-                            gives_at: self.gives_at(callee, &at_types).types,
-                            site,
-                        };
-                        let named = self.named_call(made, (holds, at_types), places, (now, next));
-                        let layer = self.innermost_mut();
-                        layer.made.push(named.made.clone());
-                        layer.named.push(named);
-                        return Ok(own);
+                        return Ok(made);
                     }
                 }
                 super::session::CallReading::Quantified(collection)
@@ -2579,7 +2538,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 super::session::CallReading::Listed(doer) => {
                     return self.list_makes(doer, (callee, at), &written, t.ty(), w);
                 }
-                super::session::CallReading::Quantified(_) | super::session::CallReading::Read => {}
+                super::session::CallReading::Quantified(_) => {
+                    if let (now, Some(next)) = self.moments() {
+                        let places: Vec<Option<Atom>> = args
+                            .iter()
+                            .map(|arg| self.place_at(&arg.place()?, now))
+                            .collect();
+                        let ever = self.carried_stated(callee, at, &places);
+                        self.note_unsettled(next, &ever);
+                    }
+                    if self.in_may.is_some() {
+                        return Ok(super::forms::known_of(Value::Truth(true), t.ty()));
+                    }
+                }
+                super::session::CallReading::Read => {}
             }
         }
         let answer = w.made(calling, values);
@@ -2603,6 +2575,60 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         self.tie_made_read(&read, w);
         Meant::answer_truth(answer, t.ty(), w)
+    }
+
+    /// Records a call named by a callee rule (or collects its stated places in `may` mode).
+    fn record_named_call(
+        &mut self,
+        (t, callee, args): (TermRef<'m>, Callee, &[TermRef<'m>]),
+        (written, mut made_types): (&[Meant<'m, W>], Vec<TyId>),
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        if self.in_may.is_some() {
+            self.collect_may_call((t, callee, args), w)?;
+            return Ok(Some(super::forms::known_of(Value::Truth(true), t.ty())));
+        }
+        let at = t.at();
+        let site = self.head().site(at);
+        let own = Atom::of(AtomOf::Made(site.clone()));
+        let own = self.atom(&own, t.ty(), at, w);
+        // Of two members listed that are one term, a readback has the
+        // first's call alone, and reads the other's by its arguments.
+        let (now, Some(next)) = self.moments() else {
+            return Ok(None);
+        };
+        let Ok(own) = own else {
+            return Ok(None);
+        };
+        // A call is made only where its site is reached.
+        let around = self.reach.iter().map(|(_, reach)| reach.truth().clone());
+        let mut reached: Vec<W::Truth> = around.collect();
+        reached.push(own.clone().into_truth(w)?);
+        let holds = truths::all(reached, w);
+        let at_types = self.call_types(callee, t);
+        let mut made_args: Vec<Meaning<'m, W>> = written.iter().cloned().map(Ok).collect();
+        let mut places: Vec<Option<Atom>> = args
+            .iter()
+            .map(|arg| self.place_at(&arg.place()?, now))
+            .collect();
+        for (one, ty) in self.omitted_args((callee, &site, at), &at_types, made_args.len(), w)? {
+            made_args.push(one.value);
+            made_types.push(ty);
+            places.push(one.place);
+        }
+        let made = MadeAt {
+            callee,
+            taken: Some(holds.clone()),
+            args: made_args,
+            types: made_types,
+            gives_at: self.gives_at(callee, &at_types).types,
+            site,
+        };
+        let named = self.named_call(made, (holds, at_types), places, (now, next));
+        let layer = self.innermost_mut();
+        layer.made.push(named.made.clone());
+        layer.named.push(named);
+        Ok(Some(own))
     }
 }
 

@@ -22,8 +22,7 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 use fair_terms::{
-    Arose, Atom, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
-    ReadBy, Terms,
+    Arose, Atom, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot, ReadBy, Terms,
 };
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId};

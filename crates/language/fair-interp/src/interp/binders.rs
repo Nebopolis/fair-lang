@@ -526,15 +526,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let ty = t.ty();
-        if self.stating.as_ref().is_some_and(|s| s.in_may) {
+        if self.in_may.is_some() {
+            let mut err = None;
             for (head, bound) in frames {
-                let _ = self.framed(head, bound, |s| match filter {
+                let res = self.framed(head, bound, |s| match filter {
                     Some(filter) => {
                         let taken = s.meant(filter, w);
                         s.joined(Logic::And, taken, |s, w| s.meant(body, w), ty, w)
                     }
                     None => s.meant(body, w),
                 });
+                if let Err(why) = res {
+                    err.get_or_insert(why);
+                }
+            }
+            if let Some(why) = err {
+                return Err(why);
             }
             return Ok(known_of(Value::Truth(true), ty));
         }

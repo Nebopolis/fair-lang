@@ -29,7 +29,9 @@ use super::forms::known_of;
 use super::handles::{Given, GivenOf, Why};
 use super::machine::opened_rule;
 use super::precondition::{CallRule, Post, domain_touches_post, term_touches_post};
-use super::session::{BoundLocals, LocalBound, MadeAt, Meaning, Meant, Opening, Opens, Session, Truthful};
+use super::session::{
+    BoundLocals, LocalBound, MadeAt, Meaning, Meant, Opening, Opens, Session, Truthful,
+};
 use super::theory::{Theory, World};
 use super::truths::{self, Reach, both, either, is_known, then};
 
@@ -157,36 +159,6 @@ enum Reads {
     Stated,
     /// Each condition that is to hold.
     Asked,
-}
-
-/// Recorded while the evaluator reads the rules of one call or served step.
-pub(super) struct Stating<T> {
-    pub(super) to: Moment,
-    /// `self.reach.len()` on entry to the call's rules.
-    pub(super) around: usize,
-    /// True while reading a `may` rule (to collect stated places without assuming it).
-    pub(super) in_may: bool,
-    /// Static fact from `fair-sema`: places stated by some rule of this call in some state.
-    pub(super) ever_stated: PlaceReach,
-    /// `(atom, reached_truth)` for each stated outcome hit outside an unexpanded quantifier.
-    pub(super) places: Vec<(Atom, T)>,
-    /// Roots stated inside an unexpanded quantifier: omit the stay sentence for these.
-    pub(super) quantified: Vec<Root>,
-    /// Depth guard while descending into named calls inside `may` rules.
-    pub(super) may_depth: usize,
-}
-
-/// What one call or served step stated across its rules, kept to emit the stay sentence
-/// for each written place read after `to`.
-#[derive(Clone)]
-pub(super) struct StatedCall<T> {
-    pub(super) to: Moment,
-    /// Where the call is made (`None` = always made in this step).
-    pub(super) made: Option<T>,
-    pub(super) ever_stated: PlaceReach,
-    pub(super) places: Vec<(Atom, T)>,
-    pub(super) quantified: Vec<Root>,
-    pub(super) at: NodeRef,
 }
 
 /// How the walk of one rule stands.
@@ -561,8 +533,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether a read just failed as it asked for a value that is being read from the rules.
     fn is_circle(&mut self) -> bool {
-        (self.telling.as_mut())
-            .is_some_and(|telling| std::mem::take(&mut telling.is_circle))
+        (self.telling.as_mut()).is_some_and(|telling| std::mem::take(&mut telling.is_circle))
     }
 }
 
@@ -1488,15 +1459,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 }
 
-/// Recording stated places while the evaluator reads a call's rules, and emitting
-/// the one stay sentence `made ⇒ (some rule states p, here) ∨ p' = p`.
+/// Recording stated places while the evaluator reads a step's calls and rules,
+/// and emitting one stay sentence per place and moment:
+/// `(something that ends at this moment states p, here) ∨ p' = p`.
 impl<'m, W: World<'m>> Session<'m, W> {
-    /// Carries `callee`'s static stated places into the caller's places for `places`.
-    pub(super) fn carried_stated(
+    /// Carries `reach` from `callee`'s parameter space into the caller's places for `places`.
+    pub(super) fn carry_reach(
         &self,
         callee: Callee,
         at: NodeRef,
         places: &[Option<Atom>],
+        reach: &PlaceReach,
     ) -> PlaceReach {
         let Ok(passes) = callee.passes(self.model.signed().sigs()) else {
             return PlaceReach::NOTHING;
@@ -1507,130 +1480,244 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .map(|(passed, atom)| (passed, atom.as_ref().and_then(Atom::place)))
             .collect();
         let site = EffectSite::given((callee, at), self.head().instance.place.clone(), args);
-        site.carry(&self.model.call_stated(callee), true)
+        site.carry(reach, true)
     }
 
-    /// Starts recording stated outcomes for a call leaving `to`.
-    pub(super) fn enter_stating(
+    /// Carries `callee`'s static stated places into the caller's places for `places`.
+    pub(super) fn carried_stated(
+        &self,
+        callee: Callee,
+        at: NodeRef,
+        places: &[Option<Atom>],
+    ) -> PlaceReach {
+        self.carry_reach(callee, at, places, &self.model.call_stated(callee))
+    }
+
+    /// The `may` rule ids of `callee` (an effect's/definition's `allows`, or an op's `allowed_on_op`).
+    pub(super) fn may_rule_ids(&self, callee: Callee) -> Vec<RuleId> {
+        let mut ids: Vec<RuleId> = self.model.footprint(callee).allows().to_vec();
+        if let Some((op, None)) = callee.stepped_on_value(self.model.signed().sigs()) {
+            ids.extend(self.model.allowed_on_op(op).iter().copied());
+        }
+        ids
+    }
+
+    /// Records the static stated places for something ending at `to`.
+    pub(super) fn note_moment_stated(&mut self, to: Moment, reach: &PlaceReach) {
+        if reach
+            .places()
+            .is_some_and(std::collections::BTreeSet::is_empty)
+        {
+            return;
+        }
+        self.moment_stated
+            .entry(to)
+            .or_insert_with(|| PlaceReach::NOTHING)
+            .join(reach.clone());
+    }
+
+    /// Notes a place stated directly (by a machine target, `step_of`, `do`-list,
+    /// collection replacement, or an open write) at its moment.
+    pub(super) fn note_stated_place(&mut self, atom: Atom, there: W::Truth) {
+        if atom.held_at().is_some() {
+            self.stated_places.push((atom, there));
+        }
+    }
+
+    /// Notes places written at `to` that `ever_stated` states in no state, with `there`
+    /// (the truth that the writer is made).
+    pub(super) fn note_open_writes(
         &mut self,
         to: Moment,
-        ever_stated: PlaceReach,
-    ) -> Option<Stating<W::Truth>> {
-        self.stating.replace(Stating {
-            to,
-            around: self.reach.len(),
-            in_may: false,
-            ever_stated,
-            places: Vec::new(),
-            quantified: Vec::new(),
-            may_depth: 0,
-        })
-    }
-
-    /// Finishes recording stated outcomes and pushes the [`StatedCall`].
-    pub(super) fn leave_stating(
-        &mut self,
-        saved: Option<Stating<W::Truth>>,
-        made: Option<W::Truth>,
-        at: NodeRef,
+        writes: &PlaceReach,
+        ever_stated: &PlaceReach,
+        there: &W::Truth,
     ) {
-        if let Some(done) = std::mem::replace(&mut self.stating, saved) {
-            self.stated_calls.push(StatedCall {
-                to: done.to,
-                made,
-                ever_stated: done.ever_stated,
-                places: done.places,
-                quantified: done.quantified,
-                at,
-            });
-        }
-    }
-
-    /// Notes a place stated directly (by a machine target, `step_of`, `do`-list, or
-    /// collection replacement) in the active `Stating` when it targets `atom`'s moment.
-    pub(super) fn note_stated_place(&mut self, atom: Atom, there: W::Truth) {
-        if let Some((_, moment)) = atom.held_at()
-            && let Some(stating) = &mut self.stating
-            && stating.to == moment
-        {
-            stating.places.push((atom, there));
-        }
-    }
-
-    /// Whether some rule of the call at `moment` states `place` (or a place holding it)
-    /// in some state, outside an unexpanded quantifier.
-    pub(super) fn is_ever_stated(&self, moment: Moment, place: &Place) -> bool {
-        let touches = |reach: &PlaceReach, quantified: &[Root]| {
-            !quantified.contains(&place.root()) && reach.touches(|one| one.holds(place))
+        let Some(places) = writes.places() else {
+            self.no_stay_all.insert(to);
+            return;
         };
-        self.stating
-            .as_ref()
-            .is_some_and(|s| s.to == moment && touches(&s.ever_stated, &s.quantified))
-            || self
-                .stated_calls
-                .iter()
-                .any(|call| call.to == moment && touches(&call.ever_stated, &call.quantified))
+        for place in places {
+            if !ever_stated.touches(|s| s.holds(place)) {
+                self.stated_places
+                    .push((Atom::held(place, to), there.clone()));
+            }
+        }
     }
 
-    /// Called by the evaluator on `:=` and `:∈` terms while `self.stating` is active:
-    /// records each stated place with `reached_after`, or marks its root quantified when
-    /// inside an unexpanded binder. In `may` mode returns `true` so the outcome is not
-    /// assumed or pushed onto `reach`.
+    /// Marks the roots of all places in `reach` at `moment` as having no stay sentence.
+    pub(super) fn note_unsettled(&mut self, moment: Moment, reach: &PlaceReach) {
+        if let Some(places) = reach.places() {
+            for place in places {
+                self.no_stay.insert((moment, place.root()));
+            }
+        } else {
+            self.no_stay_all.insert(moment);
+        }
+    }
+
+    /// Marks the roots of all places that `rules` (in `doer`'s frame) state in some
+    /// state at `moment` as having no stay sentence.
+    pub(super) fn note_unread_rules(
+        &mut self,
+        moment: Moment,
+        doer: &Place,
+        rules: impl IntoIterator<Item = RuleId>,
+    ) {
+        let reach = self.model.stated_by_rules(doer, rules);
+        self.note_unsettled(moment, &reach);
+    }
+
+    /// Marks the roots of all places that `rules` of `callee` (called with `places`)
+    /// state in some state at `moment` as having no stay sentence.
+    pub(super) fn note_unread_call_rules(
+        &mut self,
+        moment: Moment,
+        (callee, at, places): (Callee, NodeRef, &[Option<Atom>]),
+        rules: impl IntoIterator<Item = RuleId>,
+    ) {
+        let raw = self.model.stated_by_rules(&Place::doer(), rules);
+        let reach = self.carry_reach(callee, at, places, &raw);
+        self.note_unsettled(moment, &reach);
+    }
+
+    /// Marks the roots of all places stated by an unread [`CallRule`] as having no stay sentence.
+    fn note_unread_call_rule(&mut self, rule: &CallRule<'m, W>) {
+        let Some(to) = rule.frame.next else {
+            return;
+        };
+        let reach = self
+            .model
+            .stated_by_rules(&rule.frame.instance.place, [rule.rule]);
+        let Some(places) = reach.places() else {
+            self.no_stay_all.insert(to);
+            return;
+        };
+        for place in places {
+            if place.root().given_by_call() {
+                let mut found = false;
+                for (_, bound) in &rule.bound {
+                    if let LocalBound::Place(atom) | LocalBound::Provided(atom, ..) = bound
+                        && let Some((root, _)) = atom.held_at()
+                    {
+                        self.no_stay.insert((to, root));
+                        found = true;
+                    }
+                }
+                if !found {
+                    self.no_stay_all.insert(to);
+                }
+            } else {
+                self.no_stay.insert((to, place.root()));
+            }
+        }
+    }
+
+    /// Whether some rule ending at `moment` states `place` (or a place holding it)
+    /// in some state, and its root is not marked unsettled.
+    pub(super) fn is_ever_stated(&self, moment: Moment, place: &Place) -> bool {
+        !self.no_stay_all.contains(&moment)
+            && !self.no_stay.contains(&(moment, place.root()))
+            && self
+                .moment_stated
+                .get(&moment)
+                .is_some_and(|reach| reach.touches(|one| one.holds(place)))
+    }
+
+    /// Whether the evaluator is currently reading a callee's or serving step's rules.
+    fn in_callee_rules(&self) -> bool {
+        let body = (self.env.heads().map(|head| head.opens)).find(|opens| opens.is_body());
+        body == Some(Opens::Callee)
+    }
+
+    /// The whole of what has been reached since the step began.
+    pub(super) fn reached_here(&self, w: &mut W) -> W::Truth {
+        self.reached_after(0, w)
+    }
+
+    /// Called by the evaluator on `:=` and `:∈` terms while reading callee rules:
+    /// records each stated place with the whole reach truth, or marks its root
+    /// unsettled when inside an unexpanded binder or when `left_at` gives no atom.
+    /// In `may` mode returns `true` so the outcome is not assumed or pushed onto `reach`.
     pub(super) fn note_outcome(&mut self, t: TermRef<'m>, w: &mut W) -> Option<Meaning<'m, W>> {
-        if self.telling.is_some() {
+        let (left, becomes) = t.outcome()?;
+        if self.telling.is_some() || !self.in_callee_rules() {
             return None;
         }
-        let (around, in_may) = self.stating.as_ref().map(|s| (s.around, s.in_may))?;
-        let (left, becomes) = t.outcome()?;
         let valid = match becomes {
             Becomes::Value(_) => true,
             Becomes::Any(of_ty) => self.model.signed().asks(self.resolved(of_ty)).is_empty(),
         };
         if valid {
-            let mut atoms: Vec<Atom> = self
-                .left_at(left)
-                .into_iter()
-                .chain(self.reads_left(left).into_iter().flat_map(|(_, args)| {
-                    args.into_iter().filter_map(|arg| self.left_at(arg))
-                }))
+            let direct = self.left_at(left);
+            let atoms: Vec<Atom> = direct
+                .iter()
+                .cloned()
+                .chain(
+                    self.reads_left(left)
+                        .into_iter()
+                        .flat_map(|(_, args)| args.into_iter().filter_map(|arg| self.left_at(arg))),
+                )
                 .filter(|atom| atom.held_at().is_some())
                 .collect();
             if !atoms.is_empty() {
                 if self.inside() {
-                    if let Some(stating) = &mut self.stating {
-                        for atom in atoms.drain(..) {
-                            if let Some((root, _)) = atom.held_at()
-                                && !stating.quantified.contains(&root)
-                            {
-                                stating.quantified.push(root);
-                            }
+                    for atom in atoms {
+                        if let Some((root, moment)) = atom.held_at() {
+                            self.no_stay.insert((moment, root));
                         }
                     }
                 } else {
-                    let there = self.reached_after(around, w);
-                    if let Some(stating) = &mut self.stating {
-                        stating.places.extend(atoms.into_iter().map(|a| (a, there.clone())));
+                    let there = self.reached_here(w);
+                    self.stated_places
+                        .extend(atoms.into_iter().map(|a| (a, there.clone())));
+                }
+            } else if direct.is_none()
+                && !matches!(
+                    as_written(left).form(),
+                    Form::Call(Callee::Fn(of), ..)
+                        if !matches!(self.model.vocab().given_fn(of), Some(GivenFn::Arguments))
+                )
+                && let Some(to) = self.moments().1
+            {
+                let mut any = false;
+                for desc in left.descendants() {
+                    if let Form::Primed(place) = desc.form() {
+                        let root = match place.root {
+                            PlaceRoot::Held(held) => Some(Root::of(held)),
+                            PlaceRoot::Local(local) => self
+                                .local_left(local, to)
+                                .and_then(|a| a.held_at())
+                                .map(|(r, _)| r),
+                        };
+                        if let Some(root) = root {
+                            self.no_stay.insert((to, root));
+                            any = true;
+                        }
                     }
+                }
+                if !any {
+                    self.no_stay_all.insert(to);
                 }
             }
         }
-        in_may.then(|| Ok(known_of(Value::Truth(true), t.ty())))
+        self.in_may
+            .is_some()
+            .then(|| Ok(known_of(Value::Truth(true), t.ty())))
     }
 
     /// Reads `rule` in `may` mode solely to collect its stated places and their reach
-    /// truths into `self.stating`, without assuming its body.
+    /// truths, without assuming its body. Marks stated roots unsettled on any read error.
     pub(super) fn collect_may_rule(&mut self, rule: &CallRule<'m, W>, w: &mut W) {
-        let Some(prev) = self.stating.as_mut().map(|s| std::mem::replace(&mut s.in_may, true))
-        else {
-            return;
-        };
+        let prev = self.in_may.replace(self.in_may.unwrap_or(0));
         let mut frame = rule.frame.clone();
         if !matches!(frame.reading, super::session::CallReading::Listed(_)) {
             frame.reading = super::session::CallReading::Make;
         }
-        let _ = self.rule_in(rule.contract, (frame, rule.bound.clone()), w);
-        if let Some(stating) = &mut self.stating {
-            stating.in_may = prev;
+        let read = self.rule_in(rule.contract, (frame, rule.bound.clone()), w);
+        self.in_may = prev;
+        if read.is_err() {
+            self.note_unread_call_rule(rule);
         }
     }
 
@@ -1644,16 +1731,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (now, Some(next)) = self.moments() else {
             return Ok(());
         };
-        let Some(depth) = self.stating.as_ref().map(|s| s.may_depth) else {
+        let Some(depth) = self.in_may else {
             return Ok(());
         };
-        if depth >= MAX_NAMED_DEPTH {
-            return Ok(());
-        }
         let mut places: Vec<Option<Atom>> = args
             .iter()
             .map(|a| a.place().and_then(|p| self.place_at(&p, now)))
             .collect();
+        if depth >= MAX_NAMED_DEPTH {
+            let ever = self.carried_stated(callee, t.at(), &places);
+            self.note_unsettled(next, &ever);
+            return Ok(());
+        }
         let mut values: Vec<Meaning<'m, W>> = args.iter().map(|a| self.meant(*a, w)).collect();
         let types = self.call_types(callee, t);
         let site = self.head().site(t.at());
@@ -1671,44 +1760,83 @@ impl<'m, W: World<'m>> Session<'m, W> {
             gives_at: self.gives_at(callee, &types).types,
             site: site.clone(),
         };
-        let one = self.named_call(made, (w.truth_of(true), types), places, (now, next));
+        let one = self.named_call(made, (w.truth_of(true), types), places.clone(), (now, next));
         let argued = self.argued(&one);
         let rules = self.model.footprint(callee).rules();
-        let must = self.build_call_rules(((callee, &site), rules), (&argued, &one.types), (now, next), w)?;
-        let may = self.build_may_rules((callee, &site), (&argued, &one.types), (now, next), w)?;
-        if let Some(s) = &mut self.stating {
-            s.may_depth = depth + 1;
-        }
+        let must = match self.build_call_rules(
+            ((callee, &site), rules),
+            (&argued, &one.types),
+            (now, next),
+            w,
+        ) {
+            Ok(must) => must,
+            Err(why) => {
+                let ever = self.carried_stated(callee, t.at(), &places);
+                self.note_unsettled(next, &ever);
+                return Err(why);
+            }
+        };
+        let may = match self.build_may_rules((callee, &site), (&argued, &one.types), (now, next), w)
+        {
+            Ok(may) => may,
+            Err(why) => {
+                let ever = self.carried_stated(callee, t.at(), &places);
+                self.note_unsettled(next, &ever);
+                return Err(why);
+            }
+        };
+        self.in_may = Some(depth + 1);
         for rule in must.iter().chain(&may) {
             self.collect_may_rule(rule, w);
         }
-        if let Some(s) = &mut self.stating {
-            s.may_depth = depth;
-        }
+        self.in_may = Some(depth);
         Ok(())
     }
 
-    /// The one stay sentence for `atom` across `call`:
-    /// `made ⇒ (some rule of call states atom, here) ∨ atom = before`.
+    /// Whether something ending at `atom`'s moment states a strict part (field) of `atom`.
+    fn has_stated_part(&self, atom: &Atom, place: &Place) -> bool {
+        let Some((_, to)) = atom.held_at() else {
+            return false;
+        };
+        let in_places = self
+            .stated_places
+            .iter()
+            .any(|(one, _)| Stands::of(one, atom) == Stands::Part);
+        let in_ever = self
+            .moment_stated
+            .get(&to)
+            .is_some_and(|reach| reach.touches(|one| *one != *place && place.holds(one)));
+        in_places || in_ever
+    }
+
+    /// The one stay sentence for `atom` at its moment:
+    /// `(something that ends at this moment states atom, here) ∨ atom = before`.
     pub(super) fn stay_for(
         &mut self,
-        call: &StatedCall<W::Truth>,
         atom: &Atom,
         ty: TyId,
+        at: NodeRef,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
         let Some((root, to)) = atom.held_at() else {
             return Ok(None);
         };
-        if to != call.to || root.is_var(self.model.vocab().now()) || call.quantified.contains(&root)
+        if root.is_var(self.model.vocab().now())
+            || self.no_stay_all.contains(&to)
+            || self.no_stay.contains(&(to, root))
         {
             return Ok(None);
         }
-        if !call.ever_stated.touches(|one| one.holds(&Place::at(root, &atom.fields))) {
+        let place = Place::at(root, &atom.fields);
+        if !self
+            .moment_stated
+            .get(&to)
+            .is_some_and(|reach| reach.touches(|one| one.holds(&place)))
+        {
             return Ok(None);
         }
         let mut matched = Vec::new();
-        for (one, there) in &call.places {
+        for (one, there) in &self.stated_places {
             if matches!(Stands::of(one, atom), Stands::Same | Stands::Whole) {
                 if is_known(there, true, w) {
                     return Ok(None);
@@ -1717,66 +1845,70 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let stated = truths::any(matched, w);
-        let was = self.atom(&atom.at(self.moment_before(to)), ty, call.at, w)?;
+        let was = self.atom(&atom.at(self.moment_before(to)), ty, at, w)?;
         if let Some(case) = self.case.clone().filter(Case::finds)
             && is_known(&stated, false, w)
-            && call.made.as_ref().is_none_or(|m| is_known(m, true, w))
             && let Some(value) = was.whole().and_then(|v| v.clone().leave().ok())
         {
             case.leaves(vec![(atom.clone(), value)]);
         }
-        let is = self.atom(atom, ty, call.at, w)?;
-        let stay = either(stated, &self.equal(is, was, call.at, w)?, w);
-        Ok(Some(match &call.made {
-            Some(made) => then(made.clone(), &stay, w),
-            None => stay,
-        }))
+        let is = self.atom(atom, ty, at, w)?;
+        Ok(Some(either(stated, &self.equal(is, was, at, w)?, w)))
     }
 
-    /// Emits `stay_for` for every written place read after a call in `self.stated_calls`,
-    /// repeating until no new written place is read.
+    /// Emits `stay_for` once per written place and moment, repeating until no new
+    /// written place is read.
     pub(super) fn give_stays(&mut self, w: &mut W) {
-        if self.stated_calls.is_empty() || self.stating.is_some() || self.telling.is_some() {
+        if self.moment_stated.is_empty() || self.in_may.is_some() || self.telling.is_some() {
             return;
         }
+        let Some(plan) = self.plan() else {
+            return;
+        };
+        let at = match plan.of {
+            super::plan::Planned::Step(step) => step.at(),
+            super::plan::Planned::Lone(lone) => lone.at(),
+            super::plan::Planned::End(end) => end.at(),
+        };
         let was_recording = std::mem::replace(&mut self.recording, false);
         loop {
             let emitted_before = self.emitted_stays.len();
             let atoms: Vec<(Atom, TyId)> = self
                 .layers()
                 .flat_map(|layer| layer.atoms.iter())
-                .filter_map(|(a, _, ty)| a.held_at().filter(|(_, m)| !m.is_before()).map(|_| (a.clone(), *ty)))
+                .filter_map(|(a, _, ty)| {
+                    a.held_at()
+                        .filter(|(_, m)| !m.is_before())
+                        .map(|_| (a.clone(), *ty))
+                })
                 .collect();
             for (atom, ty) in atoms {
                 let Some((root, to)) = atom.held_at().filter(|_| self.is_left(&atom)) else {
                     continue;
                 };
+                if !self.moment_stated.contains_key(&to) || !self.emitted_stays.insert(atom.clone())
+                {
+                    continue;
+                }
                 let place = Place::at(root, &atom.fields);
-                for idx in 0..self.stated_calls.len() {
-                    if self.stated_calls[idx].to != to
-                        || !self.emitted_stays.insert((idx, atom.clone()))
-                    {
-                        continue;
-                    }
-                    let call = self.stated_calls[idx].clone();
-                    if !call.ever_stated.touches(|one| one.holds(&place))
-                        && call.ever_stated.touches(|one| place.holds(one))
-                        && let Ok(fields) = self.fields_of(ty)
-                    {
+                if self.has_stated_part(&atom, &place) {
+                    if let Ok(fields) = self.fields_of(ty) {
                         for field in fields {
                             if let Ok(field_ty) = self.field_ty(field, ty) {
-                                let _ = self.atom(&atom.with(field), field_ty, call.at, w);
+                                let _ = self.atom(&atom.with(field), field_ty, at, w);
                             }
                         }
-                        continue;
                     }
-                    match self.stay_for(&call, &atom, ty, w) {
-                        Ok(Some(truth)) => {
-                            self.stays.push(truth.clone());
-                            self.assume(Ok(truth), Given::new(GivenOf::Step, None, self.model), w);
-                        }
-                        Ok(None) => {}
-                        Err(why) => self.assume(Err(why), Given::new(GivenOf::Step, None, self.model), w),
+                    continue;
+                }
+                match self.stay_for(&atom, ty, at, w) {
+                    Ok(Some(truth)) => {
+                        self.stays.push(truth.clone());
+                        self.assume(Ok(truth), Given::new(GivenOf::Step, None, self.model), w);
+                    }
+                    Ok(None) => {}
+                    Err(why) => {
+                        self.assume(Err(why), Given::new(GivenOf::Step, None, self.model), w);
                     }
                 }
             }
@@ -1801,21 +1933,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .into_iter()
             .enumerate()
             .filter_map(|(at, one)| {
-                let atom = Atom::held(&Place::passed(fair_terms::Passed::Input(at)), Moment::Before);
+                let atom = Atom::held(
+                    &Place::passed(fair_terms::Passed::Input(at)),
+                    Moment::Before,
+                );
                 Some((one?, LocalBound::Place(atom)))
             })
             .collect();
         if let Some(this) = ans.this {
-            let at = Atom::held(&Place::passed(fair_terms::Passed::Answering), Moment::Before);
-            bound.push((this, self.as_interface(LocalBound::Place(at), (answer, this.ty()), w)?));
+            let at = Atom::held(
+                &Place::passed(fair_terms::Passed::Answering),
+                Moment::Before,
+            );
+            bound.push((
+                this,
+                self.as_interface(LocalBound::Place(at), (answer, this.ty()), w)?,
+            ));
         }
         if let Some(answer_local) = ans.answer {
-            bound.push((answer_local, LocalBound::Place(Atom::of(AtomOf::Answer(op)))));
+            bound.push((
+                answer_local,
+                LocalBound::Place(Atom::of(AtomOf::Answer(op))),
+            ));
         }
         Ok(bound)
     }
 
     /// Stay obligations that `op`'s contract places on provider definition `answer`.
+    /// Returns an undecided error naming the rule and place when a contract rule cannot
+    /// be read or a stay sentence cannot be formed for a written place.
     pub(super) fn op_contract_stays(
         &mut self,
         op: OpId,
@@ -1823,8 +1969,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Result<Vec<W::Truth>, Why> {
-        let ever_stated = self.model.op_contract_stated(op);
-        if ever_stated.places().is_some_and(std::collections::BTreeSet::is_empty) {
+        if self
+            .model
+            .signed()
+            .sigs()
+            .of(op)
+            .is_ok_and(|sig| sig.writes.is_empty())
+        {
             return Ok(Vec::new());
         }
         let rules: Vec<RuleId> = self
@@ -1836,32 +1987,59 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if rules.is_empty() {
             return Ok(Vec::new());
         }
-        let saved = self.enter_stating(Moment::After, ever_stated);
-        for rule in rules {
-            if let Ok(contract) = opened_rule(self.model, rule)
-                && let Ok(bound) = self.op_contract_bound(op, answer, contract, w)
-            {
+        let ever_stated = self.model.op_contract_stated(op);
+        let saved_places = std::mem::take(&mut self.stated_places);
+        let saved_moment = std::mem::take(&mut self.moment_stated);
+        let saved_no_stay = std::mem::take(&mut self.no_stay);
+        let saved_no_stay_all = std::mem::take(&mut self.no_stay_all);
+        let result = self.collect_op_contract_stays(op, answer, &rules, &ever_stated, at, w);
+        self.stated_places = saved_places;
+        self.moment_stated = saved_moment;
+        self.no_stay = saved_no_stay;
+        self.no_stay_all = saved_no_stay_all;
+        result
+    }
+
+    fn collect_op_contract_stays(
+        &mut self,
+        op: OpId,
+        answer: AnswerId,
+        rules: &[RuleId],
+        ever_stated: &PlaceReach,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<Vec<W::Truth>, Why> {
+        self.note_moment_stated(Moment::After, ever_stated);
+        let mut rule_for_root: std::collections::HashMap<Root, RuleId> =
+            std::collections::HashMap::new();
+        let mut any_rule: Option<RuleId> = None;
+        let saved_telling = self.telling.take();
+        let collected: Result<(), Why> = self.whole(w, |s, w| {
+            for &rule in rules {
+                let contract = opened_rule(s.model, rule)?;
+                let bound = s.op_contract_bound(op, answer, contract, w)?;
                 let frame = Opening {
-                    instance: self.standing_of(contract),
-                    types: self.interface_types(answer, &[]),
+                    instance: s.standing_of(contract),
+                    types: s.interface_types(answer, &[]),
                     mentions: true,
-                    ..(self.head()).over(Opens::Callee, (Moment::Before, Some(Moment::After)))
+                    ..(s.head()).over(Opens::Callee, (Moment::Before, Some(Moment::After)))
                 };
-                let call_rule = self.rule_of_call((rule, contract), frame, bound);
-                self.collect_may_rule(&call_rule, w);
+                let call_rule = s.rule_of_call((rule, contract), frame, bound);
+                let prev_all = s.no_stay_all.len();
+                s.collect_may_rule(&call_rule, w);
+                for &(moment, root) in &s.no_stay {
+                    if moment == Moment::After {
+                        rule_for_root.entry(root).or_insert(rule);
+                    }
+                }
+                if s.no_stay_all.len() > prev_all {
+                    any_rule.get_or_insert(rule);
+                }
             }
-        }
-        let Some(done) = std::mem::replace(&mut self.stating, saved) else {
-            return Ok(Vec::new());
-        };
-        let call = StatedCall {
-            to: Moment::After,
-            made: None,
-            ever_stated: done.ever_stated,
-            places: done.places,
-            quantified: done.quantified,
-            at,
-        };
+            Ok(())
+        });
+        self.telling = saved_telling;
+        collected?;
         let signed = self.model.signed();
         let provider_ty = signed
             .sigs()
@@ -1872,21 +2050,32 @@ impl<'m, W: World<'m>> Session<'m, W> {
             types: self.interface_types(answer, &[]),
             ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
         };
+        let first_rule = rules[0];
         self.framed(frame, Vec::new(), |s| {
             let mut out = Vec::new();
-            let mut work = op_written_places(s, op, provider_ty)?;
+            let mut work = op_written_places(s, op, provider_ty, first_rule)?;
             while let Some((atom, ty)) = work.pop() {
                 let Some(place) = atom.place() else { continue };
-                if !call.ever_stated.touches(|one| one.holds(&place))
-                    && call.ever_stated.touches(|one| place.holds(one))
-                    && let Ok(fields) = s.fields_of(ty)
+                if s.no_stay_all.contains(&Moment::After)
+                    || s.no_stay.contains(&(Moment::After, place.root()))
                 {
+                    let culprit = rule_for_root
+                        .get(&place.root())
+                        .copied()
+                        .or(any_rule)
+                        .unwrap_or(first_rule);
+                    return Err(Why::UnsettledContract(culprit, atom));
+                }
+                if s.has_stated_part(&atom, &place) {
+                    let fields = s
+                        .fields_of(ty)
+                        .map_err(|_| Why::UnsettledContract(first_rule, atom.clone()))?;
                     for field in fields {
                         work.push((atom.with(field), s.field_ty(field, ty)?));
                     }
                     continue;
                 }
-                if let Some(stay) = s.stay_for(&call, &atom, ty, w)? {
+                if let Some(stay) = s.stay_for(&atom, ty, at, w)? {
                     out.push(stay);
                 }
             }
@@ -1900,20 +2089,35 @@ fn op_written_places<'m, W: World<'m>>(
     s: &mut Session<'m, W>,
     op: OpId,
     provider_ty: Option<TyId>,
+    first_rule: RuleId,
 ) -> Result<Vec<(Atom, TyId)>, Why> {
-    let sig = s.model.signed().sigs().of(op).map_err(|why| Why::Error(why.clone()))?;
+    let sig = s
+        .model
+        .signed()
+        .sigs()
+        .of(op)
+        .map_err(|why| Why::Error(why.clone()))?;
     let mut places = Vec::with_capacity(sig.writes.len());
     for op_place in &sig.writes {
         let (passed, fields, root_ty) = match op_place.input() {
             None => (fair_terms::Passed::Answering, &[][..], provider_ty),
-            Some((i, f)) => (fair_terms::Passed::Input(i), f, sig.inputs.get(i).map(|p| p.value.ty)),
+            Some((i, f)) => (
+                fair_terms::Passed::Input(i),
+                f,
+                sig.inputs.get(i).map(|p| p.value.ty),
+            ),
         };
-        let Some(mut ty) = root_ty.map(|t| s.resolved(t)) else { continue };
-        if fields.iter().all(|&f| {
-            s.field_ty(f, ty).map(|next| ty = s.resolved(next)).is_ok()
-        }) {
-            places.push((Atom::held(&Place::passed(passed), Moment::After).under(fields), ty));
+        let atom = Atom::held(&Place::passed(passed), Moment::After).under(fields);
+        let Some(mut ty) = root_ty.map(|t| s.resolved(t)) else {
+            return Err(Why::UnsettledContract(first_rule, atom));
+        };
+        for &f in fields {
+            ty = s
+                .field_ty(f, ty)
+                .map(|next| s.resolved(next))
+                .map_err(|_| Why::UnsettledContract(first_rule, atom.clone()))?;
         }
+        places.push((atom, ty));
     }
     Ok(places)
 }

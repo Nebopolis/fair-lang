@@ -1708,14 +1708,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         if op == Logic::Or
-            && self.stating.as_ref().is_some_and(|s| s.in_may)
+            && self.in_may.is_some()
             && (self.model.names_calls(t)
                 || t.descendants()
                     .into_iter()
                     .any(|one| one.outcome().is_some()))
         {
-            let _ = self.meant(left, w);
-            let _ = self.meant(right, w);
+            let a = self.meant(left, w);
+            let b = self.meant(right, w);
+            a?;
+            b?;
             return Ok(known_of(Value::Truth(true), t.ty()));
         }
         let read = self.meant(left, w);

@@ -598,92 +598,16 @@ impl Effects {
             if let Some(stated) = Drafted::stated(layer, applied, *callee, rules.get(callee)) {
                 *drafted = stated.finish(true);
             }
-            let makes_calls = drafted.does.is_empty();
             let all_rules = rules
                 .get(callee)
                 .into_iter()
                 .flatten()
                 .chain(allows.get(callee).into_iter().flatten())
-                .chain(contract_rules.get(callee).into_iter().flatten());
-            for &rule in all_rules {
-                stated_in_rule(
-                    layer,
-                    callee.symbol(),
-                    &Place::doer(),
-                    rule,
-                    makes_calls,
-                    &mut drafted.stated,
-                    &mut drafted.rule_sites,
-                );
-            }
-            if let Some(step) = step_of(layer, applied, *callee)
-                && let Some(effect) = callee.effect()
-                && let Ok(esig) = sigs.of(effect)
-                && let Some(&p0) = esig.params.first()
-                && let Ok(msig) = sigs.of(step.machine)
-                && let Ok(line) = &msig.line
-            {
-                drafted
-                    .stated
-                    .add(Place::at(Root::of_param(p0), &line.fields));
-            }
+                .chain(contract_rules.get(callee).into_iter().flatten())
+                .copied();
+            seed_stated(layer, applied, *callee, drafted, all_rules);
         }
-        let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
-            .map(|(at, (id, _))| (*id, at))
-            .collect();
-        let stated_of = |callee: Callee, drafts: &[(Callee, Drafted)]| -> Reach {
-            let mut out = index.get(&callee).map_or_else(
-                || effects.signature(callee).stated.clone(),
-                |own| drafts[*own].1.stated.clone(),
-            );
-            if let Some((op, Some(_))) = callee.stepped_on_value(sigs) {
-                let contract = Provided::Contract(op).callee(true);
-                let extra = index.get(&contract).map_or_else(
-                    || {
-                        effects
-                            .try_signature(contract)
-                            .map_or(Reach::NOTHING, |sig| sig.stated.clone())
-                    },
-                    |own| drafts[*own].1.stated.clone(),
-                );
-                out.join(extra);
-            }
-            out
-        };
-        loop {
-            let mut grew = false;
-            for at in 0..drafts.len() {
-                for nth in 0..drafts[at].1.sites.len() {
-                    let site = &drafts[at].1.sites[nth];
-                    let (reads, writes) = index.get(&site.callee).map_or_else(
-                        || {
-                            let std = effects.signature(site.callee);
-                            (&std.reads, &std.writes)
-                        },
-                        |own| (&drafts[*own].1.reads, &drafts[*own].1.writes),
-                    );
-                    let callee_stated = stated_of(site.callee, &drafts);
-                    let (reads, writes, stated) = (
-                        site.carry(reads, false),
-                        site.carry(writes, true),
-                        site.carry(&callee_stated, true),
-                    );
-                    let caller = &mut drafts[at].1;
-                    grew |= caller.reads.join(reads);
-                    grew |= caller.writes.join(writes);
-                    grew |= caller.stated.join(stated);
-                }
-                for nth in 0..drafts[at].1.rule_sites.len() {
-                    let site = &drafts[at].1.rule_sites[nth];
-                    let callee_stated = stated_of(site.callee, &drafts);
-                    let stated = site.carry(&callee_stated, true);
-                    grew |= drafts[at].1.stated.join(stated);
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
+        propagate_drafts(&effects, sigs, &mut drafts);
         let own = drafts.into_iter().map(|(id, drafted)| {
             let signature = Footprint {
                 reads: drafted.reads,
@@ -699,6 +623,111 @@ impl Effects {
         });
         *effects.0.own_mut() = EffectTable { own: own.collect() };
         effects
+    }
+}
+
+/// Seeds `drafted.stated` and `drafted.rule_sites` from `callee`'s own rules and `step_of`.
+fn seed_stated<L: HasTerms>(
+    layer: &L,
+    applied: &Applied,
+    callee: Callee,
+    drafted: &mut Drafted,
+    all_rules: impl Iterator<Item = RuleId>,
+) {
+    if !callee.makes_step() {
+        return;
+    }
+    let makes_calls = drafted.does.is_empty();
+    for rule in all_rules {
+        stated_in_rule(
+            layer,
+            callee.symbol(),
+            &Place::doer(),
+            rule,
+            makes_calls,
+            &mut drafted.stated,
+            &mut drafted.rule_sites,
+        );
+    }
+    let sigs = layer.signed().sigs();
+    if let Some(step) = step_of(layer, applied, callee)
+        && let Some(effect) = callee.effect()
+        && let Ok(esig) = sigs.of(effect)
+        && let Some(&p0) = esig.params.first()
+        && let Ok(msig) = sigs.of(step.machine)
+        && let Ok(line) = &msig.line
+    {
+        drafted
+            .stated
+            .add(Place::at(Root::of_param(p0), &line.fields));
+    }
+}
+
+/// Propagates reads, writes, and stated places to fixpoint across `drafts`.
+fn propagate_drafts(
+    effects: &Effects,
+    sigs: fair_types::Signatures<'_>,
+    drafts: &mut [(Callee, Drafted)],
+) {
+    let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
+        .map(|(at, (id, _))| (*id, at))
+        .collect();
+    let stated_of = |callee: Callee, drafts: &[(Callee, Drafted)]| -> Reach {
+        let mut out = index.get(&callee).map_or_else(
+            || effects.signature(callee).stated.clone(),
+            |own| drafts[*own].1.stated.clone(),
+        );
+        if let Some((op, Some(_))) = callee.stepped_on_value(sigs) {
+            let contract = Provided::Contract(op).callee(true);
+            let extra = index.get(&contract).map_or_else(
+                || {
+                    effects
+                        .try_signature(contract)
+                        .map_or(Reach::NOTHING, |sig| sig.stated.clone())
+                },
+                |own| drafts[*own].1.stated.clone(),
+            );
+            out.join(extra);
+        }
+        out
+    };
+    loop {
+        let mut grew = false;
+        for at in 0..drafts.len() {
+            let track_stated = drafts[at].0.makes_step();
+            for nth in 0..drafts[at].1.sites.len() {
+                let site = &drafts[at].1.sites[nth];
+                let (reads, writes) = index.get(&site.callee).map_or_else(
+                    || {
+                        let std = effects.signature(site.callee);
+                        (&std.reads, &std.writes)
+                    },
+                    |own| (&drafts[*own].1.reads, &drafts[*own].1.writes),
+                );
+                let stated = track_stated.then(|| {
+                    let callee_stated = stated_of(site.callee, drafts);
+                    site.carry(&callee_stated, true)
+                });
+                let (reads, writes) = (site.carry(reads, false), site.carry(writes, true));
+                let caller = &mut drafts[at].1;
+                grew |= caller.reads.join(reads);
+                grew |= caller.writes.join(writes);
+                if let Some(stated) = stated {
+                    grew |= caller.stated.join(stated);
+                }
+            }
+            if track_stated {
+                for nth in 0..drafts[at].1.rule_sites.len() {
+                    let site = &drafts[at].1.rule_sites[nth];
+                    let callee_stated = stated_of(site.callee, drafts);
+                    let stated = site.carry(&callee_stated, true);
+                    grew |= drafts[at].1.stated.join(stated);
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
     }
 }
 

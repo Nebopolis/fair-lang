@@ -90,6 +90,7 @@ impl<'m, W: Theory<'m>> Clone for Called<'m, W> {
 pub(super) struct Argued<'m, W: Theory<'m>> {
     pub(super) value: Meaning<'m, W>,
     pub(super) place: Option<Atom>,
+    pub(super) omitted: Option<Atom>,
 }
 
 impl<'m, W: Theory<'m>> Clone for Argued<'m, W> {
@@ -97,16 +98,17 @@ impl<'m, W: Theory<'m>> Clone for Argued<'m, W> {
         Argued {
             value: self.value.clone(),
             place: self.place.clone(),
+            omitted: self.omitted.clone(),
         }
     }
 }
 
 impl<'m, W: Theory<'m>> Argued<'m, W> {
     pub(super) fn bound(&self) -> Result<LocalBound<'m, W>, Why> {
-        match (&self.place, &self.value) {
-            (Some(place), _) => Ok(LocalBound::Place(place.clone())),
-            (None, Ok(value)) => Ok(LocalBound::Value(value.clone())),
-            (None, Err(why)) => Err(why.clone()),
+        match (&self.place, &self.omitted, &self.value) {
+            (Some(atom), _, _) | (None, Some(atom), _) => Ok(LocalBound::Place(atom.clone())),
+            (None, None, Ok(value)) => Ok(LocalBound::Value(value.clone())),
+            (None, None, Err(why)) => Err(why.clone()),
         }
     }
 }
@@ -263,7 +265,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         }
         let mut cursor = CallStop::All;
-        let _ = self.init_step(&mut cursor, w);
+        let _ = self.whole(w, |s, w| s.init_step(&mut cursor, w));
     }
 
     /// Initializes the step up to `check` (assuming held state invariants,
@@ -511,26 +513,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let guard = session.step_guard(step, take.guard, w);
                 taken.push(guard.clone());
                 parts.push((GivenOf::Step, guard));
-                let made = if cursor.is_before_all() {
-                    &[]
-                } else {
-                    &plan.calls[..]
-                };
-                for made in made {
-                    session.made_call(plan, made, tag.clone(), (&mut parts, &mut calls), cursor, w);
-                }
-                if let Some(end) = end {
-                    let before_end = plan.before(Moment::After);
-                    session.finish_end(end, before_end, (&mut parts, &mut calls), cursor, w);
-                } else {
-                    session.finish_step_event(
-                        step,
-                        tag.clone(),
-                        (&mut parts, &mut calls),
-                        cursor,
-                        w,
-                    );
-                }
+                session.run_step_calls(
+                    plan,
+                    step,
+                    end,
+                    tag.clone(),
+                    (&mut parts, &mut calls),
+                    cursor,
+                    w,
+                );
             });
             if end.is_none() {
                 self.close_step_event(step, events.len(), first, &taken, &mut parts, cursor, w);
@@ -589,10 +580,47 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// Runs the calls and event completion of one event of `step`, reaching under `tag` when present.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards step plan, end context, event tag, accumulators, and cursor"
+    )]
+    fn run_step_calls(
+        &mut self,
+        plan: &StepPlan<'m>,
+        step: StepRef<'m>,
+        end: Option<EndStep<'m>>,
+        tag: Option<W::Truth>,
+        (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
+        cursor: &mut CallStop<'m, W>,
+        w: &mut W,
+    ) {
+        let made = if cursor.is_before_all() {
+            &[]
+        } else {
+            &plan.calls[..]
+        };
+        let mut run = |session: &mut Self, w: &mut W| {
+            for made in made {
+                session.made_call(plan, made, (&mut *parts, &mut *calls), cursor, w);
+            }
+            if let Some(end) = end {
+                let before_end = plan.before(Moment::After);
+                session.finish_end(end, before_end, (&mut *parts, &mut *calls), cursor, w);
+            } else {
+                session.finish_step_event(step, (&mut *parts, &mut *calls), cursor, w);
+            }
+        };
+        if let Some(tag) = tag {
+            self.reached_by(truths::Reach::Opening(tag), w, run);
+        } else {
+            run(self, w);
+        }
+    }
+
     fn finish_step_event(
         &mut self,
         step: StepRef<'m>,
-        tag: Option<W::Truth>,
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
@@ -601,13 +629,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallStop::All => {
                 // The rules that serve an op state what its step does, and
                 // each call they name is made.
-                let saved = step.serves_op().then(|| {
-                    let ever = self.model.stated_by_rules(
-                        &step.machine().doer(),
-                        step.serves().chain(step.allows()).map(|r| r.id()),
-                    );
-                    self.enter_stating(Moment::After, ever)
-                });
+                let doer = step.machine().doer();
+                if step.serves_op() {
+                    let ever = self
+                        .model
+                        .stated_by_rules(&doer, step.serves().chain(step.allows()).map(|r| r.id()));
+                    self.note_moment_stated(Moment::After, &ever);
+                    let here = self.reached_here(w);
+                    self.note_open_writes(Moment::After, step.writes().raw(), &ever, &here);
+                }
                 let named = self.named_len();
                 for rule in step.serves() {
                     let rule = rule.id();
@@ -629,32 +659,38 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         self.find_left((rule, contract), (&frame, &bound), w);
                         self.rule_in(contract, (frame, bound), w)
                     });
+                    if holds.is_err() {
+                        self.note_unread_rules(Moment::After, &doer, [rule]);
+                    }
                     parts.push((GivenOf::Serves(rule), holds));
                 }
                 for rule in step.allows() {
-                    if let Ok(contract) = opened_rule(self.model, rule.id()) {
-                        let frame = self
-                            .head()
-                            .over(Opens::Callee, (Moment::Before, Some(Moment::After)));
-                        let bound = taken_op(step.event_op(), contract);
-                        let call_rule = self.rule_of_call((rule.id(), contract), frame, bound);
-                        self.collect_may_rule(&call_rule, w);
+                    match opened_rule(self.model, rule.id()) {
+                        Ok(contract) => {
+                            let frame = self
+                                .head()
+                                .over(Opens::Callee, (Moment::Before, Some(Moment::After)));
+                            let bound = taken_op(step.event_op(), contract);
+                            let call_rule = self.rule_of_call((rule.id(), contract), frame, bound);
+                            self.collect_may_rule(&call_rule, w);
+                        }
+                        Err(_) => self.note_unread_rules(Moment::After, &doer, [rule.id()]),
                     }
                 }
                 self.named_calls(named, parts, w);
-                if let Some(saved) = saved {
+                if step.serves_op() {
+                    let here = self.reached_here(w);
                     if step.moves() {
                         self.note_stated_place(
                             Atom::held(step.machine().state(), Moment::After),
-                            w.truth_of(true),
+                            here.clone(),
                         );
                     }
                     if self.plan().is_some_and(|plan| plan.replaces)
                         && let Some(each) = step.machine().collection()
                     {
-                        self.note_stated_place(Atom::held(each, Moment::After), w.truth_of(true));
+                        self.note_stated_place(Atom::held(each, Moment::After), here);
                     }
-                    self.leave_stating(saved, tag, step.at());
                 }
                 self.settle_gaves((parts, calls), w);
                 let answers = self.step_answers(step, w);
@@ -923,14 +959,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     break;
                 };
                 let ty = session.resolved(raw_ty);
-                let (named, index) = match *passed {
-                    Passed::Param(param) => (Some(param.symbol()), nth),
-                    Passed::Input(idx) => (None, idx),
-                    Passed::Answering => (None, nth),
+                let atom = Atom::of(AtomOf::CallArg(site.clone(), *passed));
+                // A run gives a value to what is read of it alone.
+                let value = if session.in_run() {
+                    Err(Why::from(NoValue::State))
+                } else {
+                    session.atom(&atom, ty, at, w)
                 };
-                let atom = Atom::of(AtomOf::CallArg(site.clone(), named, index));
-                let value = session.atom(&atom, ty, at, w);
-                out.push((Argued { value, place: None }, ty));
+                out.push((
+                    Argued {
+                        value,
+                        place: None,
+                        omitted: Some(atom),
+                    },
+                    ty,
+                ));
             }
             Ok(out)
         })
@@ -975,7 +1018,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     } else {
                         session.meant(arg, w)
                     };
-                    argued.push(Argued { value, place });
+                    argued.push(Argued {
+                        value,
+                        place,
+                        omitted: None,
+                    });
                     arg_types.push(arg.ty());
                 }
                 let omitted = session.omitted_args(
@@ -1000,18 +1047,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         plan: &StepPlan<'m>,
         made: &Made<'m>,
-        tag: Option<W::Truth>,
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) {
-        let layer: &'m Modelled = self.model;
         let (from, to) = (plan.moment(made.from), plan.moment(made.to));
         let call = made.call;
         let term = call.term;
         let callee = call.callee;
         let at = term.at();
-        let given = |rule: &RuleId| GivenOf::Rule(*rule, Some(at));
         let site = self.head().site(at);
         // The body of a generic one is read at the types the call gives.
         let doer = callee.doer();
@@ -1042,7 +1086,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.made_nested_calls(
                 plan,
                 made,
-                tag.clone(),
                 doer,
                 &argued_ok,
                 &types,
@@ -1078,15 +1121,42 @@ impl<'m, W: World<'m>> Session<'m, W> {
             gives_at,
             site: site.clone(),
         });
+        self.made_call_rules(
+            made,
+            (&argued_ok, &types, &site),
+            (from, to),
+            (parts, calls),
+            w,
+        );
+    }
+
+    /// Assumes the rules, op contracts, `may` outcomes, and `step_of` of one call `made`.
+    fn made_call_rules(
+        &mut self,
+        made: &Made<'m>,
+        (argued_ok, types, site): (&[Argued<'m, W>], &TypesAre<'m, W>, &Site),
+        (from, to): (Moment, Moment),
+        (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
+        w: &mut W,
+    ) {
+        let layer: &'m Modelled = self.model;
+        let term = made.call.term;
+        let callee = made.call.callee;
+        let at = term.at();
+        let given = |rule: &RuleId| GivenOf::Rule(*rule, Some(at));
         let places: Vec<Option<Atom>> = argued_ok.iter().map(|one| one.place.clone()).collect();
-        let saved = self.enter_stating(to, self.carried_stated(callee, at, &places));
+        let ever_stated = self.carried_stated(callee, at, &places);
+        self.note_moment_stated(to, &ever_stated);
+        let writes = self.carry_reach(callee, at, &places, layer.footprint(callee).writes());
+        let here = self.reached_here(w);
+        self.note_open_writes(to, &writes, &ever_stated, &here);
         let named = self.named_len();
         for rule in made.rules {
             let holds = opened_rule(self.model, *rule).and_then(|contract| {
                 let (mut head, mut bound) =
-                    self.callee_frame_of(&site, &contract.params(), &argued_ok, (from, to))?;
-                head.types.clone_from(&types);
-                bind_result(contract, &site, &mut bound);
+                    self.callee_frame_of(site, &contract.params(), argued_ok, (from, to))?;
+                head.types.clone_from(types);
+                bind_result(contract, site, &mut bound);
                 calls.push(Called {
                     rule: *rule,
                     given: given(rule),
@@ -1099,23 +1169,36 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.find_left((*rule, contract), (&head, &bound), w);
                 self.rule_in(contract, (head, bound), w)
             });
+            if holds.is_err() {
+                self.note_unread_call_rules(to, (callee, at, &places), [*rule]);
+            }
             parts.push((given(rule), holds));
         }
-        let call = (callee, Some(term), &site);
-        let given = (&*argued_ok, &types);
-        self.answered(call, given, (from, to), (&mut *parts, calls), w);
+        let call = (callee, Some(term), site);
+        self.answered(
+            call,
+            (argued_ok, types),
+            (from, to),
+            (&mut *parts, calls),
+            w,
+        );
         self.named_calls(named, parts, w);
         let op_ok = match callee.stepped_on_value(layer.signed().sigs()) {
-            Some((op, None)) => self.is_stated_at(interface_of(layer, op), &types).is_ok(),
+            Some((op, None)) => self.is_stated_at(interface_of(layer, op), types).is_ok(),
             _ => true,
         };
-        if op_ok
-            && let Ok(may) =
-                self.build_may_rules((callee, &site), (&argued_ok, &types), (from, to), w)
-        {
-            for rule in &may {
-                self.collect_may_rule(rule, w);
+        let may_ids = self.may_rule_ids(callee);
+        if op_ok {
+            match self.build_may_rules((callee, site), (argued_ok, types), (from, to), w) {
+                Ok(may) => {
+                    for rule in &may {
+                        self.collect_may_rule(rule, w);
+                    }
+                }
+                Err(_) => self.note_unread_call_rules(to, (callee, at, &places), may_ids),
             }
+        } else {
+            self.note_unread_call_rules(to, (callee, at, &places), may_ids);
         }
         // An effect marked `step_of` does what its machine's step does.
         if let Some(step) = layer.footprint(callee).step() {
@@ -1124,13 +1207,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             if let Some(Ok(model)) = layer.machine(step.machine)
                 && let Some(place) = argued_ok.first().and_then(|one| one.place.as_ref())
             {
-                self.note_stated_place(
-                    place.under(model.state().path()).at(to),
-                    w.truth_of(true),
-                );
+                self.note_stated_place(place.under(model.state().path()).at(to), here);
             }
         }
-        self.leave_stating(saved, tag, at);
     }
 
     /// Tells a run's case, where it finds what the step leaves, what `rule`, which
@@ -1208,7 +1287,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         plan: &StepPlan<'m>,
         made: &Made<'m>,
-        tag: Option<W::Truth>,
         doer: Doer,
         argued_ok: &[Argued<'m, W>],
         types: &TypesAre<'m, W>,
@@ -1228,14 +1306,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     head.types.clone_from(types);
                     self.framed(head, bound, |session| {
                         for one in &made.nested {
-                            session.made_call(
-                                plan,
-                                one,
-                                tag.clone(),
-                                (&mut *parts, &mut *calls),
-                                cursor,
-                                w,
-                            );
+                            session.made_call(plan, one, (&mut *parts, &mut *calls), cursor, w);
                         }
                         Ok(())
                     })
@@ -1481,6 +1552,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             });
             parts.push((GivenOf::Contract(ReadBy::Answer(answer), at), holds));
         }
+        let places: Vec<Option<Atom>> = argued.iter().map(|one| one.place.clone()).collect();
         for (rule, _) in self.model.promised(ReadBy::Op(op)) {
             let holds = opened_rule(self.model, rule).and_then(|contract| {
                 // Where the definition is known, the rule is asked of this very call too.
@@ -1504,6 +1576,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 });
                 self.rule_in(contract, (head, bound), w)
             });
+            if holds.is_err() {
+                self.note_unread_call_rules(to, (callee, at, &places), [rule]);
+            }
             parts.push((GivenOf::Rule(rule, Some(at)), holds));
         }
         if definition.is_none() {

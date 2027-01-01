@@ -182,6 +182,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Argued {
                 value: value.clone(),
                 place: place.clone().filter(|_| is_place),
+                omitted: None,
             }
         });
         argued.collect()
@@ -217,6 +218,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let not = w.not(unordered.clash.clone()?);
                         Ok(both(alone, &not, w))
                     });
+                    self.note_unsettled(each[one].moments.1, &each[one].writes);
                 }
                 self.unordered.push(unordered);
             }
@@ -389,18 +391,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let site = &one.made.site;
         let ever_stated = self.carried_stated(callee, site.at, &one.places);
-        let saved = matches!(moments.1, Moment::Turn(_))
-            .then(|| self.enter_stating(moments.1, ever_stated.clone()));
-        if saved.is_none() {
-            for place in done_writes.iter().flat_map(|w| w.places()).flatten() {
-                self.note_stated_place(Atom::held(place, moments.1), one.holds.clone());
-            }
-            for place in one.writes.places().into_iter().flatten() {
-                if !ever_stated.touches(|s| s.holds(place)) {
-                    self.note_stated_place(Atom::held(place, moments.1), one.holds.clone());
-                }
-            }
+        self.note_moment_stated(moments.1, &ever_stated);
+        for place in done_writes.iter().filter_map(|w| w.places()).flatten() {
+            self.note_stated_place(Atom::held(place, moments.1), one.holds.clone());
         }
+        self.note_open_writes(moments.1, &one.writes, &ever_stated, &one.holds);
         let first = self.named_len();
         let mut said: Parts<'m, W> = Vec::new();
         let mut rules: Vec<Called<'m, W>> = Vec::new();
@@ -426,6 +421,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 s.rule_in(contract, (head, bound), w)
             });
+            if holds.is_err() {
+                self.note_unread_call_rules(moments.1, (callee, site.at, &one.places), [*rule]);
+            }
             said.push((GivenOf::Rule(*rule, Some(site.at)), holds));
         }
         self.reached_by(truths::Reach::Opening(one.holds.clone()), w, |s, w| {
@@ -436,9 +434,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 (&mut said, &mut rules),
                 w,
             );
-            if let Ok(may) = s.build_may_rules((callee, site), (&argued, &one.types), moments, w) {
-                for rule in &may {
-                    s.collect_may_rule(rule, w);
+            let may_ids = s.may_rule_ids(callee);
+            match s.build_may_rules((callee, site), (&argued, &one.types), moments, w) {
+                Ok(may) => {
+                    for rule in &may {
+                        s.collect_may_rule(rule, w);
+                    }
+                }
+                Err(_) => {
+                    s.note_unread_call_rules(moments.1, (callee, site.at, &one.places), may_ids);
                 }
             }
         });
@@ -449,9 +453,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let rules = rules.into_iter().map(|rule| (rule, one.holds.clone()));
         self.named_rules.extend(rules);
         self.named_calls(first, parts, w);
-        if let Some(saved) = saved {
-            self.leave_stating(saved, Some(one.holds.clone()), site.at);
-        }
     }
 
     /// Makes each call of the `do` list of `one`, given `argued`, in order from

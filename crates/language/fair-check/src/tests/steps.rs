@@ -1933,3 +1933,37 @@ fn bare_calls_supply_arbitrary_arguments_for_omitted_parameters() {
         rule r must then note ≠ 2\n";
     assert_eq!(error_codes(named_breaks), ["steps.breaks"]);
 }
+
+#[test]
+fn an_unread_rule_does_not_force_a_place_to_stay() {
+    // A `may` rule whose named-call chain exceeds MAX_NAMED_DEPTH (8) cannot be
+    // read all the way down, so `note` must not be forced to stay as it was.
+    let text = "enum phase = idle | done\n\
+        enum ev = go\n\
+        var at: phase\n\
+        var flag: bool\n\
+        var note: int\n\
+        effect e10 writes note\n  rule r10 must then note' := 2\n\
+        effect e9 writes note\n  rule r9 must then e10\n\
+        effect e8 writes note\n  rule r8 must then e9\n\
+        effect e7 writes note\n  rule r7 must then e8\n\
+        effect e6 writes note\n  rule r6 must then e7\n\
+        effect e5 writes note\n  rule r5 must then e6\n\
+        effect e4 writes note\n  rule r4 must then e5\n\
+        effect e3 writes note\n  rule r3 must then e4\n\
+        effect e2 writes note\n  rule r2 must then e3\n\
+        effect e1 writes note\n  rule r1 must then e2\n\
+        effect put writes note\n\
+        \x20 rule r_must must when ¬ flag then note' := 1\n\
+        \x20 rule r_may may when flag then e1\n\
+        machine m over at on ev initial idle terminal done\n\
+        \x20 idle on go → done do put\n\
+        \x20 rule r must when go ∧ note ≠ 2 then note' ≠ 2\n";
+    let results = found(text);
+    assert!(
+        results
+            .iter()
+            .any(|(code, node)| code.to_string() == "steps.breaks" && node == "r"),
+        "expected unread deep may-call chain not to force note' = note: {results:?}"
+    );
+}
