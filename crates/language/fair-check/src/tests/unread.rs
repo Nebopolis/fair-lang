@@ -180,3 +180,18 @@ fn a_rule_across_steps_says_nothing_of_a_step_that_rests_on_an_error() {
         }
     }
 }
+
+#[test]
+fn a_log_whose_kept_does_not_compute_is_not_guessed_as_memory() {
+    let found = found(
+        "use std.process\nuse std.store\n\
+         via process.runs\n\
+         record entry { n: int }\n\
+         const k: store.keeping = ?\n\
+         store.log audit { entry = entry, most = 10, kept = k }\n",
+    );
+    assert!(
+        found.iter().any(|code| code == "steps.undecided"),
+        "{found:?}"
+    );
+}

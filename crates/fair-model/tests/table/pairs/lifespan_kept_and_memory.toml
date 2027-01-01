@@ -1,0 +1,36 @@
+of = "process.runs"
+says = "A rule reading only memory holds across restarts, while a rule tying a kept place to a memory place breaks at a restart."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.store
+store.file state_file { path = "state.json", holds = int }
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+component host
+  via process.runs
+  var moved: int
+  var saved: int
+    via store.kept { in = state_file }
+  effect bump writes moved, saved
+    rule r_bump must then moved' := moved + 1 ∧ saved' := saved + 1
+  machine m over job.state on ev initial idle
+    idle on go → busy do bump
+    busy on go → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_memory_alone must then host.moved' ≥ host.moved
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_kept_and_memory must then host.saved ≤ host.moved
+"""

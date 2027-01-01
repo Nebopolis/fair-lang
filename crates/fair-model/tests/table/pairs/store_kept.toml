@@ -1,11 +1,14 @@
 of = "store.kept"
 says = "A var without `via store.kept` is not preserved across a process restart, breaking the restart rule."
-guide = "13, Scope"
+guide = "13, Lifespans"
 
 [both]
 "b.fair" = """
 # fair
+use std.process
+use std.process { process_event }
 use std.store
+via process.runs
 store.file state_file { path = "state.json", holds = int }
 enum phase = idle | busy
 enum ev = go

@@ -67,14 +67,15 @@ macro_rules! run_body {
         let draft = DraftBody::of($job, $self.sink.signed().names());
         let scope = draft.scope;
         let ($t, $p, failed_pats, $g) = {
+            let lifespan_events = $self.sink.lifespan_events().clone();
             let mut reader = $self.sink.reader($self.files);
             let read = finish_body(
-                reader.unifier(&mut $self.open),
-                draft,
+                (reader.unifier(&mut $self.open), draft),
                 &$self.vocab,
                 $self.files,
                 $self.defaults,
                 $self.doers,
+                &lifespan_events,
                 |$elab| $build,
             );
             for (node, is) in read.settled {
@@ -730,12 +731,12 @@ unelaborated! {
 pub(crate) type InferFact = Fact<Building>;
 
 fn finish_body<'e, 'a, P, Q>(
-    mut types: Unifier<'e, 'a>,
-    mut draft: DraftBody,
+    (mut types, mut draft): (Unifier<'e, 'a>, DraftBody),
     vocab: &'e ElabVocab,
     files: &'e Files,
     defaults: &'e BTreeSet<FieldId>,
     doers: &'e decl::Doers,
+    lifespan_events: &'e BTreeSet<VariantId>,
     make: impl FnOnce(&mut Elab<'_, 'a>) -> (P, Option<Reported>),
 ) -> BodyRead<Q>
 where
@@ -751,10 +752,28 @@ where
             files,
             defaults,
             doers,
+            lifespan_events,
             draft: &mut draft,
         };
         let (parts, failure) = make(&mut elab);
         elab.types.take_defaults();
+        for (of, args) in std::mem::take(&mut elab.draft.attr_args) {
+            let params: Vec<_> = elab
+                .types
+                .tables()
+                .0
+                .names()
+                .symbols()
+                .under::<fair_names::symbols::TypeParamId>(of)
+                .to_vec();
+            for (arg, param) in args.into_iter().zip(params) {
+                let settled = elab.types.settle(arg);
+                if elab.types.tables().1.var_of(settled).is_some() {
+                    let param_ty = elab.types.open_mut().param(param);
+                    elab.types.bind_first_var(settled, param_ty);
+                }
+            }
+        }
         for call in std::mem::take(&mut elab.draft.calls) {
             elab.close_call(call);
         }
@@ -829,6 +848,7 @@ pub(crate) struct DraftBody {
     pub(crate) arose: Arose,
     pub(crate) gives: Option<OpenTy>,
     pub(crate) value: Option<decl::BuiltValue>,
+    pub(crate) attr_args: Vec<(RecordId, Vec<OpenTy>)>,
     pub(crate) calls: Vec<expr::OpenCall>,
     /// What each call that a step makes gives, at the types of the call.
     pub(crate) step_gives: BTreeMap<Built, OpenTy>,
@@ -844,6 +864,7 @@ pub(crate) struct Elab<'e, 'a> {
     pub(crate) files: &'e Files,
     pub(crate) defaults: &'e BTreeSet<FieldId>,
     pub(crate) doers: &'e decl::Doers,
+    pub(crate) lifespan_events: &'e BTreeSet<VariantId>,
     pub(crate) draft: &'e mut DraftBody,
 }
 
@@ -869,6 +890,7 @@ impl DraftBody {
             arose: Arose::Within(job.owner),
             gives: None,
             value: None,
+            attr_args: Vec::new(),
             calls: Vec::new(),
             step_gives: BTreeMap::new(),
             members: Vec::new(),
@@ -1122,6 +1144,7 @@ impl<'a> Elab<'_, 'a> {
             files,
             defaults,
             doers,
+            lifespan_events,
             draft,
         } = self;
         types.trial(|types| {
@@ -1131,6 +1154,7 @@ impl<'a> Elab<'_, 'a> {
                 files,
                 defaults,
                 doers,
+                lifespan_events,
                 draft,
             };
             with(&mut nested)

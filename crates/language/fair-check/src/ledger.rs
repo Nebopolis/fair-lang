@@ -324,6 +324,7 @@ impl<'m> Row<'m> {
                 }
                 Skipped::Contract | Skipped::OfCall => None,
                 Skipped::Untaken(..) => unasked(StepsCode::Unasked, skip, findings),
+                Skipped::NoLifespan(_) => unasked(StepsCode::NoLifespan, skip, findings),
                 Skipped::NoStep | Skipped::OfExits => unasked(StepsCode::Undecided, skip, findings),
                 Skipped::Unasked(why) => match why {
                     NotAsked::Failed(error) => {

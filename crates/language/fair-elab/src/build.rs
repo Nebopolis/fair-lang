@@ -488,8 +488,12 @@ impl<'a> Elab<'_, 'a> {
             (ty, at),
         );
         self.named(term, filled.names);
-        self.asked_by(Arose::Built(of), |elab| elab.owes(term, ty, AskHow::Whole));
+        self.owes_built(FieldOwner::Record(of), term, ty);
         term
+    }
+
+    fn owes_built(&mut self, of: FieldOwner, term: DraftTerm, ty: OpenTy) {
+        self.asked_by(Arose::Built(of), |elab| elab.owes(term, ty, AskHow::Whole));
     }
 
     pub(super) fn build_variant(
@@ -543,6 +547,7 @@ impl<'a> Elab<'_, 'a> {
             (ty, at),
         );
         self.named(term, filled.names);
+        self.owes_built(FieldOwner::Variant(variant), term, ty);
         term
     }
 
@@ -552,7 +557,7 @@ impl<'a> Elab<'_, 'a> {
         (of, args): (RecordId, &[OpenTy]),
         items: InlineParts<'a, Item>,
         holder: Holder,
-    ) -> Result<Vec<(FieldId, DraftTerm)>, DraftTerm> {
+    ) -> Result<(DraftTerm, Vec<(FieldId, DraftTerm)>), DraftTerm> {
         let mut asked = self
             .slots(of, args)
             .map_err(|why| self.broken(why, at, Vec::new()))?;
@@ -566,21 +571,40 @@ impl<'a> Elab<'_, 'a> {
             return Err(term);
         }
         let mut given = Vec::new();
+        let mut fields = Vec::with_capacity(asked.len());
         for (slot, filling) in asked.iter().zip(&filled.slots) {
-            let term = match *filling {
-                FieldSlot::Given(given) => given.term,
-                FieldSlot::Spread { spread, field } => {
-                    let Some(&value) = filled.spreads.get(spread) else {
-                        continue;
-                    };
-                    let node = self.node_of(value);
-                    self.field_named(value, field.symbol(), node)
+            let source = match *filling {
+                FieldSlot::Given(from) => {
+                    given.push((slot.field, from.term));
+                    FieldSource::Given {
+                        term: from.term,
+                        punned: from.punned,
+                    }
                 }
-                FieldSlot::Open | FieldSlot::Faulted => continue,
+                FieldSlot::Spread { spread, field } => {
+                    if let Some(&value) = filled.spreads.get(spread) {
+                        let node = self.node_of(value);
+                        let term = self.field_named(value, field.symbol(), node);
+                        given.push((slot.field, term));
+                    }
+                    FieldSource::Spread { spread, field }
+                }
+                FieldSlot::Open => FieldSource::Inherited(holder),
+                FieldSlot::Faulted => continue,
             };
-            given.push((slot.field, term));
+            fields.push((slot.field, source));
         }
-        Ok(given)
+        let record_ty = self.types.open_mut().record(of, args.to_vec());
+        let ty = self.types.settle(record_ty);
+        let value = self.lower_make(
+            &filled.parts,
+            Constructed::Record(of),
+            filled.spreads.into(),
+            fields.into(),
+            (ty, at),
+        );
+        self.owes_built(FieldOwner::Record(of), value, ty);
+        Ok((value, given))
     }
 
     /// Each field of the record `of` at `args`, with its type.

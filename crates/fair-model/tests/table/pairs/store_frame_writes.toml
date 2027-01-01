@@ -5,7 +5,9 @@ guide = "14, Cases; 19, Cases (frames.writes)"
 [both]
 "a.fair" = """
 # fair
+use std.process
 use std.store
+via process.runs
 store.file f1 { path = "a.json", holds = int }
 store.file f2 { path = "b.json", holds = int }
 enum phase = idle | busy

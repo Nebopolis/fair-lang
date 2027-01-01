@@ -5,8 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use fair_lang_base::{Diagnosed, Diags};
-use fair_names::language::{Discharge, NodeKind, OwnEnum, ProcessEvent};
+use fair_lang_base::{Diagnosed, Diags, Leaf};
+use fair_lang_derive::OwnEnum;
+use fair_names::language::{Cases, Discharge, LibraryEnum, NodeKind, OwnEnum as _};
 use fair_names::layer::DeclaredFiles;
 use fair_names::marks::{Given, NameRole, Role, Words};
 use fair_names::standard::StdError;
@@ -43,8 +44,19 @@ impl<R: Role> Claims<R> {
     }
 }
 
+/// Whether a log of the store lives in memory or on disk (`std.store.keeping`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
+pub enum Keeping {
+    /// Lives in the lifespan of what declares it.
+    Memory,
+    /// Outlives the lifespan.
+    Disk,
+}
+
+impl LibraryEnum for Keeping {}
+
 /// The words of the core's vocabularies, for the load's mark check: the
-/// names, the three built-in enums, the types, the nodes' records, fields and
+/// names, the built-in enums, the types, the nodes' records, fields and
 /// time unit, the computed functions, the functions that read the design and
 /// its history, the model, the interpretation, and the functions std's natives
 /// compute.
@@ -52,7 +64,6 @@ pub const CORE_WORDS: &[Words] = &[
     NameRole::WORDS,
     NodeKind::WORDS,
     Discharge::WORDS,
-    ProcessEvent::WORDS,
     TYPE_ROLE_WORDS[0],
     TYPE_ROLE_WORDS[1],
     TYPE_ROLE_WORDS[2],
@@ -64,6 +75,7 @@ pub const CORE_WORDS: &[Words] = &[
     InterpRole::WORDS,
     CoreNative::WORDS,
     LineLayout::WORDS,
+    Keeping::WORDS,
 ];
 
 /// An attribute type's mark and the fields of its record.
@@ -82,6 +94,14 @@ pub(crate) struct StepOfRoles {
     pub(crate) record: RecordId,
     pub(crate) machine: FieldId,
     pub(crate) on: FieldId,
+}
+
+/// The mark of an attribute type whose carriers live one lifespan, with its fields.
+#[derive(Clone, Copy, Debug, Diagnosed)]
+pub(crate) struct LifespanRoles {
+    pub(crate) record: RecordId,
+    pub(crate) ends: FieldId,
+    pub(crate) cuts: FieldId,
 }
 
 /// The records a wire spells a member's name by.
@@ -153,6 +173,8 @@ pub struct Vocab {
     pub(crate) attr: AttrRoles,
     /// The mark of an effect whose call steps a machine, with its fields.
     pub(crate) step_of: StepOfRoles,
+    /// The mark of an attribute type whose carriers live one lifespan, with its fields.
+    pub(crate) lifespan: LifespanRoles,
     /// The mark of a machine that says where a run of it may rest.
     pub(crate) rests: RecordId,
     /// The states it names.
@@ -204,9 +226,15 @@ pub struct Vocab {
     pub(crate) detached: Option<RecordId>,
     /// The optional mark of an effect whose call blocks the caller.
     pub(crate) blocking: Option<RecordId>,
-    /// The optional mark of a var or a field that a start of its process
+    /// The optional mark of a var or a field that a start of its lifespan
     /// leaves as it was.
     pub(crate) kept: Option<RecordId>,
+    /// The optional `std.store.log` record.
+    pub(crate) log: Option<RecordId>,
+    /// The optional `kept` field of `std.store.log`.
+    pub(crate) log_kept: Option<FieldId>,
+    /// The optional `std.store.keeping` enum cases.
+    pub(crate) keeping: Option<Cases<Keeping>>,
     /// The optional source field of a graph edge.
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
@@ -220,6 +248,35 @@ pub struct Vocab {
     pub(crate) ops: Given<Op>,
     /// The functions the checker gives and how.
     pub(crate) gives: Gives,
+}
+
+impl SurfaceRoles {
+    fn of(model: &Given<ModelRole>) -> SurfaceRoles {
+        SurfaceRoles {
+            program: ModelRole::cli_program(model),
+            program_options: ModelRole::cli_program_options(model),
+            word: ModelRole::cli_word(model),
+            word_name: ModelRole::cli_word_name(model),
+            positional: ModelRole::cli_positional(model),
+            group: ModelRole::cli_group(model),
+            group_prefixed: ModelRole::cli_group_prefixed(model),
+            env: ModelRole::cli_env(model),
+            env_name: ModelRole::cli_env_name(model),
+            service: ModelRole::http_service(model),
+            headers: ModelRole::http_headers(model),
+            headers_from: ModelRole::http_headers_from(model),
+            route: ModelRole::http_route(model),
+            route_path: ModelRole::http_route_path(model),
+            route_method: ModelRole::http_route_method(model),
+            bodiless: ModelRole::http_bodiless(model),
+            query: ModelRole::http_query(model),
+            header: ModelRole::http_header(model),
+            header_name: ModelRole::http_header_name(model),
+            body: ModelRole::http_body(model),
+            status: ModelRole::http_status(model),
+            status_code: ModelRole::http_status_code(model),
+        }
+    }
 }
 
 impl Vocab {
@@ -250,6 +307,16 @@ impl Vocab {
             machine: ModelRole::step_of_machine(&model),
             on: ModelRole::step_of_on(&model),
         };
+        let lifespan = LifespanRoles {
+            record: ModelRole::lifespan(&model),
+            ends: ModelRole::lifespan_ends(&model),
+            cuts: ModelRole::lifespan_cuts(&model),
+        };
+        let keeping = match std.library_cases::<Keeping>() {
+            Ok(cases) => Some(cases),
+            Err(StdError::Missing { .. }) => None,
+            Err(why) => return Err(why),
+        };
         let wire = WireRoles {
             wire: InterpRole::wire(&interp),
             case: InterpRole::wire_case_field(&interp),
@@ -267,6 +334,7 @@ impl Vocab {
             the_one: ModelRole::the_one(&model),
             attr,
             step_of,
+            lifespan,
             rests: ModelRole::rests(&model),
             rests_at: ModelRole::rests_at(&model),
             latest: ModelRole::latest(&model),
@@ -293,32 +361,12 @@ impl Vocab {
             detached: ModelRole::detached(&model),
             blocking: ModelRole::blocking(&model),
             kept: ModelRole::kept(&model),
+            log: ModelRole::log(&model),
+            log_kept: ModelRole::log_kept(&model),
+            keeping,
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
-            surface: SurfaceRoles {
-                program: ModelRole::cli_program(&model),
-                program_options: ModelRole::cli_program_options(&model),
-                word: ModelRole::cli_word(&model),
-                word_name: ModelRole::cli_word_name(&model),
-                positional: ModelRole::cli_positional(&model),
-                group: ModelRole::cli_group(&model),
-                group_prefixed: ModelRole::cli_group_prefixed(&model),
-                env: ModelRole::cli_env(&model),
-                env_name: ModelRole::cli_env_name(&model),
-                service: ModelRole::http_service(&model),
-                headers: ModelRole::http_headers(&model),
-                headers_from: ModelRole::http_headers_from(&model),
-                route: ModelRole::http_route(&model),
-                route_path: ModelRole::http_route_path(&model),
-                route_method: ModelRole::http_route_method(&model),
-                bodiless: ModelRole::http_bodiless(&model),
-                query: ModelRole::http_query(&model),
-                header: ModelRole::http_header(&model),
-                header_name: ModelRole::http_header_name(&model),
-                body: ModelRole::http_body(&model),
-                status: ModelRole::http_status(&model),
-                status_code: ModelRole::http_status_code(&model),
-            },
+            surface: SurfaceRoles::of(&model),
             view: ViewRoles {
                 record: ModelRole::view(&model),
                 of: ModelRole::view_of(&model),
@@ -412,6 +460,18 @@ impl Vocab {
     #[must_use]
     pub fn edge_fields(&self) -> Option<(FieldId, FieldId)> {
         Some((self.edge_from?, self.edge_to?))
+    }
+
+    /// The `std.store.log` record, where the library marks it.
+    #[must_use]
+    pub const fn log(&self) -> Option<RecordId> {
+        self.log
+    }
+
+    /// The `kept` field of `std.store.log`, where the library marks it.
+    #[must_use]
+    pub const fn log_kept(&self) -> Option<FieldId> {
+        self.log_kept
     }
 
     /// The `std.observed.fact` record, where the library marks it.

@@ -1,2 +1,4 @@
 # fair
+use std.process
 via deliver.code { path = "../crates/fair-model", adopted = true, lang = rust }
+via process.runs

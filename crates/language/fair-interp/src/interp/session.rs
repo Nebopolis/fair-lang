@@ -1625,7 +1625,7 @@ impl<'m, W: World<'m>, H: Stepping<'m>> Interpreting<'m, W, Across<'m, H>> {
             step.machine().doer(),
             Some(laws),
             |model| {
-                let plan = Rc::new(StepPlan::of(model, step, of.sets()));
+                let plan = Rc::new(StepPlan::of(model, step));
                 Across { of, plan }
             },
         )
@@ -1666,6 +1666,47 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let handle_model = Some(step.model());
         Self::open(within, handle_model, Place::doer(), Some(laws), |model| {
             let plan = Rc::new(StepPlan::of_lone(model, step));
+            Across { of, plan }
+        })
+    }
+
+    /// A session across `step`, an end step of a lifespan, that `of` is asked of.
+    /// When `ask_stated` is true, places stated by start-outcome rules (`:=` / `:∈`)
+    /// are excluded from `sets` so their type refinements are asked rather than assumed.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `step` is of another model than `within` interprets.
+    pub fn across_end(
+        within: &'m Interpreted,
+        (step, of): (fair_sema::model::lifespan::EndStep<'m>, H),
+        ask_stated: bool,
+        laws: Trusted,
+    ) -> Result<Self, OtherModel> {
+        let handle_model = Some(step.model());
+        let instance = step
+            .cut_machine()
+            .map_or_else(Place::doer, |machine| machine.doer());
+        Self::open(within, handle_model, instance, Some(laws), |model| {
+            let sets = if ask_stated
+                && !step
+                    .stated()
+                    .places()
+                    .is_some_and(std::collections::BTreeSet::is_empty)
+            {
+                let stated = step.stated();
+                let left: std::collections::BTreeSet<Place> = step
+                    .starts()
+                    .places()
+                    .into_iter()
+                    .flatten()
+                    .filter(|place| !stated.touches(|one| one.holds(place)))
+                    .cloned()
+                    .collect();
+                fair_sema::model::place::Reach::from_iter(left)
+            } else {
+                step.starts().clone()
+            };
+            let plan = Rc::new(StepPlan::of_end(model, step, sets));
             Across { of, plan }
         })
     }
@@ -2626,6 +2667,12 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         self.clear_goal();
         let meant = meant.map_err(Why::no_value)?;
         Ok(self.value(meant, w).ok())
+    }
+
+    /// That `child` implies `parent` in every state they read.
+    pub fn narrows(&mut self, child: TermRef<'m>, parent: TermRef<'m>, w: &mut W) -> W::Truth {
+        let holds = self.implies(Some(child), parent, w);
+        self.truth_or_failed(holds, w)
     }
 
     /// That the refinement `owed` asks holds of its value, with each of its

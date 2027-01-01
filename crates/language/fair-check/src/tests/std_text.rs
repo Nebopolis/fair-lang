@@ -246,3 +246,14 @@ fn a_fact_of_std_that_another_contradicts_is_found() {
         "{found:?}"
     );
 }
+
+#[test]
+fn every_body_of_std_elaborates_without_error() {
+    let model = fair_deliver::fixture::std().interpreted().model();
+    let findings = Findings::staged(model);
+    let errors: Vec<String> = findings
+        .iter()
+        .map(|(key, finding)| format!("{} {:?}: {:?}", key.code, key.at, finding.message()))
+        .collect();
+    assert_eq!(errors, Vec::<String>::new());
+}

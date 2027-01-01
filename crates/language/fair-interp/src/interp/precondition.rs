@@ -224,7 +224,9 @@ fn op_touches_post(
             spreads.iter().any(|s| term_touches_post(*s, post, false))
                 || fields.iter().any(|(_, src)| match src {
                     FieldSource::Given { term, .. } => term_touches_post(*term, post, false),
-                    FieldSource::Spread { .. } | FieldSource::Default => false,
+                    FieldSource::Spread { .. }
+                    | FieldSource::Default
+                    | FieldSource::Inherited(_) => false,
                 })
         }
         Operation::Member { elem, of, .. } => {
@@ -308,6 +310,7 @@ fn checks_of<'m>(model: &'m Modelled, plan: &StepPlan<'m>) -> Vec<CallCheck<'m>>
             !lone.says().is_empty() && !lone.is_asked_in_place(),
             lone.allows().to_vec(),
         ),
+        Planned::End(end) => (!end.says().is_empty(), end.allows().to_vec()),
     };
     let is_in_place = matches!(plan.of, Planned::Lone(lone) if lone.is_asked_in_place());
     if !is_in_place {

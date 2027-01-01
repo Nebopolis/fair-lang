@@ -55,6 +55,7 @@ pub(crate) fn run<'m>(
         model::ask(cx, &mut Asked::new::<ModelCode>(draft));
     }
     functions::ask(cx, &mut Asked::new::<StepsCode>(draft));
+    steps::check(cx, &mut report);
     steps::ask(cx, &mut Asked::new::<StepsCode>(draft));
     compose::member_rules(cx, &mut Asked::new::<CompositionCode>(draft));
     Asked::new::<StepsCode>(draft).rest(cx);

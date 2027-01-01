@@ -17,9 +17,9 @@ mod verdict;
 
 pub use asked::{Asks, AtState, Case, Followed, Part, Question, Reach, Stated, follow};
 pub use goal::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds,
-    Instances, Keeps, KeepsAlone, KeepsLimit, Leaves, LeftWithin, Meets, Narrows, OverDeclared,
-    OverModel, PairCovered, Posed, Reached, Starts, StillMeets, Taken,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, EndWithin, Ends, ForInputs, Goal,
+    Holds, Instances, Keeps, KeepsAlone, KeepsEnd, KeepsLimit, Leaves, LeftWithin, Meets, Narrows,
+    OverDeclared, OverModel, PairCovered, Posed, Reached, Starts, StillMeets, Taken,
 };
 pub use profile::{AttemptProfile, GoalProfile, SearchStats, SizeProfile};
 pub use prover::{MayBe, Prover, ProverLimits, Shows};

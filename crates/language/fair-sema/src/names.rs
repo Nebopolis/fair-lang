@@ -116,7 +116,9 @@ impl Names {
                             FieldSource::Spread { field: from, .. } if from != field => {
                                 self.reads.each.insert(*from);
                             }
-                            FieldSource::Spread { .. } | FieldSource::Default => {}
+                            FieldSource::Spread { .. }
+                            | FieldSource::Default
+                            | FieldSource::Inherited(_) => {}
                         }
                     }
                     continue;
@@ -159,18 +161,22 @@ impl Names {
                 }
                 _ => {}
             }
-            let mut patterns: Vec<PatRef<'_>> = form.all_parts();
-            while let Some(pattern) = patterns.pop() {
-                let pattern = pattern.form();
-                if let Pat::Test(Test::Arm(_, fields), _) = &pattern {
-                    let fields = fields.iter().map(|(field, _)| *field);
-                    self.reads.each.extend(fields);
-                }
-                let inner: Vec<PatRef<'_>> = pattern.all_parts();
-                patterns.extend(inner);
-            }
+            self.read_patterns(form.all_parts());
             let parts: Vec<TermRef<'_>> = form.all_parts();
             open.extend(parts.into_iter().map(|part| (part, within)));
+        }
+    }
+
+    fn read_patterns(&mut self, mut patterns: Vec<PatRef<'_>>) {
+        while let Some(pattern) = patterns.pop() {
+            let pattern = pattern.form();
+            if let Pat::Test(Test::Arm(_, fields), _) = &pattern {
+                self.reads
+                    .each
+                    .extend(fields.iter().map(|(field, _)| *field));
+            }
+            let inner: Vec<PatRef<'_>> = pattern.all_parts();
+            patterns.extend(inner);
         }
     }
 }

@@ -5,7 +5,9 @@ guide = "19, Step rules; std.store"
 [both]
 "b.fair" = """
 # fair
+use std.process
 use std.store
+via process.runs
 enum phase = idle | busy
 enum ev = go
 record job { state: phase }

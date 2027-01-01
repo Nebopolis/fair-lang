@@ -147,7 +147,7 @@ pub(crate) enum AttrsCode {
     /// An attribute written twice on one node that is not repeatable.
     #[codes(code = "repeated", severity = Error)]
     Repeated,
-    /// Two attributes on one node that one's `conflicts` names.
+    /// Two attributes on one node that conflict, by `conflicts` or as two lifespans.
     #[codes(code = "conflicts", severity = Error)]
     Conflicts,
     /// A field of an attribute in effect that nothing gives a value.
@@ -217,6 +217,15 @@ pub(crate) enum StepsCode {
     /// states it is checked to, and is not shown past it.
     #[codes(code = "up_to", severity = Gap)]
     UpTo,
+    /// A component or folder living in no lifespan whose steps write a place
+    /// that outlives memory, or a rule naming a lifespan event that no
+    /// lifespan in the design has.
+    #[codes(code = "no_lifespan", severity = Error)]
+    NoLifespan,
+    /// A start rule (`:=` or `:∈` on a lifespan event) that targets a place
+    /// not starting anew in that lifespan.
+    #[codes(code = "start_place", severity = Error)]
+    StartPlace,
 }
 
 /// The codes of the `flows` kind: flow ends, the items each flow carries,

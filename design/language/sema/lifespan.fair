@@ -1,0 +1,56 @@
+# fair
+use language.names { RecordId, VariantId }
+
+section lifespans
+
+record LifespanKind { attr: RecordId, ends: VariantId, cuts: VariantId? }
+  op takes_event(self, event: VariantId, is_cut: bool) → bool = (
+    event = self.ends ∨ (is_cut ∧ self.cuts = event)
+  )
+
+record LifespanEndSpec { kind: LifespanKind, starts: Reach, writes_before: Reach, is_cut: bool }
+  op changed(self) → Reach = self.writes_before.join(self.starts)
+  op leaves_kept(self, `reads`: Reach, clock: Place) → bool = (
+    match `reads`
+    | Reach.everything { etc } → true
+    | Reach.places { each = @places } → (
+      ∃ place ∈ places · self.starts.frame(place) = Frame.kept ∧ ¬ place.meets(clock)
+    )
+  )
+  op asks_by_reads(self, `reads`: Reach, clock: Place) → bool = (
+    self.leaves_kept(`reads`, clock) ∧ `reads`.meets(self.changed())
+  )
+  op asks(self, `reads`: Reach, named: set[VariantId], clock: Place) → bool = (
+    match named = {}
+    | true → self.asks_by_reads(`reads`, clock)
+    | false → (∃ ev ∈ named · self.kind.takes_event(ev, self.is_cut))
+  )
+
+rule r_a_cut_is_both_events must then (
+  ∀ kind ∈ LifespanKind
+  · (
+    kind.takes_event(kind.ends, true)
+    ∧ (match kind.cuts | none → true | @cut → kind.takes_event(cut, true))
+  )
+)
+rule r_a_lifespan_with_no_cuts_takes_ends_alone must then (
+  ∀ kind ∈ LifespanKind
+  · ∀ ev ∈ VariantId · kind.cuts = none ⇒ kind.takes_event(ev, true) ⇔ ev = kind.ends
+)
+rule r_memory_alone_is_not_asked_at_a_lifespan_end must then (
+  ∀ end ∈ LifespanEndSpec
+  · (
+    ∀ places ∈ set[Place]
+    · (
+      ∀ clock ∈ Place
+      · (
+        (∀ p ∈ places · end.starts.frame(p) ≠ Frame.kept)
+        ⇒ ¬ end.asks(Reach.places { each = places }, {}, clock)
+      )
+    )
+  )
+)
+rule r_a_rule_naming_the_end_is_always_asked must then (
+  ∀ end ∈ LifespanEndSpec
+  · ∀ `reads` ∈ Reach · ∀ clock ∈ Place · end.asks(`reads`, { end.kind.ends }, clock)
+)

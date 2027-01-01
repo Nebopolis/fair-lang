@@ -28,7 +28,9 @@ impl Occasion {
     }
 
     /// The event taken, none for an op or a subset.
-    pub(crate) const fn as_event(self) -> Option<VariantId> {
+    /// The event variant this occasion names, if it is one.
+    #[must_use]
+    pub const fn as_event(self) -> Option<VariantId> {
         match self {
             Occasion::Event(variant) => Some(variant),
             Occasion::Op(_) | Occasion::Events(_) => None,

@@ -83,6 +83,15 @@ pub enum ModelRole {
     /// The event a call of an effect marked `step_of` takes.
     #[role(field)]
     StepOfOn,
+    /// The mark of an attribute type whose carriers live one lifespan.
+    #[role(record)]
+    Lifespan,
+    /// The event of each start anew of a lifespan.
+    #[role(field)]
+    LifespanEnds,
+    /// The optional event of an end that cuts a step of a lifespan.
+    #[role(field)]
+    LifespanCuts,
     /// The mark of a machine that says where a run of it may rest.
     #[role(record)]
     Rests,
@@ -147,10 +156,16 @@ pub enum ModelRole {
     /// The mark of an effect whose call blocks the caller.
     #[role(record, optional)]
     Blocking,
-    /// The mark of a var or a field that a start of its process leaves as
+    /// The mark of a var or a field that a start of its lifespan leaves as
     /// it was.
     #[role(record, optional)]
     Kept,
+    /// A log of the store.
+    #[role(record, optional)]
+    Log,
+    /// Whether a log of the store is kept in memory or on disk.
+    #[role(field, optional)]
+    LogKept,
     /// The node an edge of a graph leads from.
     #[role(field, optional)]
     EdgeFrom,

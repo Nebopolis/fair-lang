@@ -272,6 +272,9 @@ pub struct AttrOf<V: Version = Kept> {
     pub params: Box<[V::Local]>,
     /// The fields given, in the record's order.
     pub given: Box<[(FieldId, V::Term)]>,
+    /// The constructed record value in effect at this attribute, with omitted
+    /// fields resolved from inherited attributes or defaults.
+    pub value: V::Term,
 }
 
 /// The items of an attribute.

@@ -14,7 +14,6 @@ use fair_base::Is;
 use fair_core_ids::{Layered, NoIds};
 use fair_lang_base::{Arena, Diagnosed, Id, Leaf, MapParts, Reported, error_code};
 use fair_lang_derive::{Group, Layers};
-use fair_names::language::ProcessEvent;
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     ComponentId, EnumId, Group, MachineId, OpId, RuleId, SubsetId, Sym, VariantId,
@@ -27,11 +26,10 @@ use fair_types::{MachineLine, MachineSig, StateSet};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::applied::Applied;
-use super::effects::{CallReach, Effects, StopsIn};
+use super::effects::{CallReach, Effects};
 use super::flow;
 use super::instance_of::Whose;
 use super::place::{Place, Reach, ReachesAll, Root};
-use super::process::Process;
 use crate::flow::FlowItem;
 use crate::model::StageGround;
 use fair_names::layer::Files;
@@ -77,18 +75,6 @@ impl FiniteSort {
     pub(crate) fn values(&self) -> &[VariantId] {
         &self.values
     }
-}
-
-/// Where a process stops: after a call of a case's step ends.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
-pub(crate) struct Crash {
-    /// The case's step.
-    pub(crate) of: StepId,
-    /// The case, by its place among its transition's cases.
-    pub(crate) case: u32,
-    /// The call that ends last, from 0, by its place among those the step
-    /// makes at any depth, in the order they end.
-    pub(crate) call: u32,
 }
 
 /// A step as a finding names it, with each node that makes it held as
@@ -209,9 +195,6 @@ pub(crate) struct Step {
     pub guard: Result<Guard, Reported>,
     /// Its calls, in order.
     pub calls: Box<[CallReach]>,
-    /// Each call a crash stops it in the middle of, outermost first: the
-    /// last of its calls, and what that makes in turn.
-    pub stops_in: Box<[StopsIn]>,
     /// The places its guard, and what it answers, read.
     pub tested: Reach,
     /// The places its guard and its calls read.
@@ -261,19 +244,10 @@ pub(crate) struct MachineModel {
     pub(crate) steps: Arena<Step>,
     pub(crate) pairs: BTreeMap<(StateNth, Event), Vec<TakerId>>,
     pub(crate) rules: Box<[MachineRule]>,
-    pub(crate) process: Process,
     pub(crate) known: Result<(), Reported>,
 }
 
 impl Step {
-    /// Whether the process starts again in it, as a restart and a crash have it.
-    pub(crate) const fn starts(&self) -> bool {
-        match self.by {
-            StepBy::Restart | StepBy::Crash(_) => true,
-            StepBy::Case(_) | StepBy::Otherwise | StepBy::Served(_) => false,
-        }
-    }
-
     /// Every state it may leave.
     pub(crate) fn leaves(&self) -> impl Iterator<Item = VariantId> + '_ {
         let sets = self.from.as_ref().map_or(&[][..], |sets| sets);
@@ -403,19 +377,16 @@ impl MachineModels {
         // A design's steps are held to std's rules as they are to its own.
         let stated: Vec<Viewed<'_, KeptRule>> =
             bodies.every::<RuleId>().map(|(_, viewed)| viewed).collect();
-        let process: Vec<Viewed<'_, KeptRule>> = (stated.iter().copied())
-            .filter(|rule| process_events(layer, rule.parts()).next().is_some())
-            .collect();
         let symbols = layer.signed().names().symbols();
         let servers = Servers::of(layer, &stated);
         let (mut serving, ambiguous) = served(layer, &transitions, &stated, &servers);
+        let _ = attrs;
         let each = symbols.ids().filter_map(|id| {
             let machine = MachineId::of(id)?;
             let at = symbols.at(machine).into();
             let cx = Build {
                 files,
                 layer,
-                attrs,
                 effects,
                 machine,
                 at,
@@ -424,7 +395,6 @@ impl MachineModels {
             let events = cx.events();
             let serving = serving.remove(&machine).unwrap_or_default();
             let model = cx.model(&lines, &events, &serving).map(|mut model| {
-                cx.stopped(&mut model, &process, &lines);
                 model.rules = cx.held(&model, &stated);
                 model
             });
@@ -617,7 +587,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                         on: Ok(Box::from([StepTake::same(Event::Op(op))])),
                         guard: Ok(Guard::ALWAYS),
                         calls: Box::default(),
-                        stops_in: Box::default(),
                         tested: Reach::NOTHING,
                         reads,
                         writes,
@@ -710,7 +679,6 @@ pub(super) fn runs_for_each(layer: &(impl HasTerms + ?Sized), machine: MachineId
 struct Build<'a, L: ?Sized> {
     files: &'a Files,
     layer: &'a L,
-    attrs: &'a Applied,
     effects: &'a Effects,
     machine: MachineId,
     /// The machine's line.
@@ -761,7 +729,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         }
         self.implied(&mut steps, line.otherwise, &sort, events.as_ref());
         let known = machine_known(&steps, &line);
-        let process = Process::of(layer, self.attrs, self.machine, &state);
         Ok(MachineModel {
             machine: self.machine,
             at,
@@ -774,7 +741,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             steps,
             pairs,
             rules: Box::default(),
-            process,
             known,
         })
     }
@@ -789,10 +755,8 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let mine = Place::instance(layer, self.machine);
         let instance_place = |place: &Place| mine.holds(place);
         let mut writes_member = false;
-        let mut starts_again = false;
         let mut ops: BTreeSet<Event> = BTreeSet::new();
         for step in model.steps.ids().map(|id| model.steps.get(id)) {
-            starts_again |= step.starts();
             // A step that rests on an error is asked with the rules its machine is held to
             // without it, and brings in no other.
             if !step.writes.is_unread() {
@@ -805,9 +769,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         if writes_member && let Some(each) = &model.each {
             written.join(Reach::of_places(BTreeSet::from([each.clone()])));
         }
-        // What happens to a process, of whichever machine it is.
-        let process = layer.signed().names().process_events();
-        let happens = |on: &Event| matches!(on, Event::Variant(on) if process.case(*on).is_some());
         let mut held = Vec::new();
         for viewed in rules {
             let parts = viewed.parts();
@@ -853,18 +814,13 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                     .is_none();
                 let of_any = is_of_none && !(across.is_every() && clocked);
                 let mut steps = model.steps.ids().map(|id| model.steps.get(id));
-                let takes = |step: &Step| across.takes(step.completes().filter(|on| !happens(on)));
+                let takes = |step: &Step| across.takes(step.completes());
                 (is_near || of_any) && steps.any(takes)
             });
-            // A start of the process is a step of each machine in it.
-            let is_of_starts = process_events(layer, parts).next().is_some();
-            let is_every = over.across().is_some_and(Across::is_every);
-            let started = is_of_starts && reads.meets(&model.process.holds)
-                || is_every && starts_again && reads.meets(&model.process.starts);
             let mine = stood(
                 parts.parts.stands(),
                 |machine| machine == self.machine || shared,
-                || serves || covered || timed || started || reads.meets(&written),
+                || serves || covered || timed || reads.meets(&written),
                 false,
             );
             if !mine {
@@ -903,7 +859,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             on: Ok(on.into_iter().map(StepTake::same).collect()),
             guard: Ok(guard),
             calls: Box::default(),
-            stops_in: Box::default(),
             tested: Reach::NOTHING,
             reads: Reach::NOTHING,
             writes: Reach::NOTHING,
@@ -946,91 +901,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         if stay {
             let on = variants.collect();
             steps.alloc(self.uncalled(sort, StepBy::Otherwise, on, Guard::UNTAKEN, Ok(Goes::STAY)));
-        }
-    }
-
-    /// Adds a restart and each crash of `model`, which go to its initial
-    /// state, where a rule of `process`, the rules on what happens to a
-    /// process, is under the machine or the machine is held to it.
-    fn stopped(
-        &self,
-        model: &mut MachineModel,
-        process: &[Viewed<'_, KeptRule>],
-        lines: &[(StepLine, Viewed<'_, StepParts>)],
-    ) {
-        let held = self.held(model, process);
-        let ours = |rule: &KeptRule| {
-            rule.parts.machine() == Some(self.machine)
-                || held.iter().any(|held| held.rule == rule.parts.rule)
-        };
-        let named: BTreeSet<ProcessEvent> = (process.iter().map(Viewed::parts))
-            .filter(|rule| ours(rule))
-            .flat_map(|rule| process_events(self.layer, rule))
-            .collect();
-        let events = self.layer.signed().names().process_events();
-        let first = model.line.initial.clone().map(Goes::to_states);
-        let cases: Vec<StepId> = model.steps.ids().collect();
-        let instance = Place::instance(self.layer, self.machine);
-        let ours = (self.machine.symbol(), &instance);
-        for role in named {
-            let event = Event::Variant(events.variant(role));
-            if !role.stops_mid_step() {
-                model.steps.alloc(self.uncalled(
-                    &model.sort,
-                    StepBy::Restart,
-                    vec![event],
-                    Guard::ALWAYS,
-                    first.clone(),
-                ));
-                continue;
-            }
-            for id in &cases {
-                let case: Step = model.steps.get(*id).clone();
-                // Only a case's step makes calls.
-                let (Some(nth_case), Some(line)) = (case.by.as_case(), &case.line) else {
-                    continue;
-                };
-                let Some((_, body)) = lines.iter().find(|(one, _)| *one == line.step) else {
-                    continue;
-                };
-                // A crash step keeps its case's guard event, and rules see it taken on `crashed`.
-                let crash_on = case.on.as_ref().map_err(Clone::clone).map(|takes| {
-                    takes
-                        .iter()
-                        .map(|one| StepTake {
-                            guard: one.guard,
-                            taken: event,
-                        })
-                        .collect()
-                });
-                let mut ended = 0;
-                for (nth, call) in case.calls.iter().enumerate() {
-                    let had = ended;
-                    for stop in self.effects.stops(self.layer, *body, ours, call) {
-                        ended = had + stop.ended;
-                        let calls = case.calls[..nth].iter().cloned();
-                        let calls: Box<[CallReach]> =
-                            calls.chain([call.stopped(stop.writes)]).collect();
-                        // It reads what the whole step reads, guard included.
-                        let (_, writes) = reach(&Reach::NOTHING, &calls);
-                        let crash = Crash {
-                            of: *id,
-                            case: nth_case,
-                            call: ended - 1,
-                        };
-                        model.steps.alloc(Step {
-                            by: StepBy::Crash(crash),
-                            on: crash_on.clone(),
-                            calls,
-                            stops_in: stop.within.into(),
-                            writes,
-                            to: first.clone(),
-                            answer: None,
-                            ..case.clone()
-                        });
-                    }
-                }
-            }
         }
     }
 
@@ -1101,7 +971,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                         on: taken.map(|events| events.into_iter().map(StepTake::same).collect()),
                         guard,
                         calls: calls.clone().into(),
-                        stops_in: Box::default(),
                         tested: tested.clone(),
                         reads: reads.clone(),
                         writes: writes.clone(),
@@ -1233,11 +1102,6 @@ impl Naming<'_> {
                         .unwrap_or(OtherwiseAnswer::Stays),
                 )
             }
-            StepBy::Restart => NamedBy::Restart,
-            StepBy::Crash(crash) => NamedBy::Crash {
-                of: self.case(crash.of, crash.case),
-                call: crash.call,
-            },
             StepBy::Served(op) => {
                 NamedBy::Served(self.machine.model.signed().names().symbols().at(op).into())
             }
@@ -1415,19 +1279,14 @@ impl HeldWhen {
     }
 }
 
-/// What makes a step: a case of a transition, `otherwise`, a restart, a
-/// crash, or the machine's rules on an op it serves.
+/// What makes a step: a case of a transition, `otherwise`, or the machine's
+/// rules on an op it serves.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
 pub(crate) enum StepBy {
     /// A case of a transition, by its place among the transition's cases.
     Case(u32),
     /// What `otherwise` answers.
     Otherwise,
-    /// The process starts again, the machine in its initial state.
-    Restart,
-    /// The process stops once the calls a case's step makes up to one have
-    /// ended, and starts again.
-    Crash(Crash),
     /// The machine's rules on an op no transition takes serve it: the
     /// step does what they state.
     Served(OpId),
@@ -1439,7 +1298,7 @@ impl StepBy {
     pub(crate) const fn is_case(self) -> bool {
         match self {
             StepBy::Case(_) => true,
-            StepBy::Otherwise | StepBy::Restart | StepBy::Crash(_) | StepBy::Served(_) => false,
+            StepBy::Otherwise | StepBy::Served(_) => false,
         }
     }
 
@@ -1447,7 +1306,7 @@ impl StepBy {
     pub(crate) const fn served(self) -> Option<OpId> {
         match self {
             StepBy::Served(op) => Some(op),
-            StepBy::Case(_) | StepBy::Otherwise | StepBy::Restart | StepBy::Crash(_) => None,
+            StepBy::Case(_) | StepBy::Otherwise => None,
         }
     }
 
@@ -1455,42 +1314,30 @@ impl StepBy {
     pub(crate) const fn as_case(self) -> Option<u32> {
         match self {
             StepBy::Case(nth) => Some(nth),
-            StepBy::Otherwise | StepBy::Restart | StepBy::Crash(_) | StepBy::Served(_) => None,
+            StepBy::Otherwise | StepBy::Served(_) => None,
         }
     }
 }
 
 /// What makes a step, as a finding names it, each node held as `P`: a
-/// case, `otherwise`, a restart, a crash, or the rules that serve an op.
+/// case, `otherwise`, or the rules that serve an op.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, MapParts)]
 pub(crate) enum NamedBy<P> {
     /// The case's step.
     Case(NamedCase<P>),
     /// What `otherwise` answers.
     Otherwise(OtherwiseAnswer),
-    /// The process starts again.
-    Restart,
-    /// The process stops after the calls of a case's step up to one.
-    Crash {
-        /// The case's step.
-        of: NamedCase<P>,
-        /// The call that ends last, from 0.
-        call: u32,
-    },
     /// The machine's rules on the op declared at this node serve it.
     Served(P),
 }
 
 /// `case~` and the case's transition, case and events, `otherwise~` and
-/// its answer, `restart`, `crash~` and a case's words and the call, or
-/// `served~` and the op: each word parted by `~`.
+/// its answer, or `served~` and the op: each word parted by `~`.
 impl<P: fair_base::Word> fair_base::Word for NamedBy<P> {
     fn word(&self) -> impl std::fmt::Display + '_ {
         std::fmt::from_fn(move |f| match self {
             NamedBy::Case(of) => write!(f, "case~{}", of.word()),
             NamedBy::Otherwise(answer) => write!(f, "otherwise~{}", answer.word()),
-            NamedBy::Restart => f.write_str("restart"),
-            NamedBy::Crash { of, call } => write!(f, "crash~{}~{}", of.word(), call.word()),
             NamedBy::Served(op) => write!(f, "served~{}", op.word()),
         })
     }
@@ -1582,16 +1429,6 @@ impl Across {
     }
 }
 
-/// What happens to a process that the occasion of `rule` names.
-pub(super) fn process_events<'l, L: HasTerms + ?Sized>(
-    layer: &'l L,
-    rule: &'l KeptRule,
-) -> impl Iterator<Item = ProcessEvent> + 'l {
-    let events = layer.signed().names().process_events();
-    let named = (rule.parts.on.iter()).filter_map(|taken| taken.occasion.as_event());
-    named.filter_map(|variant| events.case(variant))
-}
-
 /// The events of the subset `subset` of `machine`'s events, as `layer`
 /// lays them out; none where it is a subset of other events.
 pub(crate) fn subset_events<'l, L: HasTerms + ?Sized>(
@@ -1609,7 +1446,7 @@ pub(crate) fn subset_events<'l, L: HasTerms + ?Sized>(
 /// What a step takes: a variant of the machine's events, or an op served.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Group)]
 pub enum Event {
-    /// A variant of the machine's events, or of std's `process_event`.
+    /// A variant of the machine's events, or of a lifespan's end/cut events.
     Variant(VariantId),
     /// An op served, whose input is the payload.
     Op(OpId),

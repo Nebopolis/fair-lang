@@ -311,6 +311,20 @@ impl Cell<'_> {
             let folder = holes.entry("folder").or_default();
             *folder = format!("{lines}\n{folder}");
         }
+        // A step that writes a place that outlives memory must live in a lifespan.
+        // Non-restart/crash steps use a clean-only lifespan (`cuts = none`) so they
+        // do not gain mid-step cuts unrelated to the step under test.
+        if place.kept && !step.design.contains("via process.runs") {
+            let life = concat!(
+                "enum table_life_ev = ended\n",
+                "record table_life {}\n",
+                "  via attr { on = { folder } }\n",
+                "  via lifespan { ends = table_life_ev.ended }\n",
+                "via table_life",
+            );
+            let folder = holes.entry("folder").or_default();
+            *folder = format!("{life}\n{folder}");
+        }
         for (hole, usual) in HOLES {
             if !step.has(hole) && holes[hole] != usual {
                 return Err(self.lacks(hole));
@@ -369,10 +383,10 @@ impl Cell<'_> {
         let puts = if value == "now" { "it" } else { value };
         let claim = &statement.claim;
         let is_of_state = statement.over == Over::State;
-        // It holds before the step. A start that leaves each place as it was is the one that
-        // can break it.
+        // It holds before the step.
         let given = if is_of_state { claim } else { "true" };
-        let is_kept = place.kept || is_of_state;
+        let is_kept = place.kept;
+        let names_end = statement.text.contains("{occasion}");
         let breaks = |does: &str| {
             let read = if is_of_state {
                 "((now next))"
@@ -419,12 +433,14 @@ impl Cell<'_> {
             "true"
         };
         format!(
-            "(push)\n(define-fun kept () Bool {})\n(define-fun by_target () Bool {})\n\
+            "(push)\n(define-fun kept () Bool {})\n(define-fun names_end () Bool {})\n\
+             (define-fun by_target () Bool {})\n\
              (define-fun idle ((it Value)) Bool {idle})\n(define-fun value () Value {value})\n\
              (define-fun put ((it Value)) Value {puts})\n\
              (define-fun typed ((it Value)) Bool {typed})\n\
              (assert {values})\n(assert {given})\n(assert (or {}))\n(check-sat)\n(pop)\n",
             is_kept,
+            names_end,
             place.by_target.is_some(),
             moves.join(" ")
         )

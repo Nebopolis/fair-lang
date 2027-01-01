@@ -47,9 +47,6 @@ pub(crate) enum CheckRole {
     SecretStays,
     /// The components a secret is given to.
     SecretTo,
-    /// A log of the store.
-    #[role(record)]
-    Log,
     /// The type of a log's entries.
     LogEntry,
     /// The mark of a flow that carries at most a number of items in a span.

@@ -158,8 +158,8 @@ pub enum RefValue {
     Type,
     /// A text: a template's.
     Text,
-    /// A value no stage reads: a `condition`'s.
-    Unread,
+    /// A truth: a `condition`'s.
+    Truth,
     /// A check kind or code: a `check_code`.
     Check,
 }
@@ -173,7 +173,7 @@ impl<V> RefTy<V> {
             RefTy::Member(_) => RefValue::Member,
             RefTy::Type(_) => RefValue::Type,
             RefTy::Template(_) => RefValue::Text,
-            RefTy::Condition => RefValue::Unread,
+            RefTy::Condition => RefValue::Truth,
             RefTy::Check => RefValue::Check,
         }
     }
@@ -1234,6 +1234,14 @@ impl<'t, V: TyVar> Ty<'t, V> {
     pub fn asks_check(self) -> bool {
         self.as_ref()
             .is_some_and(|of| of.value() == RefValue::Check)
+    }
+
+    /// Whether a value of it is a condition: `condition`.
+    #[must_use]
+    pub fn is_condition(self) -> bool {
+        self.peel()
+            .as_ref()
+            .is_some_and(|of| of.value() == RefValue::Truth)
     }
 
     /// Whether an expression asked as it is read as a type: `TYPE`, or an error.

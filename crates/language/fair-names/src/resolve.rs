@@ -19,7 +19,7 @@ use crate::declare::{
     FileWalk, Left, LineEnv, Linking, MachineWork, PathLookup, Refer, ToSign, TypePath,
     Unelaborated, WalkFound, Work,
 };
-use crate::language::{Cases, Discharge, NodeKind, ProcessEvent};
+use crate::language::{Cases, Discharge, NodeKind};
 use crate::layer::{DeclaredFiles, Files, NameTables, NamesGround};
 use crate::layout::states::StateName;
 use crate::layout::{Layouts, TakenType, Written};
@@ -93,8 +93,6 @@ pub(crate) struct Known {
     pub(crate) discharge: Cases<Discharge>,
     /// The kinds of node an attribute may stand on.
     pub(crate) node_kinds: Cases<NodeKind>,
-    /// What happens to a component's process.
-    pub(crate) process_events: Cases<ProcessEvent>,
     /// The mark of a rule that is a fact of the outside world.
     pub(crate) fact: Option<RecordId>,
     /// The mark that states an answer of the function it stands on.
@@ -124,7 +122,6 @@ impl NameTables {
             names: names.marks.given()?,
             discharge: Cases::<Discharge>::find(&names.symbols, &names.marks)?,
             node_kinds: Cases::<NodeKind>::find(&names.symbols, &names.marks)?,
-            process_events: Cases::<ProcessEvent>::find(&names.symbols, &names.marks)?,
             fact: (names.marks.syms("fact").iter()).find_map(|sym| RecordId::of(*sym)),
             met_by: (names.marks.syms("met_by").iter()).find_map(|sym| RecordId::of(*sym)),
             unique: (names.marks.syms("unique").iter()).find_map(|sym| RecordId::of(*sym)),

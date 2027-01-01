@@ -470,7 +470,10 @@ pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         }
     }
     let roles = cx.roles();
-    let (log_record, log_entry) = (roles.log, roles.log_entry);
+    let Some(log_record) = cx.model().vocab().log().map(|id| cx.model().handle(id)) else {
+        return;
+    };
+    let log_entry = roles.log_entry;
     for (log, value) in cx.within().declared_values(log_record) {
         let Some(at) = log.at() else {
             continue;

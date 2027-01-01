@@ -1,6 +1,6 @@
 # fair
 record rate { most: ratio given rate_most, per: duration = 1s given rate_per } where (
-  0 ≤ most ∧ 0 < per
+  0 ≤ most ∧ 0ms < per
 )
   given rate
   via attr { on = { `flow` }, conflicts = { fan_out } }

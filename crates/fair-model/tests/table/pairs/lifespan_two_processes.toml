@@ -1,0 +1,40 @@
+of = "process.runs"
+says = "A rule tying places of two processes is asked when either process restarts and breaks, while a rule over one process's memory is not."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+component left
+  via process.runs
+  var total: int
+  effect step writes total
+    rule r_step must then total' := total + 1
+  machine m over job.state on ev initial idle
+    idle on go → busy do step
+    busy on go → stay
+component right
+  via process.runs
+  var total: int
+  effect step writes total
+    rule r_step must then total' := total + 1
+  machine m over job.state on ev initial idle
+    idle on go → busy do step
+    busy on go → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_one_process must then left.total' ≥ left.total
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_two_processes must then left.total ≤ right.total
+"""

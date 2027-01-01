@@ -13,7 +13,8 @@ use fair_names::codes::CheckCode;
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::forms::{FormLocal, StatePlace};
 use fair_names::symbols::{
-    ConstId, EachId, FieldId, Group, OpId, ParamId, RecordId, Sym, UnitId, ValueId, VariantId,
+    ConstId, EachId, FieldId, FieldOwner, Group, Holder, OpId, ParamId, RecordId, Sym, UnitId,
+    ValueId, VariantId,
 };
 use fair_syntax::TextOf;
 use fair_types::fit::Coercion;
@@ -362,6 +363,9 @@ pub enum FieldSource<V: Version> {
     },
     /// The field's default body.
     Default,
+    /// Omitted on an attribute written on `Holder`: takes the value from the
+    /// nearest inherited attribute in effect on that holder, or else its default.
+    Inherited(Holder),
 }
 
 /// The line of the number table that typed an operator of arithmetic.
@@ -1116,8 +1120,8 @@ pub enum Arose {
     Default(FieldId),
     /// The value given to this field of a record or variant.
     Field(FieldId),
-    /// Every value of this record built.
-    Built(RecordId),
+    /// Every value of this record or variant built.
+    Built(FieldOwner),
     /// The value a place holds after a step.
     Write,
     /// A place in this declaration that is none of the others.
@@ -1148,7 +1152,9 @@ impl Arose {
             Arose::Field(field) => CitedText::new()
                 .text("the field ")
                 .cite(symbols.path(*field)),
-            Arose::Built(of) => CitedText::new().text("every ").cite(symbols.path(*of)),
+            Arose::Built(of) => CitedText::new()
+                .text("every ")
+                .cite(symbols.path(of.symbol())),
             Arose::Write => CitedText::new().text("the place the step writes"),
             Arose::Within(of) => CitedText::new().text("a place in ").cite(symbols.path(*of)),
         }

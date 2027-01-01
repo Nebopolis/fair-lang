@@ -185,7 +185,6 @@ rule r_a_state_rule_nothing_touches_is_not_held must then (
       ∧ stated.is_over_one_state()
       ∧ ¬ holding.serves(stated)
       ∧ ¬ holding.near(stated)
-      ∧ ¬ holding.reads_of_a_start(stated)
       ∧ ¬ holding.is_written(stated.reads)
       ⇒ ¬ holding.holds(stated)
     )
@@ -200,7 +199,6 @@ rule r_a_step_that_rests_on_an_error_brings_in_no_state_rule must then (
       ∧ stated.is_over_one_state()
       ∧ ¬ holding.serves(stated)
       ∧ ¬ holding.near(stated)
-      ∧ ¬ holding.reads_of_a_start(stated)
       ∧ ¬ stated.reads.meets_place(holding.model.state)
       ∧ holding.model.collection = none
       ∧ (∀ step ∈ holding.model.steps · step.writes.is_unread())
@@ -490,19 +488,6 @@ rule r_an_op_the_line_refuses_is_asked_no_rule must then (
   · (
     ∀ stated ∈ StatedRule
     · ∀ step ∈ Step · holding.asks(step, stated) ⇒ holding.holds(stated) ∧ ¬ step.is_no_step()
-  )
-)
-rule r_a_machine_stops_where_a_rule_on_it_asks must then (
-  ∀ holding ∈ Holding
-  · (
-    ∀ rules ∈ set[StatedRule]
-    · (
-      ∀ stated ∈ rules
-      · (
-        holding.holds(stated) ∨ holding.is_own(stated)
-        ⇒ stated.stops_on(holding.process) ⊆ holding.stops_on(rules)
-      )
-    )
   )
 )
 rule r_a_held_event_rule_is_asked_where_its_event_is_seen must then (

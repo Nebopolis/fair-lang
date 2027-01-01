@@ -2,6 +2,10 @@
 use std.observed { observed, fact, outside }
 use std.clock { blocking, limit }
 use std.formats { utf8_bytes }
+enum process_event = restarted | crashed
+record runs {}
+  via attr { on = { `component`, folder } }
+  via lifespan { ends = process_event.restarted, cuts = process_event.crashed }
 fn own_exe → path
   via observed { by = system }
 fn started(pid: int) → time?
