@@ -587,6 +587,7 @@ impl<'m> Entity<'m> {
             AtomOf::Const(_)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
+            | AtomOf::CallArg(..)
             | AtomOf::Answer(_)
             | AtomOf::Taken
             | AtomOf::Rank(..) => NoValue::Undecided(self.at),
@@ -618,6 +619,7 @@ impl<'m> Entity<'m> {
             AtomOf::Held(..)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
+            | AtomOf::CallArg(..)
             | AtomOf::Undecided(_)
             | AtomOf::Temporal(_)
             | AtomOf::Made(_)

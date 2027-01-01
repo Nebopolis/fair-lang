@@ -22,7 +22,7 @@ use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::model::start::{GivenIn, Start};
 use fair_sema::term::Contract;
-use fair_terms::{CallRef, Callee, LocalRef, Passed, PlaceRef, ReadBy, TermRef};
+use fair_terms::{CallRef, Callee, LocalRef, Passed, PlaceRef, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{Common, Interim, NoValue};
@@ -849,14 +849,63 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(truths::all(all, w))
     }
 
+    /// For each parameter or op input of `callee` past the `given` arguments
+    /// written at `site`, any value of its type (at `at_types`).
+    pub(super) fn unwritten_args(
+        &mut self,
+        (callee, site, at_types): (Callee, &Site, &TypesAre<'m, W>),
+        given: usize,
+        w: &mut W,
+    ) -> Result<Vec<(Argued<'m, W>, TyId)>, Why> {
+        let sigs = self.model.signed().sigs();
+        let passes = callee.passes(sigs).map_err(|why| Why::Error(why.clone()))?;
+        let omitted = passes.get(given..).unwrap_or_default();
+        if omitted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut head = self.head().clone();
+        head.types.clone_from(at_types);
+        self.reheaded(head, |session| {
+            let mut out = Vec::with_capacity(omitted.len());
+            for &passed in omitted {
+                let ty = match passed {
+                    Passed::Param(param) => {
+                        sigs.of(param).copied().map_err(|why| Why::Error(why.clone()))?
+                    }
+                    Passed::Input(nth) => {
+                        let op = match callee {
+                            Callee::Made(StepMade::Op(op)) => op,
+                            Callee::Made(StepMade::Provided(p)) | Callee::Provided(p) => {
+                                p.op(sigs).map_err(|why| Why::Error(why.clone()))?
+                            }
+                            _ => continue,
+                        };
+                        let sig = sigs.of(op).map_err(|why| Why::Error(why.clone()))?;
+                        let Some(input) = sig.inputs.get(nth) else {
+                            continue;
+                        };
+                        input.value.ty
+                    }
+                    Passed::Answering => continue,
+                };
+                let ty = session.resolved(ty);
+                let atom = Atom::of(AtomOf::CallArg(site.clone(), passed));
+                let value = session.atom(&atom, ty, site.at, w);
+                out.push((Argued { value, place: None }, ty));
+            }
+            Ok(out)
+        })
+    }
+
     /// The meaning of each argument of `call`, a call of a `do` list, read at
-    /// the moment it is made.
+    /// the moment it is made, with any value of its parameter's type where the
+    /// call writes no arguments.
     pub(super) fn made_args(
         &mut self,
         call: CallRef<'m>,
         (from, to): (Moment, Moment),
         w: &mut W,
-    ) -> Result<Vec<Argued<'m, W>>, Why> {
+    ) -> Result<(Vec<Argued<'m, W>>, Vec<TyId>), Why> {
         let layer: &'m Modelled = self.model;
         let params: Result<usize, Why> = match call.callee.passes(layer.signed().sigs()) {
             Ok(passes) => Ok(passes.len()),
@@ -864,17 +913,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         // The arguments are read at the moment the call is made.
         let head = self.head();
+        let site = head.site(call.term.at());
         let moment = Opening {
-            gave_of: OfCall::Before(head.site(call.term.at())),
+            gave_of: OfCall::Before(site.clone()),
             ..head.over(Opens::Moment, (from, Some(to)))
         };
+        let at_types = self.call_types(call.callee, call.term);
         self.framed(
             moment,
             Vec::new(),
-            |session| -> Result<Vec<Argued<'m, W>>, Why> {
+            |session| -> Result<(Vec<Argued<'m, W>>, Vec<TyId>), Why> {
                 let params = params?;
                 let args = call.args();
-                let mut argued = Vec::with_capacity(args.len());
+                let mut argued = Vec::with_capacity(params);
+                let mut arg_types = Vec::with_capacity(params);
                 for arg in args.take(params) {
                     let place = arg
                         .place()
@@ -886,8 +938,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         session.meant(arg, w)
                     };
                     argued.push(Argued { value, place });
+                    arg_types.push(arg.ty());
                 }
-                Ok(argued)
+                for (one, ty) in
+                    session.unwritten_args((call.callee, &site, &at_types), argued.len(), w)?
+                {
+                    argued.push(one);
+                    arg_types.push(ty);
+                }
+                Ok((argued, arg_types))
             },
         )
     }
@@ -915,18 +974,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // The body of a generic one is read at the types the call gives.
         let doer = callee.doer();
         let types = self.call_types(callee, term);
-        let arg_types: Vec<TyId> = call.args().map(TermRef::ty).collect();
-        let args = match &argued {
-            Ok(argued) => argued.iter().map(|one| one.value.clone()).collect(),
-            Err(why) => vec![Err(why.clone())],
-        };
-        let argued_ok = match argued {
-            Ok(argued) => argued,
+        let (argued_ok, arg_types) = match argued {
+            Ok(pair) => pair,
             Err(why) => {
-                self.made_call_failed(made, args, arg_types, site, why, parts, cursor);
+                let arg_types: Vec<TyId> = call.args().map(TermRef::ty).collect();
+                self.made_call_failed(made, vec![Err(why.clone())], arg_types, site, why, parts, cursor);
                 return;
             }
         };
+        let args: Vec<Meaning<'m, W>> = argued_ok.iter().map(|one| one.value.clone()).collect();
         if let Some(doer) = doer
             && !made.nested.is_empty()
         {

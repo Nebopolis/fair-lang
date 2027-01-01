@@ -1883,3 +1883,34 @@ fn reading_a_stream_op_input_or_answer_as_one_value_is_a_form_error() {
     );
     assert_eq!(error_codes(&unread_stream), Vec::<String>::new());
 }
+
+#[test]
+fn an_effect_called_without_arguments_takes_any_value_of_its_parameter_type() {
+    let base = |param_ty: &str, step_call: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type good = int where self ≠ 2\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               effect give(v: {param_ty}) writes p\n    \
+                 rule r_set must then p' := v\n  \
+               effect wrap writes p\n    \
+                 rule r_wrap must then give\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do {step_call}\n\
+             rule r must then p ≠ 2\n"
+        )
+    };
+    for step_call in ["give", "wrap"] {
+        let breaks = error_codes(&base("int", step_call));
+        assert!(
+            breaks.contains(&"steps.breaks".to_owned()),
+            "{step_call}: {breaks:?}"
+        );
+        let holds = error_codes(&base("good", step_call));
+        assert_eq!(holds, Vec::<String>::new(), "{step_call}: {holds:?}");
+    }
+}
