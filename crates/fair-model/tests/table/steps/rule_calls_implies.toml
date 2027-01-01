@@ -1,0 +1,28 @@
+says = "An effect with no `do`, whose rule's `then` names `put` on the right of `⇒`."
+guide = "10, Calls a rule names: a call implied by `⇒` is made where the antecedent holds"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (and (not by_target) (= next now))))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect outer{params} writes {path}
+    rule r_call must then ready ⇒ put{forward}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do outer{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

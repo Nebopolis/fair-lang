@@ -1,0 +1,23 @@
+of = "method: static op (no self)"
+says = "An inherent op with no `self` parameter returns a record whose field breaks a rule."
+guide = "6, Inherent ops: without `self`, callers invoke it as `Type.op(args...)`"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then box.make(1).x = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { x: int }
+  op make(n: int) → box = box { x = n }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { x: int }
+  op make(n: int) → box = box { x = n + 1 }
+"""

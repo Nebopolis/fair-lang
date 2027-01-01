@@ -1,0 +1,25 @@
+of = "CMP: two ':=' in one state"
+says = "Two `:=` rules state different values for one place in one state; the first stands and the second breaks."
+guide = "10, Stated outcomes: of two `:=` for one place in one state the first stands, and the other is asked of it"
+
+[both]
+"b.fair" = """
+# fair
+var x: int
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect put writes x
+  rule r_one must then x' := 1
+  rule r_two must then x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect put writes x
+  rule r_one must then x' := 1
+  rule r_two must then x' := 2
+"""
