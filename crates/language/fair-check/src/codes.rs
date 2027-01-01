@@ -60,9 +60,6 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     StepsCode::DECLARED,
     FlowsCode::DECLARED,
     CompositionCode::DECLARED,
-    LevelsCode::DECLARED,
-    RefinementCode::DECLARED,
-    JourneysCode::DECLARED,
     WaitsCode::DECLARED,
     LoadCode::DECLARED,
     CostCode::DECLARED,
@@ -279,58 +276,6 @@ pub(crate) enum CompositionCode {
     #[codes(code = "breaks", graded)]
     Breaks,
     /// A rule the checker cannot decide across instances.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `levels` kind (`std.world.level`): disallowed forms,
-/// cross-level references, or overlapping world-level guarantees.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "levels")]
-pub(crate) enum LevelsCode {
-    /// A form disallowed at this folder's declared abstraction level.
-    #[codes(code = "form", severity = Error)]
-    Form,
-    /// A `world` folder referencing a non-outside component from a lower level.
-    #[codes(code = "reach", severity = Error)]
-    Reach,
-    /// Two `must` guarantees in a `world` folder share an occasion with no disjoint `when` guard.
-    #[codes(code = "overlap", severity = Warning)]
-    Overlap,
-    /// A folder's level that did not compute, so the folder was read as detail.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `refinement` kind (`std.world.part_of`): component boundary flow conservation.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "refinement")]
-pub(crate) enum RefinementCode {
-    /// A component participates in a `world.part_of` cycle.
-    #[codes(code = "cycle", severity = Error)]
-    Cycle,
-    /// An external incoming flow on a refined component is served by no refining part.
-    #[codes(code = "uncovered_ingress", severity = Error)]
-    UncoveredIngress,
-    /// An external outgoing flow on a refined component is emitted by no refining part.
-    #[codes(code = "uncovered_egress", severity = Error)]
-    UncoveredEgress,
-    /// A refining part has an external flow with an outside component unlisted on the refined component.
-    #[codes(code = "unlisted_boundary", severity = Error)]
-    UnlistedBoundary,
-    /// A component whose `world.part_of` did not compute, so what it refines was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `journeys` kind (`std.world.journey`): end-to-end reachability.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "journeys")]
-pub(crate) enum JourneysCode {
-    /// A declared journey has no directed flow or step path from `from` to `to`.
-    #[codes(code = "broken", severity = Error)]
-    Broken,
-    /// A journey that did not compute, so its path was not looked for.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
 }

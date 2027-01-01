@@ -21,7 +21,6 @@ pub enum ModelRole =
   | observed
   | outside
   | fact
-  | component_refines
   | timer
   | limit
   | detached
