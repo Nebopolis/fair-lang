@@ -64,9 +64,11 @@ pub enum OpaqueKind {
     /// An interface, whichever it is, where no term says the provider: what
     /// an op answers of it, the run gives.
     Interface,
+    /// A reference whose value is none of the nodes written in the goal.
+    Reference,
 }
 
-/// A value of an opaque type or of an interface, which only equals or
+/// A value of an opaque type, an interface or a reference, which only equals or
 /// differs, by its place among those values one run holds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Opaque {
@@ -887,6 +889,7 @@ impl EvalValue {
                 let of = match opaque.of {
                     OpaqueKind::Type(of) => CitedText::new().cite(symbols.path(of.symbol())),
                     OpaqueKind::Interface => CitedText::new().text("provider"),
+                    OpaqueKind::Reference => CitedText::new().text("reference"),
                 };
                 of.text("#").text(&opaque.nth.to_string())
             }
@@ -1191,14 +1194,18 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
             }
             TyForm::Refined(form) => value.is_of(signed, form.of)?,
             TyForm::Param(_) => return Err(NoValue::Unread(ty)),
-            TyForm::Ref(form) => match form.value() {
-                RefValue::Node => matches!(value, ValueOf::Node(_)),
-                RefValue::Member => matches!(value, ValueOf::Member(_)),
-                RefValue::Type => matches!(value, ValueOf::Type(_)),
-                RefValue::Text => matches!(value, ValueOf::Text(_)),
-                RefValue::Check => matches!(value, ValueOf::Check(_)),
-                RefValue::Truth => matches!(value, ValueOf::Truth(_)),
-            },
+            TyForm::Ref(form) => {
+                let opaque_ref =
+                    matches!(value, ValueOf::Opaque(o) if o.of == OpaqueKind::Reference);
+                match form.value() {
+                    RefValue::Node => matches!(value, ValueOf::Node(_)) || opaque_ref,
+                    RefValue::Member => matches!(value, ValueOf::Member(_)) || opaque_ref,
+                    RefValue::Type => matches!(value, ValueOf::Type(_)) || opaque_ref,
+                    RefValue::Text => matches!(value, ValueOf::Text(_)),
+                    RefValue::Check => matches!(value, ValueOf::Check(_)) || opaque_ref,
+                    RefValue::Truth => matches!(value, ValueOf::Truth(_)),
+                }
+            }
             // A value of an interface is one a provider's coercion made, or a run's.
             TyForm::Met(_) => value.of_interface(),
             TyForm::Var(form) => match form.0 {},

@@ -504,13 +504,11 @@ impl<'m> OpaqueSort<'m> {
         match self.of {
             OpaqueOf::Alias(of) => opaque(OpaqueKind::Type(of)),
             OpaqueOf::Interface => opaque(OpaqueKind::Interface),
+            OpaqueOf::Ref => opaque(OpaqueKind::Reference),
             OpaqueOf::None => Some(EvalValue::None),
             // Its values only equal or differ, so numbers stand for them, as in a trial.
             OpaqueOf::Param(_) => Some(EvalValue::Num(Rational::from(i128::from(nth)))),
-            OpaqueOf::Ref
-            | OpaqueOf::Empty(_)
-            | OpaqueOf::DataParam(..)
-            | OpaqueOf::LawParam(..) => None,
+            OpaqueOf::Empty(_) | OpaqueOf::DataParam(..) | OpaqueOf::LawParam(..) => None,
         }
     }
 }
