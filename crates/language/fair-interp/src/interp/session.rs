@@ -487,6 +487,9 @@ pub(super) struct Meant<'m, W: Theory<'m>> {
     /// The declaration this value came from, where a term or range bound a
     /// declared value or const directly.
     pub(super) declared: Option<Sym>,
+    /// The held root and moment this held-thing value reads at, when primed
+    /// or bound to a held parameter.
+    pub(super) store_at: Option<(Root, Moment)>,
 }
 
 /// What a meaning holds.
@@ -565,6 +568,7 @@ impl<'m, W: Theory<'m>> Clone for Meant<'m, W> {
             held: self.held.clone(),
             ty: self.ty,
             declared: self.declared,
+            store_at: self.store_at,
         }
     }
 }
@@ -576,12 +580,19 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
             held: Repr::Known(value),
             ty,
             declared: None,
+            store_at: None,
         }
     }
 
     /// Records the declaration this value came from.
     pub(super) const fn declared_as(mut self, sym: Sym) -> Self {
         self.declared = Some(sym);
+        self
+    }
+
+    /// Records the held root and moment this held-thing value reads at.
+    pub(super) const fn at_store(mut self, root: Root, moment: Moment) -> Self {
+        self.store_at = Some((root, moment));
         self
     }
 
@@ -598,6 +609,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Value(value),
                 ty,
                 declared: None,
+                store_at: None,
             }),
         }
     }
@@ -613,6 +625,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Truth(truth),
                 ty,
                 declared: None,
+                store_at: None,
             }),
         }
     }
@@ -747,6 +760,9 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     /// their domain values: the same value, the same parts it made each
     /// of, or nothing of either.
     pub(super) fn knows_as(&self, other: &Self) -> bool {
+        if self.store_at != other.store_at {
+            return false;
+        }
         match (&self.held, &other.held) {
             (Repr::Known(a), Repr::Known(b)) => a == b,
             (Repr::Made(_, a), Repr::Made(_, b)) => a == b,

@@ -10,6 +10,7 @@ pub mod every;
 pub mod fixed;
 pub mod flow;
 pub mod handles;
+mod held;
 pub mod impact;
 mod instance_of;
 pub mod lifespan;
@@ -522,13 +523,54 @@ impl Modelled {
     #[must_use]
     pub fn place(&self, place: &PlaceRef<'_>) -> Option<place::PlaceAt<'_>> {
         let resolved = place::Place::of(place, &place::Place::doer())?;
-        Some(place::PlaceAt::new(self, resolved))
+        Some(place::PlaceAt::new(
+            self,
+            self.model.effects.canon_place(resolved),
+        ))
     }
 
-    /// The declared value whose store `root` names, none for any other root.
+    /// Whether `function` carries `std.core.reads_held`.
     #[must_use]
-    pub fn store_of(&self, root: place::Root) -> Option<Declared<'_, declared::kind::Value>> {
-        root.store().map(|id| self.handle(id))
+    pub fn reads_held(&self, function: FnId) -> bool {
+        self.model.effects.reads_held(function)
+    }
+
+    /// Whether any arm of `ty` is laid out by a held record.
+    #[must_use]
+    pub fn is_held_ty(&self, ty: TyId) -> bool {
+        self.model.effects.is_held_ty(self, ty)
+    }
+
+    /// Whether the declared value `id` is laid out by a held record.
+    #[must_use]
+    pub fn is_held_value(&self, id: fair_names::symbols::ValueId) -> bool {
+        self.model.effects.is_held_value(self, id)
+    }
+
+    /// Declared held values whose type fits a held arm of `ty`.
+    pub fn held_things_of(&self, ty: TyId) -> impl Iterator<Item = fair_names::symbols::ValueId> + '_ {
+        self.model.effects.held_things_of(self, ty)
+    }
+
+    /// Result type of `reads_held` function `fn_id` applied to a held value of `holder_ty`.
+    #[must_use]
+    pub fn reads_held_result(&self, fn_id: FnId, holder_ty: TyId) -> Option<TyId> {
+        self.model.effects.reads_held_result(self, fn_id, holder_ty)
+    }
+
+    /// Canonical `ValueId` for a declared held value sharing a static key path.
+    #[must_use]
+    pub fn canonical_held(&self, id: fair_names::symbols::ValueId) -> fair_names::symbols::ValueId {
+        self.model.effects.canonical_held(id)
+    }
+
+    /// Whether `term` directly calls a `reads_held` function on a held-typed argument.
+    #[must_use]
+    pub fn calls_reads_held(&self, term: fair_terms::TermRef<'_>) -> bool {
+        term.calls().any(|call| {
+            call.callee.fn_id().is_some_and(|of| self.reads_held(of))
+                && call.args().any(|arg| self.is_held_ty(arg.ty()))
+        })
     }
 
     /// Every name and member of the design's own files that names a
@@ -1251,8 +1293,11 @@ impl Modelled {
         let sigs = self.signed().sigs();
         let resting = self.resting_on_a_place();
         let rests = |callee: Callee| callee.read_by(sigs).is_some_and(|by| resting.contains(&by));
-        (self.with_conditions(terms).iter())
-            .any(|term| term.reads_state() || term.calls().any(|call| rests(call.callee)))
+        (self.with_conditions(terms).iter()).any(|term| {
+            term.reads_state()
+                || self.calls_reads_held(*term)
+                || term.calls().any(|call| rests(call.callee))
+        })
     }
 
     fn every_resting_on_a_place(&self) -> BTreeSet<ReadBy> {
@@ -1265,6 +1310,9 @@ impl Modelled {
         let mut read_in: BTreeMap<ReadBy, Vec<ReadBy>> = BTreeMap::new();
         let mut open = Vec::new();
         for of in every {
+            if of.fn_id().is_some_and(|f| self.reads_held(f)) {
+                continue;
+            }
             let said = self.with_conditions(self.says_what_it_gives(of));
             let calls = said.iter().flat_map(|term| term.calls());
             for by in calls.filter_map(|call| call.callee.read_by(sigs)) {
@@ -1275,7 +1323,10 @@ impl Modelled {
             {
                 read_in.entry(of).or_default().push(ReadBy::Op(op.id()));
             }
-            if said.iter().any(|term| term.reads_state()) {
+            if said
+                .iter()
+                .any(|term| term.reads_state() || self.calls_reads_held(*term))
+            {
                 open.push(of);
             }
         }

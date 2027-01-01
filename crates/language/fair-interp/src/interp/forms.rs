@@ -8,6 +8,7 @@ use std::convert::Infallible;
 
 use fair_base::OutOfRange;
 use fair_lang_base::{NumError, Rational};
+use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     ConstId, FieldId, Group as _, Holder, RecordId, Sym, ValueId, VariantId,
 };
@@ -1483,6 +1484,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.atom(&any, t.ty(), at, w);
         };
         match path.root {
+            PlaceRoot::Held(StatePlace::Store(id)) => self.primed_held(
+                (Root::of_store(self.model.canonical_held(id)), None),
+                t.ty(),
+                &path.fields,
+                (next, at),
+                w,
+            ),
             PlaceRoot::Held(held) => {
                 let root = Root::of(held);
                 let atom = Atom::of(AtomOf::Held(root, next));
@@ -1493,7 +1501,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             PlaceRoot::Local(declared) => {
                 let place = match self.stands(declared) {
-                    Ok(LocalBound::Place(atom)) => atom.at(next),
+                    Ok(LocalBound::Place(atom)) => {
+                        if atom.parts.is_empty()
+                            && let Some((root, _)) = atom.held_at()
+                            && (root.store().is_some() || self.model.is_held_ty(declared.ty()))
+                        {
+                            return self.primed_held(
+                                (root, Some(&atom)),
+                                declared.ty(),
+                                &path.fields,
+                                (next, at),
+                                w,
+                            );
+                        }
+                        atom.at(next)
+                    }
                     Ok(LocalBound::Provided(atom, from, by)) if path.fields.is_empty() => {
                         return self.provided_at(&atom.at(next), (from, t.ty()), &by, at, w);
                     }
@@ -1510,6 +1532,33 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.atom(&place.under_fields(&path.fields), t.ty(), at, w)
             }
         }
+    }
+
+    /// Primed held thing: its immutable metadata record carrying `(root, next)`.
+    fn primed_held(
+        &mut self,
+        (root, atom): (Root, Option<&Atom>),
+        ty: TyId,
+        fields: &[FieldId],
+        (next, at): (Moment, NodeRef),
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let mut value = match root.store() {
+            Some(id) => {
+                let canon = self.model.canonical_held(id);
+                let root_ty = self.model.signed().sigs().value(canon).unwrap_or(ty);
+                self.declared_value(canon, root_ty, at, w)?
+                    .at_store(Root::of_store(canon), next)
+            }
+            None => self
+                .atom(&atom.expect("held local").at(Moment::Before), ty, at, w)?
+                .at_store(root, next),
+        };
+        for &field in fields {
+            let holder = value.ty;
+            value = self.read_field(value, field, holder, w)?;
+        }
+        Ok(value)
     }
 
     /// The value at `path` of the record `atom` stands for, of the type

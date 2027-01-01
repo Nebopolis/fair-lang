@@ -10,9 +10,9 @@ enum keeping = memory | disk
 enum removal = never | with_job | swept
 record no_holes {}
 record file[T, K = T] {
-  path: template[K] given file_path,
+  path: template[K] via held_key given file_path,
   keys: TYPE[K]? = none,
-  under: NAME[dir]? = none given file_under,
+  under: NAME[dir]? = none via held_parent given file_under,
   holds: TYPE[T],
   format: format = json,
   written: write_mode = rewrite,
@@ -22,14 +22,16 @@ record file[T, K = T] {
   version: int? = none,
   aside: text? = none
 }
+  via held_state
 record dir[K = no_holes] {
-  path: template[K] given dir_path,
+  path: template[K] via held_key given dir_path,
   keys: TYPE[K]? = none,
-  under: NAME[dir]? = none given dir_under,
+  under: NAME[dir]? = none via held_parent given dir_under,
   holds: set[NAME] = {},
   removed: removal = never,
   owner_only: bool = false
 }
+  via held_state
 fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
 record log {
@@ -40,8 +42,7 @@ record log {
   kept: keeping = memory given log_kept
 }
   given log
-record reads_entry {}
-  via attr { on = { `fn` } }
+  via held_state
 record kept { in: NAME[file] }
   given kept
   via attr { on = { `var`, field, `const` } }
@@ -66,8 +67,7 @@ effect write[T, K](f: file[T, K]) writes f
   via blocking
   rule s_once_never_rewritten must then ¬ (f.written = `once` ∧ written(f))
 fn content[T, K](f: file[T, K]) → text
-  given run
-  via reads_entry
+  via reads_held
 effect remove[K](d: dir[K]) writes d
   via blocking
 effect move[T, K, D](x: file[T, K] ∪ dir[D], to: path) writes x
@@ -77,29 +77,27 @@ effect link(`at`: path, to: path) writes `at`
 enum entry_kind = missing | regular | directory | special
 fn kind[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → entry_kind ∈ entry_kind where self = missing ⇔ size(p) = none
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 fn modified[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → time? ∈ time? where self = none ⇔ size(p) = none
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 fn size[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → int? ∈ int? where self = none ∨ 0 ≤ self
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 fn resolved(p: path) → path? ∈ path? where self = none ∨ absolute(self)
   via observed { by = filesystem }
-  via reads_entry
 fn nearest_at_or_above(dir: path, name: path) → path? ∈ path? where (
   self = none ∨ (under(dir, self) ∧ kind(join_path(self, name)) ≠ missing)
 )
   via observed { by = filesystem }
-  via reads_entry
 fn entries[D](d: path ∪ dir[D]) → list[path] ∈ list[path] where kind(d) ≠ directory ⇒ self = []
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 effect append[E](l: log, e: E) writes l
 fn read[T, K](f: file[T, K]) → T
-  given run
-  via reads_entry
+  via reads_held
 fn written[T, K](f: file[T, K])
-  given run
+  via reads_held
 fn logged[E](l: log, e: E)
+  via reads_held
 rule s_never_removed must then ∀ d ∈ declared(dir) where d.removed = removal.never · ¬ remove(d)

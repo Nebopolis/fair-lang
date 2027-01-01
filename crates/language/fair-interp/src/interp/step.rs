@@ -1106,11 +1106,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let mut argued = Vec::with_capacity(params);
                 let mut arg_types = Vec::with_capacity(params);
                 for arg in args.take(params) {
-                    let place = arg
-                        .place()
-                        .and_then(|path| session.place_at(&path, Moment::Before));
+                    let place = session.arg_place_at(arg, Moment::Before);
                     // A run gives a value to what is read of it alone.
-                    let value = if session.in_run() && place.is_some() {
+                    let value = if session.in_run()
+                        && place
+                            .as_ref()
+                            .is_some_and(|p| p.held_at().is_none_or(|(r, _)| r.store().is_none()))
+                    {
                         Err(Why::from(NoValue::State))
                     } else {
                         session.meant(arg, w)

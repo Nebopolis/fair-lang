@@ -583,7 +583,8 @@ impl Root {
     }
 
     /// What the store's value `value` holds.
-    pub(crate) const fn of_store(value: ValueId) -> Root {
+    #[must_use]
+    pub const fn of_store(value: ValueId) -> Root {
         Root(RootOf::Store(value))
     }
 
@@ -651,7 +652,7 @@ impl Root {
 
     /// The stored value, none otherwise.
     #[must_use]
-    pub(crate) const fn store(self) -> Option<ValueId> {
+    pub const fn store(self) -> Option<ValueId> {
         match self.0 {
             RootOf::Store(value) => Some(value),
             RootOf::Held(_)

@@ -113,9 +113,18 @@ pub enum ModelRole {
     /// The moment of the step being taken.
     #[role(var)]
     Now,
-    /// A function of the library whose value the run gives of its arguments.
-    #[role(fn, many, optional)]
-    Run,
+    /// The mark of a record whose declared values hold mutable state.
+    #[role(record, optional)]
+    Held,
+    /// The mark of a held record's key field.
+    #[role(record, optional)]
+    HeldKey,
+    /// The mark of a held record's parent field.
+    #[role(record, optional)]
+    HeldParent,
+    /// The mark of a function that reads what a held argument holds.
+    #[role(record, optional)]
+    ReadsHeld,
     /// The mark of a fact the world decides.
     #[role(record, optional)]
     Observed,

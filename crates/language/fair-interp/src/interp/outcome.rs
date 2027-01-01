@@ -9,10 +9,10 @@
 
 use std::rc::Rc;
 
+use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{AnswerId, Callable, FieldId, Generic, OpId, RuleId};
 use fair_sema::model::effects::Site as EffectSite;
-use fair_sema::model::place::{Place, Reach as PlaceReach, Root};
-use fair_sema::std_items::GivenFn;
+use fair_sema::model::place::{Part as PlacePart, Place, Reach as PlaceReach, Root};
 use fair_syntax::NodeRef;
 use fair_terms::{
     Becomes, Binder, Binding, Callee, Form, Logic, Operation, PlaceRoot, ReadBy, TermRef, Viewed,
@@ -520,13 +520,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let next = self.moments().1?;
         match place.root {
+            PlaceRoot::Held(StatePlace::Store(_)) => None,
             PlaceRoot::Held(held) => {
                 let atom = Atom::of(AtomOf::Held(Root::of(held), next));
                 let ty = self.place_ty(&atom)?;
                 Some((atom, ty))
             }
             PlaceRoot::Local(local) => {
-                Some((self.local_left(local, next)?, self.resolved(local.ty())))
+                if self.model.is_held_ty(local.ty()) {
+                    return None;
+                }
+                let atom = self.local_left(local, next)?;
+                if atom.held_at().is_some_and(|(r, _)| r.store().is_some()) {
+                    return None;
+                }
+                Some((atom, self.resolved(local.ty())))
             }
         }
     }
@@ -870,7 +878,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut places = Vec::with_capacity(args.len());
         let mut values = Vec::with_capacity(args.len());
         for arg in args {
-            places.push(arg.place().and_then(|path| self.place_at(&path, now)));
+            places.push(self.arg_place_at(*arg, now));
             let value = self.meant(*arg, w);
             if value.is_err() && self.is_circle() {
                 return Ok(None);
@@ -1091,10 +1099,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let before = atom.held_at().map(|(_, to)| self.moment_before(to));
         let other = match (other, before) {
             (Some((_, value)), _) => Some(value.clone()),
-            (None, Some(before)) => {
+            (None, Some(before)) if is_said || !atom.parts.iter().any(|p| p.read().is_some()) => {
                 let was = self.atom(&atom.at(before), ty, at, w)?;
                 Some(self.value(was, w)?)
             }
+            (None, Some(_)) => Some(self.fresh(atom, ty, at, w)?),
             (None, None) if is_said => Some(self.fresh(atom, ty, at, w)?),
             (None, None) => None,
         };
@@ -1314,14 +1323,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.in_type(&left, of_ty, subject.at(), w)?.into_truth(w)
     }
 
-    /// The function that the run gives the values of and that `t` calls, as one that says
-    /// what a file holds is, with what the call takes.
+    /// The multi-argument `reads_held` function that `t` calls, with what the call takes.
+    /// Single-argument `reads_held` calls resolve directly through `left_at`.
     fn reads_left(&self, t: TermRef<'m>) -> Option<(Callable, Vec<TermRef<'m>>)> {
         let Form::Call(Callee::Fn(of), _, args) = as_written(t).form() else {
             return None;
         };
-        let given = self.model.vocab().given_fn(of);
-        matches!(given, Some(GivenFn::Arguments)).then(|| (Callable::Fn(of), args.to_vec()))
+        (self.model.reads_held(of) && args.len() > 1).then(|| (Callable::Fn(of), args.to_vec()))
     }
 
     /// That `of`, called by `t` on `args`, gives what `becomes` says, where `atom`, one of
@@ -1354,9 +1362,40 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// What stands for `t` where that is a primed place or what the call of its rule gives.
+    /// The primed held root and moment `t` names, when `t` primes a held thing.
+    fn primed_held_at(&self, t: TermRef<'m>) -> Option<(Root, Moment)> {
+        let Form::Primed(place) = as_written(t).form() else {
+            return None;
+        };
+        if !place.fields.is_empty() {
+            return None;
+        }
+        let next = self.moments().1?;
+        match place.root {
+            PlaceRoot::Held(StatePlace::Store(id)) => {
+                Some((Root::of_store(self.model.canonical_held(id)), next))
+            }
+            PlaceRoot::Local(local) => {
+                let atom = self.local_left(local, next)?;
+                let (root, moment) = atom.held_at()?;
+                (atom.parts.is_empty()
+                    && (root.store().is_some() || self.model.is_held_ty(local.ty())))
+                .then_some((root, moment))
+            }
+            PlaceRoot::Held(_) => None,
+        }
+    }
+
+    /// What stands for `t` where that is a primed place, a single-argument
+    /// `reads_held` call on a primed held thing, or what the call of its rule gives.
     fn left_at(&self, t: TermRef<'m>) -> Option<Atom> {
         match as_written(t).form() {
+            Form::Call(Callee::Fn(of), _, args)
+                if self.model.reads_held(of) && args.len() == 1 =>
+            {
+                let (root, next) = self.primed_held_at(args[0])?;
+                Some(Atom::of(AtomOf::Held(root, next)).with(PlacePart::Read(of)))
+            }
             Form::Op(Operation::Field(field, base)) => {
                 // What may be of another type, or none, has no field that is a place.
                 let holder = self.resolved(as_written(base).ty());
@@ -1365,6 +1404,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Some(self.left_at(base)?.with_field(field))
             }
             Form::Primed(place) => {
+                if self.primed_held_at(t).is_some() {
+                    return None;
+                }
                 let next = self.moments().1?;
                 let root = match place.root {
                     PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), next)),
@@ -1681,8 +1723,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             } else if direct.is_none()
                 && !matches!(
                     as_written(left).form(),
-                    Form::Call(Callee::Fn(of), ..)
-                        if !matches!(self.model.vocab().given_fn(of), Some(GivenFn::Arguments))
+                    Form::Call(Callee::Fn(of), ..) if !self.model.reads_held(of)
                 )
                 && let Some(to) = self.moments().1
             {
@@ -1690,6 +1731,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 for desc in left.descendants() {
                     if let Form::Primed(place) = desc.form() {
                         let root = match place.root {
+                            PlaceRoot::Held(StatePlace::Store(id)) => {
+                                Some(Root::of_store(self.model.canonical_held(id)))
+                            }
                             PlaceRoot::Held(held) => Some(Root::of(held)),
                             PlaceRoot::Local(local) => self
                                 .local_left(local, to)
@@ -1740,10 +1784,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(depth) = self.in_may else {
             return Ok(());
         };
-        let mut places: Vec<Option<Atom>> = args
-            .iter()
-            .map(|a| a.place().and_then(|p| self.place_at(&p, now)))
-            .collect();
+        let mut places: Vec<Option<Atom>> =
+            args.iter().map(|a| self.arg_place_at(*a, now)).collect();
         if depth >= MAX_NAMED_DEPTH {
             let ever = self.carried_stated(callee, t.at(), &places);
             self.note_unsettled(next, &ever);

@@ -2122,7 +2122,7 @@ impl<'m> Declared<'m, kind::Effect> {
             .map_or(Reach::NOTHING, |w| w.raw().clone());
         let mut listed = Vec::new();
         for term in opened.reads() {
-            match super::effects::named_place(term, &doer) {
+            match super::effects::named_place(&model.model.effects, term, &doer) {
                 Some(place) => {
                     allowed.add(place.clone());
                     listed.push((place, term.at()));
@@ -2290,13 +2290,16 @@ impl<'m> Declared<'m, kind::Rule> {
             .collect();
         let mut seen = BTreeSet::new();
         while let Some(term) = terms.pop() {
-            if term.reads_state() {
+            if term.reads_state() || self.model.calls_reads_held(term) {
                 return true;
             }
             for call in term.calls() {
                 let Some(callable) = call.callee.callable() else {
                     continue;
                 };
+                if matches!(callable, Callable::Fn(of) if self.model.reads_held(of)) {
+                    continue;
+                }
                 if seen.insert(callable)
                     && let Ok(Some(body)) = self.model.bodies().open(callable)
                 {

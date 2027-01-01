@@ -226,11 +226,9 @@ fn gitdir_of(root: path) → path? ∈ path? where (
   store.kind(join_path(root, ".git")) ≠ regular ⇒ self = none
 )
   via observed { by = filesystem }
-  via store.reads_entry
   via fact { of = git, source = "gitrepository-layout(5)" }
 fn linked_common_dir(root: path) → path? ∈ path? where gitdir_of(root) = none ⇒ self = none
   via observed { by = filesystem }
-  via store.reads_entry
   via fact { of = git, source = "git-worktree(1)", since = "2.5" }
 fn common_root(common: path) → path ∈ path where (
   (base_name(common) = ".git" ⇒ self = parent(common))

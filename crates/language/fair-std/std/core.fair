@@ -43,6 +43,18 @@ record attr {
 }
   given attr
   via attr { on = { `record` } }
+record held_state {}
+  given held
+  via attr { on = { `record` }, reaches = false }
+record held_key {}
+  given held_key
+  via attr { on = { field }, reaches = false }
+record held_parent {}
+  given held_parent
+  via attr { on = { field }, reaches = false }
+record reads_held {}
+  given reads_held
+  via attr { on = { `fn` } }
 unit ms
   given ms
 unit s = 1000ms

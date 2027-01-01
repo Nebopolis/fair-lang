@@ -218,6 +218,14 @@ pub struct Vocab {
     pub(crate) met_by: RecordId,
     /// That answer.
     pub(crate) met_by_answer: FieldId,
+    /// The optional `std.core.held` record mark.
+    pub(crate) held: Option<RecordId>,
+    /// The optional `std.core.held_key` field mark.
+    pub(crate) held_key: Option<RecordId>,
+    /// The optional `std.core.held_parent` field mark.
+    pub(crate) held_parent: Option<RecordId>,
+    /// The optional `std.core.reads_held` function mark.
+    pub(crate) reads_held: Option<RecordId>,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional channel field of `observed`.
@@ -349,7 +357,7 @@ impl Vocab {
             text: InterpRole::wire_name_text(&interp),
         };
         let gives = Gives::sorted(
-            (&model_fns, &history_fns, &model),
+            (&model_fns, &history_fns),
             (&core_natives, &natives),
             claims,
         );
@@ -371,6 +379,10 @@ impl Vocab {
             holds_by_rules: InterpRole::holds_by_rules(&interp),
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
+            held: ModelRole::held(&model),
+            held_key: ModelRole::held_key(&model),
+            held_parent: ModelRole::held_parent(&model),
+            reads_held: ModelRole::reads_held(&model),
             observed: ModelRole::observed(&model),
             observed_by: ModelRole::observed_by(&model),
             observed_of: ModelRole::observed_of(&model),
@@ -543,7 +555,7 @@ impl Gives {
     /// each function of `natives` are the natives', which read the design
     /// where `claims` says so.
     fn sorted<R: Role>(
-        (model_fns, history_fns, model): (&Given<ModelFn>, &Given<HistoryFn>, &Given<ModelRole>),
+        (model_fns, history_fns): (&Given<ModelFn>, &Given<HistoryFn>),
         (core_natives, natives): (&Given<CoreNative>, &Given<R>),
         claims: Claims<R>,
     ) -> Gives {
@@ -557,9 +569,6 @@ impl Gives {
             for function in history_fns.each(role) {
                 functions.entry(function).or_insert(GivenFn::History(role));
             }
-        }
-        for function in ModelRole::run(model) {
-            functions.entry(function).or_insert(GivenFn::Arguments);
         }
         for &role in CoreNative::ALL {
             for function in core_natives.read_each::<FnId>(role) {
@@ -614,8 +623,6 @@ pub enum GivenFn {
         /// Whether it reads the design being evaluated.
         reads_design: bool,
     },
-    /// One of the library whose value the run gives of its arguments.
-    Arguments,
     /// One that reads the design's own nodes.
     Model(ModelFn),
     /// One that reads when an occasion last took place.
@@ -629,7 +636,7 @@ impl GivenFn {
             GivenFn::Model(_) => true,
             GivenFn::CoreNative(native) => native.reads_design(),
             GivenFn::Native { reads_design } => reads_design,
-            GivenFn::Arguments | GivenFn::History(_) => false,
+            GivenFn::History(_) => false,
         }
     }
 }

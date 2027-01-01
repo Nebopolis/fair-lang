@@ -898,14 +898,12 @@ impl LawTable {
     }
 
     /// Whether `of` is read by its contracts rather than a body: an op, a
-    /// definition with no body, a `via observed` callable, a given-arguments
+    /// definition with no body, a `via observed` callable, a `reads_held`
     /// function, or one with a promised contract.
     pub(super) fn read_by_contract(&self, model: &Modelled, of: ReadBy) -> bool {
         of.fn_id().is_none_or(|of| {
-            let given = model.vocab().given_fn(of);
             model.bodies().defines(of)
-                || given
-                    .is_some_and(|given| matches!(given, fair_sema::std_items::GivenFn::Arguments))
+                || model.reads_held(of)
                 || self.observed.contains(&Callable::Fn(of))
                 || (model.promised(ReadBy::Fn(of))).any(|(_, kept)| kept.is_contract())
         })
@@ -2609,7 +2607,8 @@ fn declarative(
         !reading.contains(&of.into())
             && !observed.contains(&of)
             && !layer.comes_back(of)
-            && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))
+            && !matches!(of, Callable::Fn(f) if layer.reads_held(f))
+            && !matches!(given, Some(GivenFn::History(_)))
             && body_declared
     };
     let declared: BTreeSet<Callable> = (functions.chain(methods)).filter(reads_declared).collect();
