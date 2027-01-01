@@ -4,7 +4,7 @@ use fair_base::{DesignFile, DesignPath, RepoPath};
 
 /// Why the language takes none of the design text a writer wrote: these
 /// design files, by repository path, do not read.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Untaken(Vec<RepoPath>);
 
 impl Untaken {
