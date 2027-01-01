@@ -15,18 +15,9 @@ pub enum ModelFn {
     OpsOf,
     /// Every flow of the design.
     Flows,
-    /// Every component of the design.
-    #[role(optional)]
-    Components,
-    /// Every machine of the design.
-    #[role(optional)]
-    Machines,
     /// The components that refine a given component.
     #[role(optional)]
     RefinedBy,
-    /// Every rule carrying `observed.fact`.
-    #[role(optional)]
-    WorldFacts,
     /// The values the design declares of a record type.
     #[role(optional)]
     Declared,
@@ -42,6 +33,32 @@ pub enum ModelFn {
     NameOf,
     /// The lines a view's layout writes of a list of values.
     ViewLines,
+    /// Nodes of a kind inside a declaration.
+    Inside,
+    /// Immediate enclosing declaration of a node.
+    OwnerOf,
+    /// Folders and `extra.*` modules imported by a folder.
+    ImportsOf,
+    /// Transition cases and served-op rules of a machine or component.
+    StepsOf,
+    /// Step-making callees called by a step, rule, effect, op, or definition, in order.
+    CallsOf,
+    /// Places read by a step, rule, effect, function, op, or definition.
+    ReadsOf,
+    /// Places written by a step, rule, effect, op, or definition.
+    WritesOf,
+    /// Whether a transition case ends its machine (`exit` or terminal state).
+    EndsMachine,
+    /// Components whose machines or rules serve an op.
+    ServedBy,
+    /// Functions, ops, consts, and rules in words with no body or value that a node rests on.
+    OpenIn,
+    /// Records and fields carried forward along a flow.
+    CarriedTo,
+    /// Records and fields answered back along a flow.
+    CarriedBack,
+    /// Records and fields held at any depth in a declaration.
+    HeldIn,
 }
 
 /// The functions of std that read when an occasion last took place.

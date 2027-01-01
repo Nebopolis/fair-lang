@@ -10,9 +10,10 @@ use fair_syntax::NodeRef;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
     ComponentId, ConstId, FieldId, FnId, Group as _, Holder, InterfaceId, MachineId, OfHolder,
-    OpId, RecordId, RuleId, Sym, ValueId,
+    OpId, RecordId, Sym, ValueId,
 };
 use fair_sema::form::{AttrSite, Valued};
+use fair_sema::model::query::QueryErr;
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::model::view::ViewLayout;
 use fair_sema::std_items::WireRoles;
@@ -32,6 +33,21 @@ use super::theory::World;
 fn nodes(each: impl IntoIterator<Item = Sym>) -> Value {
     let node = |sym| Value::Node(Holder::Decl(sym));
     Value::Set(each.into_iter().map(node).collect())
+}
+
+/// The set of the node holders `each`.
+fn holders(each: impl IntoIterator<Item = Holder>) -> Value {
+    Value::Set(each.into_iter().map(Value::Node).collect())
+}
+
+/// Maps a model query error to the interpreter's [`Why`].
+fn query_err(err: QueryErr, of: FnId) -> Why {
+    match err {
+        QueryErr::Error(why) => Why::Error(why),
+        QueryErr::Model(sym) => Why::from(NoValue::Model(sym)),
+        QueryErr::At(at) => Why::from(NoValue::Undecided(at)),
+        QueryErr::Invalid => Why::from(NoValue::Model(of.symbol())),
+    }
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -315,30 +331,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     .map(|line| Value::Node(line.holder()))
                     .collect(),
             ),
-            ModelFn::Components => nodes(
-                symbols
-                    .design_ids()
-                    .filter(|sym| ComponentId::of(*sym).is_some()),
-            ),
-            ModelFn::Machines => nodes(
-                symbols
-                    .design_ids()
-                    .filter(|sym| MachineId::of(*sym).is_some()),
-            ),
             ModelFn::RefinedBy => {
                 let Some(Value::Node(target)) = arg(0) else {
                     return Err(unread());
                 };
                 self.refined_by(*target, w)
-            }
-            ModelFn::WorldFacts => {
-                let Some(fact_record) = layer.vocab().fact() else {
-                    return Ok(known_of(Value::Set(BTreeSet::new()), ty));
-                };
-                nodes(symbols.every_id().filter(|sym| {
-                    RuleId::of(*sym).is_some()
-                        && !layer.attr_chain(Holder::Decl(*sym), fact_record).is_empty()
-                }))
             }
             ModelFn::Declared => {
                 let Some(Value::Type(named)) = arg(0) else {
@@ -370,6 +367,86 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 };
                 let lines = self.view_lines(view, elements, (ty, at), w)?;
                 Value::List(lines.ok_or_else(unread)?)
+            }
+            ModelFn::Inside => {
+                let (Some(Value::Node(node)), Some(Value::Type(kind))) = (arg(0), arg(1)) else {
+                    return Err(unread());
+                };
+                let kind = self.resolved(*kind);
+                holders(layer.inside(*node, kind).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::OwnerOf => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                layer.owner_of(*node).map_or(Value::None, Value::Node)
+            }
+            ModelFn::ImportsOf => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.imports_of(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::StepsOf => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.steps_of(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::CallsOf => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                let calls = layer.calls_of(*node).map_err(|e| query_err(e, of))?;
+                Value::List(calls.into_iter().map(Value::Node).collect())
+            }
+            ModelFn::ReadsOf => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.reads_of(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::WritesOf => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.writes_of(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::EndsMachine => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                Value::Truth(layer.ends_machine(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::ServedBy => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.served_by(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::OpenIn => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.open_in(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::CarriedTo => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.carried_to(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::CarriedBack => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.carried_back(*node).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::HeldIn => {
+                let Some(Value::Node(node)) = arg(0) else {
+                    return Err(unread());
+                };
+                holders(layer.held_in(*node).map_err(|e| query_err(e, of))?)
             }
         };
         Ok(known_of(value, ty))

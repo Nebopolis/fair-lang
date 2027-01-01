@@ -16,4 +16,6 @@ record fact {
 }
   given fact
   via attr { on = { `rule`, `fn`, `op` } }
+fn version_after(a: text, b: text) → bool
+  given version_after
 const world: check_kind = _ {}

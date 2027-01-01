@@ -1,4 +1,5 @@
 # fair
+use std.observed { fact }
 enum design_level = world | overview | detail
   given design_level
 record level {
@@ -32,14 +33,11 @@ record journey {
   to: KIND[`op` ∪ variant ∪ `record`] given journey_to
 }
   given journey_record
-fn components → set[KIND[`component`]]
-  given components
-fn machines → set[KIND[`machine`]]
-  given machines
+fn components → set[KIND[`component`]] = each c ∈ KIND[`component`] · c
+fn machines → set[KIND[`machine`]] = each m ∈ KIND[`machine`] · m
 fn refined_by(c: KIND[`component`]) → set[KIND[`component`]]
   given refined_by
-fn world_facts → set[KIND[`rule`]]
-  given world_facts
+fn world_facts → set[KIND[`rule`]] = each r ∈ KIND[`rule`] where attr_of(r, fact) ≠ none · r
 fn declared[R](r: TYPE[R]) → set[R]
   given declared
 const levels: check_kind = _ {}

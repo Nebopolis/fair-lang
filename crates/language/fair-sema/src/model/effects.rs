@@ -1349,6 +1349,12 @@ impl CallSite {
         }
     }
 
+    /// Whether this entry is `unwind`.
+    #[must_use]
+    pub(crate) const fn is_unwind(&self) -> bool {
+        matches!(self.0, CallSiteOf::Unwind)
+    }
+
     /// The call's callee and term, or why an unwind or a failed entry of the
     /// list of `effect` may touch every place.
     ///

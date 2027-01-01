@@ -1147,6 +1147,14 @@ impl Symbols {
             .flat_map(|layer| layer.lines.keys().copied())
     }
 
+    /// Every line of every layer this table stands on, std and imported
+    /// projects included.
+    pub fn all_lines(&self) -> impl Iterator<Item = LineAt> + '_ {
+        self.0
+            .layers()
+            .flat_map(|layer| layer.lines.keys().copied())
+    }
+
     /// The error of `id`'s own line, where the line did not read, declares
     /// a name twice (on each holder of the name) or declares a name of
     /// `std.core` again: what the declaration holds is then not known, and

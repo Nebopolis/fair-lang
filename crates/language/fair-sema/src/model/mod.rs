@@ -17,6 +17,7 @@ pub mod lines;
 pub mod lone;
 pub mod machine;
 pub mod place;
+pub mod query;
 mod reach;
 pub mod recursion;
 pub mod rests;
@@ -1324,7 +1325,7 @@ impl Modelled {
         let mut found = BTreeSet::new();
         let mut open = vec![callee];
         while let Some(next) = open.pop() {
-            open.extend((self.calls_of(next).into_iter()).filter(|made| found.insert(*made)));
+            open.extend((self.callee_calls_of(next).into_iter()).filter(|made| found.insert(*made)));
         }
         found
     }
@@ -1359,7 +1360,7 @@ impl Modelled {
     /// The callees that the body of `callee` makes a call of: those its `do`
     /// list names, or its rules where it has none, or those of the op a call
     /// through an interface reads.
-    fn calls_of(&self, callee: Callee) -> Vec<Callee> {
+    fn callee_calls_of(&self, callee: Callee) -> Vec<Callee> {
         let footprint = self.footprint(callee);
         if footprint.lists_calls() {
             let calls = footprint.does().iter().filter_map(|site| site.call());

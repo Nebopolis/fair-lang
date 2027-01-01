@@ -12,7 +12,9 @@ use super::instance_of::Whose;
 use super::machine::Frame;
 use crate::elaborated::HasTerms;
 use fair_names::symbols::forms::{FormLocal, StatePlace};
-use fair_names::symbols::{FieldId, FnId, MachineId, OpId, ParamId, Sym, Symbols, ValueId, VarId};
+use fair_names::symbols::{
+    FieldId, FnId, Group as _, MachineId, OpId, ParamId, Sym, Symbols, ValueId, VarId,
+};
 use fair_terms::{Passed, PlaceRef, ReadsAll, Rooted};
 use fair_types::kind::TyId;
 use fair_types::{MachineLine, Signatures};
@@ -76,6 +78,18 @@ impl ReachesAll {
     #[must_use]
     pub const fn undoes(&self) -> bool {
         matches!(self.0, ReachesAllOf::Unwind(_))
+    }
+
+    /// The declaration or node that caused the reach to be open, and whether
+    /// it was an elaboration failure.
+    pub(crate) fn origin(self) -> Result<(Sym, bool), NodeRef> {
+        match self.0 {
+            ReachesAllOf::Failed(sym) => Ok((sym, true)),
+            ReachesAllOf::Undescribed(of) | ReachesAllOf::History(of) => Ok((of.symbol(), false)),
+            ReachesAllOf::Op(of) => Ok((of.symbol(), false)),
+            ReachesAllOf::Term(_, sym) | ReachesAllOf::Unwind(sym) => Ok((sym, false)),
+            ReachesAllOf::NotAPlace(at) => Err(at),
+        }
     }
 }
 
@@ -320,6 +334,15 @@ impl Reach {
         }
     }
 
+    /// Why it reaches every place, none where its places are known.
+    #[must_use]
+    pub(crate) const fn everything_why(&self) -> Option<ReachesAll> {
+        match self.0 {
+            ReachOf::Everything(why) => Some(why),
+            ReachOf::Places(_) => None,
+        }
+    }
+
     /// Whether it may touch a place `meets` picks, every place where it
     /// reaches all.
     pub fn touches(&self, meets: impl Fn(&Place) -> bool) -> bool {
@@ -490,6 +513,18 @@ impl Root {
             RootOf::Held(var) => Some(StatePlace::Var(var)),
             RootOf::Store(value) => Some(StatePlace::Store(value)),
             RootOf::Instance(_) | RootOf::Param(_) | RootOf::Answering | RootOf::Input(_) => None,
+        }
+    }
+
+    /// The declaration symbol this root names as a design place (var, store
+    /// value, or machine instance), none for call-local parameters.
+    #[must_use]
+    pub(crate) fn node_sym(self) -> Option<Sym> {
+        match self.0 {
+            RootOf::Held(var) => Some(var.symbol()),
+            RootOf::Store(value) => Some(value.symbol()),
+            RootOf::Instance(whose) => whose.machine().map(Sym::from),
+            RootOf::Param(_) | RootOf::Answering | RootOf::Input(_) => None,
         }
     }
 
