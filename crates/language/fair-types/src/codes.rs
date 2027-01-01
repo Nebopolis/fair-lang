@@ -41,7 +41,7 @@ pub enum TypesCode {
     /// A template hole that is no field.
     #[codes(code = "template", severity = Error)]
     Template,
-    /// An effect that writes what no step changes, or what its `writes` omits.
+    /// An effect that writes what no step changes, or whose `reads` or `writes` omits what it touches or lists what it does not read.
     #[codes(code = "writes", severity = Error)]
     Writes,
     /// A rule that says a call happened which the `do` it stands under does not make.

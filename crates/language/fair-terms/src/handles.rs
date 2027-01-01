@@ -1028,7 +1028,7 @@ pub enum ReadsAll {
 /// What one term reads directly before following its calls.
 #[derive(Debug)]
 pub struct Reads<'b> {
-    /// Each place read directly (before or after the step).
+    /// Each place read directly before the step.
     pub places: Vec<PlaceRef<'b>>,
     /// Each non-step call reached before any place.
     pub calls: Vec<CallRef<'b>>,
@@ -2189,7 +2189,9 @@ impl<'b> TermRef<'b> {
                 }
             }
             Form::Temporal(_) => {
-                out.all.get_or_insert(ReadsAll::Temporal(self.at()));
+                if matches!(out.all, None | Some(ReadsAll::Made(_))) {
+                    out.all = Some(ReadsAll::Temporal(self.at()));
+                }
             }
             Form::Held(held) => {
                 out.places.push(PlaceRef {
@@ -2201,15 +2203,11 @@ impl<'b> TermRef<'b> {
                     },
                 });
             }
-            Form::Primed(path) => {
-                out.places.push(PlaceRef {
-                    at: self.at(),
-                    terms: self.body,
-                    path: path.clone(),
-                });
-            }
+            Form::Primed(_) => {}
             Form::Error(..) => {
-                out.all.get_or_insert(ReadsAll::Failed);
+                if matches!(out.all, None | Some(ReadsAll::Made(_))) {
+                    out.all = Some(ReadsAll::Failed);
+                }
             }
             Form::Known(_)
             | Form::Op(_)
