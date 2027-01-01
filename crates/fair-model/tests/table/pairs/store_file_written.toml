@@ -1,0 +1,29 @@
+of = "store.file written"
+says = "A machine writes a file marked `written = once` even when it is already written, breaking `s_once_never_rewritten`."
+guide = "13, Cases (rules__a_once_file_written_again_breaks_s_once_never_rewritten); std.store"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle
+  idle on go → busy do store.write(f)
+  busy on go → busy do store.write(f)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+store.file f { path = "a.json", holds = int, written = rewrite }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+store.file f { path = "a.json", holds = int, written = `once` }
+"""

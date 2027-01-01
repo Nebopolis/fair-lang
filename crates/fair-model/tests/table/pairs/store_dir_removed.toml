@@ -1,0 +1,29 @@
+of = "store.dir removed"
+says = "A step calls `store.remove` on a dir whose `removed` is `never`, breaking `s_never_removed`."
+guide = "19, Step rules; std.store"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle
+  idle on go → busy do store.remove(d)
+  busy on go → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+store.dir d { path = "work", removed = with_job }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+store.dir d { path = "work", removed = never }
+"""

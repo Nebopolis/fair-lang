@@ -1,0 +1,17 @@
+of = "store.dir path"
+says = "A store dir with no `keys` uses a template hole in its `path`."
+guide = "9, Templates"
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+store.dir work { path = "work" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+store.dir work { path = "work/{id}" }
+"""
