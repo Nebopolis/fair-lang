@@ -3,7 +3,7 @@ enum st = idle | busy
 enum ev = go
 record srv { state: st, n: int }
 effect bump writes n
-  rule r_bump must then n' = 1
+  rule r_bump must then n' := 1
 component a
   var s: srv
   machine m over s.state on ev initial idle

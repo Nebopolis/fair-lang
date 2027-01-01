@@ -51,7 +51,7 @@ opaque record Store {
 } where ∀ slot ∈ Slot · lookup(names, slot) ≠ none ⇒ slot.arena ∈ Arena.written
   op copy(self, source: Store, slot: Slot) → Slot writes self
     rule a_copy_keeps_the_name_and_the_origin must then (
-      result.arena = slot.arena
+      result.arena := slot.arena
       ∧ lookup(self.origins, result) = none
       ∧ lookup(self.origins', result) = lookup(source.origins, slot)
       ∧ lookup(self.names', result) = lookup(source.names, slot)

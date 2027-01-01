@@ -10,6 +10,6 @@ component tasks
     idle on go → busy do raise
     busy on go → idle
 effect raise writes f.up
-  rule r_raised must then f.up'
+  rule r_raised must then f.up' := true
 component watch
   rule r_never_up must then ¬ f.up

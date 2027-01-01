@@ -123,10 +123,10 @@ pub opaque record Bindings { solved: Solved = {}, before: list[Solved] = [] }
   pub op settled(self, ty: Ty) → Ty = rebuilt(self.solved, ty)
   pub op bind(self, id: VarId, to: Ty) → bool writes self.solved
     rule a_variable_is_solved_once_and_never_by_a_type_that_holds_it must then (
-      self.solved' = solved_too(self.solved, id, to)
+      self.solved' := solved_too(self.solved, id, to)
       ∧ (
         result
-        ⇔ (
+        := (
           id ∈ sets.keys(self.solved') ∖ sets.keys(self.solved)
           ∨ self.settled(to) = Ty.open_var { id }
         )

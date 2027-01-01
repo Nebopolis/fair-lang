@@ -80,7 +80,7 @@ const MACHINE: &str = "enum state = idle | busy\nenum event = go\n\
 #[test]
 fn a_step_that_writes_a_field_past_its_refinement_breaks_with_the_value() {
     let text = format!(
-        "{MACHINE}  idle on go → busy do push\neffect push writes n\n  rule r must then n' = 4\n"
+        "{MACHINE}  idle on go → busy do push\neffect push writes n\n  rule r must then n' := 4\n"
     );
     let design = Design::load(&text);
     let found = still_meets(&design);
@@ -110,40 +110,40 @@ fn a_step_is_not_asked_what_the_type_of_a_value_it_writes_whole_says() {
     let rows: [(&str, &str, &[Decision]); 7] = [
         (
             "one(q)",
-            "one(v: pos) writes n\n  rule r must then n' = v",
+            "one(v: pos) writes n\n  rule r must then n' := v",
             &[],
         ),
         (
             "one(q)",
-            "one(v: int) writes n\n  rule r must then n' = v + 1",
+            "one(v: int) writes n\n  rule r must then n' := v + 1",
             &[HOLDS],
         ),
         (
             "one(q, b)",
-            "one(v: pos, to: pos) writes to\n  rule r must then to' = v",
+            "one(v: pos, to: pos) writes to\n  rule r must then to' := v",
             &[BREAKS],
         ),
         (
             "one(n, 0)",
-            "one[T](to: T, v: T) writes to\n  rule r must then to' = v",
+            "one[T](to: T, v: T) writes to\n  rule r must then to' := v",
             &[BREAKS],
         ),
         (
             "one, two, three",
-            "one writes m\n  rule r must then m' = -4\n\
-             effect two writes n\n  rule r must then n' = m\n\
-             effect three writes m\n  rule r must then m' = 1",
+            "one writes m\n  rule r must then m' := -4\n\
+             effect two writes n\n  rule r must then n' := m\n\
+             effect three writes m\n  rule r must then m' := 1",
             &[BREAKS, HOLDS],
         ),
         (
             "one",
-            "one writes n, m\n  rule r must then n' = m' ∧ m' = n' ∧ n' < 1",
+            "one writes n, m\n  rule r must then n' := m' ∧ m' := n' ∧ n' < 1",
             &[BREAKS, BREAKS],
         ),
         (
             "one(q, false)",
-            "one(v: pos, is_v: bool) writes n\n  rule r must when is_v then n' = v\n  \
-             rule s must when ¬ is_v then n' = 0",
+            "one(v: pos, is_v: bool) writes n\n  rule r must when is_v then n' := v\n  \
+             rule s must when ¬ is_v then n' := 0",
             &[BREAKS],
         ),
     ];
@@ -173,8 +173,8 @@ fn lamp(on: &str) -> String {
          component room\n  var d: desk\n  \
          machine m over d.lamp.state on press initial dark otherwise stay\n    \
          {on}\n    lit on rest → dark\n  \
-         effect look writes d.lamp.seen\n    rule r_look must then d.lamp.seen'\n  \
-         effect connect writes d.lamp.wired\n    rule r_connect must then d.lamp.wired'\n"
+         effect look writes d.lamp.seen\n    rule r_look must then d.lamp.seen' := true\n  \
+         effect connect writes d.lamp.wired\n    rule r_connect must then d.lamp.wired' := true\n"
     )
 }
 
@@ -202,7 +202,7 @@ fn a_step_that_moves_its_state_is_held_to_each_record_that_reads_it() {
 #[test]
 fn a_rule_a_step_keeps_holds() {
     let text = format!(
-        "{MACHINE}  idle on go → busy do bump\neffect bump writes m\n  rule r must then m' = m + 1\n\
+        "{MACHINE}  idle on go → busy do bump\neffect bump writes m\n  rule r must then m' := m + 1\n\
          rule r_up for m must then m ≥ 0\n"
     );
     let design = Design::load(&text);
@@ -261,7 +261,7 @@ fn a_rule_that_names_a_file_and_not_what_it_holds_leaves_no_step_undecided() {
              enum event = refs_answered {{ moved: bool }}\nrecord land {{ step: step, refs: bool }}\n\
              machine land_steps over land.step on event initial moving_refs terminal landed, restoring\n  \
              moving_refs on refs_answered {{ @moved }}\n    | moved → landed do write_refs\n    \
-             | else → restoring\neffect write_refs writes refs\n  rule r_moves must then refs'\n\
+             | else → restoring\neffect write_refs writes refs\n  rule r_moves must then refs' := true\n\
              rule r_only_in_a_land for land_steps must when refs_answered {{ @moved }} then (\n  \
              write_refs ⇒ moved\n)\n\
              store.file claim_file {{ path = \"claim\", holds = text }}\n{declares}\
@@ -279,8 +279,8 @@ fn a_rule_one_machine_keeps_is_not_proved_of_another_machine() {
         record ta { state: state, m: int }\nrecord tb { state: state, m: int }\n\
         machine a over ta.state on event initial idle otherwise stay\n  idle on go → busy do up\n\
         machine b over tb.state on event initial idle otherwise stay\n  idle on go → busy do down\n\
-        effect up writes m\n  rule r_up must then m' = m + 1\n\
-        effect down writes m\n  rule r_down must then m' = m - 1\n\
+        effect up writes m\n  rule r_up must then m' := m + 1\n\
+        effect down writes m\n  rule r_down must then m' := m - 1\n\
         rule r_a for a must then m ≥ 0\nrule r_b for b must then m ≥ 0\n";
     let design = Design::load(text);
     let keeps = kept(&design);
@@ -315,8 +315,8 @@ fn a_named_subset_decides_as_the_set_of_its_variants_written() {
         enum event = go | stop\nrecord task { state: state, held: bool }\n\
         machine m over task.state on event initial idle otherwise stay\n\
         \x20 idle on go → busy do grab\n  busy on stop → done do give\n\
-        effect grab writes held\n  rule r_grab must then held'\n\
-        effect give writes held\n  rule r_give must then ¬ held'\n\
+        effect grab writes held\n  rule r_grab must then held' := true\n\
+        effect give writes held\n  rule r_give must then held' := false\n\
         rule r_named for m must when state ∈ resting then ¬ held\n\
         rule r_written for m must when state ∈ { idle, done } then ¬ held\n";
     let design = Design::load(text);
@@ -343,7 +343,7 @@ fn a_held_rules_goal_stays_at_the_rule_while_the_goal_of_a_steps_calls_moves_to_
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n\
+         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' := long(many ++ [p.weight]) ∧ p.weight' > 0\n\
          rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 2\n";
     let design = Design::load(text);
     let checked = design.checked();
@@ -397,7 +397,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_rule_of_the_first_call_that_is_o
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         effect dispatch writes p\n  rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n";
+         effect dispatch writes p\n  rule d_heavy must then p.weight' := long(many ++ [p.weight]) ∧ p.weight' > 0\n";
     let said = undecided_words_and_nodes(one);
     let [(words, _)] = said.as_slice() else {
         panic!("one undecided goal, not {said:?}");
@@ -408,7 +408,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_rule_of_the_first_call_that_is_o
     );
 
     let two = format!(
-        "{}effect notify writes p\n  rule n_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0\n",
+        "{}effect notify writes p\n  rule n_heavy must then p.weight' := long(many ++ [p.weight]) ∧ p.weight' > 0\n",
         one.replace("do dispatch", "do dispatch, notify")
     );
     let said = undecided_words_and_nodes(&two);
@@ -431,7 +431,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_rule_of_the_first_call_that_is_o
 #[test]
 fn two_calls_whose_rules_contradict_cannot_be_taken() {
     let text = format!(
-        "{MACHINE}  idle on go → busy do put, check\neffect put writes m\n  rule r_set must then m' = 1\n\
+        "{MACHINE}  idle on go → busy do put, check\neffect put writes m\n  rule r_set must then m' := 1\n\
          effect check writes n\n  rule r_check must then m = 2\n"
     );
     let design = Design::load(&text);
@@ -461,7 +461,7 @@ fn two_calls_whose_rules_contradict_cannot_be_taken() {
 #[test]
 fn a_step_of_several_events_is_asked_whether_its_calls_rules_can_hold_on_each() {
     let machine = MACHINE.replace("event = go", "event = go | stop");
-    let on_stop = "e = event.stop ⇒ n' = 1 ∧ n' = 2";
+    let on_stop = "e = event.stop ⇒ n' := 1 ∧ n' = 2";
     for (on, then, said) in [
         ("@e", "m = 2", Decision::Breaks),
         ("@e when e = event.stop", "m = 2", Decision::Breaks),
@@ -472,7 +472,7 @@ fn a_step_of_several_events_is_asked_whether_its_calls_rules_can_hold_on_each() 
     ] {
         let design = Design::load(&format!(
             "{machine}  idle on {on} → busy do put, check(e)\n\
-             effect put writes m\n  rule r_set must then m' = 1\n\
+             effect put writes m\n  rule r_set must then m' := 1\n\
              effect check(e: event) writes n\n  rule r_check must then {then}\n"
         ));
         let checked = design.checked();
@@ -603,7 +603,7 @@ enum st = idle | done
 enum ev = go
 record r { s: st, changed: bool }
 effect place writes changed, bin_dir
-  rule r_done must then changed' ∧ (∀ c ∈ cmd · store.link(launcher_path(c), \"/usr/bin/app\"))
+  rule r_done must then changed' := true ∧ (∀ c ∈ cmd · store.link(launcher_path(c), \"/usr/bin/app\"))
 machine m over r.s on ev initial idle terminal done otherwise refuse
   idle on go → done do place
 ";
@@ -754,9 +754,9 @@ enum mevent = finish
 record cmd { id: int via unique, state: cstate, status: int }
 record copy { id: int via unique, state: mstate, status: int }
 effect set_cmd_status writes status
-  rule r_cmd must then status' = 1
+  rule r_cmd must then status' := 1
 effect set_copy_status writes status
-  rule r_copy must then status' = 2
+  rule r_copy must then status' := 2
 component slave_node
   var commands: list[cmd]
   machine slave_command over cmd.state on cevent initial pending terminal answered for c ∈ commands
@@ -833,11 +833,11 @@ fn desk(forms: usize) -> String {
          \x20   filing on file → sending do bump\n\
          \x20   sending on send → done do say_failure\n\
          \x20 effect log_open writes p\n\
-         \x20   rule r_logged must then p.count' = p.count + 1 ∧ p.phase' = p.phase ∧ p.chosen' = p.chosen\n\
+         \x20   rule r_logged must then p.count' := p.count + 1 ∧ p.phase' := p.phase ∧ p.chosen' := p.chosen\n\
          \x20 effect bump writes p\n\
-         \x20   rule r_bumped must then p.count' = p.count + 1 ∧ p.phase' = p.phase ∧ p.chosen' = p.chosen\n\
+         \x20   rule r_bumped must then p.count' := p.count + 1 ∧ p.phase' := p.phase ∧ p.chosen' := p.chosen\n\
          \x20 effect say_failure writes p\n\
-         \x20   rule r_said must then p.printed' = \"failed\" ∧ p.phase' = p.phase ∧ p.chosen' = p.chosen\n"
+         \x20   rule r_said must then p.printed' := \"failed\" ∧ p.phase' := p.phase ∧ p.chosen' := p.chosen\n"
     )
 }
 
@@ -912,7 +912,7 @@ component node
       | else → done do finish
     replicating on replication_failed → done do finish
   effect finish writes answered
-    rule r_finish_answered must then answered'
+    rule r_finish_answered must then answered' := true
     rule r_finish_remote must when remote then initiator_up ∧ Peering.EscalateResponse
   rule r_peeking_up for lifecycle must when stage = peeking ∧ remote then initiator_up
 ";
@@ -955,16 +955,16 @@ machine m over task.stage on signal initial idle otherwise stay
     | floor + 1 < cap → busy do span
     | else → stay
 effect grab writes held
-  rule r_grab must then held' = free ∧ held'
+  rule r_grab must then held' := free ∧ held' := true
 effect sort writes ok
-  rule r_sort must then k ∈ { file, dir } ∧ (ok' ⇔ k = file)
+  rule r_sort must then k ∈ { file, dir } ∧ (ok' := (k = file))
 effect keep writes held, ok
-  rule r_keep must then (held' ⇔ k = file) ∧ (k ≠ file ⇒ ok' = free)
+  rule r_keep must then (held' := (k = file)) ∧ (k ≠ file ⇒ ok' := free)
 effect inc writes n
-  rule r_inc must then n' = n + 1 ∧ n' ≤ lim
+  rule r_inc must then n' := n + 1 ∧ n' ≤ lim
 effect span writes lo, hi
   rule r_span must then floor ≤ lo' ∧ lo' < hi' ∧ hi' ≤ cap
-  rule r_widest may when floor < cap then lo' = floor ∧ hi' = cap
+  rule r_widest may when floor < cap then lo' := floor ∧ hi' := cap
 ";
     let breaks = can_take_breaks(text);
     assert_eq!(breaks.len(), 2, "go_a and go_b should break: {breaks:#?}");
@@ -993,22 +993,22 @@ effect span writes lo, hi
 fn a_calls_precondition_is_not_shown_by_what_its_rules_read_under_it() {
     let (breaks, undecided) = ("steps.breaks", "steps.undecided");
     for (rules, code) in [
-        ("r_put must then n ≥ 0 ∧ j' = f(n)", breaks),
-        ("r_put must then k' = n ∧ k' ≥ 0 ∧ j' = f(n)", undecided),
+        ("r_put must then n ≥ 0 ∧ j' := f(n)", breaks),
+        ("r_put must then k' := n ∧ k' ≥ 0 ∧ j' := f(n)", undecided),
         (
-            "r_put must then (n ≥ 0 ⇒ j' = f(n)) ∧ (n < 0 ⇒ k > 0)",
+            "r_put must then (n ≥ 0 ⇒ j' := f(n)) ∧ (n < 0 ⇒ k > 0)",
             breaks,
         ),
         (
-            "r_put must then (n ≥ 0 ∧ j' = f(n)) ∨ (n < 0 ∧ k > 0)",
+            "r_put must then (match n ≥ 0 | true → j' := f(n) | false → k > 0)",
             breaks,
         ),
         (
-            "r_put must when n ≥ 0 then j' = f(n)\n  rule r_low must when n < 0 then k > 0",
+            "r_put must when n ≥ 0 then j' := f(n)\n  rule r_low must when n < 0 then k > 0",
             breaks,
         ),
         (
-            "r_put must then k' = n ∧ k' ∈ 0..10 ∧ j' = f(n) ∧ n ≥ 0",
+            "r_put must then k' := n ∧ k' ∈ 0..10 ∧ j' := f(n) ∧ n ≥ 0",
             undecided,
         ),
     ] {
@@ -1049,7 +1049,7 @@ machine m over task.stage on signal initial idle terminal done otherwise stay
     | n < 1 → done do bump, bump
     | else → stay
 effect bump writes n
-  rule r_bumped must then n' = n + 1
+  rule r_bumped must then n' := n + 1
   rule r_room must then n < 2
 ";
     let breaks = can_take_breaks(text);
@@ -1077,7 +1077,7 @@ component node
   effect outer writes cur.done_flag
     rule r_outer must when cur.flag then inner
   effect inner writes cur.done_flag
-    rule r_inner must then cur.ready ∧ cur.done_flag'
+    rule r_inner must then cur.ready ∧ cur.done_flag' := true
 ";
     let breaks = can_take_breaks(text);
     assert_eq!(breaks.len(), 1, "only go_bad should break: {breaks:#?}");
@@ -1104,27 +1104,27 @@ machine m over task.state on event initial idle otherwise stay
   idle on go_spread → busy do spread
   idle on go_need → busy do need
 effect mark(s: slot) → bool
-  rule r_mark must then result ⇔ s = left
+  rule r_mark must then result := (s = left)
 effect put(s: slot) writes ok
-  rule r_put must then ok' = (s = left)
+  rule r_put must then ok' := (s = left)
 fn marks(s: slot) → bool = mark(s)
 fn marks_where(s: slot, when_ready: bool) → bool = when_ready ∧ mark(s)
 effect one(s: slot) writes ok
-  rule r_one must then mark(s) ∧ ok' = mark(s).result
+  rule r_one must then mark(s) ∧ ok' := mark(s).result
 effect save writes was
-  rule r_save must then was' = ok
+  rule r_save must then was' := ok
 effect every writes ok
-  rule r_every must then (∀ s ∈ slot · mark(s)) ∧ ok' = (mark(left).result ∧ ¬ mark(right).result)
+  rule r_every must then (∀ s ∈ slot · mark(s)) ∧ ok' := (mark(left).result ∧ ¬ mark(right).result)
 effect written writes ok
-  rule r_written must then (∀ s ∈ { at, right } · mark(s)) ∧ ok' = mark(right).result
+  rule r_written must then (∀ s ∈ { at, right } · mark(s)) ∧ ok' := mark(right).result
 effect some writes ok
   rule r_some must then ∃ s ∈ slot · put(s)
 effect through writes ok
-  rule r_through must then marks(left) ∧ marks(right) ∧ ok' = mark(right).result
+  rule r_through must then marks(left) ∧ marks(right) ∧ ok' := mark(right).result
 effect spread writes ok
   rule r_spread must then ∀ s ∈ slot · put(s)
 effect need writes ok
-  rule r_need must then (∀ s ∈ slot · marks_where(s, ready)) ∧ ok' = mark(left).result
+  rule r_need must then (∀ s ∈ slot · marks_where(s, ready)) ∧ ok' := mark(left).result
 ";
 
 #[test]
@@ -1142,9 +1142,9 @@ fn a_rule_over_two_calls_of_one_effect_reads_what_each_gave() {
     let text = "enum state = idle | busy\nenum event = go\nenum slot = left | right\n\
         record task { state: state, ok: bool, was: bool }\n\
         machine m over task.state on event initial idle otherwise stay\n  idle on go → busy do two\n\
-        effect mark(s: slot) → bool\n  rule r_mark must then result ⇔ s = left\n\
-        effect one(s: slot) writes ok\n  rule r_one must then mark(s) ∧ ok' = mark(s).result\n\
-        effect save writes was\n  rule r_save must then was' = ok\n\
+        effect mark(s: slot) → bool\n  rule r_mark must then result := (s = left)\n\
+        effect one(s: slot) writes ok\n  rule r_one must then mark(s) ∧ ok' := mark(s).result\n\
+        effect save writes was\n  rule r_save must then was' := ok\n\
         effect two writes ok, was do one(left), save, one(right)\n\
         rule r_apart for m must when state = idle then was' ∧ ¬ ok'\n\
         rule r_alike for m must when state = idle then was' = ok'\n";
@@ -1163,25 +1163,25 @@ fn a_rule_over_two_calls_of_one_effect_reads_what_each_gave() {
 /// that a call with the same arguments gave at other types.
 #[test]
 fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
-    let fill = "effect fill[T](x: T) → T?\n  rule r_is must then result = x\n";
-    let make = "effect make[T](n: int) → T?\n  rule r_is must then result = none\n";
+    let fill = "effect fill[T](x: T) → T?\n  rule r_is must then result := x\n";
+    let make = "effect make[T](n: int) → T?\n  rule r_is must then result := none\n";
     let add = "record bag[T] { items: list[T] }\n  op add(self, item: T) → T? writes self.items\n\
-        \x20   rule r_is must then result = item\n";
+        \x20   rule r_is must then result := item\n";
     let push = "interface stack[T]\n  op push(item: T) → T? writes this\n\
-        rule r_is must when stack.push then answer = item\n";
-    let twice = "make[text](x) ∧ make[int](x) ∧ seen' = make[int](x).result";
+        rule r_is must when stack.push then answer := item\n";
+    let twice = "make[text](x) ∧ make[int](x) ∧ seen' := make[int](x).result";
     let rows = [
-        ("fill(x) ∧ seen' = fill(x).result", "x", "int", "", fill),
+        ("fill(x) ∧ seen' := fill(x).result", "x", "int", "", fill),
         (twice, "none", "int", "", make),
         (
-            "held.add(x) ∧ seen' = held.add(x).result",
+            "held.add(x) ∧ seen' := held.add(x).result",
             "x",
             "bag[int]",
             ", held.items",
             add,
         ),
         (
-            "held.push(x) ∧ seen' = held.push(x).answer",
+            "held.push(x) ∧ seen' := held.push(x).answer",
             "x",
             "stack[int]",
             ", held",
@@ -1210,7 +1210,7 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
     }
     // Neither the arguments nor the line that calls it say what `T` is.
     let unsaid = told(
-        "make(x) ∧ seen' = none",
+        "make(x) ∧ seen' := none",
         "int",
         &format!("{make}effect uses(x: int) writes seen\n"),
     );
@@ -1229,7 +1229,7 @@ record task { stage: stage, flag: bool }
 machine m over task.stage on signal initial idle otherwise stay
   idle on go → busy do e_no, e_maybe
 effect e_no writes fa, flag
-  rule r_no must then ¬ store.write(fa) ∧ ¬ flag'
+  rule r_no must then ¬ store.write(fa) ∧ flag' := false
 effect e_maybe writes fa
   rule r_maybe must when flag then store.write(fa)
 ";
@@ -1247,7 +1247,7 @@ record ticket { fee: int, ready: bool }
 interface Desk
   op Take(ticket) writes input.fee
 effect bump_ready(t: ticket) writes t.fee
-  rule r_bump must then t.ready ∧ t'.fee = t.fee + 1
+  rule r_bump must then t.ready ∧ t'.fee := t.fee + 1
 record tidy { n: int }
   provides Desk
     op Take writes input.fee do bump_ready(input)
@@ -1305,10 +1305,10 @@ component node
   fn majority_subscribed → bool = 2 × (count p ∈ here.peers · p.subscribed) ≥ length(here.peers)
 
   effect process_write writes cur.wrote, here.uncommitted
-    rule r_proc must then here.uncommitted' = cur.wrote'
+    rule r_proc must then here.uncommitted' := cur.wrote'
 
   effect push_unthrottled writes queue
-    rule r_push_ok must then ¬ cur.throttled ⇒ queue' = cmd_queue { commands = queue.commands ++ [cur] }
+    rule r_push_ok must then ¬ cur.throttled ⇒ queue' := cmd_queue { commands = queue.commands ++ [cur] }
 
   effect evict_and_push writes queue
     rule r_evict must then (
@@ -1317,7 +1317,7 @@ component node
     )
 
   effect push_unguarded writes queue
-    rule r_push_bad must then queue'.commands = queue.commands ++ [cur]
+    rule r_push_bad must then queue'.commands := queue.commands ++ [cur]
 
   machine lifecycle over cur.state on ev initial ready terminal done otherwise stay
     ready on take_ok
@@ -1409,7 +1409,7 @@ enum ev = go
 fn bad_pos → Pos = -1
 record box { stage: stage, n: Pos }
 effect set_bad writes n
-  rule r_set must then n' = bad_pos + 1
+  rule r_set must then n' := bad_pos + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_bad
 ";
@@ -1429,7 +1429,7 @@ enum ev = go
 fn id_pos(x: Pos) → Pos = x
 record box { stage: stage, n: Pos }
 effect set_bad_arg writes n
-  rule r_set must then n' = id_pos(-1) + 1
+  rule r_set must then n' := id_pos(-1) + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_bad_arg
 ";
@@ -1454,7 +1454,7 @@ fn bad → Pos = -1
 fn wrap → Pos = bad
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap + 1
+  rule r_set must then n' := wrap + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1469,7 +1469,7 @@ const bad_c: Pos = -1
 fn wrap → Pos = bad_c
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap + 1
+  rule r_set must then n' := wrap + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1484,7 +1484,7 @@ record inner { x: Pos = -1 }
 fn wrap(k: int) → inner = inner {}
 record box { stage: stage, w: inner }
 effect set_wrap writes w
-  rule r_set must then w'.x = wrap(0).x + 1
+  rule r_set must then w'.x := wrap(0).x + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1499,7 +1499,7 @@ fn bad_rec(k: int) → Pos = (match k ≤ 0 | true → -1 | false → bad_rec(k 
 fn wrap(k: int) → Pos = bad_rec(k)
 record box { stage: stage, n: Pos }
 effect set_wrap writes n
-  rule r_set must then n' = wrap(0) + 1
+  rule r_set must then n' := wrap(0) + 1
 machine m over box.stage on ev initial idle otherwise stay
   idle on go → busy do set_wrap
 ",
@@ -1526,7 +1526,7 @@ component c
   var st: stage
   var items: list[item]
   effect go_e writes items
-    rule r_go must then items' = dup
+    rule r_go must then items' := dup
   machine m over st on ev initial idle otherwise stay
     idle on go → busy do go_e
   rule r_impossible for m must when st = stage.busy then length(items) = 0
@@ -1551,7 +1551,7 @@ component c
   var st: stage
   var box: state
   effect lower_limit writes box.limit
-    rule r_lower must then box.limit' = box.limit - 1
+    rule r_lower must then box.limit' := box.limit - 1
   machine m over st on ev initial idle otherwise stay
     idle on go → busy do lower_limit
 ";
@@ -1570,7 +1570,7 @@ component c
   var st: stage
   var box: state
   effect lower_limit writes box.limit
-    rule r_lower must then box.limit' = box.limit - 1
+    rule r_lower must then box.limit' := box.limit - 1
   machine m over st on ev initial idle otherwise stay
     idle on go → busy do lower_limit
 ";
@@ -1603,7 +1603,7 @@ fn a_name_several_events_of_a_transition_bind_is_the_value_of_the_one_taken() {
             "enum phase = open | shut\n\
              enum tick = set {{ v: int }} | add {{ v: int, w: int }} | cut {{ v: int }}\n\
              record desk {{ state: phase, n: int }}\n\
-             effect put(v: int) writes n\n  rule r_put must then n' = v\n\
+             effect put(v: int) writes n\n  rule r_put must then n' := v\n\
              machine m over desk.state on tick initial open terminal shut\n\
              \x20 open on {on} when v > 0 → shut do put(v)\n\
              \x20 rule r_set must when set {{ @v }} then n' = v\n\
@@ -1625,7 +1625,7 @@ fn a_name_an_op_and_an_event_of_a_transition_bind_is_the_input_or_the_field_of_t
          interface Desk\n  op Take(n: int)\n  op Give(n: int)\n  op Send(order)\n\
          component outside\n  via observed.outside\n\
          component post\n  var st: phase\n  var held: int\n\
-         \x20 effect keep(v: int) writes held\n    rule r_keep must then held' = v\n\
+         \x20 effect keep(v: int) writes held\n    rule r_keep must then held' := v\n\
          \x20 machine m over st on tick initial open terminal shut\n\
          \x20   open on Desk.Take, Desk.Give → stay do keep(n)\n\
          \x20   open on Desk.Send { @key }, set { @key } → stay do keep(key)\n\
@@ -1646,7 +1646,7 @@ fn a_name_an_op_and_an_event_of_a_transition_bind_is_the_input_or_the_field_of_t
 fn a_recursive_function_that_reads_the_instance_is_a_value_of_its_own_at_each_moment() {
     let door = "enum st = open | shut\nenum ev = close\n\
          record door { state: st, full: bool, log: list[int] }\n\
-         effect empty writes full\n  rule r_empty must then ¬ full'\n";
+         effect empty writes full\n  rule r_empty must then full' := false\n";
     let cases = [
         (
             "before a step and after it",
@@ -1726,7 +1726,7 @@ fn agents(id: &str, held: &str, (field, more): (&str, &str)) -> String {
          machine run over agent.phase on tick initial open terminal done for a ∈ agents\n  \
            open on go → open do step\n  open on stop → done\n\
          effect step writes agent.{field}\n  \
-           rule r_step must then agent.{field}' = agent.{field} + {more}\n"
+           rule r_step must then agent.{field}' := agent.{field} + {more}\n"
     )
 }
 
@@ -1751,17 +1751,17 @@ fn a_step_is_asked_each_part_of_which_its_type_asks_the_same() {
     for (held, left, says) in [
         (
             "list[two]",
-            "x' = [two { a = A, b = B }]",
+            "x' := [two { a = A, b = B }]",
             "x' ≠ [] ∧ (∀ p ∈ x' · p.a = A ∧ p.b = B)",
         ),
         (
             "list[(pos, pos)]",
-            "x' = [(A, B)]",
+            "x' := [(A, B)]",
             "x' ≠ [] ∧ (∀ p ∈ x' · p.0 = A ∧ p.1 = B)",
         ),
         (
             "map[pos, pos]",
-            "x' = { A: B }",
+            "x' := { A: B }",
             "sets.keys(x') = { A } ∧ lookup(x', A) = B",
         ),
     ] {
@@ -1816,7 +1816,7 @@ fn a_unique_field_is_a_condition_of_one_collection_that_each_value_is_asked() {
         record task { state: state }\nvar rows: set[row]\n\
         machine m over task.state on tick initial idle terminal ended otherwise stay\n  \
           idle on add { @r } → idle do put(r)\n  idle on stop → ended\n\
-        effect put(r: row) writes rows\n  rule r_put must then rows' = ";
+        effect put(r: row) writes rows\n  rule r_put must then rows' := ";
     let any = of(&format!("{added}rows ∪ {{ r }}\n"));
     assert!(any.contains(&"steps.breaks".to_owned()), "{any:?}");
     let new = "(match (∃ x ∈ rows · x.key = r.key) | true → rows | false → rows ∪ { r })";

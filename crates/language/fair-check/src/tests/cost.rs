@@ -210,7 +210,7 @@ fn subscription(paid_limit: &str, extra: &str, commands: &str) -> String {
            rule r_add must then length(cards_this_month') = length(cards_this_month) + 1\n\
          effect reset writes cards_this_month\n  \
            rule r_reset must then length(cards_this_month') = 0\n\
-         effect to_free writes plan\n  rule r_free must then plan' = free\n{commands}"
+         effect to_free writes plan\n  rule r_free must then plan' := free\n{commands}"
     )
 }
 

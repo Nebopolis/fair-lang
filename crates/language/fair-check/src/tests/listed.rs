@@ -27,11 +27,11 @@ machine m over task.state on ev initial idle otherwise stay
   idle on go_saved → busy do saved
   idle on go_twice → busy do twice
 effect mark(v: bool) writes ok
-  rule r_mark must then ok' = v
+  rule r_mark must then ok' := v
 effect save writes was
-  rule r_save must then was' = ok
+  rule r_save must then was' := ok
 effect fill(f: store.file[text, text], v: text) writes f
-  rule r_fill must then store.content(f') = v
+  rule r_fill must then store.content(f') := v
 effect listed writes ok, was do mark(true), save
 effect left_out writes ok, was do mark(true)
   rule r_left must then mark(true) ∧ save()
@@ -45,7 +45,7 @@ effect flagged writes ok, fa, fb
   rule r_flagged must then mark(true) ∧ (∀ f ∈ { fa, fb } · fill(f, \"x\"))
 fn heard(v: bool) → bool
 effect hear writes was
-  rule r_hear must then was' = heard(true)
+  rule r_hear must then was' := heard(true)
 effect told writes ok, was
   rule r_told must then mark(true) ∧ hear()
 effect fill_one writes fa

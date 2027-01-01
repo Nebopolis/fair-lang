@@ -12,7 +12,7 @@ pub component planner
   var pl: plan
   var cl: clearing
   effect shut_q writes pl.q
-    rule r_shut must then pl.q' = shut
+    rule r_shut must then pl.q' := shut
   pub machine planning over pl.p on pev initial asking
     asking on done → planned
     planned on reset → asking

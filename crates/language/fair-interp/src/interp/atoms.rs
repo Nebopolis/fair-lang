@@ -242,6 +242,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
         )
     }
 
+    /// The domain's value of `atom` with only its form given, and no refinement of `ty`: for
+    /// an outcome stated by `:∈`, where the type of the place is asked rather than assumed.
+    pub(super) fn fresh_unasked(
+        &mut self,
+        atom: &Atom,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        self.once(
+            |memo| &mut memo.fresh,
+            atom.clone(),
+            |this, w| {
+                let value = this.domain_value(atom, ty, at, w)?;
+                this.typed_form(atom, value.clone(), ty, at, w);
+                Ok(value)
+            },
+            w,
+        )
+    }
+
     /// A new value of the domain for `atom`.
     pub(super) fn domain_value(
         &mut self,
@@ -287,6 +308,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.innermost_mut().typed.push(typed);
         }
         Ok(value)
+    }
+
+    /// Gives only the form facts of `ty` for `atom`'s value, without assuming refinements.
+    fn typed_form(&mut self, atom: &Atom, value: W::Value, ty: TyId, at: NodeRef, w: &mut W) {
+        let resolved = self.resolved(ty);
+        let Ok(meant) = Meant::answer(value, resolved, w) else {
+            return;
+        };
+        for says in self.says(ty).into_iter().filter(Says::is_of_form) {
+            let holds = self.given_of(&meant, ty, &says, at, w);
+            let given = Given::new(says.given(), Some(atom.clone()), self.model);
+            self.assume(holds, given, w);
+        }
     }
 
     /// Gives what the type `ty` of `atom`'s value says: that each part of it

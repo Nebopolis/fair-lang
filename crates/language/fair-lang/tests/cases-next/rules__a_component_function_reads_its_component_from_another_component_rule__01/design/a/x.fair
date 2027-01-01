@@ -10,6 +10,6 @@ component tasks
     busy on go → idle
   fn ok = `count` ≥ 0
   effect dec writes `count`
-    rule r_dec must then `count`' = `count` - 1
+    rule r_dec must then `count`' := `count` - 1
 component watch
   rule r_ok must then tasks.ok

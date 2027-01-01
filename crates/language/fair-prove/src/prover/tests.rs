@@ -20,7 +20,7 @@ fn bumped(gives: &str) -> String {
          fn twice(x: int) → int = x + x\n\
          machine m over task.state on event initial idle otherwise stay\n\
          \x20 idle on go → busy do bump\n\
-         effect bump writes n\n  rule r_bumped must then n' = {gives}\n"
+         effect bump writes n\n  rule r_bumped must then n' := {gives}\n"
     )
 }
 
@@ -737,7 +737,7 @@ fn holds_inside_does_not_falsely_prove_broken_stated_refinement() {
         machine m over Box.state on event initial idle otherwise stay\n\
         \x20\x20idle on go → busy do fill\n\
         effect fill writes s\n\
-        \x20\x20rule r_fill must then s' = (each x ∈ { 1 } · double(x))\n";
+        \x20\x20rule r_fill must then s' := (each x ∈ { 1 } · double(x))\n";
     let design = fixture::design(&[("a/x.fair", text)]);
     let prover = Prover::over(&design.interpreted);
     let machines: Vec<_> = design
@@ -838,7 +838,7 @@ record st { phase: phase, limit: int }
 machine m over st.phase on ev initial idle terminal done otherwise refuse
   idle on go when limit ≥ 0 → done do bad
 effect bad writes limit
-  rule r_bad must then limit ≠ 0 ∧ limit' = limit
+  rule r_bad must then limit ≠ 0 ∧ limit' := limit
 rule r_inv for m must then ∀ x ∈ int · limit = 0 ∨ x ≤ limit
 ";
     let d1 = fixture::design(&[("a/x.fair", can_take_src)]);
@@ -884,7 +884,7 @@ record st { phase: phase, x: NonNeg }
 machine m over st.phase on ev initial idle terminal done otherwise refuse
   idle on go → done do bad
 effect bad writes x
-  rule r_bad must then x' = -1 ∨ (∀ k ∈ int · k ≤ 0)
+  rule r_bad must then ¬ (∀ k ∈ int · k ≤ 0) ⇒ x' := -1
 ";
     let d2 = fixture::design(&[("a/x.fair", still_meets_src)]);
     let prover2 = Prover::over(&d2.interpreted);
@@ -918,7 +918,7 @@ enum lamp_at = off | lit
 enum pressed = on_pressed
 record lamp { at: lamp_at, times: int }
 effect count_one writes times
-  rule r_once_more must then times' = times + 1
+  rule r_once_more must then times' := times + 1
 machine lamp_switch over lamp.at on pressed initial off terminal lit
   off on on_pressed → lit do count_one
 ";

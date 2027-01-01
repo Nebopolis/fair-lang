@@ -7,7 +7,7 @@ machine m over task.state on event initial idle terminal done otherwise stay
   busy on stop → idle do disarm
   busy on finish → done do disarm
 effect arm writes armed
-  rule r_armed must then armed'
+  rule r_armed must then armed' := true
 effect disarm writes armed
-  rule r_disarmed must then ¬ armed'
+  rule r_disarmed must then armed' := false
 rule r_stop_disarms for m must when stop then ¬ armed'

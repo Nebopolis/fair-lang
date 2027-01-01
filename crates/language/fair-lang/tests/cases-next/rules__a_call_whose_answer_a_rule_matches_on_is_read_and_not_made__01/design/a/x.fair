@@ -38,16 +38,16 @@ rule r_settles must when Desk.Take then (
   (input'.trouble = none ∧ send(ev.judged)) ∨ (input'.trouble ≠ none ∧ send(ev.troubled))
 )
 rule r_fetches must when Desk.Take then (wanted_id(input.chosen) ≠ none ⇒ Shelf.Get)
-rule r_judged must when Desk.Take then input'.refusal = refusal_of(input.chosen)
+rule r_judged must when Desk.Take then input'.refusal := refusal_of(input.chosen)
 effect fetch(i: ticket) writes i.trouble, i.kept
   rule f_by_id must when wanted_id(i.chosen) is @id ∈ int then (
     match Shelf.Get(ref { id = id }).answer
-    | @v ∈ item → i.kept' = v ∧ i.trouble' = none
-    | refused { @slip } → i.trouble' = noted { slip = slip }
+    | @v ∈ item → i.kept' := v ∧ i.trouble' := none
+    | refused { @slip } → i.trouble' := noted { slip = slip }
   )
-  rule f_none must when wanted_id(i.chosen) = none then i.trouble' = none ∧ i.kept' = none
+  rule f_none must when wanted_id(i.chosen) = none then i.trouble' := none ∧ i.kept' := none
 effect judge(i: ticket) writes i.refusal
-  rule j_refusal must then i.refusal' = refusal_of(i.chosen)
+  rule j_refusal must then i.refusal' := refusal_of(i.chosen)
   rule j_judged must when i.trouble = none then send(ev.judged)
   rule j_troubled must when i.trouble ≠ none then send(ev.troubled)
 record desk { n: int }

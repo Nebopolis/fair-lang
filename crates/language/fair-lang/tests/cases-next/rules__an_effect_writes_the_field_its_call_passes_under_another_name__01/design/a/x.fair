@@ -9,5 +9,5 @@ machine m over task.state on event initial idle
   busy on stop → idle
   busy on go → stay
 effect raise(n: note) writes n.open
-  rule r_raised must then n.open'
+  rule r_raised must then n.open' := true
 rule r_never for m must then ¬ x.open

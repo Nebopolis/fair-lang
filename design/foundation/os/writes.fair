@@ -52,11 +52,11 @@ enum WriteEvent =
 record WholeWrite { step: WriteStep, holds_new: bool, part_left: bool }
 
 effect make_part writes part_left
-  rule r_a_part_lies_beside_the_file must then part_left'
+  rule r_a_part_lies_beside_the_file must then part_left' := true
 effect remove_part writes part_left
-  rule r_the_part_goes must then ¬ part_left'
+  rule r_the_part_goes must then part_left' := false
 effect move_over writes part_left, holds_new
-  rule r_the_part_becomes_the_file must then ¬ part_left' ∧ holds_new'
+  rule r_the_part_becomes_the_file must then part_left' := false ∧ holds_new' := true
 
 component file_writer
 machine whole_write of file_writer over WholeWrite.step on WriteEvent initial looking terminal refused, unsynced, done, cut_off otherwise stay

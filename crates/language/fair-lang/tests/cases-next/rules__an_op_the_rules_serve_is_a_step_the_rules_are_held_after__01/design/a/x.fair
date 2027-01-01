@@ -12,6 +12,6 @@ component server
     idle on go → busy
     busy on go → idle
     rule r_closed must then ¬ open
-    rule r_open must when Server.Open then open'
+    rule r_open must when Server.Open then open' := true
 component client
 flow client → server { go, Server.Open }

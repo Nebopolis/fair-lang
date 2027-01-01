@@ -13,6 +13,6 @@ machine m over box.state on event initial idle otherwise stay
   rule r_ratio must when state = done then r ∈ ratio
   rule r_not_ratio must when state = done then r ∉ ratio
 effect puta writes f
-  rule r_puta must then f' = a.y
+  rule r_puta must then f' := a.y
 effect put3 writes r
-  rule r_put3 must then r' = 3
+  rule r_put3 must then r' := 3

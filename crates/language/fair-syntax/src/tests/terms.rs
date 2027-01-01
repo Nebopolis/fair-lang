@@ -51,6 +51,7 @@ first[int](xs).f' + r { f = v, g, ...h } - _ { held = 0 }
 a = b ⇒ c ≠ d ⇔ e < f ∨ (g ≤ h ∧ ¬ (i > j)) ∨ ¬ ¬ k
 (a ⇒ b) ⇒ -a × (b + c) / --d
 x ∈ 0 .. n - 1 ∧ y ∉ -5 .. 5 ∧ s ⊆ t
+x' := y + 1 ∧ z' :∈ text
 □ ◇ p ∧ once q ∧ p until q ∧ a before b
 ◇≤ 2 × limit · ¬ (a ∧ b)
 e is v { f = @y, @g, etc } ∨ e is ∈ list[T]? ∨ none? = T[(f(x))]

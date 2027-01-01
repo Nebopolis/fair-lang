@@ -5,7 +5,7 @@ enum e = tick | done
 record slot { st: s, held_until: time?, last: time?, window_end: time? }
 const floor: duration = 5m
 effect stamp writes last
-  rule r_stamp must then last' = now
+  rule r_stamp must then last' := now
 machine m over slot.st on e initial idle
   idle on tick
     | passed(held_until) ∧ elapsed(last, floor) ∧ live(window_end) → asking do stamp

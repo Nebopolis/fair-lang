@@ -36,7 +36,7 @@ fn nothing_shown_of_a_type_parameter_hides_the_none_of_an_optional() {
         fn claims(b: box[int?]) → bool = is_full(b)\n  rule never_none must then result\n\
         \x20   via holds_by { rules = { is_full.is_so } }\n";
     let promise = "interface known\n  op is_known() → bool\n\
-        rule always must when known.is_known then answer\n\
+        rule always must when known.is_known then answer := true\n\
         record box[T] { v: T }\n  provides known\n    op is_known = this.v ≠ none\n\
         fn claims(b: known) → bool = b.is_known()\n  rule never_none must then result\n\
         fn made(x: int?) → bool = claims(box { v = x })\n";
@@ -48,7 +48,7 @@ fn nothing_shown_of_a_type_parameter_hides_the_none_of_an_optional() {
     // A promise is still given of a call that gives the interface no optional, wherever
     // another call gives it one.
     let promised = "interface known[X]\n  op is_known() → bool\n  op held() → X\n\
-        rule always must when known.is_known then answer\n\
+        rule always must when known.is_known then answer := true\n\
         record box[T] { v: T }\n  provides known[T]\n    op is_known = this.v ≠ none\n\
         \x20   op held = this.v\n\
         fn keeps(b: known[int]) → bool = b.is_known()\n  rule is_always must then result\n\
@@ -88,7 +88,7 @@ fn nothing_shown_of_a_type_parameter_hides_a_value_of_the_arm_beside_it() {
     );
     let promise = format!(
         "{TAGGED}interface known\n  op is_known() → bool\n\
-        rule always must when known.is_known then answer\n\
+        rule always must when known.is_known then answer := true\n\
         record box[T] {{ v: T }}\n  provides known\n    op is_known = tagged(this.v) ≠ \"a\"\n\
         fn claims(b: known) → bool = b.is_known()\n  rule never_that must then result\n\
         fn made(x: text) → bool = claims(box {{ v = x }})\n"
@@ -264,7 +264,7 @@ fn a_part_is_written_and_read_at_the_type_the_arguments_give_it() {
             record task {{ state: state, held: box[{given}], x: {is} }}\n\
             machine m over task.state on event initial idle terminal busy otherwise stay\n\
             \x20 idle on go → busy do put(held, x)\n\
-            effect put(b: box[{given}], x: {is}) writes b.v\n  rule r_is must then b.v' = x\n\
+            effect put(b: box[{given}], x: {is}) writes b.v\n  rule r_is must then b.v' := x\n\
             rule is_put for m must when state = idle then held'.v = x\n\
             rule is_kept for m must when state = idle then held'.v = held.v\n"
         );

@@ -11,6 +11,6 @@ machine m over box.state on event initial idle otherwise stay
 effect t writes p.held, p.most
   rule r_t must then p.held' > p.most'
 effect o writes l.xs, l.k
-  rule r_o must then l.xs' = [99] ∧ l.k' = 5
+  rule r_o must then l.xs' := [99] ∧ l.k' := 5
 effect u writes l.xs
-  rule r_u must then l.xs' = [l.k]
+  rule r_u must then l.xs' := [l.k]

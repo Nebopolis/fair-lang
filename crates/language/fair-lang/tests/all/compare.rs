@@ -67,7 +67,7 @@ pub interface S
   op Bump()
 pub var total: int
 pub effect put(n: int) writes total
-  rule r_put must then total' = n
+  rule r_put must then total' := n
 pub rule r_nonneg must then total ≥ 0
 pub rule r_serve must when S.Bump then put(-1)
 ";
@@ -240,9 +240,9 @@ record box { state: st, v: Pos }
 machine m over box.state on ev initial idle otherwise stay
   idle on tick → busy do set_ok
 effect set_ok writes v
-  rule r_ok must then v' = 1
+  rule r_ok must then v' := 1
 effect set_bad writes v
-  rule r_bad must then v' = -1
+  rule r_bad must then v' := -1
 ";
     let machine_bad = machine_ok.replace("do set_ok", "do set_bad");
     let before = keyed_of(&[
@@ -271,9 +271,9 @@ pub var b: int
 # fair
 use state { st, ev, s, a, b }
 effect copy_a writes b
-  rule r_copy must then b' = a
+  rule r_copy must then b' := a
 effect bump_a writes a
-  rule r_bump must then a' = a + 1
+  rule r_bump must then a' := a + 1
 machine m over s on ev initial idle otherwise stay
   idle on tick → busy do copy_a
   busy on tick → idle do bump_a
@@ -282,7 +282,7 @@ machine m over s on ev initial idle otherwise stay
 # fair
 use state { st, ev, s, a }
 effect bump_a writes a
-  rule r_bump must then a' = a + 1
+  rule r_bump must then a' := a + 1
 machine m over s on ev initial idle otherwise stay
   idle on tick → busy
   busy on tick → idle do bump_a
@@ -609,7 +609,7 @@ pub record box { state: st, v: Pos }
 pub machine m over box.state on ev initial idle otherwise stay
   idle on tick → busy do set_bad
 effect set_bad writes v
-  rule r_bad must then v' = -1
+  rule r_bad must then v' := -1
 pub interface Disk
   op Fetch(int) → int
 pub interface Store
@@ -837,11 +837,11 @@ pub fn long(xs: list[int]) → int
   | [] → 0
   | [_, ...@rest] → 1 + long(rest)
 pub effect set_zero(t: ticket) writes t.fee
-  rule r_zero must then t'.fee = 0
+  rule r_zero must then t'.fee := 0
 pub effect need_zero(t: ticket) reads t.fee
   rule r_need must then t.fee = 0
 pub effect inner(t: ticket) writes t.fee
-  rule r_inner must then t'.fee = long(many ++ [t.fee])
+  rule r_inner must then t'.fee := long(many ++ [t.fee])
 pub effect outer(t: ticket) writes t.fee do inner(t)
 pub interface Desk
   op Take(ticket) writes input.fee
@@ -1276,9 +1276,9 @@ record task {
 machine m over task.state on event initial idle terminal done
   idle on go → done do finish, stage
 effect stage writes staged
-  rule r_staged must then staged'
+  rule r_staged must then staged' := true
 effect finish writes done_flag
-  rule r_finished must then done_flag'
+  rule r_finished must then done_flag' := true
 rule r_inv for m must then done_flag' ⇒ staged'
 ";
     let crash_after = format!(
@@ -1300,7 +1300,7 @@ interface S
   op Bump(req) → ok
 var total: int
 effect put(k: int) writes total
-  rule r_put must then total' = k
+  rule r_put must then total' := k
 component server
   var s: srv
   machine m over s.state on ev initial idle
@@ -1503,7 +1503,7 @@ pub fn long(xs: list[int]) → int
   | [_, ...@rest] → 1 + long(rest)
 pub var p: parcel
 pub effect inner reads p writes p.weight
-  rule r_inner must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0
+  rule r_inner must then p.weight' := long(many ++ [p.weight]) ∧ p.weight' > 0
 pub effect outer reads p writes p.weight do inner
 ";
     let effs_shifted = effs_src.replace(
@@ -1632,7 +1632,7 @@ pub fn long(xs: list[int]) → int
   | [_, ...@rest] → 1 + long(rest)
 pub interface Worker
   op Work(ticket) → int reads this
-pub rule r_work_unk must when Worker.Work then answer = long(many ++ [input.fee])
+pub rule r_work_unk must when Worker.Work then answer := long(many ++ [input.fee])
 pub record Impl { n: int }
   provides Worker
     op Work reads this
@@ -1799,7 +1799,7 @@ fn two_providers<'a>(whole: &'a str, beside: &[(&'a str, &'a str)]) -> Design {
     let tally = (
         "tally/tally.fair",
         "# fair\npub interface Tally\n  op told() → int\n\
-         pub rule r_none must when Tally.told then answer = 0\n",
+         pub rule r_none must when Tally.told then answer := 0\n",
     );
     let plain = (
         "plain/plain.fair",
@@ -1916,7 +1916,7 @@ fn what_a_step_s_call_of_a_provider_leaves_is_reached_and_matches_full() {
     for (file, text) in [
         ("pile/pile.fair", pile("n + 1", "items ++ [input]")),
         ("pile/pile.fair", pile("n", "[input] ++ items ++ [input]")),
-        ("stack/stack.fair", stack("¬ answer")),
+        ("stack/stack.fair", stack("answer := false")),
     ] {
         let after = apply_written(&before, &[(file, &text)]);
         let refused = assert_scoped(&before, &after).refused;
@@ -2275,7 +2275,7 @@ interface S
   op Bump()
 var c: store.cursor
 effect set_bad writes c
-  rule r_put must then c'.at = -1
+  rule r_put must then c'.at := -1
 component server
   var s: box
   machine m over s.state on ev initial idle otherwise stay
@@ -2583,8 +2583,8 @@ fn a_listed_value_that_comes_changes_or_goes_is_reached_and_matches_full() {
 fn beside_a_rule_at_rest(count: usize, machine: &str) -> Design {
     let base = "# fair\npub record flags { x: bool, y: bool }\npub var f: flags\n\
                 pub rule r_rest must then f.x\n\
-                pub effect set_y writes f.y\n  rule r_y must then f.y'\n\
-                pub effect set_x writes f.x\n  rule r_x must then ¬ f.x'\n";
+                pub effect set_y writes f.y\n  rule r_y must then f.y' := true\n\
+                pub effect set_x writes f.x\n  rule r_x must then f.x' := false\n";
     let machines: Vec<(String, String)> = (0..count)
         .map(|nth| (format!("m{nth}/m{nth}.fair"), machine.to_owned()))
         .collect();
@@ -2643,7 +2643,7 @@ fn an_optional_that_a_provider_comes_to_be_given_is_reached_through_its_interfac
         )
     };
     let kinds = "# fair\npub interface known\n  op is_known() → bool\n\
-        rule always must when known.is_known then answer\n\
+        rule always must when known.is_known then answer := true\n\
         pub record box[T] { v: T }\n  provides known\n    op is_known = this.v ≠ none\n\
         pub fn claims(b: known) → bool = b.is_known()\n  rule r_known must then result\n";
     let before = keyed_of(&[("kinds/kinds.fair", kinds), ("use/use.fair", &using("int"))]);

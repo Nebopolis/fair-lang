@@ -12,15 +12,15 @@ record ticket { fee: int, last: trouble? = none, st: st } where (
 interface Desk
   op Take(ticket) writes input.fee, input.last
 fn gone(f: trouble?) = (match f | answered { @slip } → slip.code = 404 | else → false)
-rule r_take must when Desk.Take then input'.fee = input.fee + 1 ∧ ((input'.last = none ∧ send(ev.filed)) ∨ (input'.last ≠ none ∧ ¬ gone(input'.last) ∧ send(ev.queued)))
+rule r_take must when Desk.Take then input'.fee := input.fee + 1 ∧ ((input'.last = none ∧ send(ev.filed)) ∨ (input'.last ≠ none ∧ ¬ gone(input'.last) ∧ send(ev.queued)))
 record tidy { n: int }
   provides Desk
     op Take writes input.fee, input.last
-      rule r_tidy must then input'.fee = input.fee + 1 ∧ input'.last = none ∧ send(ev.filed)
+      rule r_tidy must then input'.fee := input.fee + 1 ∧ input'.last := none ∧ send(ev.filed)
 record wild { n: int }
   provides Desk
     op Take writes input.fee, input.last
-      rule r_wild must then input'.fee = input.fee + 1 ∧ input'.last = answered { slip = slip { code = 500, note = "x", more = none } } ∧ send(ev.queued)
+      rule r_wild must then input'.fee := input.fee + 1 ∧ input'.last := answered { slip = slip { code = 500, note = "x", more = none } } ∧ send(ev.queued)
 component outside
   via observed.outside
 component post

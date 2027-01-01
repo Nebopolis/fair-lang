@@ -23,7 +23,7 @@ fn lamp(over: &str, (asks, steps): (&str, &str), rests: &str) -> String {
     format!(
         "enum phase = off | lit\nenum event = start | halt\n\
          record lamp {{ phase: phase, level: int }}\nvar cap: int\nvar lamps: list[lamp]\n\
-         effect set_to(n: (int where {asks})) writes level\n  rule r_set must then level' = n\n\
+         effect set_to(n: (int where {asks})) writes level\n  rule r_set must then level' := n\n\
          machine m over lamp.phase on event initial off otherwise stay{over}\n{steps}{rests}"
     )
 }
@@ -39,8 +39,8 @@ fn between(calls: &str, rests: &str) -> String {
     format!(
         "enum phase = off | lit\nenum event = start | halt\nrecord lamp {{ phase: phase }}\n\
          var level: int\nvar out: int\n\
-         effect set_level(n: int) writes level\n  rule r_set must then level' = n\n\
-         effect give(n: (int where self ≥ 1)) writes out\n  rule r_give must then out' = n\n\
+         effect set_level(n: int) writes level\n  rule r_set must then level' := n\n\
+         effect give(n: (int where self ≥ 1)) writes out\n  rule r_give must then out' := n\n\
          machine m over lamp.phase on event initial off otherwise stay\n\
          \x20 off on start → lit do {calls}\n  lit on halt → off do set_level(5)\n\
          rule r_level must then level ≥ 1\n{rests}"
@@ -59,7 +59,7 @@ component srv
 enum phase = off | lit
 record lamp { phase: phase, level: int }
 effect set_to(n: int) writes level
-  rule r_set must then level' = n
+  rule r_set must then level' := n
 flow user → srv { Api.take }
 machine m of srv over lamp.phase initial off otherwise refuse
   off on Api.take → lit do set_to(5) gives level

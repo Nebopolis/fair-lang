@@ -234,16 +234,16 @@ fn killed_at(end: By, reach: Reach) → Reach? = (
 fn exit_or_unread(seen: Exit?) → Exit = match seen | none → Exit.unread | @e → e
 
 effect close_pipe writes open
-  rule r_one_pipe_fewer must then open' = (match open | 0 → 0 | _ → open - 1)
+  rule r_one_pipe_fewer must then open' := (match open | 0 → 0 | _ → open - 1)
 effect note_exit(e: Exit) writes exit_seen
-  rule r_the_exit_is_kept must then exit_seen' = e
+  rule r_the_exit_is_kept must then exit_seen' := e
 effect note_stop writes stopped
-  rule r_the_stop_is_kept must then stopped'
+  rule r_the_stop_is_kept must then stopped' := true
 effect kill_run writes killed, abandoned
-  rule r_a_run_its_reader_left_is_killed must then killed' = reach ∧ abandoned'
+  rule r_a_run_its_reader_left_is_killed must then killed' := reach ∧ abandoned' := true
 effect end_run(last: By) writes ended_by, killed
   rule r_a_stop_wins_over_what_else_ended_it must then (
-    ended_by' = end_of(stopped, last) ∧ killed' = killed_at(end_of(stopped, last), reach)
+    ended_by' := end_of(stopped, last) ∧ killed' := killed_at(end_of(stopped, last), reach)
   )
 
 component run_under_way
@@ -301,12 +301,12 @@ enum StopEvent =
 record StopSlot { state: StopState, started: set[Pid], under_way: set[Pid], killed: set[Pid] }
 effect start_run(g: Pid) writes started, under_way
   rule r_a_run_started_is_answered_for must then (
-    started' = started ∪ { g } ∧ under_way' = under_way ∪ { g }
+    started' := started ∪ { g } ∧ under_way' := under_way ∪ { g }
   )
 effect take_out(g: Pid) writes under_way, killed
-  rule r_the_run_is_let_go must then under_way' = under_way ∖ { g } ∧ killed' = killed ∖ { g }
+  rule r_the_run_is_let_go must then under_way' := under_way ∖ { g } ∧ killed' := killed ∖ { g }
 effect kill_under_way writes killed
-  rule r_each_run_under_way_is_killed must then killed' = killed ∪ under_way
+  rule r_each_run_under_way_is_killed must then killed' := killed ∪ under_way
 component run_stop
 machine stop_slot of run_stop over StopSlot.state on StopEvent initial open
   open on asked_to_start { @group } → stay do start_run(group)

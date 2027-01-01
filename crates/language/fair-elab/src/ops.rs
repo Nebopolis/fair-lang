@@ -401,8 +401,12 @@ impl<'a> Elab<'_, 'a> {
             Some(_) => {
                 let of = self.draft.build.term_ref(stated).stated_of();
                 match of {
-                    Some(of) if self.draft.build.term_ref(of).is_left_by_call() => {
+                    Some((of, None)) if self.draft.build.term_ref(of).is_left_by_call() => {
                         self.draft.build.states(self.bare(stated));
+                        return stated;
+                    }
+                    Some((of, Some(ty))) if self.draft.build.term_ref(of).is_left_by_call() => {
+                        self.draft.becomes_any.push((self.bare(stated), at, ty));
                         return stated;
                     }
                     Some(_) => {

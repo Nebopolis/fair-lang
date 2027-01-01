@@ -276,11 +276,11 @@ rule r_pos must when Counter.Bump then answer > 0
 record good { n: int }
   provides Counter
     op Bump
-      rule r_good must then answer = 1
+      rule r_good must then answer := 1
 record bad { n: int }
   provides Counter
     op Bump
-      rule r_bad must then answer = -1
+      rule r_bad must then answer := -1
 record quiet { n: int }
   provides Counter
     op Bump
@@ -363,9 +363,9 @@ var b_var: int
 effect touch_a writes a_var
 effect touch_b writes b_var
 effect first_doer do touch_a
-  rule r_first_prime must then b_var' = b_var + 1
+  rule r_first_prime must then b_var' := b_var + 1
 effect second_doer do touch_b
-  rule r_second_prime must then a_var' = a_var + 1
+  rule r_second_prime must then a_var' := a_var + 1
 ";
     let design = Design::load(text);
     let checked = design.checked();
@@ -461,9 +461,9 @@ effect part writes d.n
 effect caller_above writes d.n do whole
 effect caller_below writes d do part
 effect rule_above writes d.n
-  rule r_above must then d' = d
+  rule r_above must then d' := d
 effect rule_below writes d
-  rule r_below must then d.n' = d.n + 1
+  rule r_below must then d.n' := d.n + 1
 ";
     let design = Design::load(text);
     let checked = design.checked();
@@ -497,7 +497,7 @@ machine m over task.state on event initial idle
   idle on go → busy do caller_range
   busy on go → stay
 effect bump(k: int) writes n
-  rule r_bump must then k > 5 ∧ n' = n + k
+  rule r_bump must then k > 5 ∧ n' := n + k
 effect caller_range
   rule r_some must then ∃ k ∈ 1..3 · bump(k)
 effect caller_wide
@@ -581,10 +581,10 @@ interface Scorer
   op double(n: int) → int
   op inc(int) → int
   op zero() → int
-rule r_score_sum must when Scorer.score then answer = base + bonus
-rule r_double_val must when Scorer.double then answer = n + n
-rule r_inc_val must when Scorer.inc then answer = input + 1
-rule r_zero_val must when Scorer.zero then answer = 0
+rule r_score_sum must when Scorer.score then answer := base + bonus
+rule r_double_val must when Scorer.double then answer := n + n
+rule r_inc_val must when Scorer.inc then answer := input + 1
+rule r_zero_val must when Scorer.zero then answer := 0
 
 record Calc { offset: int }
   provides Scorer
@@ -627,12 +627,12 @@ interface Claims
 record Store { label: text }
   provides Claims
     op mark reads this, claim writes claim.marked
-      rule r_store_mark must then claim.marked' = true ∧ (restarting ⇒ answer = true)
+      rule r_store_mark must then claim.marked' := true ∧ (restarting ⇒ answer := true)
 
 var current_claim: Claim
 var current_store: Store
 effect mark_restarting writes current_claim.marked do current_store.mark(current_claim, true)
-  rule r_mr must then current_claim.marked' = true
+  rule r_mr must then current_claim.marked' := true
 
 enum State = idle | active | queued
 enum Ev = tick
@@ -653,8 +653,8 @@ component worker
     active on Jobs.submit → stay
     queued on tick → idle
     queued on Jobs.submit → stay
-  rule r_urgent_active for m must when Jobs.submit ∧ urgent ∧ state = idle then state' = active ∧ current_claim.marked' = true
-  rule r_normal_queued for m must when Jobs.submit ∧ ¬urgent ∧ state = idle then state' = queued
+  rule r_urgent_active for m must when Jobs.submit ∧ urgent ∧ state = idle then state' := active ∧ current_claim.marked' := true
+  rule r_normal_queued for m must when Jobs.submit ∧ ¬urgent ∧ state = idle then state' := queued
 
 flow client → worker { Jobs.submit, Ev.tick }
 ";

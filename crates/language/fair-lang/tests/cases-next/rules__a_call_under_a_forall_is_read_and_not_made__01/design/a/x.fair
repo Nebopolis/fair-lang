@@ -8,15 +8,15 @@ machine m over task.state on event initial idle
   busy on go → idle do count_all, seal_all
   idle, busy on pick → stay do finish_picked
 effect finish(i: item) writes i.done
-  rule r_finish must then i.done'
+  rule r_finish must then i.done' := true
 effect finish_all writes items
   rule r_all must then ∀ i ∈ items · finish(i)
 effect `count`(i: item) writes total
-  rule r_count must then total' = total + 1
+  rule r_count must then total' := total + 1
 effect count_all writes total
   rule r_count_all must then ∀ i ∈ items · `count`(i)
 effect seal(i: item) writes i.last
-  rule r_seal must then i.last' = (∀ j ∈ items · j.last)
+  rule r_seal must then i.last' := (∀ j ∈ items · j.last)
 effect seal_all writes items
   rule r_seal_all must then ∀ i ∈ items · seal(i)
 fn picked → set[item] ∈ set[item]

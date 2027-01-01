@@ -220,14 +220,14 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
         name.file = self.tree.file
         ∧ value_fault(self.tree.file, value) = none
         ∧ value_stands_for(self.tree.store, self.tree.store', name.slot, one_text(value))
-        ∧ self.tree.lines' = self.tree.lines
-        ∧ self.tree.tail' = self.tree.tail
+        ∧ self.tree.lines' := self.tree.lines
+        ∧ self.tree.tail' := self.tree.tail
       )
     )
   pub op rename(self, name: NodeRef, to: Name) → Result[bool, Error] writes self.tree
     rule rename_changes_one_name must then (
       match name.file = self.tree.file ∧ lookup(self.tree.store.names, name.slot) ≠ none
-      | false → result is err ∧ self.tree' = self.tree
+      | false → result is err ∧ self.tree' := self.tree
       | true → (
         result is ok
         ∧ lookup(self.tree.store.names', name.slot) = to
@@ -239,15 +239,15 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
           )
         )
         ∧ body_of(self.tree.lines') = body_of(self.tree.lines)
-        ∧ self.tree.tail' = self.tree.tail
+        ∧ self.tree.tail' := self.tree.tail
       )
     )
   pub op unqualify(self, name: NodeRef) → Result[bool, Error] writes self.tree.store
     rule unqualify_leaves_a_bare_name_as_it_is must then (
       match (name.file = self.tree.file, name.slot.arena)
-      | (false, _) → result is err ∧ self.tree.store' = self.tree.store
+      | (false, _) → result is err ∧ self.tree.store' := self.tree.store
       | (true, Arena.member) → (
-        (result is err ⇒ self.tree.store' = self.tree.store)
+        (result is err ⇒ self.tree.store' := self.tree.store)
         ∧ (
           ∃ at ∈ sets.keys(self.tree.store.origins)
           · others_stay(self.tree.store, self.tree.store', at)
@@ -264,7 +264,7 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
           )
         )
       )
-      | _ → result is ok ∧ self.tree.store' = self.tree.store
+      | _ → result is ok ∧ self.tree.store' := self.tree.store
     )
   pub op lines(self, run: TopRun) → Result[Lines, Error]
     via met_by {
@@ -285,40 +285,40 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       match (result, places(self.tree, run))
       | (Result.ok { @value }, @at ∈ set[int]) → (
         same_lines(self.tree, at, value)
-        ∧ self.tree.store' = self.tree.store
-        ∧ self.tree.lines' = sets.at_places(self.tree.lines, all_places(self.tree.lines) ∖ at)
+        ∧ self.tree.store' := self.tree.store
+        ∧ self.tree.lines' := sets.at_places(self.tree.lines, all_places(self.tree.lines) ∖ at)
         ∧ (
           match reaches_the_end(self.tree.lines, at)
-          | true → value.tail = self.tree.tail ∧ self.tree.tail' = []
-          | false → value.tail = [] ∧ self.tree.tail' = self.tree.tail
+          | true → value.tail = self.tree.tail ∧ self.tree.tail' := []
+          | false → value.tail = [] ∧ self.tree.tail' := self.tree.tail
         )
       )
-      | (Result.err { etc }, none) → self.tree' = self.tree
+      | (Result.err { etc }, none) → self.tree' := self.tree
       | _ → false
     )
   pub op put(self, place: PutAt, lines: Lines) → Result[bool, Error] writes self.tree
     rule put_copies_each_line_and_no_import_twice must then (
       match put_place(self.tree.lines, place)
-      | none → result is err ∧ self.tree' = self.tree
+      | none → result is err ∧ self.tree' := self.tree
       | @at → (
         result is ok
         ∧ put_in(self.tree, at, new_lines(self.tree.lines, lines.run), lines.nodes, self.tree')
         ∧ (
           self.tree.tail'
-          = (match place | PutAt.end → self.tree.tail ++ lines.tail | _ → self.tree.tail)
+          := (match place | PutAt.end → self.tree.tail ++ lines.tail | _ → self.tree.tail)
         )
       )
     )
   pub op import(self, folder: FolderPath, name: Name?) writes self.tree
     rule import_brings_the_name_once must then (
       match folder.names
-      | [] → self.tree' = self.tree
+      | [] → self.tree' := self.tree
       | _ → import_step(self.tree, folder.names, name, self.tree')
     )
   pub op unuse(self, name: Name) writes self.tree
     rule unuse_drops_the_name_and_no_other must then (
       all_but_imports_stay(self.tree, self.tree')
-      ∧ self.tree.tail' = self.tree.tail
+      ∧ self.tree.tail' := self.tree.tail
       ∧ body_of(self.tree.lines') = body_of(self.tree.lines)
       ∧ (
         ∀ path ∈ list[Name]
@@ -338,11 +338,11 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
   pub op `section`(self, node: NodeRef, name: Name) → Result[bool, Error] writes self.tree
     rule section_starts_at_the_line_of_the_node must then (
       match own_place(self.tree, node)
-      | none → result is err ∧ self.tree' = self.tree
+      | none → result is err ∧ self.tree' := self.tree
       | @at → (
         result is ok
         ∧ nodes_stay(self.tree, self.tree')
-        ∧ self.tree.tail' = self.tree.tail
+        ∧ self.tree.tail' := self.tree.tail
         ∧ section_at(self.tree.lines', at)
         ∧ declared(self.tree.store', slot_at(self.tree.lines', at)) = name
         ∧ take(self.tree.lines', at) = take(self.tree.lines, at)

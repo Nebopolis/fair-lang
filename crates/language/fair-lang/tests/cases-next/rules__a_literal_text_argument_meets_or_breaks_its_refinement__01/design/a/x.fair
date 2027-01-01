@@ -8,4 +8,4 @@ component server
   machine m over r.state on ev initial idle otherwise stay
     idle on go → busy do greet("bob"), greet("")
 effect greet(s: name) writes j
-  rule g must then j' = 1
+  rule g must then j' := 1

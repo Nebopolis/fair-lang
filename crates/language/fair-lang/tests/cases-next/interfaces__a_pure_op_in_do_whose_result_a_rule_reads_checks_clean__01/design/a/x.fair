@@ -7,6 +7,6 @@ record calc {}
 var c: calc
 var out: int
 effect run(k: int) → int do c.Double(k)
-  rule r_run must then result = c.Double(k)
+  rule r_run must then result := c.Double(k)
 effect save(k: int) writes out do run(k)
-  rule r_save must then out' = run(k).result
+  rule r_save must then out' := run(k).result

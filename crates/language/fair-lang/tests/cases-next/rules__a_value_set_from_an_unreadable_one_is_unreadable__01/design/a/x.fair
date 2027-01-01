@@ -9,5 +9,5 @@ machine m over task.state on event initial idle
 fn probe → bool
   via observed { by = operator }
 effect mark writes flag
-  rule r_mark must then flag' = probe
+  rule r_mark must then flag' := probe
 rule r_flag for m must when state = idle then flag'

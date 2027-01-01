@@ -471,7 +471,7 @@ pub opaque record FileIds[K] { is_std: bool, keys: list[K] } where (
       via holds_by { rules = { FileIds.id.no_two_keys_share_one } }
   op `of`(self, key: K) → FileId writes self
     rule a_key_keeps_the_id_it_first_took must when has_room_for(self, { key }) then (
-      self' = numbered(self, { key }) ∧ result = self'.id(key)
+      self' := numbered(self, { key }) ∧ result := self'.id(key)
     )
 
 fn followed_by_new[T](these: list[T], new: set[T]) → list[T] = sets.ordered_union(

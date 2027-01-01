@@ -10,6 +10,6 @@ record r { state: st, k: int, got: int }
 machine m over r.state on ev initial idle terminal done
   idle on go → done do keep(x_of(stop { x = k, y = 0 }))
 effect keep(v: int) writes got
-  rule q must then got' = v
+  rule q must then got' := v
 rule r_kept for m must when go then got' = k
 rule r_read for m must when go then (stop { x = k, y = 0 }).x = k

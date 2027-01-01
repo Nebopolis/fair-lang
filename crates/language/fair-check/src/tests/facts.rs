@@ -190,7 +190,7 @@ fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
         let mut codes = codes(&format!(
             "enum state = idle | busy\nenum event = go\nrecord task {{ state: state }}\n\
              var top: int\ntype near = int where self = top\n\
-             effect up writes top\n  rule r_up must then top' = 0\n\
+             effect up writes top\n  rule r_up must then top' := 0\n\
              machine m over task.state on event initial idle terminal busy otherwise stay\n  \
              idle on go → busy do up\n{stated}\n{rule}\n"
         ));
@@ -231,9 +231,9 @@ fn what_is_stated_of_a_function_by_a_place_is_no_value_that_a_step_keeps() {
 #[test]
 fn a_rule_that_reads_a_place_through_a_function_is_a_claim_where_a_step_writes_it() {
     let rows: [(_, _, &[&str]); 3] = [
-        ("top", "top' = top - 1", &["steps.breaks"]),
-        ("top", "top' = top + 1", &[]),
-        ("low", "low' = low - 1", &[]),
+        ("top", "top' := top - 1", &["steps.breaks"]),
+        ("top", "top' := top + 1", &[]),
+        ("low", "low' := low - 1", &[]),
     ];
     for (written, then, expected) in rows {
         let mut codes = codes(&format!(
@@ -307,12 +307,12 @@ fn a_rule_graded_may_promises_nothing_wherever_it_stands() {
         "fn f(n: int) → int\nrule a GRADE then ∀ n ∈ int · f(n) = 5\n\
          fn g(n: int) → int = f(n)\n  rule b must then result = 5"
             .to_owned(),
-        "interface source\n  op get(int) → int\nrule a GRADE when source.get then answer = 5\n\
+        "interface source\n  op get(int) → int\nrule a GRADE when source.get then answer := 5\n\
          fn g(s: source, n: int) → int = s.get(n)\n  rule b must then result = 5"
             .to_owned(),
-        format!("{step}  rule a GRADE then low' = 5\nrule b for m must when go then low' = 5"),
+        format!("{step}  rule a GRADE then low' := 5\nrule b for m must when go then low' = 5"),
         format!(
-            "{step}  rule r_move must then low' = top\n\
+            "{step}  rule r_move must then low' := top\n\
              rule a GRADE then top = 5\nrule b for m must when go then low' = 5"
         ),
     ];

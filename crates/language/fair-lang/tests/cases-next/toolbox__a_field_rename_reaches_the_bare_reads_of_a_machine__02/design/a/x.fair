@@ -4,7 +4,7 @@ enum ev = go
 record told { tries: int }
 record task { state: st, tries: int, last: told? }
 effect bump writes tries, last
-  rule r_bumped must then tries' = tries + 1 ∧ last' = told { tries }
+  rule r_bumped must then tries' := tries + 1 ∧ last' := told { tries }
 component c
   var t: task
   machine m over task.state on ev initial idle

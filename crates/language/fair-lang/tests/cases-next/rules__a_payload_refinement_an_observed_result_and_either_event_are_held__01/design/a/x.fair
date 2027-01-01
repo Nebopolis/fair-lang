@@ -9,7 +9,7 @@ machine m over r.state on ev initial idle otherwise stay
   busy on tick { n = @x } → busy do raise(x)
   busy on go, stop → idle
 effect raise(v: int) writes top
-  rule q must then top' = v
+  rule q must then top' := v
 fn level → (int where self ≥ 2)
   via observed { by = filesystem }
 rule r_level must then level > 1

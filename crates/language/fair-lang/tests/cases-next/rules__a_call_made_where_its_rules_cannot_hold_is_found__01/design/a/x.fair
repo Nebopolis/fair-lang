@@ -25,6 +25,6 @@ effect keep writes held, ok
 effect inc writes n
   rule r_inc must then n' > n ∧ n' ≤ lim
 effect level writes lv
-  rule r_level must then lv' = lv + 1 ∧ lv' ≤ 9
+  rule r_level must then lv' := lv + 1 ∧ lv' ≤ 9
 effect cap writes c
-  rule r_cap must then c' = c + 1 ∧ c' ≤ 30_000
+  rule r_cap must then c' := c + 1 ∧ c' ≤ 30_000

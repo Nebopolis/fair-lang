@@ -5,7 +5,7 @@ record srv { state: st, ks: list[int], flag: bool }
 component a
   var s: srv
   effect arm writes s.flag
-    rule r_arm must then s.flag'
+    rule r_arm must then s.flag' := true
   fn hits(x: srv, `on`: bool) → int
     | _, true → (count k ∈ x.ks · k = 1)
     | _, false → 0

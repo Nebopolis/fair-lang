@@ -74,12 +74,12 @@ const most_numbered: int = 1
 fn may_ask_again(asks: NonNeg) → bool = asks ≤ most_refined
 
 effect ask_again writes asks
-  rule one_more_ask must then asks' = asks + 1
+  rule one_more_ask must then asks' := asks + 1
 
 effect go_past(reads_a_number: bool) writes passed, numbers_passed
   rule a_write_no_rule_states_is_never_forgotten must then (
     passed'
-    = (
+    := (
       match (refuting = Refuting.by_rule, passed)
       | (true, _) → Passed.past_an_unstated_write
       | (false, Passed.fresh) → Passed.past_a_free_value
@@ -87,14 +87,14 @@ effect go_past(reads_a_number: bool) writes passed, numbers_passed
     )
   )
   rule a_number_passed_counts must then (
-    numbers_passed' = (match reads_a_number | true → numbers_passed + 1 | false → numbers_passed)
+    numbers_passed' := (match reads_a_number | true → numbers_passed + 1 | false → numbers_passed)
   )
 
 effect read_definitions writes definitions_wait
-  rule no_definition_waits_any_more must then ¬ definitions_wait'
+  rule no_definition_waits_any_more must then definitions_wait' := false
 
 effect confirm writes evaluated_false
-  rule evaluation_computes_it_false must then evaluated_false'
+  rule evaluation_computes_it_false must then evaluated_false' := true
 
 machine searching over Search.state on SolverSays initial asking terminal proved, kept, broken, left_open, stopped
   asking on proves { @unmet }

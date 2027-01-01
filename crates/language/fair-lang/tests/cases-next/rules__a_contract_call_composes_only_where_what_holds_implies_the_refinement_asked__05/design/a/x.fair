@@ -6,5 +6,5 @@ machine m over wallet.state on event initial idle
   idle on go → busy do arm
   busy on go → stay
 effect arm writes armed
-  rule r_armed must then armed'
+  rule r_armed must then armed' := true
 rule r_busy for m must when state = busy then armed ∧ balance ≥ 0

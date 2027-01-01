@@ -130,7 +130,7 @@ pub record Recorder { tables: Tables, machines: map[text, Machine], goals: list[
   pub op goal(self, stated: Stated, place: Place) writes self.goals, self.tables, self.machines
     rule goals_stay_in_the_order_asked must then (
       self.goals'
-      = (
+      := (
         self.goals
         ++ [
           Goal {
@@ -147,17 +147,17 @@ pub record Recorder { tables: Tables, machines: map[text, Machine], goals: list[
     rule what_a_goal_reads_is_held_with_it must then (
       match stated
       | Stated.asked { @wrote } → (
-        self.tables' = tables_of(self.tables, wrote) ∧ self.machines' = self.machines
+        self.tables' := tables_of(self.tables, wrote) ∧ self.machines' := self.machines
       )
       | Stated.reached { @followed, etc } → (
-        self.tables' = self.tables_followed(followed)
-        ∧ self.machines' = self.machines_with(followed)
+        self.tables' := self.tables_followed(followed)
+        ∧ self.machines' := self.machines_with(followed)
       )
       | Stated.left { @followed, etc } → (
-        self.tables' = self.tables_followed(followed)
-        ∧ self.machines' = self.machines_with(followed)
+        self.tables' := self.tables_followed(followed)
+        ∧ self.machines' := self.machines_with(followed)
       )
-      | _ → self.tables' = self.tables ∧ self.machines' = self.machines
+      | _ → self.tables' := self.tables ∧ self.machines' := self.machines
     )
 
 pub fn recorded(recorder: Recorder) → Questions ∈ Questions where (

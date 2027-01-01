@@ -11,7 +11,7 @@ record Stage { state: StageState, kept_from: ProverLimits? }
 var stage: Stage
 
 effect keep_what_was_found writes stage.kept_from
-  rule r_what_is_kept_is_what_default_limits_found must then stage.kept_from' = default_limits
+  rule r_what_is_kept_is_what_default_limits_found must then stage.kept_from' := default_limits
 
 machine found_stage over stage.state on StageAsk initial unasked terminal built
   unasked on asked { @limits }

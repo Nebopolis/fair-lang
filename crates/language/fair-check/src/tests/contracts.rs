@@ -24,11 +24,11 @@ rule r_take must when Desk.Take then input'.fee ≥ input.fee ∧ input'.bin ≥
 record tidy { n: int }
   provides Desk
     op Take writes input.fee, input.bin
-      rule r_tidy must then input'.fee = input.fee + 1 ∧ input'.bin = 3 ∧ send(ev.filed)
+      rule r_tidy must then input'.fee := input.fee + 1 ∧ input'.bin := 3 ∧ send(ev.filed)
 record lax { n: int }
   provides Desk
     op Take writes input.fee, input.bin
-      rule r_lax must then input'.fee = input.fee - 1 ∧ input'.bin = 0 ∧ send(ev.queued)
+      rule r_lax must then input'.fee := input.fee - 1 ∧ input'.bin := 0 ∧ send(ev.queued)
 component outside
   via observed.outside
 component post
@@ -139,7 +139,7 @@ fn a_definition_that_sends_two_events_its_contract_offers_as_a_choice_breaks_it(
         "record double { n: int }
   provides Desk
     op Take writes input.fee, input.bin
-      rule r_double must then input'.fee = input.fee ∧ input'.bin = 1 ∧ send(ev.filed) ∧ send(ev.queued)
+      rule r_double must then input'.fee := input.fee ∧ input'.bin := 1 ∧ send(ev.filed) ∧ send(ev.queued)
 component outside",
     );
     let design = Design::load(&text);
@@ -170,8 +170,8 @@ fn a_definition_whose_calls_cannot_all_hold_breaks_once_and_keeps_each_rule_of_i
         "record torn { n: int }
   provides Desk
     op Take writes input.fee, input.bin
-      rule r_one must then input'.bin = 1
-      rule r_two must then input'.bin = 2
+      rule r_one must then input'.bin := 1
+      rule r_two must then input'.bin := 2
 component outside",
     );
     let design = Design::load(&text);
@@ -194,7 +194,7 @@ fn a_definitions_op_rule_is_decided_where_whether_its_calls_can_all_hold_is_not(
 record vague { n: int }
   provides Desk
     op Take writes input.fee, input.bin
-      rule r_vague must then input'.fee = input.fee + 1 ∧ input'.bin = 3 ∧ send(ev.filed) ∧ stamp(input.fee) = 0
+      rule r_vague must then input'.fee := input.fee + 1 ∧ input'.bin := 3 ∧ send(ev.filed) ∧ stamp(input.fee) = 0
 component outside",
     );
     let design = Design::load(&text);
@@ -252,14 +252,14 @@ interface Scale
   op Weigh(int) → int
 interface Desk
   op Take(ticket) writes input.fee, input.bin, input.tries
-rule r_take must when Desk.Take then input'.fee ≥ 0 ∧ input'.tries = input.tries + 1 ∧ Scale.Weigh ∧ (send(ev.filed) ∨ send(ev.queued) ∨ send(ev.refused))
+rule r_take must when Desk.Take then input'.fee ≥ 0 ∧ input'.tries := input.tries + 1 ∧ Scale.Weigh ∧ (send(ev.filed) ∨ send(ev.queued) ∨ send(ev.refused))
 record counter { n: int }
   provides Desk
     op Take writes input.fee, input.bin, input.tries
       rule r_weighed must then Scale.Weigh(input.weight)
-      rule r_letter must when input.kind = letter then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w | _ → 0) ∧ input'.bin = 1 ∧ input'.tries = input.tries + 1 ∧ send(ev.filed)
-      rule r_parcel must when input.kind = parcel then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w + 2 | _ → 2) ∧ input'.bin = 2 ∧ input'.tries = input.tries + 1 ∧ send(ev.queued)
-      rule r_crate must when input.kind = crate then input'.fee = 0 ∧ input'.bin = 0 ∧ input'.tries = input.tries + 1 ∧ send(ev.refused)
+      rule r_letter must when input.kind = letter then input'.fee := (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w | _ → 0) ∧ input'.bin := 1 ∧ input'.tries := input.tries + 1 ∧ send(ev.filed)
+      rule r_parcel must when input.kind = parcel then input'.fee := (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w + 2 | _ → 2) ∧ input'.bin := 2 ∧ input'.tries := input.tries + 1 ∧ send(ev.queued)
+      rule r_crate must when input.kind = crate then input'.fee := 0 ∧ input'.bin := 0 ∧ input'.tries := input.tries + 1 ∧ send(ev.refused)
 component outside
   via observed.outside
 component post
@@ -313,11 +313,11 @@ record ticket { fee: int, last: trouble? = none, st: st } where (
 interface Desk
   op Take(ticket) writes input.fee, input.last
 fn gone(f: trouble?) = (match f | answered { @slip } → slip.code = 404 | else → false)
-rule r_take must when Desk.Take then input'.fee = input.fee + 1 ∧ ((input'.last = none ∧ send(ev.filed)) ∨ (input'.last ≠ none ∧ ¬ gone(input'.last) ∧ send(ev.queued)))
+rule r_take must when Desk.Take then input'.fee := input.fee + 1 ∧ ((input'.last = none ∧ send(ev.filed)) ∨ (input'.last ≠ none ∧ ¬ gone(input'.last) ∧ send(ev.queued)))
 record tidy { n: int }
   provides Desk
     op Take writes input.fee, input.last
-      rule r_tidy must then input'.fee = input.fee + 1 ∧ input'.last = none ∧ send(ev.filed)
+      rule r_tidy must then input'.fee := input.fee + 1 ∧ input'.last := none ∧ send(ev.filed)
 component outside
   via observed.outside
 component post
@@ -349,7 +349,7 @@ fn a_definition_that_leaves_a_written_place_outside_its_types_refinement_breaks_
         "record wild { n: int }
   provides Desk
     op Take writes input.fee, input.last
-      rule r_wild must then input'.fee = input.fee + 1 ∧ input'.last = answered { slip = slip { code = 500, note = \"x\", more = none } } ∧ send(ev.queued)
+      rule r_wild must then input'.fee := input.fee + 1 ∧ input'.last := answered { slip = slip { code = 500, note = \"x\", more = none } } ∧ send(ev.queued)
 component outside",
     );
     // From a fee below -1 the fee it leaves is negative beside a trouble.
@@ -381,7 +381,7 @@ fn a_call_that_breaks_a_type_where_a_set_of_opaque_values_holds_one_is_found() {
     let text = "type mark\nenum degree = low | top\ntype level = degree where self ≠ degree.top\n\
         enum phase = up | off\nenum ev = touched | closed\n\
         record kept { state: phase, own: set[mark], at: level }\n\
-        effect touch writes at\n  rule r_top must then own ≠ {} ⇒ at' = degree.top\n\
+        effect touch writes at\n  rule r_top must then own ≠ {} ⇒ at' := degree.top\n\
         machine m over kept.state on ev initial up terminal off otherwise stay\n  \
         up on touched → stay do touch\n  up on closed → off\n";
     let found = findings(&Design::load(text));
@@ -398,7 +398,7 @@ fn a_writing_call_through_the_interface_leaves_true_no_refinement_of_a_place_it_
     let text = text.replace(
         "component outside",
         "effect spoil(k: ticket) writes k.tries
-  rule r_spoil must then k'.tries = -1
+  rule r_spoil must then k'.tries := -1
 component outside",
     );
     let text = text.replace("do g.Take(t)", "do spoil(t), g.Take(t)");
@@ -435,12 +435,12 @@ interface Scale
   op Read(int) → slip
 interface Desk
   op Take(ticket) writes input.fee, input.last
-rule r_take must when Desk.Take then input'.fee = input.fee + 1 ∧ Scale.Read ∧ send(ev.filed)
+rule r_take must when Desk.Take then input'.fee := input.fee + 1 ∧ Scale.Read ∧ send(ev.filed)
 record reader { n: int }
   provides Desk
     op Take writes input.fee, input.last do Scale.Read(input.fee), send(ev.filed)
-      rule r_read must when input.fee ≥ -1 then input'.fee = input.fee + 1 ∧ input'.last = answered { slip = Scale.Read(input.fee).answer } ∧ send(ev.filed)
-      rule r_low must when input.fee < -1 then input'.fee = input.fee + 1 ∧ input'.last = none ∧ send(ev.filed)
+      rule r_read must when input.fee ≥ -1 then input'.fee := input.fee + 1 ∧ input'.last := answered { slip = Scale.Read(input.fee).answer } ∧ send(ev.filed)
+      rule r_low must when input.fee < -1 then input'.fee := input.fee + 1 ∧ input'.last := none ∧ send(ev.filed)
 component outside
   via observed.outside
 component post
@@ -498,10 +498,10 @@ rule r_fetches must when Desk.Take then (input.id ≠ none ⇒ Shelf.Get)
 effect fetch(i: ticket) writes i.trouble, i.kept
   rule f_by_id must when i.id is @id ∈ int then (
     match Shelf.Get(ref { id = id }).answer
-    | @v ∈ item → i.kept' = v ∧ i.trouble' = none
-    | refused { @slip } → i.trouble' = noted { slip = slip }
+    | @v ∈ item → i.kept' := v ∧ i.trouble' := none
+    | refused { @slip } → i.trouble' := noted { slip = slip }
   )
-  rule f_none must when i.id = none then i.trouble' = none ∧ i.kept' = none
+  rule f_none must when i.id = none then i.trouble' := none ∧ i.kept' := none
 record desk { n: int }
   provides Desk
     op Take writes input.trouble, input.kept do fetch(input), send(ev.done)

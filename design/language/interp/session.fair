@@ -50,8 +50,8 @@ record GoalWork { left: (int where self ∈ 0 .. work_most) = work_most, charged
   op take(self, bodies: Bodies) → bool writes self.left
     rule a_read_past_the_budget_is_refused_and_leaves_nothing must then (
       match bodies ≤ self.left
-      | true → result ∧ self.left' = self.left - bodies
-      | false → ¬ result ∧ self.left' = 0
+      | true → result := true ∧ self.left' := self.left - bodies
+      | false → result := false ∧ self.left' := 0
     )
   op refused(self, open: int, computed_apart: bool, bodies: Bodies, at: NodeRef) → NoValue? = (
     match (past_frames(open) ∧ ¬ computed_apart, bodies ≤ self.left)
@@ -65,10 +65,10 @@ record GoalWork { left: (int where self ∈ 0 .. work_most) = work_most, charged
   op owed(self, kept: Kept, bodies: Bodies) → Bodies writes self.charged
     rule a_goal_pays_once_for_a_value_or_an_index_and_for_each_call must then (
       match kept
-      | Kept.call → result = bodies ∧ self.charged' = self.charged
+      | Kept.call → result := bodies ∧ self.charged' := self.charged
       | _ → (
-        self.charged' = self.charged ∪ { kept }
-        ∧ (match kept ∈ self.charged | true → result = 0 | false → result = bodies)
+        self.charged' := self.charged ∪ { kept }
+        ∧ (match kept ∈ self.charged | true → result := 0 | false → result := bodies)
       )
     )
 
@@ -106,7 +106,7 @@ record Memo { found: map[InRoom, Found] }
     rule the_first_value_found_is_the_value_of_every_goal_with_the_room must then (
       match self.found_before(kept, room)
       | none → (
-        result = fresh
+        result := fresh
         ∧ lookup(self.found', kept_at(kept, room, fresh)) = fresh
         ∧ (
           ∀ other ∈ InRoom
@@ -116,5 +116,5 @@ record Memo { found: map[InRoom, Found] }
           )
         )
       )
-      | @was → result = was ∧ self.found' = self.found
+      | @was → result := was ∧ self.found' := self.found
     )

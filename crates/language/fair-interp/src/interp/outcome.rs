@@ -2,10 +2,10 @@
 //! say of it, and that some outcome meets all else.
 //!
 //! No outcome is searched for. The rules state it: what a rule says a primed place or the
-//! result is (`x' = e`, `x'`, `¬ x'`, `x' ⇔ p`) is what the call leaves there, and a place
-//! no rule says that of stays as it was. The rules then have to hold of it. Where they
-//! leave a choice, a rule graded `may` states one of the outcomes they allow, which is
-//! asked once for the effect and serves each call its `when` holds at.
+//! result is (`x' := e`, `x' :∈ T`) is what the call leaves there, and a place no rule says
+//! that of stays as it was. The rules then have to hold of it. Where they leave a choice, a
+//! rule graded `may` states one of the outcomes they allow, which is asked once for the effect
+//! and serves each call its `when` holds at.
 
 use std::rc::Rc;
 
@@ -14,8 +14,7 @@ use fair_sema::model::place::{Place, Root};
 use fair_sema::std_items::GivenFn;
 use fair_syntax::NodeRef;
 use fair_terms::{
-    Binder, Binding, Callee, Form, Logic, MemberIn, Operation, Pat, PatRef, PlaceRoot, TermRef,
-    Test, Viewed,
+    Becomes, Binder, Binding, Callee, Form, Logic, Operation, PlaceRoot, TermRef, Viewed,
 };
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim, Value};
@@ -23,11 +22,10 @@ use fair_value::{EvalValue, Interim, Value};
 use crate::moment::Moment;
 
 use super::atom::{Atom, AtomOf};
-use super::binders::Against;
 use super::calls::CallTarget;
 use super::handles::{Given, GivenOf, Why};
 use super::precondition::{CallRule, Post, domain_touches_post, term_touches_post};
-use super::session::{BoundLocals, LocalBound, MadeAt, Meaning, Meant, Session, Truthful};
+use super::session::{BoundLocals, LocalBound, MadeAt, Meant, Session, Truthful};
 use super::theory::{Theory, World};
 use super::truths::{self, Reach, both, either, is_known, then};
 
@@ -180,15 +178,6 @@ impl<'m> Walk<'m> {
     }
 }
 
-/// What a condition says one place holds.
-#[derive(Clone, Copy)]
-enum Stated<'m> {
-    /// The value of the term.
-    Value(TermRef<'m>),
-    /// This truth.
-    Truth(bool),
-}
-
 /// How a place that a rule says something of stands to the one asked about.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stands {
@@ -214,74 +203,6 @@ impl Stands {
         } else {
             Stands::Apart
         }
-    }
-}
-
-/// Each side of `t`, a condition that holds, with what that says it is.
-fn sides_of(t: TermRef<'_>) -> Vec<(TermRef<'_>, Stated<'_>)> {
-    match t.form() {
-        Form::Narrowed(inner) => sides_of(inner),
-        Form::Op(Operation::Equal(_, _, [a, b]) | Operation::Logic(Logic::Iff, [a, b])) => {
-            vec![(a, Stated::Value(b)), (b, Stated::Value(a))]
-        }
-        Form::Op(Operation::Not { of, .. }) => vec![(of, Stated::Truth(false))],
-        _ => vec![(t, Stated::Truth(true))],
-    }
-}
-
-/// What a condition says a place holds some value of, and not which.
-#[derive(Clone, Copy)]
-enum SomeOf<'m> {
-    /// The values the pattern takes, as `x' is busy` says.
-    Taken(PatRef<'m>),
-    /// The values of the type, as `x' ∈ T` says.
-    Typed(TyId),
-}
-
-impl SomeOf<'_> {
-    /// Whether it asks only which kind of value it is given, so some value of each type that
-    /// has that kind is one.
-    fn is_of_kind_alone(self) -> bool {
-        match self {
-            SomeOf::Taken(pat) => tests_kind_alone(pat),
-            SomeOf::Typed(_) => true,
-        }
-    }
-
-    /// Whether it gives a name to the value or to a part of it.
-    fn binds(self) -> bool {
-        match self {
-            SomeOf::Taken(pat) => !pat.binds().is_empty(),
-            SomeOf::Typed(_) => false,
-        }
-    }
-}
-
-/// Each term that `t`, a condition that holds, says is some value of a kind, with the kind.
-fn some_by(t: TermRef<'_>) -> Vec<(TermRef<'_>, SomeOf<'_>)> {
-    match t.form() {
-        Form::Narrowed(inner) => some_by(inner),
-        Form::Takes(each) => (each.iter())
-            .map(|(subject, pat)| (*subject, SomeOf::Taken(*pat)))
-            .collect(),
-        Form::Op(Operation::Member {
-            elem,
-            of: MemberIn::Type(ty, _),
-            ..
-        }) => vec![(elem, SomeOf::Typed(ty))],
-        _ => Vec::new(),
-    }
-}
-
-/// Whether `pat` tests only which kind of value it is given.
-fn tests_kind_alone(pat: PatRef<'_>) -> bool {
-    match pat.form() {
-        Pat::Wild | Pat::Bind(_) | Pat::Test(Test::InType(..), _) => true,
-        Pat::Any(each) => each.iter().any(|one| tests_kind_alone(*one)),
-        Pat::Test(Test::Arm(_, fields), _) => {
-            (fields.iter()).all(|(_, field)| matches!(field.form(), Pat::Wild | Pat::Bind(_)))
-        }
-        Pat::Test(..) | Pat::Error(_) => false,
     }
 }
 
@@ -502,14 +423,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if telling.unsaid.is_empty() || self.case.is_some() {
             return None;
         }
-        let of_run = |(side, _): (TermRef<'m>, Stated<'m>)| self.reads_left(side);
-        let read = sides_of(t).into_iter().filter_map(of_run);
-        let read = read.flat_map(|(_, args)| args);
-        let some = some_by(t).into_iter().map(|(subject, _)| subject);
-        let states = !self.stated_by(t).is_empty()
-            || read.chain(some).any(|one| self.left_at(one).is_some());
-        if states {
-            return None;
+        if let Some((left, becomes)) = t.outcome() {
+            let valid_any = match becomes {
+                Becomes::Value(_) => true,
+                Becomes::Any(of_ty) => self.model.signed().asks(self.resolved(of_ty)).is_empty(),
+            };
+            let states = valid_any
+                && (self.left_at(left).is_some()
+                    || self.reads_left(left).is_some_and(|(_, args)| {
+                        args.iter().any(|arg| self.left_at(*arg).is_some())
+                    }));
+            if states {
+                return None;
+            }
         }
         let mut each = t.descendants().into_iter().map(as_written);
         each.find_map(|one| self.left_at(one).filter(|at| telling.unsaid.contains(at)))
@@ -696,14 +622,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Op(Operation::Logic(Logic::And, sides)) => {
                 return self.parts_of_both(walk, sides, each, w);
             }
-            Form::Op(Operation::Logic(Logic::Or, sides))
-                if match walk.reads {
-                    Reads::Before => reads_left(t, &walk.post),
-                    Reads::Stated => true,
-                    // What a call asks is asked where the call is made.
-                    Reads::Asked => self.model.names_calls(t),
-                } =>
-            {
+            Form::Op(Operation::Logic(Logic::Or, sides)) if self.model.names_calls(t) => {
                 self.parts_of_either(walk, (t, sides), each, w)?;
                 return Ok(None);
             }
@@ -729,7 +648,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Err(why) => Err(why),
                 };
             }
-            Form::Binder(binder) => {
+            Form::Binder(binder) if self.model.names_calls(t) => {
                 if self.parts_of_members(walk, (t, &binder), &mut *each, w)? {
                     return Ok(None);
                 }
@@ -756,9 +675,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let is_after = walk.is_after || reads_left(t, &walk.post);
         // What a pattern binds is read by the parts beside it, and binds nothing while what it
         // is said to take is being told.
-        let some = some_by(t);
-        let binds = walk.reads != Reads::Before && some.iter().any(|(_, kind)| kind.binds());
-        let is_open = binds && some.iter().any(|(subject, _)| self.is_open(*subject));
+        let taken = match as_written(t).form() {
+            Form::Takes(each) => Some(each),
+            _ => None,
+        };
+        let binds = walk.reads != Reads::Before
+            && taken
+                .as_ref()
+                .is_some_and(|each| each.iter().any(|(_, pat)| !pat.binds().is_empty()));
+        let is_open = binds
+            && taken
+                .as_ref()
+                .is_some_and(|each| each.iter().any(|(subject, _)| self.is_open(*subject)));
         let truth = if (!is_after || binds) && !is_open {
             match self.truth_term(t, w) {
                 Ok(truth) => Some(truth),
@@ -1127,8 +1055,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // What is said by a value that is not told yet may be another once that is.
         let is_settled = (self.telling.as_ref()).is_some_and(|telling| telling.turns_on.is_none());
         if is_settled && !reads.is_empty() {
+            let any_only = reads.iter().all(|(of, ..)| of.is_none());
             let there = self.read_as_said(reads, (atom, ty), at, w)?;
-            cases.push((there, self.fresh(atom, ty, at, w)?));
+            let value = if any_only {
+                self.fresh_unasked(atom, ty, at, w)?
+            } else {
+                self.fresh(atom, ty, at, w)?
+            };
+            cases.push((there, value));
         }
         let other = outcome.otherwise.iter().find(|(one, _)| one == atom);
         self.told_typed(atom, is_typed && other.is_none());
@@ -1165,64 +1099,69 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for rule in rules {
             let mut each = |s: &mut Self, part: Part<'m, W::Truth>, w: &mut W| {
                 // What is said wherever the call is made leaves what follows it unread.
-                if (said.cases.last()).is_some_and(|(there, _)| is_known(there, true, w)) {
+                if (said.cases.last()).is_some_and(|(there, _)| is_known(there, true, w))
+                    || said
+                        .reads
+                        .iter()
+                        .any(|(of, there, _)| of.is_none() && is_known(there, true, w))
+                {
                     return Ok(None);
                 }
-                for (side, stated) in sides_of(part.term) {
-                    let Some((of, args)) = s.reads_left(side) else {
-                        continue;
-                    };
+                let Some((left, becomes)) = part.term.outcome() else {
+                    return Ok(None);
+                };
+                if let Some((of, args)) = s.reads_left(left) {
                     let mut is_read = false;
                     for arg in &args {
-                        let Some(left) = s.left_at(*arg) else {
+                        let Some(arg_left) = s.left_at(*arg) else {
                             continue;
                         };
-                        match Stands::of(&left, atom) {
+                        match Stands::of(&arg_left, atom) {
                             Stands::Same => is_read = true,
-                            Stands::Whole => said.whole = Some((left, as_written(*arg).ty())),
+                            Stands::Whole => said.whole = Some((arg_left, as_written(*arg).ty())),
                             Stands::Part => said.is_in_parts = true,
                             Stands::Apart => {}
                         }
                     }
-                    if !is_read {
-                        continue;
+                    if is_read {
+                        let gives = s.left_reads((left, of, &args), becomes, (atom, ty), w);
+                        if let Some(gives) = s.unless_circle(gives)? {
+                            said.reads.push((Some(of), part.there.clone(), gives));
+                        }
                     }
-                    let gives = s.left_reads((side, of, &args), stated, (atom, ty), w);
-                    if let Some(gives) = s.unless_circle(gives)? {
-                        said.reads.push((Some(of), part.there.clone(), gives));
-                    }
-                }
-                for (of, stated) in s.stated_by(part.term) {
-                    match Stands::of(&of, atom) {
-                        Stands::Same | Stands::Whole => {
-                            let path = &atom.fields[of.fields.len()..];
-                            let value = s.stated_part(stated, path, (ty, at), w);
-                            if let Some(value) = s.unless_circle(value)? {
-                                said.is_typed &= path.is_empty() && s.is_typed(stated, ty);
-                                said.cases.push((part.there.clone(), value));
+                } else if let Some(of) = s.left_at(left) {
+                    match becomes {
+                        Becomes::Value(value) => match Stands::of(&of, atom) {
+                            Stands::Same | Stands::Whole => {
+                                let path = &atom.fields[of.fields.len()..];
+                                let val = s.stated_part(value, path, (ty, at), w);
+                                if let Some(val) = s.unless_circle(val)? {
+                                    said.is_typed &= path.is_empty() && s.is_typed(value, ty);
+                                    said.cases.push((part.there.clone(), val));
+                                }
+                            }
+                            Stands::Part => said.is_in_parts = true,
+                            Stands::Apart => {}
+                        },
+                        Becomes::Any(of_ty) => {
+                            let of_ty = s.resolved(of_ty);
+                            if !s.model.signed().asks(of_ty).is_empty() {
+                                return Ok(None);
+                            }
+                            match Stands::of(&of, atom) {
+                                Stands::Same => {
+                                    let is_one = s.left_is_any((left, of_ty), (atom, ty), w);
+                                    if let Some(is_one) = s.unless_circle(is_one)? {
+                                        said.is_typed &=
+                                            s.model.signed().fits(of_ty, s.resolved(ty));
+                                        said.reads.push((None, part.there.clone(), is_one));
+                                    }
+                                }
+                                Stands::Whole => said.whole = Some((of, as_written(left).ty())),
+                                Stands::Part => said.is_in_parts = true,
+                                Stands::Apart => {}
                             }
                         }
-                        Stands::Part => said.is_in_parts = true,
-                        Stands::Apart => {}
-                    }
-                }
-                for (subject, kind) in some_by(part.term) {
-                    let Some(of) = s.left_at(subject) else {
-                        continue;
-                    };
-                    if !s.has_some(subject.ty(), kind) {
-                        continue;
-                    }
-                    match Stands::of(&of, atom) {
-                        Stands::Same => {
-                            let is_one = s.left_is_some((subject, kind), (atom, ty), w);
-                            if let Some(is_one) = s.unless_circle(is_one)? {
-                                said.reads.push((None, part.there.clone(), is_one));
-                            }
-                        }
-                        Stands::Whole => said.whole = Some((of, as_written(subject).ty())),
-                        Stands::Part => said.is_in_parts = true,
-                        Stands::Apart => {}
                     }
                 }
                 Ok(None)
@@ -1239,12 +1178,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// Whether what `stated` says is a value of the type `ty` by the type of its own term,
+    /// Whether what `of` says is a value of the type `ty` by the type of its own term,
     /// which reads nothing that the call leaves or gives.
-    fn is_typed(&self, stated: Stated<'m>, ty: TyId) -> bool {
-        let Stated::Value(of) = stated else {
-            return false;
-        };
+    fn is_typed(&self, of: TermRef<'m>, ty: TyId) -> bool {
         let is_left = |one: TermRef<'m>| self.left_at(as_written(one)).is_some();
         of.reads_one_state()
             && !of.descendants().into_iter().any(is_left)
@@ -1261,7 +1197,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
-    /// Gives that `atom` is a value of the type `ty` that the first pattern of `reads` takes
+    /// Gives that `atom` is a value of the type `ty` that the first `:∈` of `reads` allows
     /// and each function of `reads` gives what the first said of it says, and where some is
     /// said. A place may hold any such value.
     fn read_as_said(
@@ -1278,9 +1214,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let sooner = truths::any(sooner, w);
             all.push(then(there.clone(), &either(sooner, gives, w), w));
         }
-        let left = self.fresh(atom, ty, at, w)?;
-        let left = Meant::answer(left, self.resolved(ty), w)?;
-        all.push(self.of_type(&left, ty, at, w)?.into_truth(w)?);
+        if reads.iter().any(|(of, ..)| of.is_some()) {
+            let left = self.fresh(atom, ty, at, w)?;
+            let left = Meant::answer(left, self.resolved(ty), w)?;
+            all.push(self.of_type(&left, ty, at, w)?.into_truth(w)?);
+        }
         for holds in all {
             let given = Given::new(GivenOf::Built, None, self.model);
             self.assume(Ok(holds), given, w);
@@ -1321,16 +1259,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok((Some(self.value(whole, w)?), true))
     }
 
-    /// What `stated` says the part at `path` of its place is, as a value of the type `ty`. That
+    /// What `of` says the part at `path` of its place is, as a value of the type `ty`. That
     /// it is one is asked, and one that is none is another value there.
     fn stated_part(
         &mut self,
-        stated: Stated<'m>,
+        of: TermRef<'m>,
         path: &[FieldId],
         (ty, at): (TyId, NodeRef),
         w: &mut W,
     ) -> Result<W::Value, Why> {
-        let mut value = self.stated_value(stated, w)?;
+        let mut value = self.meant(of, w)?;
         for field in path {
             let holder = value.ty;
             value = self.read_field(value, *field, holder, w)?;
@@ -1339,66 +1277,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.value(value, w)
     }
 
-    fn stated_value(&mut self, stated: Stated<'m>, w: &mut W) -> Meaning<'m, W> {
-        match stated {
-            Stated::Value(of) => self.meant(of, w),
-            Stated::Truth(holds) => {
-                let ty = self.truth_ty()?;
-                Ok(Meant::known(Interim::from(Value::Truth(holds)), ty))
-            }
-        }
-    }
-
-    /// Whether some value of `ty` is sure to be one of `kind`: where the type asks something of
-    /// its values, those may be none that are.
-    fn has_some(&self, ty: TyId, kind: SomeOf<'m>) -> bool {
-        let (signed, ty) = (self.model.signed(), self.resolved(ty));
-        let is_plain = signed.types().unrefined(ty) == ty && kind.is_of_kind_alone();
-        is_plain || signed.asks(ty).is_empty()
-    }
-
-    /// That `atom`, any value of the type `ty`, is one of `kind`, as `subject` is said to be.
-    fn left_is_some(
+    /// That `atom`, any value of `ty`'s form, is of `of_ty`, as `subject :∈ T` says.
+    fn left_is_any(
         &mut self,
-        (subject, kind): (TermRef<'m>, SomeOf<'m>),
+        (subject, of_ty): (TermRef<'m>, TyId),
         (atom, ty): (&Atom, TyId),
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let left = self.fresh(atom, ty, subject.at(), w)?;
+        let left = self.fresh_unasked(atom, ty, subject.at(), w)?;
         let left = Meant::answer(left, self.resolved(ty), w)?;
         let left = self.read_at(left, subject.ty())?;
-        let on = Against::of(subject);
-        let is_one = match kind {
-            SomeOf::Taken(pat) => self.tried(|s, binds| s.takes(on, left, pat, binds, w))?,
-            SomeOf::Typed(of) => self.in_type(&left, of, subject.at(), w)?,
-        };
-        is_one.into_truth(w)
-    }
-
-    /// Each thing that `t`, a condition that holds, says the value of, with that value.
-    fn stated_by(&self, t: TermRef<'m>) -> Vec<(Atom, Stated<'m>)> {
-        let sides = sides_of(t).into_iter();
-        sides
-            .filter_map(|(side, stated)| Some((self.left_at(side)?, stated)))
-            .collect()
+        self.in_type(&left, of_ty, subject.at(), w)?.into_truth(w)
     }
 
     /// The function that the run gives the values of and that `t` calls, as one that says
     /// what a file holds is, with what the call takes.
     fn reads_left(&self, t: TermRef<'m>) -> Option<(Callable, Vec<TermRef<'m>>)> {
-        let Form::Call(Callee::Fn(of), _, args) = t.form() else {
+        let Form::Call(Callee::Fn(of), _, args) = as_written(t).form() else {
             return None;
         };
         let given = self.model.vocab().given_fn(of);
         matches!(given, Some(GivenFn::Arguments)).then(|| (Callable::Fn(of), args.to_vec()))
     }
 
-    /// That `of`, called by `t` on `args`, gives what `stated` says, where `atom`, one of
+    /// That `of`, called by `t` on `args`, gives what `becomes` says, where `atom`, one of
     /// those, is any value of the type `ty`.
     fn left_reads(
         &mut self,
         (t, of, args): (TermRef<'m>, Callable, &[TermRef<'m>]),
-        stated: Stated<'m>,
+        becomes: Becomes<'m>,
         (atom, ty): (&Atom, TyId),
         w: &mut W,
     ) -> Truthful<'m, W> {
@@ -1414,8 +1321,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             passed.push((*arg, value));
         }
         let gives = self.call_at(t, (CallTarget::Callable(of), of), &passed, w)?;
-        let is = self.stated_value(stated, w)?;
-        self.equal(gives, is, t.at(), w)
+        match becomes {
+            Becomes::Value(of) => {
+                let is = self.meant(of, w)?;
+                self.equal(gives, is, t.at(), w)
+            }
+            Becomes::Any(of_ty) => self.in_type(&gives, of_ty, t.at(), w)?.into_truth(w),
+        }
     }
 
     /// What stands for `t` where that is a primed place or what the call of its rule gives.
@@ -1484,6 +1396,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether the condition `t` says what `place` or a part of it holds after the step.
     fn is_said(&self, t: TermRef<'m>, place: &Place) -> bool {
+        let Some((left, _)) = t.outcome() else {
+            return false;
+        };
         let is_of_place = |left: Atom| {
             let at = left.held_at().map(|(_, at)| at);
             at.zip(left.place()).is_some_and(|(at, of)| {
@@ -1491,16 +1406,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     && self.kept_between(at, Moment::After, &of)
             })
         };
-        // What a `∀` says of each member that it does not list may be said of this one.
-        let is_of_member = |side: TermRef<'m>| {
-            let Form::Primed(place) = as_written(side).form() else {
-                return false;
-            };
-            matches!(place.root, PlaceRoot::Local(_)) && self.left_at(side).is_none()
-        };
-        let mut stated = self.stated_by(t).into_iter();
-        let mut each = t.descendants().into_iter().flat_map(sides_of);
-        stated.any(|(left, _)| is_of_place(left)) || each.any(|(side, _)| is_of_member(side))
+        self.left_at(left).is_some_and(is_of_place)
+            || self.reads_left(left).is_some_and(|(_, args)| {
+                args.into_iter()
+                    .filter_map(|arg| self.left_at(arg))
+                    .any(is_of_place)
+            })
     }
 
     /// Each thing that `rule`, a rule of a call the step makes, says the value of where it
@@ -1515,8 +1426,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             if !is_known(&part.there, true, w) {
                 return Ok(None);
             }
-            for (atom, stated) in s.stated_by(part.term) {
-                let value = s.stated_value(stated, w)?;
+            if let Some((left, Becomes::Value(value))) = part.term.outcome()
+                && let Some(atom) = s.left_at(left)
+            {
+                let value = s.meant(value, w)?;
                 let value = value.whole().and_then(|value| value.clone().leave().ok());
                 said.extend(value.map(|value| (atom, value)));
             }

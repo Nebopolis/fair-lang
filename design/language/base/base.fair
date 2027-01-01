@@ -46,7 +46,7 @@ pub rule r_an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then s
   answer,
   lower_letters
 )
-rule a_prefix_may_be_one_letter may when Numbered.prefix then answer = "f"
+rule a_prefix_may_be_one_letter may when Numbered.prefix then answer := "f"
 
 pub fn numbered_digits(prefix: text, raw: text) → text? = (
   match (starts_with(raw, prefix), strings.tail(raw, length(raw) - length(prefix)))

@@ -282,8 +282,9 @@ reading__an_entry_names_only_what_its_folder_exports__01	-	error[names.private]	
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[names.unresolved]	1	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[types.field]	1	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[types.mismatch]	1	baseline
-reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[steps.undecided]	1	stated-outcome
+reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[steps.undecided]	3	stated-outcome
 reading__an_ops_answer_has_its_result_type__01	+	error[names.unresolved]	2	baseline
+reading__an_ops_answer_has_its_result_type__01	+	error[steps.undecided]	1	stated-outcome
 reading__an_ops_answer_has_its_result_type__01	+	error[types.pattern]	1	baseline
 reading__an_ops_answer_has_its_result_type__01	-	error[types.field]	1	baseline
 reading__an_ops_answer_has_its_result_type__01	-	error[types.mismatch]	1	baseline
@@ -599,7 +600,7 @@ rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[names.unresolved]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.breaks]	5	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.form]	2	baseline
-rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.refinement]	3	baseline
+rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.refinement]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	5	lone-step
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.no_row]	16	converted-lines
@@ -715,7 +716,7 @@ rules__set_laws_decide_a_rule_over_a_step__01	-	error[names.no_row]	1	converted-
 rules__set_laws_decide_a_rule_over_a_step__01	-	error[steps.undecided]	1	baseline
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[names.no_row]	7	converted-lines
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[names.unresolved]	1	baseline
-rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[steps.breaks]	2	d1-decided
+rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[steps.breaks]	1	d1-decided
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	note[flows.unbrought]	1	baseline
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[steps.undecided]	4	unasked
 rules__std_git_decides_a_worktree_root_a_guarded_ref_update_and_trailers__01	+	error[shapes.degenerate_fn]	1	degenerate-fn

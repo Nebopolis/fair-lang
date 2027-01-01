@@ -453,10 +453,10 @@ interface Stack
 record pile { items: list[int], total: int }
   provides Stack
     op Push writes items, total do bump(this, input)
-      rule r_push must then items' = items ++ [input]
-      rule r_full must then answer = (length(items) > 3)
+      rule r_push must then items' := items ++ [input]
+      rule r_full must then answer := (length(items) > 3)
 effect bump(p: pile, n: int) writes p.total
-  rule r_bump must then p.total' = p.total + n
+  rule r_bump must then p.total' := p.total + n
 enum st = idle | busy
 enum ev = go | back
 record box { s: st, p: pile, q: pile }
@@ -490,14 +490,14 @@ rule f_more for m must when go then p.Push(3).answer > 4
 interface Table[K]
   op Set(K) → bool writes this
   op Last() → K
-rule t_answer must when Table.Set then answer = (input = this.Last())
+rule t_answer must when Table.Set then answer := (input = this.Last())
 rule t_kept must when Table.Set then this'.Last() = input
 rule f_always must when Table.Set then this.Last() = input
 record row[K] { last: K, n: int }
   provides Table[K]
     op Last = last
     op Set writes last, n
-      rule r_set must then last' = input ∧ answer = (last = input) ∧ n' = n + 1
+      rule r_set must then last' := input ∧ answer := (last = input) ∧ n' := n + 1
 
 === i8b_op_of_a_generic_provider_that_a_step_calls
 interface Table[K]
@@ -508,7 +508,7 @@ record row[K] { all: list[K], n: int }
   provides Table[list[K]]
     op Last = all
     op Set writes all, n
-      rule r_set must then all' = input ∧ answer = (all = input) ∧ n' = n + 1
+      rule r_set must then all' := input ∧ answer := (all = input) ∧ n' := n + 1
 enum st = idle
 enum ev = go
 record box { s: st, r: row[int] }
@@ -525,7 +525,7 @@ rule f_same for m must when go then r.Set([3]).answer
 interface Table[K]
   op Set(K) → bool writes this
   op Last() → K
-rule r_answer must when Table.Set then answer = (input = this.Last())
+rule r_answer must when Table.Set then answer := (input = this.Last())
 rule r_kept must when Table.Set then this'.Last() = input
 enum st = idle
 enum ev = go
@@ -540,7 +540,7 @@ rule f_same for m must when go then r.Set(3).answer
 === i8d_read_of_a_generic_provider
 interface Holds[K]
   op First(K) → K
-rule t_again must when Holds.First then answer = this.First(input)
+rule t_again must when Holds.First then answer := this.First(input)
 record cell[K] { got: K, full: bool }
   provides Holds[K]
     op First = (match full | true → got | false → input)
@@ -564,7 +564,7 @@ enum st = idle
 enum ev = go
 record box { s: st, p: Stack, n: int }
 effect add(p: Stack, n: int) writes p, n do p.Push(3)
-  rule r_n must then n' = p.Push(3).answer
+  rule r_n must then n' := p.Push(3).answer
 machine m over box.s on ev initial idle
   idle on go → stay do add(p, n)
 rule t_n for m must when go then n' > 3
@@ -575,9 +575,9 @@ enum st = low | high
 enum ev = up | down
 record box { s: st, n: int }
 effect add writes n
-  rule r_add must then n' = n + 1
+  rule r_add must then n' := n + 1
 effect cut writes n
-  rule r_cut must then n' = 0
+  rule r_cut must then n' := 0
 machine m over box.s on ev initial low
   low on up → high do add
   low on down → stay
@@ -591,7 +591,7 @@ enum st = first | second | third
 enum ev = go
 record box { s: st, seen: bool }
 effect mark writes seen
-  rule r_mark must then seen'
+  rule r_mark must then seen' := true
 machine m over box.s on ev initial first terminal third
   first on go → second do mark
   second on go → third
@@ -602,7 +602,7 @@ enum st = going
 enum ev = tick
 record box { s: st, x: (int where self ≥ 0), y: (int where self ≥ 0) }
 effect both writes x, y
-  rule r_both must then x' = x + 1 ∧ y' = y + 2
+  rule r_both must then x' := x + 1 ∧ y' := y + 2
 machine m over box.s on ev initial going
   going on tick → going do both
 rule t_double for m must then y ≥ x
@@ -612,7 +612,7 @@ enum st = first | second | third
 enum ev = go
 record box { s: st, seen: bool }
 effect mark writes seen
-  rule r_mark must then seen'
+  rule r_mark must then seen' := true
 machine m over box.s on ev initial first terminal third
   first on go → second do mark
   second on go → third
@@ -624,7 +624,7 @@ enum st = first | second | third
 enum ev = go
 record box { s: st, seen: bool }
 effect mark writes seen
-  rule r_mark must then seen'
+  rule r_mark must then seen' := true
 machine m over box.s on ev initial first terminal third
   first on go → second do mark
   second on go → third
@@ -647,7 +647,7 @@ enum st = idle | waiting | done
 enum ev = start | reply
 record call { s: st, n: int }
 effect fill writes n
-  rule r_fill must then n' = 5
+  rule r_fill must then n' := 5
 machine m over call.s on ev initial idle terminal done
   idle on start → waiting do fill
   waiting on reply → done
@@ -820,13 +820,13 @@ record dst { p: pt, n: int }
 component left
   var l: src
   effect bump writes l.n
-    rule r_next must then l.n' = l.n + 1
+    rule r_next must then l.n' := l.n + 1
   machine lm over l.s on ev initial idle
     idle on go → stay do bump, send(put { n = l.n })
 component right
   var q: dst
   effect store_it(k: int) writes q.n
-    rule r_take must then q.n' = k
+    rule r_take must then q.n' := k
   machine rm over q.p on pv initial zero
     zero on put { @n } → stay do store_it(n)
 component outer
@@ -874,7 +874,7 @@ record panel { p: pt }
 component left
   var l: lamp
   effect light writes l.s
-    rule r_light must then send(told) ∧ l.s' = lit
+    rule r_light must then send(told) ∧ l.s' := lit
   machine lm over l.s on ev initial dark
     dark on go → lit do light
     lit on go → stay
@@ -958,9 +958,9 @@ enum st = idle | half | done
 enum ev = go | fail
 record box { s: st, marked: bool }
 effect set_it(b: box) writes b.marked undo unset_it
-  rule r_x must then b.marked'
+  rule r_x must then b.marked' := true
 effect unset_it(b: box) writes b.marked
-  rule r_ux must then ¬ b.marked'
+  rule r_ux must then b.marked' := false
 var held: box
 machine m over held.s on ev initial idle terminal done
   idle on go → half do set_it(held)
@@ -985,7 +985,7 @@ enum st = idle | busy | lost
 enum ev = take | drop
 record task { s: st, n: int, hurt: bool }
 effect hurts writes hurt
-  rule r_hurts must then hurt'
+  rule r_hurts must then hurt' := true
 machine m over task.s on ev initial idle
   idle on take → busy
   busy on drop → idle
@@ -1153,7 +1153,7 @@ component house
   var jobs: set[job]
   var l: lamp
   effect add writes jobs
-    rule r_add must then jobs' = jobs ∪ { job { key = a, s = idle } }
+    rule r_add must then jobs' := jobs ∪ { job { key = a, s = idle } }
   machine n over l.s on lv initial dark otherwise stay
     dark on press → lit do add
   machine m over job.s on jv initial idle otherwise stay for j ∈ jobs
@@ -1205,7 +1205,7 @@ use std.observed
 use std.store
 store.file saved { path = "s.txt", holds = text }
 effect keep writes saved do store.write(saved)
-  rule r_keep must then store.content(saved') = "x"
+  rule r_keep must then store.content(saved') := "x"
 enum st = idle
 enum ev = go
 record box { s: st }
@@ -1536,7 +1536,7 @@ fn grows → bool = ∀ k ∈ int · k × k ≥ k
 === v16_an_op_under_a_binder
 interface Store
   op Load(int) → int
-rule r_load must when Store.Load then answer = input
+rule r_load must when Store.Load then answer := input
 fn all(s: Store, k: int) → bool = ∀ n ∈ 0 .. k · s.Load(n) = n
   rule t_all must then result
   rule f_all must then ¬ result
@@ -1697,7 +1697,7 @@ record srv { state: st }
 var ok: bool
 fn known(one: text) → bool ∈ bool
 effect note(v: bool) writes ok
-  rule r_note must then ok' = v
+  rule r_note must then ok' := v
 component server
   var s: srv
   machine m over srv.state on ev initial shut
@@ -1725,7 +1725,7 @@ interface Show
 component left
   var l: lamp
   effect light writes l.s
-    rule r_light must then Show.Tell(req { n = 1 }) ∧ l.s' = lit
+    rule r_light must then Show.Tell(req { n = 1 }) ∧ l.s' := lit
   machine lm over l.s on ev initial dark
     dark on go → lit do light
     lit on go → stay
@@ -1751,7 +1751,7 @@ record job { key: id via unique, s: js }
 record srv { state: st }
 var total: int
 effect add_up(n: int) writes total
-  rule r_add_up must then total' = n
+  rule r_add_up must then total' := n
 component server
   var s: srv
   var jobs: set[job]
@@ -1843,7 +1843,7 @@ record job { key: id via unique, s: js }
 component server
   var jobs: set[job]
   effect clear writes jobs
-    rule r_clear must then jobs' = {}
+    rule r_clear must then jobs' := {}
   machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
     idle on grab → busy
     busy on make → stay do clear
@@ -1866,7 +1866,7 @@ var level: mode
 interface Server
   op Set(req) → ok | refused { why: text }
 effect set_mode(m: mode) writes level
-  rule r_set must then level' = m
+  rule r_set must then level' := m
 component server
   var s: srv
   machine m over srv.state on ev initial idle
@@ -1932,7 +1932,7 @@ enum st = a | b | c
 enum ev = go { what: text, why: text }
 record srv { state: st, tag: text }
 effect keep(t: text) writes srv.tag
-  rule r_keep must then srv.tag' = t
+  rule r_keep must then srv.tag' := t
 component server
   var s: srv
   machine m over srv.state on ev initial a
@@ -1980,7 +1980,7 @@ component server
 component client
   via observed.outside
 flow client → server { grab, Jobs.Wipe }
-rule r_wipe for server.m must when Jobs.Wipe then jobs' = { job { key = a, s = gone } }
+rule r_wipe for server.m must when Jobs.Wipe then jobs' := { job { key = a, s = gone } }
 use std.observed
 
 === x18_an_op_that_leaves_some_instances
@@ -2002,8 +2002,8 @@ component server
 component client
   via observed.outside
 flow client → server { grab, Jobs.Wipe, Jobs.Trim }
-rule r_wipe for server.m must when Jobs.Wipe then jobs' = { job { key = a, s = idle } }
-rule r_trim for server.m must when Jobs.Trim then jobs' = (each k ∈ jobs where k.key = b · k)
+rule r_wipe for server.m must when Jobs.Wipe then jobs' := { job { key = a, s = idle } }
+rule r_trim for server.m must when Jobs.Trim then jobs' := (each k ∈ jobs where k.key = b · k)
 use std.observed
 
 === x19_a_call_that_adds_an_instance
@@ -2014,7 +2014,7 @@ record job { key: id via unique, s: js }
 component server
   var jobs: set[job]
   effect spawn writes jobs
-    rule r_spawn must then jobs' = jobs ∪ { job { key = b, s = gone } }
+    rule r_spawn must then jobs' := jobs ∪ { job { key = b, s = gone } }
   machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
     idle on split → busy do spawn
     busy on both → idle
@@ -2036,7 +2036,7 @@ component server
   var jobs: set[job]
   var total: int
   effect add_up writes total
-    rule r_add must then total' = total + 1
+    rule r_add must then total' := total + 1
   machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
     idle on go → busy
     busy on both → exit do add_up
@@ -2063,9 +2063,9 @@ component server
   var jobs: set[job]
   var power: level
   effect dim writes power
-    rule r_dim must then power' = low
+    rule r_dim must then power' := low
   effect lift writes power
-    rule r_lift must then power' = high
+    rule r_lift must then power' := high
   machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
     idle on go → busy do lift
     busy on both → idle do dim
@@ -2086,9 +2086,9 @@ record lamp { at: side }
 component server
   var power: level
   effect dim writes power
-    rule r_dim must then power' = low
+    rule r_dim must then power' := low
   effect lift writes power
-    rule r_lift must then power' = high
+    rule r_lift must then power' := high
   machine m over job.s on ev initial idle otherwise stay
     idle on go → busy do lift
     busy on both → idle do dim
@@ -2111,7 +2111,7 @@ component server
   var jobs: set[job]
   var power: level
   effect lift writes power
-    rule r_lift must then power' = high
+    rule r_lift must then power' := high
   machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
     idle on go → busy do lift
     busy on both → exit
@@ -2144,7 +2144,7 @@ component server
 component client
   via observed.outside
 flow client → server { go, both, Jobs.Lift }
-rule r_lift for server.m must when Jobs.Lift then server.power' = high
+rule r_lift for server.m must when Jobs.Lift then server.power' := high
 use std.observed
 
 === x25_a_value_of_a_wider_generic_type
@@ -2187,9 +2187,9 @@ enum ev = go
 record bin { state: st, used: int }
 var front: bin
 effect clear → bool writes front.used
-  rule r_only_low must then result ⇔ front.used < 3
-  rule r_cleared must when result then front.used' = 0
-  rule r_kept must when ¬ result then front.used' = front.used
+  rule r_only_low must then result := (front.used < 3)
+  rule r_cleared must when result then front.used' := 0
+  rule r_kept must when ¬ result then front.used' := front.used
 machine m over front.state on ev initial idle
   idle, ready on go → ready do clear
 rule t_no_other_value for m must when go then front.used' = 0 ∨ front.used' = front.used
@@ -2201,8 +2201,8 @@ interface Files
   op Has(int) → bool
   op Is(input: bool) → bool
 rule t_has must when Files.Has ∧ answer then input = 1
-rule t_is must when Files.Is ∧ input then answer
-rule f_is_not must when Files.Is ∧ input then ¬ answer
+rule t_is must when Files.Is ∧ input then answer := true
+rule f_is_not must when Files.Is ∧ input then answer := false
 record memory { n: int }
   provides Files
     op Has = input = 1
@@ -2258,11 +2258,11 @@ enum st = idle | busy
 enum ev = take | drop
 record task { s: st, seen: bool, owed: bool }
 effect mark writes seen
-  rule r_mark must then seen'
+  rule r_mark must then seen' := true
 effect owe writes seen, owed do mark
-  rule r_owe must then owed'
+  rule r_owe must then owed' := true
 effect clear writes seen, owed
-  rule r_clear must then ¬ seen' ∧ ¬ owed'
+  rule r_clear must then seen' := false ∧ owed' := false
 machine m over task.s on ev initial idle otherwise stay
   idle on take → busy do owe
   busy on drop → idle do clear
@@ -2279,7 +2279,7 @@ record job { key: id via unique, s: js, hurt: bool }
 component server
   var jobs: set[job]
   effect harm(j: job) writes j.hurt
-    rule r_harm must then j.hurt'
+    rule r_harm must then j.hurt' := true
   machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
     idle on go
       | (∃ k ∈ jobs · k.hurt) → stay do harm(j)
@@ -2296,7 +2296,7 @@ enum st = idle | busy
 enum ev = go
 record box { s: st, xs: set[int], n: int }
 effect touch(b: box) writes b.xs, b.n
-  rule r_n must then b.n' = b.n + 1
+  rule r_n must then b.n' := b.n + 1
 var held: box
 machine m over held.s on ev initial idle
   idle on go → busy do touch(held)
@@ -2310,15 +2310,15 @@ enum ev = t_same | t_apart | t_listed | t_within | f_two | f_rules | f_every | f
 enum half = x | y
 record job { s: st, total: int, n: int }
 effect put(c: half) writes total
-  rule r_put must then total' = total + 1
+  rule r_put must then total' := total + 1
 effect note(v: int) writes n
-  rule r_note must then n' = v
+  rule r_note must then n' := v
 effect fix(v: int) writes total
-  rule r_fix must then total' = v
+  rule r_fix must then total' := v
 effect copy reads total writes n
-  rule r_copy must then n' = total
+  rule r_copy must then n' := total
 effect peek writes n
-  rule r_peek must then n' = total
+  rule r_peek must then n' := total
 effect peek_deep writes n
   rule r_deep must then peek()
 effect put_same writes total
@@ -2373,7 +2373,7 @@ enum st = idle
 enum ev = t_parted | t_taken | t_either | t_one | t_said | t_barred | t_inner | f_met | f_mixed
 record job { s: st, total: int, flag: bool }
 effect put(v: int) writes total
-  rule r_put must then total' = total + v
+  rule r_put must then total' := total + v
 effect put_parted reads flag writes total
   rule r_parted must then (flag ⇒ put(1)) ∧ (¬ flag ⇒ put(10))
 effect put_taken reads flag writes total
@@ -2386,15 +2386,15 @@ effect put_one writes total
   rule r_least may then put(1)
 effect put_said reads flag writes total
   rule r_when must when flag then put(1)
-  rule r_else must when ¬ flag then total' = 7
+  rule r_else must when ¬ flag then total' := 7
 effect put_barred writes total
   rule r_barred must then (put(1) ∨ put(10)) ∧ ¬ put(10)
   rule r_left may then put(1)
 effect put_twice writes total
-  rule r_twice must then total' = total + 2
+  rule r_twice must then total' := total + 2
 effect put_inner reads flag writes total
   rule r_inner must when flag then put_twice()
-  rule r_outer must when ¬ flag then total' = 7
+  rule r_outer must when ¬ flag then total' := 7
 effect put_met reads flag writes total
   rule r_met must then (flag ⇒ put(1)) ∧ put(10)
 effect put_mixed writes total
@@ -2433,35 +2433,35 @@ enum st = own | after | needs | deep | stated | either | one | grown | done
 enum ev = t_go | f_go
 record job { s: st, total: int }
 effect put(v: int) writes total
-  rule r_put must then total' = total + v
+  rule r_put must then total' := total + v
 effect dec(v: int) reads total writes total
-  rule r_dec must then total ≥ v ∧ total' = total - v
+  rule r_dec must then total ≥ v ∧ total' := total - v
 effect grow writes total
   rule r_grow must then total' ≥ total
 effect put_own reads total writes total
-  rule r_own must then put(1) ∧ total' = total + 1
+  rule r_own must then put(1) ∧ total' := total + 1
 effect put_nine writes total
-  rule r_nine must then put(1) ∧ total' = 9
+  rule r_nine must then put(1) ∧ total' := 9
 effect put_do reads total writes total do put(1)
-  rule r_do must then total' = total + 1
+  rule r_do must then total' := total + 1
 effect put_do_nine writes total do put(1)
-  rule r_do_nine must then total' = 9
+  rule r_do_nine must then total' := 9
 effect dec_from(v: int) reads total writes total
   rule r_from must when total ≥ v then dec(2)
 effect dec_done reads total writes total
-  rule r_done must then total ≥ 4 ∧ total' = total - 4
+  rule r_done must then total ≥ 4 ∧ total' := total - 4
 effect dec_deep(v: int) reads total writes total
   rule r_deep must when total ≥ v then dec_done()
 effect dec_stated(v: int) reads total writes total
-  rule r_stated must when total ≥ 4 then dec_done() ∧ total' = total - v
+  rule r_stated must when total ≥ 4 then dec_done() ∧ total' := total - v
 effect put_either(v: int) reads total writes total
-  rule r_either must then (put(1) ∨ put(2)) ∧ total' = total + v
+  rule r_either must then (put(1) ∨ put(2)) ∧ total' := total + v
   rule r_by may when v ∈ 1 .. 2 then put(v)
 effect put_one(v: int) reads total writes total
   rule r_one must then ∃ c ∈ { 1, 2, 3 } · put(c) ∧ total' = total + v
   rule r_some may when v ∈ 1 .. 3 then put(v)
 effect grow_to(v: int) reads total writes total
-  rule r_to must when total ≤ v then grow() ∧ total' = 9
+  rule r_to must when total ≤ v then grow() ∧ total' := 9
 machine m over job.s on ev initial own
   own on t_go → done do put_own
   own on f_go → done do put_nine
@@ -2486,12 +2486,12 @@ enum st = own | done
 enum ev = t_go
 record job { s: st, total: int, n: int, k: int, flag: bool }
 effect shake writes n, k
-  rule r_shake must then k' = 0
+  rule r_shake must then k' := 0
 effect grow reads total writes total
   rule r_grow must then total' ≥ total
 effect needs reads flag, n, total writes total
-  rule r_needs must when flag then n ≥ 5 ∧ total' = total
-  rule r_free must when ¬ flag ∧ total ≤ 9 then grow() ∧ total' = 9
+  rule r_needs must when flag then n ≥ 5 ∧ total' := total
+  rule r_free must when ¬ flag ∧ total ≤ 9 then grow() ∧ total' := 9
 machine m over job.s on ev initial own terminal done
   own on t_go → done do shake, needs
 
@@ -2500,11 +2500,11 @@ enum st = own | done
 enum ev = t_go
 record job { s: st, b: bool, n: bool, k: int, flag: bool }
 effect shake writes n, k
-  rule r_shake must then k' = 0
+  rule r_shake must then k' := 0
 effect roll writes b
-  rule r_roll must then b' ∨ ¬ b'
+  rule r_roll must then b' :∈ bool
 effect needs reads flag, n writes b
-  rule r_free must when ¬ flag then roll() ∧ b' = true
+  rule r_free must when ¬ flag then roll() ∧ b' := true
   rule r_needs must when flag then n
 machine m over job.s on ev initial own terminal done
   own on t_go → done do shake, needs
@@ -2576,7 +2576,7 @@ fn up(n: int) → int = 2 × n + 7
 fn above(n: int) → int = up(n) + 1
   rule t_over must then result > up(n)
 effect put_at(n: int) writes b.x, b.y
-  rule r_set must then b.x' = up(n) ∧ b.y' = above(n)
+  rule r_set must then b.x' := up(n) ∧ b.y' := above(n)
 machine m over b.s on ev initial going
   going on t_go { @n } → stay do put_at(n)
 rule t_after for m must then (b.x = 0 ∧ b.y = 0) ∨ b.y > b.x

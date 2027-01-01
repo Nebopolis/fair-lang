@@ -108,7 +108,7 @@ pub record FileChanges { changes: map[RepoPath, PathChange] }
   via cost.table
   pub op `record`(self, path: RepoPath, change: PathChange) writes self.changes
     rule the_last_word_on_a_path_stands must then (
-      self.changes' = sets.with_entry(self.changes, path, change)
+      self.changes' := sets.with_entry(self.changes, path, change)
     )
   pub op of_kind(self, kind: PathChange) → list[RepoPath] = (
     each path ∈ sets.keys(self.changes)
@@ -131,22 +131,22 @@ pub record FileWrites { writes: map[RepoPath, FileWrite] }
   via cost.table
   pub op put(self, path: RepoPath, printed: text) writes self.writes
     rule it_writes_the_file_whole must then (
-      self.writes' = sets.with_entry(self.writes, path, FileWrite.holds { printed })
+      self.writes' := sets.with_entry(self.writes, path, FileWrite.holds { printed })
     )
   pub op remove(self, path: RepoPath) writes self.writes
     rule it_removes_the_file must then (
-      self.writes' = sets.with_entry(self.writes, path, FileWrite.removed)
+      self.writes' := sets.with_entry(self.writes, path, FileWrite.removed)
     )
   pub op write(self, path: RepoPath, printed: Result[text, text]) → Unwritten? writes self.writes
     rule what_does_not_print_is_not_written must then (
       match printed
       | Result.ok { @value } → (
-        result = none
-        ∧ self.writes' = sets.with_entry(self.writes, path, FileWrite.holds { printed = value })
+        result := none
+        ∧ self.writes' := sets.with_entry(self.writes, path, FileWrite.holds { printed = value })
       )
       | Result.err { @error } → (
-        self.writes' = self.writes
-        ∧ result = Unwritten.unprintable(path, crate_words(text_piece(error)))
+        self.writes' := self.writes
+        ∧ result := Unwritten.unprintable(path, crate_words(text_piece(error)))
       )
     )
 

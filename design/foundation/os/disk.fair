@@ -321,14 +321,16 @@ pub opaque record Scratch { path: path }
       )
     )
     rule a_scratch_folder_may_not_be_made may then (
-      result = Result.err { error = unwritten(temp_dir) } ∧ disk' = disk
+      result := Result.err { error = unwritten(temp_dir) } ∧ disk' := disk
     )
   op dropped(self) → bool writes disk
     rule r_a_dropped_scratch_folder_takes_no_more_than_it_holds must then (
       untouched_but(disk, disk', self.path)
-      ∧ (result ⇔ landed(disk, disk', self.path, Change.remove_dir))
+      ∧ result := landed(disk, disk', self.path, Change.remove_dir)
     )
-    rule a_scratch_folder_may_go_whole may then result ∧ disk' = without_folder(disk, self.path)
+    rule a_scratch_folder_may_go_whole may then (
+      result := true ∧ disk' := without_folder(disk, self.path)
+    )
 rule r_a_folder_others_may_write_is_not_closed must then (
   ∀ n ∈ Facts
   · (
@@ -357,10 +359,10 @@ pub record Places {}
       )
     )
     rule r_a_temp_name_of_other_signs_is_refused must then (
-      name = "" ∨ ¬ strings.made_of(name, temp_name_signs) ⇒ result is err ∧ disk' = disk
+      name = "" ∨ ¬ strings.made_of(name, temp_name_signs) ⇒ result is err ∧ disk' := disk
     )
     rule a_temp_folder_may_not_be_made may then (
-      result = Result.err { error = unwritten(temp_dir) } ∧ disk' = disk
+      result := Result.err { error = unwritten(temp_dir) } ∧ disk' := disk
     )
 
 fn closed_to_others(n: Facts?, owner: Uid) → bool = (

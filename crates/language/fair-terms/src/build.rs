@@ -607,18 +607,16 @@ impl<'b> BuiltRef<'b> {
         matches!(self.bare_ref().raw(), Form::Primed(_))
     }
 
-    /// The left of the equality or the membership the term is.
+    /// The left of the equality or the membership the term is, with the type for `:∈`.
     #[must_use]
-    pub fn stated_of(self) -> Option<Built> {
+    pub fn stated_of(self) -> Option<(Built, Option<OpenTy>)> {
         match self.bare_ref().raw() {
-            Form::Op(
-                Operation::Equal(_, _, [left, _])
-                | Operation::Member {
-                    elem: left,
-                    of: MemberIn::Type(..),
-                    ..
-                },
-            ) => Some(*left),
+            Form::Op(Operation::Equal(_, _, [left, _])) => Some((*left, None)),
+            Form::Op(Operation::Member {
+                elem: left,
+                of: MemberIn::Type(ty, _),
+                ..
+            }) => Some((*left, Some(*ty))),
             _ => None,
         }
     }

@@ -15,34 +15,41 @@ pub opaque record Question {
   pub op is_poisoned(self) → bool = self.at = SessionAt.poisoned
   pub op remaining_budget(self) → Work = self.budget.goal
   pub op deduct_budget(self, work: Work) writes self.budget do self.budget.spend(work)
-    rule the_work_is_taken must then self.budget'.goal = less(self.budget.goal, work)
+    rule the_work_is_taken must then self.budget'.goal := less(self.budget.goal, work)
   pub op take_no_model(self) → bool writes self.owing
-    rule the_next_model_keeps_every_fact must then self.owing' = Owing.every_term_and_law
-    rule it_says_whether_the_last_did_not must then result ⇔ self.owing ≠ Owing.every_term_and_law
+    rule the_next_model_keeps_every_fact must then self.owing' := Owing.every_term_and_law
+    rule it_says_whether_the_last_did_not must then (
+      result := (self.owing ≠ Owing.every_term_and_law)
+    )
   pub op add_givens(
     self,
     extra: list[Closed]
   ) → Unanswered? writes self.givens, self.told, self.at, self.budget
     rule givens_are_added_or_the_caller_is_told_why must then (
-      match result | none → self.givens' = self.givens ++ extra | _ → self.givens' = self.givens
+      match result | none → self.givens' := self.givens ++ extra | _ → self.givens' := self.givens
     )
     rule an_addition_that_worked_leaves_every_given_told must when result = none then (
-      extra ≠ [] ⇒ self.at' = SessionAt.sound ∧ self.told' = self.givens'
+      extra ≠ [] ⇒ self.at' := SessionAt.sound ∧ self.told' := self.givens'
     )
     rule an_addition_of_none_changes_nothing must when extra = [] then (
-      result = none ∧ self.at' = self.at ∧ self.told' = self.told ∧ self.budget' = self.budget
+      result := none ∧ self.at' := self.at ∧ self.told' := self.told ∧ self.budget' := self.budget
     )
     rule an_addition_that_failed_leaves_all_as_it_was_or_spoils_it must when result ≠ none then (
       self.at' = SessionAt.poisoned ∨ (self.at' = self.at ∧ self.told' = self.told)
+    )
+    rule an_addition_may_succeed may then (
+      result := none
+      ∧ self.givens' := self.givens ++ extra
+      ∧ (extra ≠ [] ⇒ self.at' := SessionAt.sound ∧ self.told' := self.givens')
     )
   op own_share(self, most: Work) → Work ∈ Work where self ≤ most ∧ most ≤ 4 × self
   pub op check(self, c: Computes, step_cap: Work) → Answer writes self.budget, self.told, self.at
     rule the_answer_is_of_every_given must then fits(c, self.givens, self.goal, result)
     rule a_session_left_sound_still_holds_every_given must then (
-      self.at' = SessionAt.sound ⇒ self.told' = self.givens
+      self.at' = SessionAt.sound ⇒ self.told' := self.givens
     )
     rule a_check_with_no_work_answers_nothing must when self.budget.goal = 0 ∨ step_cap = 0 then (
-      result = Answer.unanswered { why = out_of(Limit.search) }
+      result := Answer.unanswered { why = out_of(Limit.search) }
     )
     rule a_check_keeps_within_its_step must then (
       self.budget'.goal ≤ self.budget.goal
@@ -74,9 +81,9 @@ enum SessionEvent =
   | not_rebuilt via observed
 
 effect tell(extra: list[Closed]) writes givens, told
-  rule each_given_is_told must then givens' = givens ++ extra ∧ told' = told ++ extra
+  rule each_given_is_told must then givens' := givens ++ extra ∧ told' := told ++ extra
 effect tell_all_again writes told
-  rule every_given_is_told_again must then told' = givens
+  rule every_given_is_told_again must then told' := givens
 effect lose_what_was_told writes told
 
 machine question_session over Question.at on SessionEvent initial sound otherwise stay

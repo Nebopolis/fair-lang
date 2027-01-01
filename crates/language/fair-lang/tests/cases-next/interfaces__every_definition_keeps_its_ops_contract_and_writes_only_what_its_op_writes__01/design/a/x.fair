@@ -1,7 +1,7 @@
 # fair
 interface Q
   op Get() → int
-rule r_zero may when Q.Get then answer = 0
+rule r_zero may when Q.Get then answer := 0
 rule r_pos must when Q.Get then answer > 0
 fn get(q: Q) → int = q.Get()
   rule r must then result = 0
