@@ -17,7 +17,7 @@ component worker
   effect put_g[T](x: T) writes {path}
     {set}
     {at call}
-  machine turning over work.state on event initial idle
+  machine turning over {over} on event initial idle{runs}
     idle on go → {to} do put_g(1)
     {at machine}
   {at component}
@@ -25,5 +25,4 @@ component worker
 """
 
 [lacks]
-over = "The effect takes a parameter of its type parameter, and `{params}` cannot be combined with another parameter."
-runs = "The effect takes a parameter of its type parameter, and `{params}` cannot be combined with another parameter."
+params = "Its one parameter is of its type parameter."

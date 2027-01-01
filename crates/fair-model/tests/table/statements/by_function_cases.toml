@@ -1,12 +1,12 @@
 says = "A rule of a state that passes the place to a function defined by cases."
 guide = "10, Cases and 13, Scope: cases match top to bottom and a state rule holds after every step"
-stands = ["folder", "component"]
+stands = ["folder", "component", "machine"]
 over = "state"
-text = """
+beside = """
 fn ok(x: {type})
   | {b} → false
   | _ → true
-rule r must then {each}ok({now})
 """
+text = "rule r must then {each}ok({now})"
 claim = "(distinct now b)"
 writes = ["a", "b"]

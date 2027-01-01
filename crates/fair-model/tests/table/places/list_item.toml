@@ -1,0 +1,28 @@
+says = "The item at one place of a list var, where the call states the whole list."
+guide = "7, Lists by place: `nth(l, i)` is the element at the place, and `replace_at` is the list with another there"
+kept = false
+type = "int?"
+path = "held"
+
+[fills]
+component = "var held: (list[int] where length(self) = 3)"
+
+[sets]
+call = "held' := replace_at(held, 0, {value})"
+component = "held' := replace_at(held, 0, {value})"
+folder = "worker.held' := replace_at(worker.held, 0, {value})"
+
+[stays]
+call = "held' := held"
+component = "held' := held"
+folder = "worker.held' := worker.held"
+
+[read]
+folder = "nth(worker.held{'}, 0)"
+component = "nth(held{'}, 0)"
+machine = "nth(held{'}, 0)"
+call = "nth(held{'}, 0)"
+
+[lacks]
+record = "No record holds it."
+type = "The list's type names the type of its items, and a place past its end has none."

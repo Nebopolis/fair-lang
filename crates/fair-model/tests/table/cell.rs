@@ -117,10 +117,10 @@ impl Cell<'_> {
     fn read(&self, stand: Stand, after: bool) -> Result<String, NoDesign> {
         let (place, step) = (self.place.1, self.step.1);
         // What stands under the call reads as the call does.
-        let stand = if stand == Stand::Call {
-            step.sets_at
+        let (stand, before) = if stand == Stand::Call {
+            (step.sets_at, step.before.as_str())
         } else {
-            stand
+            (stand, "")
         };
         if let Some(why) = place.lacks.get(&stand) {
             return Err(NoDesign::Cannot(why.clone()));
@@ -131,21 +131,21 @@ impl Cell<'_> {
         }
         // Each place says how it is read at each place to stand but its own type.
         let read = place.read.get(&stand).map_or("", String::as_str);
-        Ok(read.replace("{'}", if after { "'" } else { "" }))
+        Ok(before.to_owned() + &read.replace("{'}", if after { "'" } else { "" }))
     }
 
-    /// The lines that state the statement.
-    fn stated(&self) -> Result<String, NoDesign> {
+    /// `text` of the statement, where it stands at `stand`.
+    fn stated(&self, text: &str, stand: Stand) -> Result<String, NoDesign> {
         let (place, step) = (self.place.1, self.step.1);
-        fill(&self.statement.1.text, &|hole| match hole {
-            "now" => self.read(self.stand, false),
-            "next" => self.read(self.stand, true),
-            "each" => Ok(place.each.get(&self.stand).cloned().unwrap_or_default()),
+        fill(text, &|hole| match hole {
+            "now" => self.read(stand, false),
+            "next" => self.read(stand, true),
+            "each" => Ok(place.each.get(&stand).cloned().unwrap_or_default()),
             "type" => Ok(place.r#type.clone()),
             "a" => Ok(place.a.clone()),
             "b" => Ok(place.b.clone()),
             "occasion" => step.occasion.clone().ok_or_else(|| self.lacks("occasion")),
-            "for" => Ok(match (&step.machine, self.stand) {
+            "for" => Ok(match (&step.machine, stand) {
                 (Some(machine), Stand::Folder) => format!(" for worker.{machine}"),
                 (Some(machine), Stand::Component) => format!(" for {machine}"),
                 _ => String::new(),
@@ -162,9 +162,19 @@ impl Cell<'_> {
         }
     }
 
+    /// The value that `writes` names, as the call reads it.
+    fn value(&self, writes: Writes) -> Result<String, NoDesign> {
+        match writes {
+            Writes::A => Ok(self.place.1.a.clone()),
+            Writes::B => Ok(self.place.1.b.clone()),
+            Writes::Now | Writes::Nothing => self.read(Stand::Call, false),
+        }
+    }
+
     /// What says that the place becomes what `writes` names.
     fn sets(&self, writes: Writes) -> Result<Sets, NoDesign> {
-        let (place, stand) = (self.place.1, self.step.1.sets_at);
+        let (place, step) = (self.place.1, self.step.1);
+        let stand = step.sets_at;
         let busy = "busy".to_owned();
         let (to, becomes) = match (&place.by_target, writes) {
             (_, Writes::Nothing) => {
@@ -179,12 +189,13 @@ impl Cell<'_> {
             // A transition that leaves its machine where it is stays there.
             (Some(call), Writes::Now) => ("stay".to_owned(), call.clone()),
             (None, _) => {
-                let value = match writes {
-                    Writes::A => place.a.clone(),
-                    Writes::B => place.b.clone(),
-                    _ => self.read(stand, false)?,
+                let value = self.value(writes)?;
+                let stays = place.stays.get(&stand).filter(|_| writes == Writes::Now);
+                let becomes = match stays.or_else(|| place.sets.get(&stand)) {
+                    Some(sets) => step.before.clone() + &sets.replace("{value}", &value),
+                    None => format!("{} := {value}", self.read(Stand::Call, true)?),
                 };
-                (busy, format!("{} := {value}", self.read(stand, true)?))
+                (busy, becomes)
             }
         };
         Ok(Sets {
@@ -200,7 +211,8 @@ impl Cell<'_> {
         if let Some(why) = place.lacks.get(&self.stand) {
             return Err(NoDesign::Cannot(why.clone()));
         }
-        let text = self.stated()?;
+        let statement = self.statement.1;
+        let mut text = self.stated(&statement.text, self.stand)?;
         let mut holes: BTreeMap<&str, String> = HOLES
             .iter()
             .map(|(hole, fills)| (*hole, (*fills).to_owned()))
@@ -208,19 +220,31 @@ impl Cell<'_> {
         for hole in ["uses", "folder", "params", "args", "under"] {
             holes.insert(hole, String::new());
         }
+        holes.insert("forward", "()".to_owned());
         let is_in_record = step.sets_at == Stand::Record;
-        let path = if is_in_record {
-            self.read(Stand::Record, false)?
-        } else {
-            place.path.clone()
+        let path = match step.sets_at {
+            Stand::Record | Stand::Folder => self.read(step.sets_at, false)?,
+            _ => place.path.clone(),
         };
         holes.insert("path", path);
+        let is_given = place.fills.contains_key("params");
+        if is_given && step.sets_at == Stand::Call && step.has("path") && !step.has("params") {
+            return Err(self.lacks("params"));
+        }
         match (&place.holder, is_in_record) {
             (Some(holder), _) => _ = holes.insert("holder", holder.clone()),
             (None, false) => {}
             (None, true) => {
                 let why = "The target of a transition writes it, and no op of its record.";
                 return Err(NoDesign::Cannot(why.to_owned()));
+            }
+        }
+        if !statement.beside.is_empty() {
+            if self.stand == Stand::Machine {
+                let beside = self.stated(&statement.beside, Stand::Component)?;
+                holes.insert("at component", beside);
+            } else {
+                text = self.stated(&statement.beside, self.stand)? + "\n" + &text;
             }
         }
         if !matches!(self.stand, Stand::Type | Stand::Record) {
@@ -246,6 +270,11 @@ impl Cell<'_> {
             }
             holes.insert(hole, typed(fills)?);
         }
+        if !statement.folder.is_empty() {
+            let lines = self.stated(&statement.folder, Stand::Folder)?;
+            let folder = holes.entry("folder").or_default();
+            *folder = format!("{lines}\n{folder}");
+        }
         for (hole, usual) in HOLES {
             if !step.has(hole) && holes[hole] != usual {
                 return Err(self.lacks(hole));
@@ -268,6 +297,15 @@ impl Cell<'_> {
         fill(text, &|hole| {
             if let Some(fills) = holes.get(hole) {
                 return Ok(fills.clone());
+            }
+            match hole {
+                "type" => return Ok(self.place.1.r#type.clone()),
+                "a" => return Ok(self.place.1.a.clone()),
+                "b" => return Ok(self.place.1.b.clone()),
+                "now" => return self.read(Stand::Call, false),
+                "next" => return self.read(Stand::Call, true),
+                "value" => return self.value(writes),
+                _ => {}
             }
             let (part, writes) = match hole.split_once(' ') {
                 None => (hole, writes),
@@ -294,13 +332,15 @@ impl Cell<'_> {
             Writes::B => "b",
             Writes::Now | Writes::Nothing => "now",
         };
+        // What the call leaves where the place held `it`.
+        let puts = if value == "now" { "it" } else { value };
         let claim = &statement.claim;
         let is_of_state = statement.over == Over::State;
         // It holds before the step. A start that leaves each place as it was is the one that
         // can break it.
         let given = if is_of_state { claim } else { "true" };
         let is_kept = place.kept || is_of_state;
-        let breaks = |does: &String| {
+        let breaks = |does: &str| {
             let read = if is_of_state {
                 "((now next))"
             } else {
@@ -309,17 +349,33 @@ impl Cell<'_> {
             format!("(and {does} (let {read} (not {claim})))")
         };
         let mut moves = Vec::new();
+        let is_type = matches!(self.stand, Stand::Record | Stand::Type);
         // A rule of a call speaks of no step. A type is asked of what each call leaves too.
-        if matches!(self.stand, Stand::Call | Stand::Record | Stand::Type) && step.writes_value() {
-            moves.push(breaks(&step.call));
+        if is_type || self.stand == Stand::Call {
+            moves.extend(step.call().map(breaks));
+        }
+        if is_type {
+            moves.extend(step.calls.iter().map(|one| breaks(one)));
         }
         if self.stand != Stand::Call {
             moves.push(breaks(&step.does));
             // One that names an occasion speaks of no other step.
             if !statement.text.contains("{occasion}") {
-                moves.extend(step.others.iter().map(breaks));
+                moves.extend(step.others.iter().map(|one| breaks(one)));
+                for (from, steps) in &step.beyond {
+                    // `Stand` is in order of depth, from the folder in.
+                    if is_of_state || self.stand <= *from {
+                        moves.extend(steps.iter().map(|one| breaks(one)));
+                    }
+                }
             }
         }
+        // What no rule says of a value is that it is of its type.
+        let typed = if is_type {
+            format!("(let ((now it)) {claim})")
+        } else {
+            "true".to_owned()
+        };
         let idle = match place.by_target {
             Some(_) => "(= it first)",
             None => "true",
@@ -332,6 +388,8 @@ impl Cell<'_> {
         format!(
             "(push)\n(define-fun kept () Bool {})\n(define-fun by_target () Bool {})\n\
              (define-fun idle ((it Value)) Bool {idle})\n(define-fun value () Value {value})\n\
+             (define-fun put ((it Value)) Value {puts})\n\
+             (define-fun typed ((it Value)) Bool {typed})\n\
              (assert {values})\n(assert {given})\n(assert (or {}))\n(check-sat)\n(pop)\n",
             is_kept,
             place.by_target.is_some(),

@@ -7,6 +7,7 @@ path = "x"
 folder = "var p: {type}"
 params = "(x: {type})"
 args = "(p)"
+forward = "(x)"
 
 [read]
 folder = "p{'}"

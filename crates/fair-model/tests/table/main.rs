@@ -165,25 +165,41 @@ fn truths(designs: &[(Cell<'_>, Composed)]) -> Vec<bool> {
     truths.collect()
 }
 
-/// The cells whose names hold each word of the variable `TABLE`, all where it
-/// is not set.
-fn asked(parts: &Parts) -> (Vec<Cell<'_>>, bool) {
-    let words = Env::read::<Whole>("TABLE");
-    let words = words
-        .present()
-        .expect("the variable reads")
-        .map(|Whole(words)| words);
-    let all = parts.cells().into_iter();
-    let Some(words) = words else {
-        return (all.collect(), false);
-    };
-    let is_asked = |cell: &Cell<'_>| {
-        let name = cell.name();
-        words
-            .split(' ')
-            .all(|word| name.split(' ').any(|one| one == word))
-    };
-    (all.filter(is_asked).collect(), true)
+/// The cells to ask, as the variable `TABLE` says.
+#[derive(Clone, PartialEq, Eq)]
+enum Asked {
+    /// Those with a plain part: a plain rule, step or place shows a fault of any other two.
+    Plain,
+    /// Every one.
+    All,
+    /// Those whose names hold each of these words, which are then shown whole.
+    Named(String),
+}
+
+impl Asked {
+    fn read() -> Asked {
+        let words = Env::read::<Whole>("TABLE").present();
+        match words.expect("the variable reads") {
+            None => Asked::Plain,
+            Some(Whole(words)) if words == "all" => Asked::All,
+            Some(Whole(words)) => Asked::Named(words),
+        }
+    }
+
+    fn has(&self, cell: &Cell<'_>) -> bool {
+        match self {
+            Asked::Plain => {
+                let (statement, step, place) = (cell.statement.0, cell.step.0, cell.place.0);
+                statement == "state" || step == "transition" || place == "var"
+            }
+            Asked::All => true,
+            Asked::Named(words) => {
+                let name = cell.name();
+                let mut words = words.split(' ');
+                words.all(|word| name.split(' ').any(|one| one == word))
+            }
+        }
+    }
 }
 
 /// Each design of `cells`, and how many cells have none for each reason.

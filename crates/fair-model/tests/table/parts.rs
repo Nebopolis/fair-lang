@@ -81,6 +81,13 @@ pub(crate) struct Place {
     /// How a transition reads the record that holds it.
     #[serde(default)]
     pub(crate) holder: Option<String>,
+    /// What says that it becomes `{value}`, by where that stands, where it is not what
+    /// `read` gives that does.
+    #[serde(default)]
+    pub(crate) sets: BTreeMap<Stand, String>,
+    /// The same that says that it stays as it was, where `sets` cannot say so.
+    #[serde(default)]
+    pub(crate) stays: BTreeMap<Stand, String>,
 
     /// How a statement reads it, by where it stands, with `{'}` where the prime goes.
     pub(crate) read: BTreeMap<Stand, String>,
@@ -125,15 +132,26 @@ pub(crate) struct Step {
     /// The same of the other steps of the design, those that its occasion does not name.
     #[serde(default)]
     pub(crate) others: Vec<String>,
-    /// The same of the call that writes the value.
-    #[serde(default = "writes_it")]
-    pub(crate) call: String,
+    /// The same of the steps that a rule of every step asks nothing of where it stands
+    /// deeper: at `component` those of its other machines, and at `folder` those of other
+    /// components.
+    #[serde(default)]
+    pub(crate) beyond: BTreeMap<Stand, Vec<String>>,
+    /// The same of the call that writes the place, where it does more than write the value.
+    #[serde(default)]
+    pub(crate) call: Option<String>,
+    /// The same of the design's other calls, which the type of the place is asked of too.
+    #[serde(default)]
+    pub(crate) calls: Vec<String>,
     /// What stands under the record that holds the place.
     #[serde(default)]
     pub(crate) under: String,
     /// Where the lines stand that say what the call writes.
     #[serde(default = "call")]
     pub(crate) sets_at: Stand,
+    /// What stands before the place where the call reads it, such as `self.`.
+    #[serde(default)]
+    pub(crate) before: String,
     /// Why the design has no such hole, for each that it leaves out.
     #[serde(default)]
     pub(crate) lacks: BTreeMap<String, String>,
@@ -141,10 +159,6 @@ pub(crate) struct Step {
 
 fn call() -> Stand {
     Stand::Call
-}
-
-fn writes_it() -> String {
-    "(= next value)".to_owned()
 }
 
 impl Step {
@@ -156,8 +170,15 @@ impl Step {
 
     /// Whether what it does turns on what a cell has it write.
     pub(crate) fn writes_value(&self) -> bool {
-        let mut moves = [&self.does].into_iter().chain(&self.others);
-        moves.any(|one| one.contains("value"))
+        let beyond = self.beyond.values().flatten();
+        let mut moves = [&self.does].into_iter().chain(&self.others).chain(beyond);
+        moves.any(|one| one.contains("value") || one.contains("(put "))
+    }
+
+    /// What the call does that writes the place, where the design has one.
+    pub(crate) fn call(&self) -> Option<&str> {
+        let writes = self.writes_value().then_some("(= next value)");
+        self.call.as_deref().or(writes)
     }
 }
 
@@ -207,6 +228,13 @@ pub(crate) struct Statement {
     pub(crate) over: Over,
     /// The lines that state it.
     pub(crate) text: String,
+    /// Lines that it needs at the top of the folder, such as a type or a const.
+    #[serde(default)]
+    pub(crate) folder: String,
+    /// Lines that it needs beside it, and under the component where it stands under the
+    /// machine, such as a function.
+    #[serde(default)]
+    pub(crate) beside: String,
     /// What they say, as a formula over `now`, `next`, `a` and `b`.
     pub(crate) claim: String,
     /// What the steps write, a design for each: one that keeps it true, one that makes it false.
@@ -319,12 +347,17 @@ impl Parts {
         }
         for (name, step) in &parts.steps {
             // A call with no arguments is made with any, which is not what a part means.
-            for (part, hole) in [("effect put", "{params}"), (" do put", "{args}")] {
+            let puts: [(&str, &[&str]); 2] = [
+                ("effect put", &["{params}", "_"]),
+                (" do put", &["{args}", "{forward}", "_"]),
+            ];
+            for (part, holes) in puts {
                 let mut after = step.design.split(part).skip(1);
-                let is_filled = after.all(|rest| rest.starts_with(hole) || rest.starts_with('_'));
-                assert!(is_filled, "the step {name} has {hole} after{part}");
+                let is_filled = after.all(|rest| holes.iter().any(|hole| rest.starts_with(hole)));
+                assert!(is_filled, "the step {name} has {} after {part}", holes[0]);
             }
-            let is_told = ["set", "becomes"].iter().any(|hole| step.has(hole));
+            let mut holes = ["set", "becomes", "value"].iter();
+            let is_told = holes.any(|hole| step.has(hole));
             assert_eq!(
                 is_told,
                 step.writes_value(),

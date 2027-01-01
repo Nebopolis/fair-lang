@@ -13,6 +13,7 @@ over = "job.state"
 runs = " for t ∈ tasks"
 params = "(j: job)"
 args = "(t)"
+forward = "(j)"
 
 [read]
 folder = "t.p{'}"

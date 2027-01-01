@@ -2,8 +2,8 @@ says = "An event that no transition takes, which `otherwise stay` answers."
 guide = "11, Pairs: the step check takes each such pair as a step, so an event rule holds there too"
 occasion = "go"
 machine = "turning"
-does = "(= next now)"
-others = ["(= next now)"]
+does = "(and (idle now) (= next now))"
+others = ["(and (idle now) (= next now))"]
 design = """
 # fair
 {uses}

@@ -2,7 +2,7 @@ says = "An op that rules serve, in a component that also has a machine."
 guide = "12, An op is served by its component: the step is one of its one machine, which stays in its state across it; 13, Scope"
 occasion = "Ops.Put"
 does = "(= next value)"
-others = ["(= next now)"]
+others = ["(and (idle now) (= next now))"]
 sets_at = "component"
 design = """
 # fair

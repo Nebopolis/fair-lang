@@ -1,7 +1,7 @@
 says = "A start of the process that no rule names."
 guide = "13, Scope: a rule that says what an unkept place holds after a start breaks there, also where it is asked across every step"
 does = "(and (idle now) (idle next) (=> kept (= next now)))"
-others = ["(= next now)"]
+others = ["(and (idle now) (= next now))"]
 design = """
 # fair
 {uses}

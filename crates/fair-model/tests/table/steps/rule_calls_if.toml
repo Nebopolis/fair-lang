@@ -18,15 +18,12 @@ component worker
   effect put{params} writes {path}
     {set}
     {at call}
-  effect outer writes {path}
-    rule r_call must when ready then put()
-  machine turning over work.state on event initial idle
-    idle on go → {to} do outer
+  effect outer{params} writes {path}
+    rule r_call must when ready then put{forward}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do outer{args}
     {at machine}
   {at component}
 {at folder}
 """
 
-[lacks]
-over = "The table has no hole to forward an effect's parameter to a callee in a rule."
-runs = "The table has no hole to forward an effect's parameter to a callee in a rule."

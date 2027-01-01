@@ -1,0 +1,29 @@
+says = "What a map var holds under one key, where the call states the whole map."
+guide = "7, Maps: `sets.with_entry(held, alias, dir)` is the map `held` with `dir` under `alias`"
+kept = false
+type = "int?"
+path = "held"
+
+[fills]
+uses = "use std.sets"
+component = "var held: map[text, int]"
+
+[sets]
+call = "held' := sets.with_entry(held, \"k\", {value})"
+component = "held' := sets.with_entry(held, \"k\", {value})"
+folder = "worker.held' := sets.with_entry(worker.held, \"k\", {value})"
+
+[stays]
+call = "held' := held"
+component = "held' := held"
+folder = "worker.held' := worker.held"
+
+[read]
+folder = "lookup(worker.held{'}, \"k\")"
+component = "lookup(held{'}, \"k\")"
+machine = "lookup(held{'}, \"k\")"
+call = "lookup(held{'}, \"k\")"
+
+[lacks]
+record = "No record holds it."
+type = "The map's type names the type of its values, and an entry may also be absent."

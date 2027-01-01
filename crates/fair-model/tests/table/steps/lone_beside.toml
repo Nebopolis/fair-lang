@@ -1,7 +1,7 @@
 says = "An effect that no step calls, in a component with a machine."
 guide = "14, Steps no machine takes"
 does = "(= next value)"
-others = ["(= next now)"]
+others = ["(and (idle now) (= next now))"]
 design = """
 # fair
 {uses}

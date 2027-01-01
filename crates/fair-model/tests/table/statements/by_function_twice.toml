@@ -1,11 +1,11 @@
 says = "A rule of a state that reads a function whose body calls another function reading the place."
 guide = "10, Functions and 13, Scope: a function may call another that reads the place, and a state rule holds after every step"
-stands = ["folder", "component"]
+stands = ["folder", "component", "machine"]
 over = "state"
-text = """
+beside = """
 fn inner_ok = {each}{now} ≠ {b}
 fn ok = inner_ok
-rule r must then ok
 """
+text = "rule r must then ok"
 claim = "(distinct now b)"
 writes = ["a", "b"]

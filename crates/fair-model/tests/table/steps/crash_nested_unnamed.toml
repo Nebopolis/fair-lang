@@ -18,9 +18,9 @@ component worker
     {at call}
   effect put_a{params} writes {path}
     {set a}
-  effect outer writes {path} do put{args}, put_a{args}
-  machine turning over work.state on event initial idle
-    idle on go → {to} do outer
+  effect outer{params} writes {path} do put{forward}, put_a{forward}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do outer{args}
     {at machine}
   {at component}
 {at folder}
@@ -28,5 +28,3 @@ component worker
 
 [lacks]
 occasion = "A rule on it would name it."
-over = "The table has no hole to forward an effect's parameter to a callee in its `do`."
-runs = "The table has no hole to forward an effect's parameter to a callee in its `do`."

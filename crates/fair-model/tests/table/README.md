@@ -37,6 +37,8 @@ A place has a type and two values of it, `a` and `b`. Formulas speak of these na
 | `kept` | whether a start of the process leaves the place as it was. For a claim over one state it is always true, since the guide asks that of the start that leaves each place as it was |
 | `by_target` | whether the target of a transition writes the place, and no call |
 | `(idle now)`, `(idle next)` | where the place is the state of the machine, that the state is `idle`. Else it is true |
+| `(put x)` | what the call leaves where it found `x`: the `value`, or `x` where it writes what the place holds |
+| `(typed x)` | where the statement is the type of the place or the condition of its record, that `x` meets it. Else it is true. It is for a value that no rule states, of which only the type is known |
 
 Nothing else is known of a value. So a formula may not rest on a third value, or on the order of two.
 
@@ -68,6 +70,8 @@ writes = ["a", "b"]
 - `over` is `state` where the claim speaks of one state, which it then calls `now`. It is taken to hold before the step. `over` is `step` where the claim speaks of `now` and `next`.
 - `writes` lists what the step writes, a design for each: `a`, `b`, `now` for what the place holds, or `nothing` where no rule says what it becomes. Give one that keeps the claim true at a plain `transition`, and one that makes it false there.
 - A rule is named `r`. Keep one rule to a statement.
+- `beside` gives lines that stand beside the text, such as a function the rule calls. Where the rule stands under the machine, they stand under the component and read the place as the component does.
+- `folder` gives lines that always stand at the top of the folder, such as a const or a type.
 
 Holes of a text:
 
@@ -109,6 +113,8 @@ record = "p{'}"
 - `fills` gives what the place adds to a step's design, by hole. In it, `{type}` is the type. The record that holds the place ends its line with `{where}`, and has `{under}` on a line of its own below. Where that record is `job`, the place fills the holes `where` and `under` of the step with them. Where it is a record of the place's own, they stand in that record's lines under `folder`, and `job` gets neither.
 - `holder` is how a transition reads that record. A place that no record holds has none.
 - `each` stands before a condition over a place that is one of many, as `∀ t ∈ tasks · `.
+- `sets` gives, for `call`, `component` and `folder`, what says that the place becomes `{value}`, where that is not `{next} := {value}`. An entry of a map is set by a rule that states the whole map. `stays` gives what says that it stays as it was, where `sets` cannot say so.
+- A place that is written through a parameter fills `params`, `args`, and `forward`, which is how an effect passes its own parameter on.
 - `by_target` marks a place that a transition's target writes. It is what the calls state instead.
 
 ## A step
@@ -151,8 +157,9 @@ component worker
 - `does` says what the place holds after the step that the occasion names. Where that step has several outcomes, it allows each. A step that leaves a machine in `idle` has `(idle now)`.
 - `others` lists the same for each other step of the design. A rule that names an occasion is not asked of them.
 - A place that is the state of the machine is written by the target and by no call. So a step with two calls has `(ite by_target (= next value) (= next a))`, and one that stops before it reaches its target says `(or by_target ...)` of what the calls wrote.
-- `call` says what `put` does to the place, `(= next value)` where it is left out.
-- `sets_at` is where the lines stand that say what the call writes: `call`, or `component` for an op that rules serve, or `record` for an op of the record that holds the place. `under` is then what stands under that record.
+- `beyond` lists the same for steps that a rule of every step asks nothing of where it stands deeper. Under `component` are those of the component's other machines, and under `folder` those of other components. A rule of a state is asked of them wherever it stands.
+- `call` says what `put` does to the place, `(= next value)` where it is left out. `calls` lists the same for the design's other calls, where one leaves what the type of the place may forbid.
+- `sets_at` is where the lines stand that say what the call writes: `call`, or `component` for an op that rules serve, or `folder` for a call of another component, or `record` for an op of the record that holds the place. `under` is then what stands under that record, and `before` is what stands before the place there, such as `self.`.
 - `lacks` gives the reason for each hole the design leaves out, and for `occasion` where nothing names the step. A cell that needs it then has no design, for that reason.
 
 | Hole | What fills it | Where nothing does |
@@ -164,6 +171,8 @@ component worker
 | `{over}`, `{runs}` | what the machine runs over, and for each of what | `work.state`, nothing |
 | `{path}` | the `path` of the place | |
 | `{params}`, `{args}` | the parameters of `put`, and what its call gives. Every effect and call whose name begins with `put` has them | nothing |
+| `{forward}` | what an effect with `{params}` gives a call that it makes | `()` |
+| `{now}`, `{next}`, `{type}`, `{a}`, `{b}`, `{value}` | the place as the call reads it, its type and values, and the `value`, for a call that says what it writes in a form of its own | |
 | `{holder}` | how a transition reads the record that holds the place | |
 | `{set}` | a rule that says that the place becomes the `value` | no line |
 | `{becomes}` | the same as a condition, as `p' := 1`, for a rule that says more | `true` |

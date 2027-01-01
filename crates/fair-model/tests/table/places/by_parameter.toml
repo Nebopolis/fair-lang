@@ -10,6 +10,7 @@ where = "{where}"
 under = "{under}"
 params = "(j: job)"
 args = "(work)"
+forward = "(j)"
 
 [read]
 folder = "worker.work.p{'}"

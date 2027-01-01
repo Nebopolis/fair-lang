@@ -1,0 +1,41 @@
+says = "A step of another component, whose effect writes the place."
+guide = "13, Scope: a state rule is asked after every step, of any component, that writes a place the rule reads, and a step rule under a component of that component's machines"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next now))"
+sets_at = "folder"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+enum lamp = lit | dark
+enum flip = press
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+record light { state: lamp }
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → stay
+    {at machine}
+  {at component}
+component porch
+  var front: light
+  effect put_far writes {path}
+    {set}
+    {at call}
+  machine shining over front.state on flip initial lit
+    lit on press → dark do put_far
+{at folder}
+"""
+
+[beyond]
+folder = ["(= next value)"]
+
+[lacks]
+over = "The other machine has no instance to pass to the call."
+runs = "The other machine has no instance to pass to the call."
+to = "The other machine writes its own state alone."
