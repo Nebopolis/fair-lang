@@ -2,3 +2,5 @@
 **/design/meta/ids.tsv merge=fair-table
 **/design/meta/ties.tsv merge=fair-table
 **/design/meta/confirmed.tsv merge=fair-table
+# Each row stands by itself, so a merge keeps the rows of both sides.
+crates/language/fair-lang/tests/cases-oracle.tsv merge=union

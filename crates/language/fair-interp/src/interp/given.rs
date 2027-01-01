@@ -384,6 +384,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::CarriedTo => query_set(layer.carried(node_arg()?, false))?,
             ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
             ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
+            ModelFn::Carries => query_set(layer.carries(node_arg()?))?,
+            ModelFn::TakesOf => query_set(layer.takes_of(node_arg()?))?,
+            ModelFn::SendsOf => query_set(layer.sends_of(node_arg()?))?,
         };
         Ok(known_of(value, ty))
     }
