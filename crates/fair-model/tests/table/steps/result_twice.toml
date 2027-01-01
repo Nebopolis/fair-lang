@@ -4,6 +4,7 @@ occasion = "go"
 machine = "turning"
 does = "(and (idle now) (or (= next value) (= next a)))"
 call = "(or (= next value) (= next a))"
+gives = "v"
 design = """
 # fair
 {uses}
@@ -20,7 +21,7 @@ component worker
     rule r_flip must then flag' := (¬flag)
     rule r_res must then result := (match flag | true → {value} | false → {a})
   effect put_v(v: {type}) writes {path}
-    rule r_set must then {next} := v
+    {set}
     {at call}
   machine turning over {over} on event initial idle{runs}
     idle on go → busy do pick, pick, put_v(pick().result)

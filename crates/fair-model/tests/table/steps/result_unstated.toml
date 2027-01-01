@@ -4,6 +4,7 @@ occasion = "go"
 machine = "turning"
 does = "(and (idle now) (or (= next value) true))"
 call = "(or (= next value) true)"
+gives = "pick{forward}.result"
 design = """
 # fair
 {uses}
@@ -19,7 +20,7 @@ component worker
   effect pick{params} → {type}
     rule r_pick must when ready then result := {value}
   effect put{params} writes {path} do pick{forward}
-    rule r_set must then {next} := pick{forward}.result
+    {set}
     {at call}
   machine turning over {over} on event initial idle{runs}
     idle on go → busy do put{args}

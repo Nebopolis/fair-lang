@@ -39,5 +39,6 @@ folder = ["(= next value)"]
 
 [lacks]
 to = "The op in the second component's machine writes the place, and not the caller's target."
+params = "The effect takes no parameter."
 over = "The second component's machine cannot name a per-instance machine's member."
 runs = "The second component's machine cannot name a per-instance machine's member."

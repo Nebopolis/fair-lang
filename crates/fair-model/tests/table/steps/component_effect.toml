@@ -27,6 +27,7 @@ component worker
 """
 
 [lacks]
+params = "The effect takes no parameter."
 over = "The other component's effect cannot name a per-instance machine's member."
 runs = "The other component's effect cannot name a per-instance machine's member."
 to = "The other component's effect writes the place, and not the transition's target."
