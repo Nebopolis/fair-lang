@@ -1191,13 +1191,40 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
             }
             TyForm::Refined(form) => value.is_of(signed, form.of)?,
             TyForm::Param(_) => return Err(NoValue::Unread(ty)),
-            TyForm::Ref(form) => match form.value() {
-                RefValue::Node => matches!(value, ValueOf::Node(_)),
-                RefValue::Member => matches!(value, ValueOf::Member(_)),
-                RefValue::Type => matches!(value, ValueOf::Type(_)),
-                RefValue::Text => matches!(value, ValueOf::Text(_)),
-                RefValue::Check => matches!(value, ValueOf::Check(_)),
-                RefValue::Truth => matches!(value, ValueOf::Truth(_)),
+            TyForm::Ref(form) => match form {
+                fair_types::kind::RefTy::Kind(kinds) => matches!(
+                    value,
+                    ValueOf::Node(holder) if holder.kind().is_some_and(|k| kinds.contains(&k))
+                ),
+                fair_types::kind::RefTy::Name(fair_types::kind::NameTarget::Values(records)) => {
+                    let ValueOf::Node(holder) = value else {
+                        return Ok(false);
+                    };
+                    let Some(declared) = holder
+                        .declaration()
+                        .and_then(|sym| signed.declared_ty(sym))
+                        .and_then(|ty| signed.types().ty(ty).laid_out_by())
+                    else {
+                        return Ok(false);
+                    };
+                    let layouts = signed.names().layouts();
+                    let matches = records.iter().any(|&record| {
+                        declared == record
+                            || matches!(
+                                LaidOut::found(layouts, declared),
+                                Some(Ok(laid)) if laid.taken(record).next().is_some()
+                            )
+                    });
+                    matches
+                }
+                _ => match form.value() {
+                    RefValue::Node => matches!(value, ValueOf::Node(_)),
+                    RefValue::Member => matches!(value, ValueOf::Member(_)),
+                    RefValue::Type => matches!(value, ValueOf::Type(_)),
+                    RefValue::Text => matches!(value, ValueOf::Text(_)),
+                    RefValue::Check => matches!(value, ValueOf::Check(_)),
+                    RefValue::Truth => matches!(value, ValueOf::Truth(_)),
+                },
             },
             // A value of an interface is one a provider's coercion made, or a run's.
             TyForm::Met(_) => value.of_interface(),

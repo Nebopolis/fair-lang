@@ -54,6 +54,12 @@ pub trait ListValues {
     /// # Errors
     /// Why the plain value could not be built.
     fn whole(&mut self, plain: Plain) -> Result<Self::Output, Self::Error>;
+    /// Every node of the design whose kind is among `kinds` (`KIND[...]`).
+    ///
+    /// # Errors
+    /// Why the nodes could not be listed.
+    fn kind(&mut self, kinds: &[fair_names::language::NodeKind])
+    -> Result<Self::Output, Self::Error>;
     /// Combines the values collected for each way of one type.
     fn combine(&mut self, parts: Vec<Self::Output>) -> Self::Output;
     /// Filters `values` of the unrefined type `own` by each refinement in

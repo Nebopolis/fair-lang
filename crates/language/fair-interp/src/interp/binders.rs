@@ -4188,6 +4188,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Ok(BTreeSet::from([Value::of_plain(plain, layouts)?]))
             }
 
+            fn kind(
+                &mut self,
+                kinds: &[fair_names::language::NodeKind],
+            ) -> Result<BTreeSet<Value>, Why> {
+                let symbols = self.session.model.signed().names().symbols();
+                let mut found = BTreeSet::new();
+                for sym in symbols.design_ids() {
+                    let holder = fair_names::symbols::Holder::Decl(sym);
+                    if holder.kind().is_some_and(|k| kinds.contains(&k)) {
+                        found.insert(Value::Node(holder));
+                    }
+                }
+                for line in symbols.lines() {
+                    let holder = fair_names::symbols::Holder::Line(line);
+                    if holder.kind().is_some_and(|k| kinds.contains(&k)) {
+                        found.insert(Value::Node(holder));
+                    }
+                }
+                Ok(found)
+            }
+
             fn combine(&mut self, parts: Vec<BTreeSet<Value>>) -> BTreeSet<Value> {
                 parts.into_iter().flatten().collect()
             }

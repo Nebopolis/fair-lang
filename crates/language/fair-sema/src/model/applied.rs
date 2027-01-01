@@ -13,7 +13,7 @@ use fair_core_ids::{LayerEntries, Layered, Owns};
 use fair_lang_base::{Arena, Diagnosed, Id, Reported};
 use fair_lang_derive::Layers;
 use fair_names::language::NodeKind;
-use fair_names::symbols::{FieldId, Group, Holder, OfHolder as _, RecordId, Sym};
+use fair_names::symbols::{FieldId, Group, Holder, LineAt, OfHolder as _, RecordId, Sym};
 use fair_terms::TermId;
 use fair_value::{CheckerFault, NoValue, Value};
 
@@ -326,9 +326,17 @@ impl Applied {
             for id in self.own(holder) {
                 let record = self.get(*id).record;
                 let described = self.type_of(record).and_then(AttrType::described);
-                let Some(described) = described.filter(|described| {
-                    described.on.contains(&kind) && (described.reaches || holder == node)
-                }) else {
+                let own_holder = holder == node
+                    || matches!(
+                        (node, holder),
+                        (
+                            Holder::Line(LineAt::Case(a, _)),
+                            Holder::Line(LineAt::Transition(b))
+                        ) if a == b
+                    );
+                let Some(described) = described
+                    .filter(|described| described.on.contains(&kind) && (described.reaches || own_holder))
+                else {
                     continue;
                 };
                 let repeat = described.repeat;
@@ -338,7 +346,10 @@ impl Applied {
                     (Repeat::Once, None) | (Repeat::Many, _) => effects.push((record, vec![*id])),
                 }
             }
-            at = holder.parent(symbols).map(Holder::Decl);
+            at = match holder {
+                Holder::Line(LineAt::Case(t, _)) => Some(Holder::Line(LineAt::Transition(t))),
+                _ => holder.parent(symbols).map(Holder::Decl),
+            };
         }
         let effect = |(record, chain): (RecordId, Vec<WrittenId>)| Effect {
             record,

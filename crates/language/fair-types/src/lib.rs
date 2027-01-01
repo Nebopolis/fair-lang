@@ -1047,6 +1047,16 @@ impl SignedFiles {
         with: &mut L,
     ) -> Result<L::Output, L::Error> {
         let types = self.types();
+        let mut refines = Vec::new();
+        let mut under = ty;
+        while let kind::TyForm::Refined(refined) = types.kind(under) {
+            refines.push(refined.by);
+            under = refined.of;
+        }
+        if let kind::TyForm::Ref(kind::RefTy::Kind(kinds)) = types.kind(under) {
+            let values = with.kind(kinds)?;
+            return with.refine(ty, under, &refines, values);
+        }
         let records = self.records();
         let ways = match records.ways(types, ty) {
             Ok(ways) => ways,
@@ -1091,6 +1101,10 @@ impl SignedFiles {
             }
 
             fn whole(&mut self, _: ways::Plain) -> Result<(), bool> {
+                Ok(())
+            }
+
+            fn kind(&mut self, _: &[fair_names::language::NodeKind]) -> Result<(), bool> {
                 Ok(())
             }
 

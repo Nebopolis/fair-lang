@@ -424,7 +424,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Each | Kin::Provides(_) | Kin::None => known(true),
             Kin::Never => known(false),
             Kin::Whole => self.is_whole(value, w),
-            Kin::Unsaid => Err(Why::from(NoValue::Unread(ty))),
+            Kin::Unsaid => {
+                if let Some(node @ Value::Node(_)) = value.whole()
+                    && matches!(
+                        self.model.signed().types().kind(ty),
+                        TyForm::Ref(
+                            fair_types::kind::RefTy::Kind(_) | fair_types::kind::RefTy::Name(_)
+                        )
+                    )
+                {
+                    return known(node.is_of(self.model.signed(), ty)?);
+                }
+                Err(Why::from(NoValue::Unread(ty)))
+            }
             Kin::Absent => {
                 let present = self.optional_is(value, own, w)?;
                 Self::negate_truth(present, truth_ty, w)

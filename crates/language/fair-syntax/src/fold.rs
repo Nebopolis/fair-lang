@@ -1964,6 +1964,39 @@ impl<'p> Node<'p, Transition> {
         }
     }
 
+    /// Whether the transition is written with `|` case lines under its head.
+    #[must_use]
+    pub fn is_branched(self) -> bool {
+        matches!(self.get().head.0, Forks::Under(..))
+    }
+
+    /// Each case of a branched transition that read, with its 0-based case
+    /// index and the parts written directly under that case line.
+    #[must_use]
+    pub fn case_parts_each(self) -> Vec<(u32, Vec<InStore<'p, PartLine>>)> {
+        let tree = self.tree();
+        let Forks::Under(_, cases) = &self.get().head.0 else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut nth = 0u32;
+        for case in cases.iter() {
+            let Ok(over) = case.is() else { continue };
+            if over.head.is_err() {
+                continue;
+            }
+            let parts = over
+                .under
+                .iter()
+                .filter_map(|line| line.is().ok())
+                .map(|part| tree.part(part))
+                .collect();
+            out.push((nth, parts));
+            nth = nth.saturating_add(1);
+        }
+        out
+    }
+
     /// The parts under each case line that read, in order.
     pub fn case_parts(self) -> impl Iterator<Item = InStore<'p, PartLine>> + 'p {
         let tree = self.tree();

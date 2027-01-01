@@ -1683,6 +1683,66 @@ rule! {
         .over(part())
 }
 
+impl crate::handle::Node<'_, Transition> {
+    /// The transition (or its `case`th branch) printed as a single line without
+    /// child parts or comments.
+    #[must_use]
+    pub fn line_text(self, case: Option<u32>) -> Option<String> {
+        let head_shape = path()
+            .sep(comma())
+            .then(word(Kw::On).before(Hole::<PatRule>::new().sep(comma())))
+            .then(word(Kw::When).before(Hole::<ImplRule>::new()).opt())
+            .is::<TransitionHead>();
+        let branch_shape = mark(Punct::Bar)
+            .before(GuardShape)
+            .then(Hole::<TargetRule>::new())
+            .is::<Branch>();
+        let tree = self.tree();
+        let mut out = crate::print::Printer::without_comments(tree.store, tree.file);
+        match (&self.get().head.0, case) {
+            (crate::tree::Forks::Line(head, target), _) => {
+                out.one(&head_shape, head);
+                out.one(&Hole::<TargetRule>::new(), target);
+            }
+            (crate::tree::Forks::Under(head, cases), Some(nth)) => {
+                let branch = cases
+                    .iter()
+                    .filter_map(|line| line.is().ok()?.head.as_ref().ok())
+                    .nth(nth as usize)?;
+                out.one(&head_shape, head);
+                out.one(&branch_shape, branch);
+            }
+            (crate::tree::Forks::Under(head, _), None) => {
+                out.one(&head_shape, head);
+            }
+            (crate::tree::Forks::Failed(..), _) => return None,
+        }
+        let text = out.finish(&[]).ok()?;
+        let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!line.is_empty()).then_some(line)
+    }
+}
+
+impl crate::handle::Node<'_, FlowDecl> {
+    /// The flow printed as a single line without child parts or comments.
+    #[must_use]
+    pub fn line_text(self) -> Option<String> {
+        let head = self.get().head.as_ref().ok()?;
+        let head_shape = word(Kw::Flow)
+            .before(path())
+            .skip(mark(Punct::Arrow))
+            .then(path())
+            .then(path().sep_end(comma(), Etc::any()).is::<FlowCarries>().braced())
+            .is::<FlowHead>();
+        let tree = self.tree();
+        let mut out = crate::print::Printer::without_comments(tree.store, tree.file);
+        out.one(&head_shape, head);
+        let text = out.finish(&[]).ok()?;
+        let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!line.is_empty()).then_some(line)
+    }
+}
+
 rule! {
     /// A rule.
     pub(crate) RuleRule in Store = "rule": Id<RuleDecl> => word(Kw::Rule)
