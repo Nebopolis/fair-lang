@@ -853,7 +853,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Operation::Range([low, high]) => self.ranged(t, low, high, w),
             Operation::Field(field, of) => {
                 let (now, _) = self.moments();
-                let atom = t.place().and_then(|path| self.place_at(&path, now));
+                let atom = t
+                    .place()
+                    .and_then(|path| self.place_at(&path, now))
+                    .filter(|atom| {
+                        atom.held_at().is_none_or(|(root, _)| {
+                            root.store().is_none() && !self.model.is_held_ty(of.ty())
+                        })
+                    });
                 // A run gives a value to what is read alone.
                 if let Some(atom) = &atom
                     && self.in_run()
