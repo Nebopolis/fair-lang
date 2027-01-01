@@ -58,7 +58,6 @@ fn a_trace_of_a_machine_of_a_design_with_an_error_is_told_and_never_right() {
         ("terminal locked", "terminal sealed", "`sealed`"),
         ("over front.state", "over back.state", "`back`"),
         ("on door_event", "on gate_event", "`gate_event`"),
-        ("door_life over", "door_life refines gate over", "`gate`"),
         // A rule for it, or for no machine there is.
         ("then state ≠ locked", "then state ≠ sealed", "`sealed`"),
         ("for door_life must", "for door_life must by luck", "`luck`"),

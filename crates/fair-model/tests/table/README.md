@@ -204,7 +204,7 @@ A process can stop and start at any time, in every design. Only the steps named 
 
 ## Pairs
 
-Some of what a design says is of no one step and no one place, such as a budget, a machine that refines another, a visibility or an attribute. Each such part of the language has a file in `pairs/`, with two designs that differ in one thing. In the right one all that it states is true. In the wrong one something is false, and the checker has to find it.
+Some of what a design says is of no one step and no one place, such as a budget, a visibility or an attribute. Each such part of the language has a file in `pairs/`, with two designs that differ in one thing. In the right one all that it states is true. In the wrong one something is false, and the checker has to find it.
 
 ```toml
 of = "unit: [\"=\" QUANTITY]"

@@ -102,8 +102,6 @@ behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	-	error[types
 behaviour__a_machine_over_an_out_of_order_subset_keeps_variant_order_and_goal_order__01	+	error[names.no_row]	9	new-case
 behaviour__a_machine_over_an_out_of_order_subset_keeps_variant_order_and_goal_order__01	+	note[flows.unbrought]	1	new-case
 behaviour__a_machine_over_an_out_of_order_subset_keeps_variant_order_and_goal_order__01	+	error[shapes.tautology]	1	tautology
-behaviour__a_machine_that_refines_a_std_machine_keeps_its_transitions__01	+	error[machines.refines]	1	d1-decided
-behaviour__a_machine_that_refines_a_std_machine_keeps_its_transitions__01	+	note[flows.unbrought]	1	baseline
 behaviour__a_match_that_falls_through_asks_the_domain__01	+	error[names.no_row]	3	new-case
 behaviour__a_match_that_falls_through_asks_the_domain__01	+	error[matches.undecided]	1	new-case
 behaviour__a_match_that_falls_through_asks_the_domain__01	+	error[steps.undecided]	1	new-case

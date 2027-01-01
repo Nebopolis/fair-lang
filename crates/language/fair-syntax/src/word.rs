@@ -76,7 +76,6 @@ keywords! {
     Given = "given",
     Via = "via",
     Of = "of",
-    Refines = "refines",
     Over = "over",
     On = "on",
     Initial = "initial",

@@ -8,8 +8,7 @@ use fair_base::{Codes, DeclaredCode};
 /// lists them.
 pub const KINDS: &[&[&DeclaredCode]] = &[MachinesCode::DECLARED];
 
-/// The codes of the `machines` kind: a machine's pairs, states and
-/// refinement.
+/// The codes of the `machines` kind: a machine's pairs and states.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "machines")]
 pub enum MachinesCode {
@@ -42,9 +41,6 @@ pub enum MachinesCode {
     /// to an end.
     #[codes(code = "end_undecided", severity = Error)]
     EndUndecided,
-    /// A machine that breaks the one it refines.
-    #[codes(code = "refines", severity = Error)]
-    Refines,
     /// A pair, a state or an overlap the checker cannot decide.
     #[codes(code = "undecided", severity = Error)]
     Undecided,

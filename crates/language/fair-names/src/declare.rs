@@ -145,7 +145,6 @@ pub(crate) struct MachineWork {
     /// The scope that gives the nodes of the component it is `of`, once
     /// that is resolved.
     pub(crate) link: Option<Linking<ComponentId>>,
-    pub(crate) refines: Option<PathAt>,
     /// The state, and the scope it reads in: the machine's own nodes
     /// without its instance where it runs an instance for each member,
     /// which the state is read of.
@@ -2267,7 +2266,6 @@ impl DeclForm for MachineDecl {
             file: walk.file,
             outer,
             link,
-            refines: head.refines().map(PathAt::of),
             over: (PathAt::of(head.over()), over),
             each: head.each().map(|each| PathAt::of(each.of())),
         });

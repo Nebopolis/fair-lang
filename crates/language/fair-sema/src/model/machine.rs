@@ -8,16 +8,16 @@
 use crate::codes::MachinesCode;
 use crate::elaborated::HasTerms;
 use crate::form::stands::RuleStands;
-use crate::form::{Goes, GoesKey, KeptRule, RuleParts, StepLine, StepOn, StepParts};
+use crate::form::{Goes, KeptRule, RuleParts, StepLine, StepOn, StepParts};
 use crate::term::{Viewed, Viewing};
-use fair_base::{Cited, CitedText, Is, Name, NodePath};
+use fair_base::Is;
 use fair_core_ids::{Layered, NoIds};
 use fair_lang_base::{Arena, Diagnosed, Id, Leaf, MapParts, Reported, error_code};
 use fair_lang_derive::{Group, Layers};
 use fair_names::language::ProcessEvent;
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    ComponentId, EnumId, Group, MachineId, OpId, RuleId, SubsetId, Sym, Symbols, VariantId,
+    ComponentId, EnumId, Group, MachineId, OpId, RuleId, SubsetId, Sym, VariantId,
 };
 use fair_syntax::{NodeRef, Otherwise};
 use fair_terms::{PatId, TermId, Terms};
@@ -228,81 +228,6 @@ pub(crate) struct Step {
     /// would, so it is never taken.
     pub shadowed: bool,
 }
-
-/// One move of a machine's case: the state it leaves, the event it
-/// takes, where it goes, and the transition it is written in.
-#[derive(Clone, Copy, Debug)]
-pub struct MachineMove<'m> {
-    pub(super) state: VariantId,
-    pub(super) event: Event,
-    pub(super) to: &'m Goes,
-    pub(super) at: NodeRef,
-    /// Whether a transition graded `must` makes it.
-    pub(super) is_must: bool,
-    pub(super) symbols: &'m Symbols,
-}
-
-/// How a move keeps a machine from refining another.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Unrefined {
-    /// The other requires it, and the machine leaves it out.
-    Dropped,
-    /// The other requires it, and the machine only allows it.
-    Weakened,
-    /// The machine has it, and the other does not allow it.
-    Added,
-}
-
-impl<'m> MachineMove<'m> {
-    /// The name of the state it leaves.
-    #[must_use]
-    pub fn state_name(&self) -> &'m Name {
-        self.symbols.get(self.state.symbol()).name()
-    }
-
-    /// The name of the event it takes.
-    #[must_use]
-    pub fn event_name(&self) -> &'m Name {
-        self.symbols.get(self.event.symbol()).name()
-    }
-
-    /// The path of the state it leaves.
-    #[must_use]
-    pub fn state_path(&self) -> NodePath {
-        self.symbols.path(self.state.symbol())
-    }
-
-    /// The path of the event it takes.
-    #[must_use]
-    pub fn event_path(&self) -> NodePath {
-        self.symbols.path(self.event.symbol())
-    }
-
-    /// Where it goes, as a message says it.
-    #[must_use]
-    pub fn to(&self) -> CitedText<Cited> {
-        self.to.said(self.symbols)
-    }
-
-    /// The transition it is written in.
-    #[must_use]
-    pub const fn at(&self) -> NodeRef {
-        self.at
-    }
-
-    /// What it moves as by the names of its state, its event and its
-    /// target: moves with one key are alike.
-    pub(super) fn key(&self) -> MoveKey<'m> {
-        (
-            self.state_name(),
-            self.event_name(),
-            self.to.key(self.symbols),
-        )
-    }
-}
-
-/// A move's state, event and target, by names.
-pub(super) type MoveKey<'s> = (&'s Name, &'s Name, GoesKey<'s>);
 
 /// A rule a machine is held to: one under it, or one of the design whose
 /// reads a step of the machine writes or that is of what its steps leave.

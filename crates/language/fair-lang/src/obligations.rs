@@ -174,8 +174,6 @@ impl fmt::Display for MachineTransition {
 pub struct MachineSpec {
     /// Machine path.
     pub name: NodePath,
-    /// Upper-level machine this machine refines, if any.
-    pub refines: Option<NodePath>,
     /// Declared field names on the machine's state record, if any.
     pub state_fields: Vec<String>,
     /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
@@ -405,7 +403,6 @@ impl Design {
                 let key = machine.at().and_then(|node| self.key_at(node));
                 let mut spec = MachineSpec {
                     name: machine.path(),
-                    refines: machine.refines().map(|p| p.path()),
                     state_fields: Vec::new(),
                     phase_field: None,
                     states: Vec::new(),

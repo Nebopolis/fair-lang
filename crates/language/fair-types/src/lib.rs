@@ -220,8 +220,6 @@ pub struct MachineSig {
     /// The collection it runs an instance for each member of, `for t ∈
     /// tasks`, as the var and the fields read of it, where it names one.
     pub each: Option<(StatePlace, Box<[FieldId]>)>,
-    /// The machine it refines, where its line names one.
-    pub refines: Option<MachineId>,
     /// What the names its lines read bare read of its instance, decided
     /// once at signing; [`Signatures::reads`] gives it.
     pub(crate) reads: Instance,

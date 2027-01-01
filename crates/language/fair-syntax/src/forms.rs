@@ -59,7 +59,7 @@ tokens! {
     } on Grade
 }
 
-/// How strongly a rule or a transition binds.
+/// How strongly a rule binds.
 #[derive(Clone, Copy, Hash, Debug, Diagnosed, Leaf)]
 pub struct Grade(pub(crate) Binding);
 
@@ -797,8 +797,6 @@ pub struct MachineHead {
     pub(crate) name: Id<Name>,
     /// The component it belongs to, where it does not stand under one.
     pub(crate) owner: Option<Path>,
-    /// The machine it refines.
-    pub(crate) refines: Option<Path>,
     /// The state field it runs over.
     pub(crate) over: Path,
     /// The type of its events, where it takes any.
@@ -846,12 +844,10 @@ pub struct Target {
     pub(crate) gives: Option<Id<Expr>>,
 }
 
-/// A transition's own line up to its target: `may queued on tick when ready`.
+/// A transition's own line up to its target: `queued on tick when ready`.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Build, Walk)]
 #[build(store = Store)]
 pub struct TransitionHead {
-    /// How strongly it binds. `must` is written as nothing.
-    pub(crate) grade: Grade,
     /// The states it leaves.
     pub(crate) from: Many<Path>,
     /// The events that take it.
@@ -1652,7 +1648,6 @@ rule! {
     pub(crate) MachineRule in Store = "machine": Id<MachineDecl> => word(Kw::Machine)
         .before(Declares)
         .then(word(Kw::Of).before(path()).opt())
-        .then(word(Kw::Refines).before(path()).opt())
         .then(word(Kw::Over).before(path()))
         .then(word(Kw::On).before(ty()).opt())
         .then(word(Kw::Initial).before(Ident))
@@ -1669,9 +1664,9 @@ rule! {
 }
 
 rule! {
-    /// A transition of a machine. One that must be taken states no grade.
-    pub(crate) TransitionRule in Store = "trans": Id<Transition> => Grade::implied(Grade::MUST)
-        .then(path().sep(comma()))
+    /// A transition of a machine.
+    pub(crate) TransitionRule in Store = "trans": Id<Transition> => path()
+        .sep(comma())
         .then(word(Kw::On).before(Hole::<PatRule>::new().sep(comma())))
         .then(word(Kw::When).before(Hole::<ImplRule>::new()).opt())
         .is::<TransitionHead>()

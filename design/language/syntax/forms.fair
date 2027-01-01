@@ -234,7 +234,6 @@ record MethodHead {
 record MachineHead {
   name: Id[Name],
   owner: Path?,
-  refined: Path?,
   state: Path,
   events: Id[Expr]?,
   first_state: Id[Name],
@@ -244,7 +243,7 @@ record MachineHead {
 }
 enum Otherwise = refuses | stays | refuses_and_stays
 enum OwnedLine = node { exported: bool, at: Slot } | part { part: PartLine }
-record TransitionHead { grade: Grade, leaves: Many[Path], events: Many[Id[Pat]], guard: Id[Expr]? }
+record TransitionHead { leaves: Many[Path], events: Many[Id[Pat]], guard: Id[Expr]? }
 enum GoesTo = state { path: Path } | leaves_the_machine | same_state | refused
 record Target { goes: GoesTo, calls: list[DoCall], answer: Id[Expr]? }
 enum CaseGuard = otherwise_case | independent | guarded { guard: Id[Expr] }

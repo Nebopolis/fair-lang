@@ -3,13 +3,11 @@
 //! both hold, or can all fail, and which states are reached and left
 //! whatever each choice of state takes, it asks the prover.
 
-use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
+use fair_base::{DeclaredCode, NodePath};
 use fair_sema::codes::MachinesCode;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{MachineRef, StepRef};
-use fair_sema::model::machine::Unrefined;
 use fair_syntax::NodeRef;
-use std::collections::BTreeMap;
 
 use crate::check::Report;
 use crate::finding::Found;
@@ -25,30 +23,6 @@ pub(crate) enum MachineSaid {
     Terminal { state: NodePath },
     /// A state a line names that is no value of the machine's state.
     Shape { state: NodePath },
-    /// Transitions a refining machine drops against the machine it
-    /// refines, of one pair.
-    Drops {
-        of: NodePath,
-        state: NodePath,
-        event: NodePath,
-        to: Vec<CitedText<Cited>>,
-    },
-    /// Transitions a refining machine only allows that the machine it
-    /// refines requires, of one pair.
-    Weakens {
-        of: NodePath,
-        state: NodePath,
-        event: NodePath,
-        to: Vec<CitedText<Cited>>,
-    },
-    /// Transitions a refining machine adds that the machine it refines
-    /// does not allow, of one pair.
-    Adds {
-        of: NodePath,
-        state: NodePath,
-        event: NodePath,
-        to: Vec<CitedText<Cited>>,
-    },
 }
 
 impl Found for MachineSaid {
@@ -56,9 +30,6 @@ impl Found for MachineSaid {
         match self {
             MachineSaid::Terminal { .. } => MachinesCode::Terminal,
             MachineSaid::Shape { .. } => MachinesCode::Shape,
-            MachineSaid::Drops { .. } | MachineSaid::Weakens { .. } | MachineSaid::Adds { .. } => {
-                MachinesCode::Refines
-            }
         }
         .declared()
     }
@@ -67,85 +38,7 @@ impl Found for MachineSaid {
 fair_base::words!(MachineSaid: fair_deliver::FindingCites {
     MachineSaid::Terminal { state } => [cite(state), " is terminal, and this transition leaves it"],
     MachineSaid::Shape { state } => [cite(state), " is no value of the machine's state"],
-    MachineSaid::Drops { of, state, event, to } if to.len() == 1 => [
-        "this machine refines ", cite(of), " and leaves out its transition ",
-        each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
-    ],
-    MachineSaid::Drops { of, state, event, to } => [
-        "this machine refines ", cite(of), " and leaves out its transitions ",
-        each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
-    ],
-    MachineSaid::Weakens { of, state, event, to } => [
-        "this machine refines ", cite(of), " and only allows ",
-        each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
-        ", which ", cite(of), " requires. Write it with no grade",
-    ],
-    MachineSaid::Adds { of, state, event, to } => [
-        "this machine refines ", cite(of), " and adds ",
-        each(to, ", ", |target| [cite(state), " on ", cite(event), " → ", then(target)]),
-        ", which ", cite(of), " does not allow",
-    ],
 });
-
-/// The subject of one pair, with where each of its moves goes.
-type Targets = (Subject, Vec<CitedText<Cited>>);
-
-/// What each machine that refines another owes it: every must transition
-/// of the other kept as one, and none added the other does not allow. The
-/// moves of one pair at one node are one finding about that pair.
-fn refinements(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
-    for machine in cx.declared::<kind::Machine>() {
-        let Some(Ok(model)) = machine.model() else {
-            continue;
-        };
-        let Some(of) = machine.refines() else {
-            continue;
-        };
-        let Some(Ok(refined)) = of.model() else {
-            continue;
-        };
-        let Some(line) = machine.at() else { continue };
-        let mut found: BTreeMap<(NodeRef, NodePath, NodePath, Unrefined), Targets> =
-            BTreeMap::new();
-        for (how, moved) in model.unrefined(refined) {
-            let at = match how {
-                Unrefined::Dropped => line,
-                Unrefined::Weakened | Unrefined::Added => moved.at(),
-            };
-            let pair = (at, moved.state_path(), moved.event_path(), how);
-            let subject = Subject::pair_named(moved.state_name(), moved.event_name());
-            found
-                .entry(pair)
-                .or_insert_with(|| (subject, Vec::new()))
-                .1
-                .push(moved.to());
-        }
-        for ((at, state, event, how), (subject, to)) in found {
-            let of = of.path();
-            let said = match how {
-                Unrefined::Dropped => MachineSaid::Drops {
-                    of,
-                    state,
-                    event,
-                    to,
-                },
-                Unrefined::Weakened => MachineSaid::Weakens {
-                    of,
-                    state,
-                    event,
-                    to,
-                },
-                Unrefined::Added => MachineSaid::Adds {
-                    of,
-                    state,
-                    event,
-                    to,
-                },
-            };
-            out.say((at, subject), &said);
-        }
-    }
-}
 
 /// Each machine's pairs, its states' reach, and the steps that take one
 /// pair: the step model's tables.
@@ -155,7 +48,6 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             tables(model, out);
         }
     }
-    refinements(cx, out);
 }
 
 /// What one machine's tables decide.

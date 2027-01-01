@@ -140,7 +140,6 @@ const plain_errors: set[text] = {
   "types.mismatch",
   "machines.terminal",
   "machines.shape",
-  "machines.refines",
   "flows.unnamed",
   "surface.ungrouped",
   "surface.global",
