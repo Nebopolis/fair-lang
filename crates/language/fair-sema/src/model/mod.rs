@@ -1030,10 +1030,12 @@ impl Modelled {
     }
 
     /// Whether what `terms` give is known from their locals alone: nothing they
-    /// read, at any depth, may change, is left open or has no body.
+    /// read, nor any refinement of `types` or of a type they test or range over,
+    /// rests on state, an open value, or a function with no body.
     pub(crate) fn turn_on_locals<'t>(
         &self,
         terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+        types: impl IntoIterator<Item = TyId>,
     ) -> bool {
         let deps_of = |of: Sym, body: Option<fair_terms::TermRef<'_>>| {
             if let Some(root) = body {
@@ -1052,29 +1054,52 @@ impl Modelled {
             is_computed.then(fair_terms::PureBodyDeps::default)
         };
         let bodies = self.bodies();
+        let signed = self.signed();
         let valued = |of: Valued| bodies.sound(of).map(|opened| opened.root());
         let mut seen = BTreeSet::new();
+        let mut seen_refines = BTreeSet::new();
+        let mut seen_types = BTreeSet::new();
         let mut open: Vec<_> = terms
             .into_iter()
             .map(fair_terms::TermRef::pure_deps)
             .collect();
-        while let Some(deps) = open.pop() {
-            let Some(deps) = deps else {
-                return false;
-            };
-            let calls = deps.calls.into_iter().map(|of| {
-                let body = bodies.sound(of).map(|opened| opened.root());
-                (of.symbol(), body)
-            });
-            let atoms = deps.atoms.into_iter().map(|atom| match atom {
-                Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
-                Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
-            });
-            let defaults =
-                (deps.defaults.into_iter()).map(|of| (Sym::from(of), valued(Valued::Default(of))));
-            for (of, body) in calls.chain(atoms).chain(defaults) {
-                if seen.insert(of) {
-                    open.push(deps_of(of, body));
+        let mut pending_types: Vec<TyId> = types.into_iter().collect();
+        while !open.is_empty() || !pending_types.is_empty() {
+            while let Some(deps) = open.pop() {
+                let Some(deps) = deps else {
+                    return false;
+                };
+                let calls = deps.calls.into_iter().map(|of| {
+                    let body = bodies.sound(of).map(|opened| opened.root());
+                    (of.symbol(), body)
+                });
+                let atoms = deps.atoms.into_iter().map(|atom| match atom {
+                    Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
+                    Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
+                });
+                let defaults = (deps.defaults.into_iter())
+                    .map(|of| (Sym::from(of), valued(Valued::Default(of))));
+                for (of, body) in calls.chain(atoms).chain(defaults) {
+                    if seen.insert(of) {
+                        open.push(deps_of(of, body));
+                    }
+                }
+                pending_types.extend(deps.types);
+            }
+            while let Some(ty) = pending_types.pop() {
+                if !seen_types.insert(ty) {
+                    continue;
+                }
+                for ask in signed.asks(ty) {
+                    if !seen_refines.insert(ask.refine)
+                        || !signed.shapes().apart_by(ask.refine).is_empty()
+                    {
+                        continue;
+                    }
+                    let Some(opened) = bodies.sound(ask.refine) else {
+                        return false;
+                    };
+                    open.push(opened.root().body().pure_deps());
                 }
             }
         }

@@ -138,7 +138,7 @@ fn a_guard_that_asks_an_op_of_the_event_alone_is_a_way_on() {
     let desk =
         desk(" terminal d", steps).replace("asked { yes: bool }", "asked { yes: bool, by: known }");
     let found = ends(&format!(
-        "{desk}fn good(n: int) → bool\ntype known = int where good(self)\n\
+        "{desk}type known\n\
          record note {{ said: bool }}\n  op is_yes(self) → bool = self.said\n"
     ));
     assert_eq!(found, []);
@@ -282,4 +282,72 @@ fn an_event_that_brings_what_a_guard_asks_of_it_is_a_way_on() {
     // What a body says of a call it makes is known of the event too.
     assert_eq!(brings("by_body(n) > own.n", "n: few", few), []);
     assert_eq!(brings("is_past(n, own.n)", "n: few", few), []);
+}
+
+#[test]
+fn an_event_whose_type_rests_on_a_bodyless_fn_is_no_shortcut_way_on() {
+    let with_ev = |declared: &str, go_fields: &str, step: &str| {
+        let base = desk(" terminal d", &format!("    a on go → b\n{step}"));
+        let base = base
+            .replace(
+                "enum ev = go |",
+                &format!("{declared}enum ev = go {{ {go_fields} }} |"),
+            )
+            .replace("a on go → b", "a on told → b");
+        ends(&base)
+    };
+    let opens = "fn opens(n: int) → bool\n  rule opens_zero must when n = 0 then result\n\
+                 type few = int where opens(self)\n  via met_by { answer = 0 }\n";
+    let opens_big = "fn opens(n: int) → bool\n  rule opens_zero must when n = 0 then result\n  \
+                     rule opens_big must when n > 100 then result\n\
+                     type few = int where opens(self)\n  via met_by { answer = 0 }\n";
+    // Guard reads `n: few`: `opens` may hold only at 0, so `b` is undecided.
+    let guard_step = "    b on go { @n }\n      | n > 100 → d\n      | else → stay\n";
+    assert!(
+        matches!(
+            with_ev(opens, "n: few", guard_step).as_slice(),
+            [("undecided", _)]
+        ),
+        "{:?}",
+        with_ev(opens, "n: few", guard_step)
+    );
+    // With a contract showing `opens` holds above 100, a way on is proved.
+    assert_eq!(with_ev(opens_big, "n: few", guard_step), []);
+    // `else` after a guard on `n: few` may also never be reached if `opens` holds only above 100.
+    let else_step = "    b on go { @n }\n      | n > 100 → stay\n      | else → d\n";
+    assert!(matches!(
+        with_ev(opens, "n: few", else_step).as_slice(),
+        [("undecided", _)]
+    ));
+    // A literal pattern on `n: few` may never match if `opens(101)` is false.
+    let pat_step = "    b on go { n = 101 } → d\n";
+    assert!(matches!(
+        with_ev(opens, "n: few", pat_step).as_slice(),
+        [("undecided", _)]
+    ));
+    // A guard testing `n ∈ few` (or matching `∈ few`) rests on `opens`.
+    let in_type_step = "    b on told { @n }\n      | n ∈ few → d\n      | else → stay\n";
+    assert!(matches!(
+        with_ev(opens, "n: int", in_type_step).as_slice(),
+        [("undecided", _)]
+    ));
+    let match_type_step = "    b on told { @n }\n      | (match n | ∈ few → true | _ → false) → d\n      | else → stay\n";
+    assert!(matches!(
+        with_ev(opens, "n: int", match_type_step).as_slice(),
+        [("undecided", _)]
+    ));
+    // A record invariant calling `opens` on an event field or spread blocks the shortcut too.
+    let rec_inv = format!(
+        "{opens}record req {{ n: int, k: int }} where opens(n)\n  \
+         via met_by {{ answer = req {{ n = 0, k = 0 }} }}\n"
+    );
+    let rec_step = "    b on go { @r }\n      | r.n > 100 → d\n      | else → stay\n";
+    assert!(matches!(
+        with_ev(&rec_inv, "r: req", rec_step).as_slice(),
+        [("undecided", _)]
+    ));
+    assert!(matches!(
+        with_ev(&rec_inv, "...req", guard_step).as_slice(),
+        [("undecided", _)]
+    ));
 }

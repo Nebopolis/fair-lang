@@ -1,0 +1,39 @@
+of = "TYPE: TMEET \"∪\" TMEET (optional interface)"
+says = "An optional of a wider interface stands at the arm of the optional of the included interface, in either arm order."
+guide = "6, Interfaces as types; 7, What the solver reads"
+
+[both]
+"a.fair" = """
+# fair
+interface Sized
+  op Size() → int
+interface Wider
+  ...Sized
+  op More() → int
+record box { a: int, b: int }
+  provides Sized
+    op Size = a
+  provides Wider
+    op Size = a
+    op More = b
+record wrap[T] { v: T }
+record named { p: wrap[Wider?], q: wrap[Sized?] }
+fn wide(x: box) → wrap[Wider?] = wrap { v = x }
+fn less(x: wrap[Wider?]) → wrap[Sized?] = x
+fn into(x: wrap[Sized?]) → wrap[Wider?] ∪ wrap[Sized?] = x
+fn placed(x: wrap[Wider?]) → wrap[Wider?] ∪ wrap[Sized?] = x
+"""
+
+[right]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then result
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then ¬ result
+"""
