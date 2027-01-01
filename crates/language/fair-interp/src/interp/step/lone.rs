@@ -2,7 +2,7 @@
 //! an inherent op or a provider's definition, or an op served by the rules on
 //! it alone.
 
-use fair_names::symbols::RuleId;
+use fair_names::symbols::{AnswerId, Doer, OpId, RuleId};
 use fair_sema::model::declared::Promised;
 use fair_sema::model::every::{AskedRefinement, AskedRule, Unmachined};
 use fair_sema::model::handles::Graded as _;
@@ -12,13 +12,13 @@ use fair_sema::model::machine::Event;
 use fair_sema::model::place::Place;
 use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, LocalRef, Logic, Passed};
+use fair_terms::{Callee, LocalRef, Logic, Passed, ReadBy};
 
 use super::super::atom::{Atom, AtomOf};
 use super::super::gave::OfCall;
 use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::machine::opened_rule;
-use super::super::outcome::{Outcome, Typing};
+use super::super::outcome::{CallLeft, Outcome, Typing, op_written_places};
 use super::super::plan::{Planned, StepPlan};
 use super::super::precondition::{CallIndex, CallRule};
 use super::super::session::{
@@ -26,6 +26,7 @@ use super::super::session::{
     Truthful,
 };
 use super::super::theory::{Theory, World};
+use super::super::truths;
 use super::{CallAsked, CallStop, Called, Parts, Taking, taken_op};
 use crate::moment::Moment;
 
@@ -130,6 +131,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .or_else(|| lone.op().map(Event::Op)),
             holds: w.truth_of(true),
             calls,
+            stays: Vec::new(),
         };
         (taking, asked)
     }
@@ -166,6 +168,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let moments = (Moment::Before, Moment::After);
         match cursor {
             CallStop::All => {
+                if let (Ok(must), Ok(may)) = (
+                    self.lone_rules(lone, lone.says()),
+                    self.lone_rules(lone, lone.allows()),
+                ) {
+                    let mut excluded = Vec::new();
+                    if self.plan().is_some_and(|plan| plan.replaces)
+                        && let Some(each) = lone.member().and_then(|of| of.collection())
+                    {
+                        excluded.push(Atom::held(each, Moment::After));
+                    }
+                    self.left_at.push(CallLeft {
+                        to: Moment::After,
+                        tag: self.event_tag.clone(),
+                        must: must.into(),
+                        may: may.into(),
+                        excluded,
+                    });
+                }
                 let named = self.named_len();
                 for rule in lone.says() {
                     let given = match lone.doer() {
@@ -251,7 +271,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Typing::WrittenAgain
             },
         };
-        self.own_asked((must, may), nth, outcome, &mut |_, _| Vec::new(), w)
+        let op_may_only = (nth.is_none() && lone.is_of_definition())
+            .then(|| {
+                let op = lone.op()?;
+                let Doer::Answer(answer) = lone.doer()? else {
+                    return None;
+                };
+                let no_must = self.model.promised(ReadBy::Op(op)).next().is_none();
+                let has_may = !self.model.allowed_on_op(op).is_empty();
+                (no_must && has_may).then_some((op, answer))
+            })
+            .flatten();
+        let mut beside = |s: &mut Self, w: &mut W| -> Vec<Truthful<'m, W>> {
+            let Some((op, answer)) = op_may_only else {
+                return Vec::new();
+            };
+            match s.op_contract_stays(op, answer, lone.at(), w) {
+                Ok(stays) => stays.into_iter().map(Ok).collect(),
+                Err(why) => vec![Err(why)],
+            }
+        };
+        self.own_asked((must, may), nth, outcome, &mut beside, w)
     }
 
     /// The rules `rules`, which say what `lone` does, as those of one call.
@@ -264,6 +304,78 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(self.rule_of_call((*rule, contract), frame, bound))
         });
         each.collect()
+    }
+    /// Builds a `CallRule` for a rule of `op`'s interface contract, evaluated against
+    /// provider definition `answer`.
+    fn op_contract_rule(
+        &mut self,
+        op: OpId,
+        answer: AnswerId,
+        rule: RuleId,
+        w: &mut W,
+    ) -> Result<CallRule<'m, W>, Why> {
+        let contract = opened_rule(self.model, rule)?;
+        let ans = contract.answering();
+        let inputs = (ans.inputs.into_iter().enumerate())
+            .filter_map(|(at, one)| Some((one?, Passed::Input(at))));
+        let mut bound: BoundLocals<'m, W> = inputs
+            .map(|(local, passed)| {
+                let at = Atom::held(&Place::passed(passed), Moment::Before);
+                (local, LocalBound::Place(at))
+            })
+            .collect();
+        if let Some(this) = ans.this {
+            let at = Atom::held(&Place::passed(Passed::Answering), Moment::Before);
+            let read = (answer, this.ty());
+            bound.push((this, self.as_interface(LocalBound::Place(at), read, w)?));
+        }
+        if let Some(answer_local) = ans.answer {
+            bound.push((answer_local, LocalBound::Place(Atom::of(AtomOf::Answer(op)))));
+        }
+        let frame = Opening {
+            instance: self.standing_of(contract),
+            types: self.interface_types(answer, &[]),
+            mentions: true,
+            ..(self.head()).over(Opens::Callee, (Moment::Before, Some(Moment::After)))
+        };
+        Ok(self.rule_of_call((rule, contract), frame, bound))
+    }
+
+    /// Stay obligations that `op`'s contract places on provider definition `answer`:
+    /// wherever the contract states a place in some state and states nothing in the
+    /// current state, the provider must leave that place unchanged.
+    pub(super) fn op_contract_stays(
+        &mut self,
+        op: OpId,
+        answer: AnswerId,
+        at: fair_syntax::NodeRef,
+        w: &mut W,
+    ) -> Result<Vec<W::Truth>, Why> {
+        let must: Vec<CallRule<'m, W>> = self
+            .model
+            .promised(ReadBy::Op(op))
+            .map(|(rule, _)| self.op_contract_rule(op, answer, rule, w))
+            .collect::<Result<_, _>>()?;
+        let may: Vec<CallRule<'m, W>> = self
+            .model
+            .allowed_on_op(op)
+            .iter()
+            .map(|&rule| self.op_contract_rule(op, answer, rule, w))
+            .collect::<Result<_, _>>()?;
+        if must.is_empty() && may.is_empty() {
+            return Ok(Vec::new());
+        }
+        let signed = self.model.signed();
+        let provision = signed.names().symbols().owner(answer);
+        let provider_ty = signed.sigs().of(provision).ok().map(|sig| sig.provider);
+        let frame = Opening {
+            types: self.interface_types(answer, &[]),
+            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+        };
+        self.framed(frame, Vec::new(), |s| {
+            let places = op_written_places(s, op, provider_ty)?;
+            s.contract_stays(&must, &may, &places, at, w)
+        })
     }
 }
 
@@ -314,7 +426,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
             ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
         };
         // The rule's `then` reads a disjunction of calls as a caller makes it.
-        self.framed(goal, bound, |session| {
+        let rule_holds = self.framed(goal, bound, |session| {
             let then = contract.then();
             let chosen = |session: &mut Session<'m, W>, w: &mut W| {
                 let mut head = session.head().clone();
@@ -327,7 +439,13 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
             let ty = session.truth_ty()?;
             let when = session.meant(when, w);
             (session.joined(Logic::Implies, when, chosen, ty, w)?).into_truth(w)
-        })
+        })?;
+        let stays = self.op_contract_stays(op, answer.id(), contract.then().at(), w)?;
+        if stays.is_empty() {
+            return Ok(rule_holds);
+        }
+        let all = std::iter::once(rule_holds).chain(stays).collect();
+        Ok(truths::all(all, w))
     }
 }
 

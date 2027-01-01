@@ -166,6 +166,9 @@ pub struct Modelled {
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
     promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
+    /// Each `may` rule that states an outcome of an op's contract, indexed by the op,
+    /// built on the first ask.
+    allowed_on_op: OnceLock<BTreeMap<OpId, Vec<RuleId>>>,
     /// What the conditions of the types that a callable's body names call, built on the
     /// first ask.
     called_by_conditions: OnceLock<BTreeMap<Callable, Vec<Callable>>>,
@@ -269,6 +272,7 @@ impl Modelled {
             reasons: OnceLock::new(),
             circles: OnceLock::new(),
             promises: OnceLock::new(),
+            allowed_on_op: OnceLock::new(),
             called_by_conditions: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
@@ -780,6 +784,29 @@ impl Modelled {
     pub fn promised(&self, of: ReadBy) -> impl Iterator<Item = (RuleId, AtCalls)> + '_ {
         (self.promises().get(&of).into_iter().flatten())
             .filter_map(|one| Some((one.rule, one.at_calls()?)))
+    }
+
+    /// Each `may` rule that states an outcome of `op`'s contract.
+    #[must_use]
+    pub fn allowed_on_op(&self, op: OpId) -> &[RuleId] {
+        let each = self.allowed_on_op.get_or_init(|| {
+            let mut by_op: BTreeMap<OpId, Vec<RuleId>> = BTreeMap::new();
+            for (rule, viewed) in self.bodies().each::<RuleId>() {
+                let parts = &viewed.parts().parts;
+                let route = self.bodies().route(viewed);
+                let is_allowed = route.asked().is_err_and(|not| not.allowed());
+                let is_of_design = matches!(parts.stands(), crate::form::stands::RuleStands::Design);
+                if !is_allowed || !is_of_design || viewed.opened().is_err() {
+                    continue;
+                }
+                let stated = self.handle::<kind::Rule>(rule);
+                for op in parts.ops().filter(|op| stated.is_of_contract(*op)) {
+                    by_op.entry(op).or_default().push(rule);
+                }
+            }
+            by_op
+        });
+        each.get(&op).map_or(&[], Vec::as_slice)
     }
 
     /// Each checked rule under `of`, assumed at recursive calls of `of` for

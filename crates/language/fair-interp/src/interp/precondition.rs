@@ -437,6 +437,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(out)
     }
 
+    /// The `may` rules of a call of `callee`, with those on the op it is a call of.
+    pub(super) fn build_may_rules(
+        &mut self,
+        (callee, site): (Callee, &Site),
+        (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),
+        moments: (Moment, Moment),
+        w: &mut W,
+    ) -> Result<Vec<CallRule<'m, W>>, Why> {
+        let allows = self.model.footprint(callee).allows();
+        let mut out = self.rules_under((site, allows), (argued, types), moments)?;
+        if let Some((op, definition)) = callee.stepped_on_value(self.model.signed().sigs()) {
+            for &rule in self.model.allowed_on_op(op) {
+                let contract = opened_rule(self.model, rule)?;
+                let given = (site, argued, types);
+                let (head, bound) =
+                    self.op_rule_frame((contract, definition), given, moments, w)?;
+                out.push(self.rule_of_call((rule, contract), head, bound));
+            }
+        }
+        Ok(out)
+    }
+
     /// Records each call that `rules` name and so make, where whether it is made reads
     /// nothing the call leaves.
     pub(super) fn register_deterministic_made_calls(

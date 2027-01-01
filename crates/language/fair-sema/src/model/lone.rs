@@ -3,7 +3,7 @@
 //! the rules on it alone. Nothing says when one is taken, so one may be taken
 //! in every state that meets the rules of the design.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Reported;
@@ -616,14 +616,10 @@ impl<'m> Building<'m> {
         step.before = before_rules(&self.everywhere, &step.keeps, &mut read);
     }
 
-    /// One call of each op of the design of which `allowed` and the rules of its contract say
+    /// One call of each op of the design of which its contract rules say
     /// all, by no definition and no step in `others`: nothing else shows that some outcome
     /// meets the contract.
-    fn promised(
-        &self,
-        mut allowed: BTreeMap<OpId, Vec<RuleId>>,
-        others: &BTreeSet<OpId>,
-    ) -> Vec<LoneStep> {
+    fn promised(&self, others: &BTreeSet<OpId>) -> Vec<LoneStep> {
         let model = self.model;
         let symbols = model.signed().names().symbols();
         let given = model.declared_by_design::<kind::Answer>();
@@ -634,7 +630,7 @@ impl<'m> Building<'m> {
         for op in alone {
             let says = model.promised(ReadBy::Op(op)).map(|(rule, _)| rule);
             let says: Vec<RuleId> = says.collect();
-            let allows = allowed.remove(&op).unwrap_or_default();
+            let allows = model.allowed_on_op(op).to_vec();
             let first = says.first().or(allows.first());
             let at = first.and_then(|rule| Declared::<kind::Rule>::of(model, rule.symbol()).at());
             let (Some(at), Ok(sig)) = (at, model.signed().sigs().of(op)) else {
@@ -683,7 +679,6 @@ impl<'m> Building<'m> {
             }
         }
         let mut serving: Vec<((Home, OpId), Serving)> = Vec::new();
-        let mut allowed: BTreeMap<OpId, Vec<RuleId>> = BTreeMap::new();
         for (rule, viewed) in model.bodies().each::<RuleId>() {
             let parts = &viewed.parts().parts;
             let route = model.bodies().route(viewed);
@@ -691,13 +686,6 @@ impl<'m> Building<'m> {
             let is_of_design = matches!(parts.stands(), RuleStands::Design);
             if !is_of_design || viewed.opened().is_err() {
                 continue;
-            }
-            let stated = model.handle::<kind::Rule>(rule);
-            for op in parts
-                .ops()
-                .filter(|op| is_allowed && stated.is_of_contract(*op))
-            {
-                allowed.entry(op).or_default().push(rule);
             }
             let homes = match served_by(model, parts, viewed.built().owner()) {
                 Served::OnValues => continue,
@@ -734,7 +722,7 @@ impl<'m> Building<'m> {
         });
         let served = serving.iter().map(|((_, op), _)| *op);
         let others = taken.iter().map(|(_, op)| *op).chain(served).collect();
-        let promised = self.promised(allowed, &others);
+        let promised = self.promised(&others);
         (serving.into_iter())
             .filter_map(|(of, by)| self.serves(of, by))
             .chain(promised)

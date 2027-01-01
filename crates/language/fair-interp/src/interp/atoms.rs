@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 use crate::moment::Moment;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, ReachesAll, Root};
-use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
+use fair_terms::{Callee, LocalRef, PlaceRef, PlaceRoot};
 use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
 use fair_value::Interim;
@@ -110,6 +110,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     }
                 }
                 Frame::Written => {
+                    if !self.is_telling(moment)
+                        && let Some(settled) =
+                            self.settled_of(atom, ty, at, (before, made.as_ref()), w)?
+                    {
+                        return Ok(settled);
+                    }
                     // Where the call that writes it is not made, it holds what it held.
                     let is_open = !matches!(is_made, Some(Readout::Known(true)));
                     if let Some(made) = made.filter(|_| is_open) {
@@ -272,8 +278,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |memo| &mut memo.fresh,
             atom.clone(),
             |this, w| {
-                let value = this.domain_value(atom, ty, at, w)?;
+                let value = this.domain_value_as(atom, ty, at, None, w)?;
                 this.typed_form(atom, value.clone(), ty, at, w);
+                Ok(value)
+            },
+            w,
+        )
+    }
+
+    /// The domain's value of `atom` as settled by the rules of the call that writes it:
+    /// open only where `unstated` names an inner call whose own rules leave it open.
+    pub(super) fn fresh_settled(
+        &mut self,
+        atom: &Atom,
+        ty: TyId,
+        at: NodeRef,
+        unstated: Option<Callee>,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        let open = unstated.map(|by| {
+            ReadOpen::new(
+                OpenOf::Unstated(by),
+                Some(atom.at(Moment::Before)),
+                self.model,
+            )
+        });
+        self.once(
+            |memo| &mut memo.fresh,
+            atom.clone(),
+            |this, w| {
+                let value = this.domain_value_as(atom, ty, at, open, w)?;
+                this.typed(atom, value.clone(), ty, at, w);
                 Ok(value)
             },
             w,
@@ -288,10 +323,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Result<W::Value, Why> {
-        let sort = self.sort_of(ty, w)?;
-        let now = self.model.vocab().now();
         let written = atom.held_at().filter(|_| self.is_left(atom));
+        let is_replaced = written.is_some_and(|(root, moment)| {
+            moment == Moment::After
+                && self.plan().is_some_and(|plan| {
+                    plan.replaces
+                        && plan
+                            .machine()
+                            .and_then(|m| m.collection())
+                            .is_some_and(|each| Place::at(root, &atom.fields) == *each)
+                })
+        });
         let unstated = written
+            .filter(|_| !is_replaced)
             .and_then(|(_, moment)| self.writer(moment).or_else(|| self.plan()?.first_callee()))
             .map(|by| {
                 ReadOpen::new(
@@ -300,13 +344,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     self.model,
                 )
             });
+        self.domain_value_as(atom, ty, at, unstated, w)
+    }
+
+    /// A new value of the domain for `atom`, with `unstated` marking an open write.
+    fn domain_value_as(
+        &mut self,
+        atom: &Atom,
+        ty: TyId,
+        at: NodeRef,
+        unstated: Option<ReadOpen<'m>>,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        let sort = self.sort_of(ty, w)?;
+        let now = self.model.vocab().now();
         let entity = Entity::new(atom.clone(), atom.is_input(now), unstated, (at, Some(ty)));
         Ok(w.fresh(&sort, entity))
     }
 
     /// Whether `atom` is what a place holds as the step's calls leave it, and
     /// not any value of its type.
-    fn is_left(&self, atom: &Atom) -> bool {
+    pub(super) fn is_left(&self, atom: &Atom) -> bool {
         let is_set = |(root, moment)| {
             let place = Place::at(root, &atom.fields);
             self.plan().is_some_and(|plan| plan.sets(moment, &place))

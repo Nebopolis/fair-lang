@@ -387,6 +387,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let first = self.named_len();
         let site = &one.made.site;
+        if matches!(moments.1, Moment::Turn(_)) {
+            let rules = layer.footprint(callee).rules();
+            self.register_call_left((callee, site, rules), (&argued, &one.types), moments, w);
+        }
         let mut said: Parts<'m, W> = Vec::new();
         let mut rules: Vec<Called<'m, W>> = Vec::new();
         for rule in layer.footprint(callee).rules() {

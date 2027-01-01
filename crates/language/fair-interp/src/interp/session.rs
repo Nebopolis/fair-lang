@@ -42,7 +42,7 @@ use super::gave::OfCall;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
-use super::outcome::Telling;
+use super::outcome::{CallLeft, Telling};
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -1365,6 +1365,17 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
+    /// The rules of each call or served step taken so far, by the moment it leaves.
+    pub(super) left_at: Vec<CallLeft<'m, W>>,
+    /// Written atoms currently being settled from `left_at`, to prevent cycles.
+    pub(super) open_left: Vec<Atom>,
+    /// Whether a read while settling a written atom hit `open_left`.
+    pub(super) left_circle: bool,
+    /// The active event index and tag while taking a step with several events.
+    pub(super) event_tag: Option<(usize, W::Truth)>,
+    /// Written atoms settled during a multi-event step loop, whose per-event stay
+    /// constraints are emitted once the loop finishes.
+    pub(super) multi_event_atoms: Vec<(Atom, TyId, NodeRef)>,
     /// Each two calls that the rules of one body name, whose order is said by
     /// no `do` list and changes what the body leaves.
     pub(super) unordered: Vec<Unordered<'m, W>>,
@@ -1490,6 +1501,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             given: StepGiven::Before,
             turns: Vec::new(),
             telling: None,
+            left_at: Vec::new(),
+            open_left: Vec::new(),
+            left_circle: false,
+            event_tag: None,
+            multi_event_atoms: Vec::new(),
             unordered: Vec::new(),
             gave_reads: 0,
             named_rules: Vec::new(),

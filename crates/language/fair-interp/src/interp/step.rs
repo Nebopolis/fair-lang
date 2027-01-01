@@ -34,7 +34,7 @@ use super::gave::OfCall;
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
-use super::outcome::{Asks, Beside, Outcome, Typing};
+use super::outcome::{Asks, Beside, CallLeft, Outcome, Typing};
 use super::parts::{is_of_members, unread};
 use super::plan::{Made, Planned, StepPlan};
 use super::precondition::{CallCheck, CallIndex, CallRule};
@@ -55,6 +55,7 @@ pub(super) struct Taking<'m, W: Theory<'m>> {
     pub(super) event: Option<Event>,
     pub(super) holds: W::Truth,
     pub(super) calls: Vec<Called<'m, W>>,
+    pub(super) stays: Vec<W::Truth>,
 }
 
 /// The rule of an effect at one call: its parameters bound as the call's
@@ -220,7 +221,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         calls: bool,
         w: &mut W,
-    ) -> (W::Truth, Vec<Called<'m, W>>) {
+    ) -> (W::Truth, Vec<Called<'m, W>>, Vec<W::Truth>) {
         self.ensure_taking(w);
         self.taking_calls_ready(calls, w)
     }
@@ -232,14 +233,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &self,
         calls: bool,
         w: &mut W,
-    ) -> (W::Truth, Vec<Called<'m, W>>) {
+    ) -> (W::Truth, Vec<Called<'m, W>>, Vec<W::Truth>) {
         let taken = (self.given.takings().iter())
             .find(|one| matches!(w.answered_truth(&one.holds), Readout::Known(true)))
             .map(|one| {
                 let called = one.calls.iter().filter(|_| calls).cloned().collect();
-                (one.holds.clone(), called)
+                (one.holds.clone(), called, one.stays.clone())
             });
-        taken.unwrap_or_else(|| (w.truth_of(false), Vec::new()))
+        taken.unwrap_or_else(|| (w.truth_of(false), Vec::new(), Vec::new()))
     }
 
     /// The truth of the rule of one call the run's taking makes.
@@ -467,9 +468,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut whole = Vec::with_capacity(events.len());
         let mut asked = Ok(Vec::new());
         // A step that takes several events takes one of them.
+        let is_multi = events.len() > 1;
         let tags = self.event_tags(events.len(), step.at(), w);
         let read_before = self.innermost().atoms.len();
-        for (take, tag) in events.iter().zip(tags) {
+        for (event_idx, (take, tag)) in events.iter().zip(tags).enumerate() {
             if let CallStop::At {
                 next_direct, later, ..
             } = cursor
@@ -479,6 +481,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 // What the call leaves is said anew on each event.
                 self.innermost_mut().atoms.truncate(read_before);
             }
+            self.event_tag = tag.clone().map(|truth| (event_idx, truth));
             // One that serves an op leaves each state, and may be of no instance.
             let left = if self.in_run() && step.serves_op() {
                 Ok(w.truth_of(true))
@@ -544,8 +547,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 event: Some(end.map_or(take.taken, |end| end.event())),
                 holds,
                 calls,
+                stays: Vec::new(),
             });
             whole.push((tag, parts));
+        }
+        self.event_tag = None;
+        if is_multi && matches!(cursor, CallStop::All) && !self.multi_event_atoms.is_empty() {
+            for (event_idx, (taking, (tag, parts))) in each.iter_mut().zip(&mut whole).enumerate() {
+                if tag.is_none() {
+                    continue;
+                }
+                for stay in self.multi_event_stays_for(event_idx, w) {
+                    if let Ok(truth) = &stay {
+                        taking.stays.push(truth.clone());
+                    }
+                    parts.push((GivenOf::Step, stay));
+                }
+            }
         }
         self.assume_events(whole, w);
         (each, asked)
@@ -593,6 +611,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallStop::All => {
                 // The rules that serve an op state what its step does, and
                 // each call they name is made.
+                if step.serves_op() {
+                    self.register_served_left(step);
+                }
                 let named = self.named_len();
                 for rule in step.serves() {
                     let rule = rule.id();
@@ -642,6 +663,47 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.recording = was_recording;
             }
         }
+    }
+
+    /// Registers the rules that serve `step`'s op so written places settle from them.
+    fn register_served_left(&mut self, step: StepRef<'m>) {
+        let rule_of = |s: &Self, rule: RuleId| {
+            let contract = opened_rule(s.model, rule)?;
+            let moments = (Moment::Before, Some(Moment::After));
+            let frame = s.head().over(Opens::Callee, moments);
+            let bound = taken_op(step.event_op(), contract);
+            Ok(s.rule_of_call((rule, contract), frame, bound))
+        };
+        let Ok(must) = step
+            .serves()
+            .map(|rule| rule_of(self, rule.id()))
+            .collect::<Result<Vec<_>, Why>>()
+        else {
+            return;
+        };
+        let Ok(may) = step
+            .allows()
+            .map(|rule| rule_of(self, rule.id()))
+            .collect::<Result<Vec<_>, Why>>()
+        else {
+            return;
+        };
+        let mut excluded = Vec::new();
+        if step.moves() {
+            excluded.push(Atom::held(step.machine().state(), Moment::After));
+        }
+        if self.plan().is_some_and(|plan| plan.replaces)
+            && let Some(each) = step.machine().collection()
+        {
+            excluded.push(Atom::held(each, Moment::After));
+        }
+        self.left_at.push(CallLeft {
+            to: Moment::After,
+            tag: self.event_tag.clone(),
+            must: must.into(),
+            may: may.into(),
+            excluded,
+        });
     }
 
     /// What the rules that say what `step` does on its op ask, or those with the outcome
@@ -968,6 +1030,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             gives_at,
             site: site.clone(),
         });
+        self.register_call_left((callee, &site, made.rules), (&argued_ok, &types), (from, to), w);
         let named = self.named_len();
         for rule in made.rules {
             let holds = opened_rule(self.model, *rule).and_then(|contract| {
@@ -998,6 +1061,43 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let stepped = self.stepped(step, argued_ok.first(), (from, to), at, w);
             parts.push((GivenOf::Step, stepped));
         }
+    }
+
+    /// Registers the rules of a call at `to` so written places settle from them.
+    pub(super) fn register_call_left(
+        &mut self,
+        (callee, site, rules): (Callee, &Site, &[RuleId]),
+        (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),
+        (from, to): (Moment, Moment),
+        w: &mut W,
+    ) {
+        if let Some((op, None)) = callee.stepped_on_value(self.model.signed().sigs())
+            && self.is_stated_at(interface_of(self.model, op), types).is_err()
+        {
+            return;
+        }
+        let Ok(must) =
+            self.build_call_rules(((callee, site), rules), (argued, types), (from, to), w)
+        else {
+            return;
+        };
+        let Ok(may) = self.build_may_rules((callee, site), (argued, types), (from, to), w) else {
+            return;
+        };
+        let mut excluded = Vec::new();
+        if let Some(step_of) = self.model.footprint(callee).step()
+            && let Some(Ok(model)) = self.model.machine(step_of.machine)
+            && let Some(place) = argued.first().and_then(|one| one.place.as_ref())
+        {
+            excluded.push(place.under(model.state().path()).at(to));
+        }
+        self.left_at.push(CallLeft {
+            to,
+            tag: self.event_tag.clone(),
+            must: must.into(),
+            may: may.into(),
+            excluded,
+        });
     }
 
     /// Tells a run's case, where it finds what the step leaves, what `rule`, which

@@ -57,6 +57,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             event: Some(end.event()),
             holds: w.truth_of(true),
             calls,
+            stays: Vec::new(),
         };
         (vec![taking], asked)
     }
