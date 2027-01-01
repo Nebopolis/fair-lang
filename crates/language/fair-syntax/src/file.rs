@@ -453,7 +453,7 @@ impl File {
             .lines
             .iter()
             .that_read()
-            .find_map(|line| line.slot())
+            .find_map(super::forms::Top::slot)
             .map(|slot| self.node(slot))
     }
 

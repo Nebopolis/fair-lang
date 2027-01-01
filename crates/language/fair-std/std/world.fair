@@ -43,7 +43,7 @@ fn declared[R](r: TYPE[R]) → set[R]
 fn world_components → set[KIND[`component`]] = (
   components ∪ sets.union_all(
     each f ∈ KIND[folder] ·
-      sets.union_all(each imp ∈ imports_of(f) · inside(imp, KIND[`component`]))
+      sets.union_all(each imp ∈ imports_of(f) · nodes_in(imp, KIND[`component`]))
   )
 )
 fn trim_slash(p: text) → text = (

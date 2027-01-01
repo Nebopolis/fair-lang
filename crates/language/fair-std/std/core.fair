@@ -77,8 +77,8 @@ fn states(m: KIND[`machine`]) → set[KIND[variant]]
   given states
 fn types[T](t: TYPE[T]) → set[TYPE]
   given types
-fn inside[T](n: NAME, k: TYPE[T]) → set[T]
-  given inside
+fn nodes_in[T](n: NAME, k: TYPE[T]) → set[T]
+  given nodes_in
 fn owner_of(n: NAME) → NAME?
   given owner_of
 fn imports_of(f: KIND[folder]) → set[KIND[folder]]

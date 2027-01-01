@@ -1208,14 +1208,13 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
                         return Ok(false);
                     };
                     let layouts = signed.names().layouts();
-                    let matches = records.iter().any(|&record| {
+                    records.iter().any(|&record| {
                         declared == record
                             || matches!(
                                 LaidOut::found(layouts, declared),
                                 Some(Ok(laid)) if laid.taken(record).next().is_some()
                             )
-                    });
-                    matches
+                    })
                 }
                 _ => match form.value() {
                     RefValue::Node => matches!(value, ValueOf::Node(_)),

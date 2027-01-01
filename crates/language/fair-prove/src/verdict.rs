@@ -315,46 +315,44 @@ impl<'m> Decided<'m> {
         }
     }
 
-    fn model_rule_owner(&self) -> Option<&'m Modelled> {
-        match &self.goal.0 {
-            GoalForms::OverModel(asked) => Some(asked.rule.owner()),
-            GoalForms::OverDeclared(asked) => Some(asked.at.rule().owner()),
-            _ => None,
-        }
-    }
-
     /// Active bindings on an undecided model goal, if any, paired with its model.
     #[must_use]
     pub fn undecided_model_bindings(&self) -> Option<(&'m Modelled, &[(Name, ModelValue<'m>)])> {
         let Verdict::Undecided(Blocker::Uncomputed(u)) = &self.verdict else {
             return None;
         };
-        (!u.bindings.is_empty()).then(|| Some((self.model_rule_owner()?, &u.bindings[..]))).flatten()
+        let model = match &self.goal.0 {
+            GoalForms::OverModel(asked) => asked.rule.owner(),
+            GoalForms::OverDeclared(asked) => asked.at.rule().owner(),
+            _ => return None,
+        };
+        (!u.bindings.is_empty()).then_some((model, &u.bindings[..]))
     }
 
-    /// For a breaking model rule (`OverModel` or `OverDeclared`), each failing
-    /// assignment paired with its model and a single-break verdict.
+    /// For a breaking `OverModel` rule, each failing assignment paired with its
+    /// model and a single-break verdict.
     #[must_use]
     pub fn break_items(&self) -> Option<(&'m Modelled, Vec<(ModelBreak<'m>, Decided<'m>)>)> {
         let Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(breaks))) = &self.verdict
         else {
             return None;
         };
-        let model = self.model_rule_owner()?;
+        let GoalForms::OverModel(asked) = &self.goal.0 else {
+            return None;
+        };
         let items = breaks
             .iter()
             .map(|one| {
-                let single = Decided {
-                    goal: self.goal.clone(),
-                    verdict: Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(
-                        Box::from([one.clone()]),
-                    ))),
-                    profile: None,
-                };
+                let single = Decided::of(
+                    self.goal.clone(),
+                    Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(Box::from([
+                        one.clone()
+                    ])))),
+                );
                 (one.clone(), single)
             })
             .collect();
-        Some((model, items))
+        Some((asked.rule.owner(), items))
     }
 
     /// Whether it is asked whether some value meets what a function with no body states.
@@ -782,22 +780,24 @@ impl Witness<'_> {
                     )
                 }
             }
-            Witness::ModelBreaks(breaks) => {
-                let mut out = CitedText::new();
-                for (nth, one) in breaks.iter().enumerate() {
-                    if nth > 0 {
-                        out = out.text("; ");
-                    }
-                    for (at, (name, value)) in one.bindings.iter().enumerate() {
-                        out = out.text(if at == 0 { " for " } else { ", " });
-                        out = out.text(name.as_str()).text(" = ").then(&value.said());
-                    }
-                }
-                out
-            }
+            Witness::ModelBreaks(breaks) => model_breaks_shown(breaks),
         };
         Phrase::Of(of)
     }
+}
+
+fn model_breaks_shown(breaks: &[ModelBreak<'_>]) -> CitedText<Cited> {
+    let mut out = CitedText::new();
+    for (nth, one) in breaks.iter().enumerate() {
+        if nth > 0 {
+            out = out.text("; ");
+        }
+        for (at, (name, value)) in one.bindings.iter().enumerate() {
+            out = out.text(if at == 0 { " for " } else { ", " });
+            out = out.text(name.as_str()).text(" = ").then(&value.said());
+        }
+    }
+    out
 }
 
 /// The two calls whose order no `do` list says, what depends on it, and what the

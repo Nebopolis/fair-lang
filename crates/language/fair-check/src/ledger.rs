@@ -262,6 +262,41 @@ impl<'m> Row<'m> {
         }
     }
 
+    fn render_breaks(&self, decided: &Decided<'m>, breaks: &Breaks, findings: &mut Findings<'m>) {
+        let grade = breaks.grade.map(fair_base::Severity::from);
+        if let Some((model, items)) = decided.break_items() {
+            for (one_break, one) in items {
+                let about = model.place_model_bindings(&one_break.bindings).map_or_else(
+                    || self.about(),
+                    |node| About {
+                        node,
+                        subject: self.meta.about.subject.clone(),
+                    },
+                );
+                findings.put(
+                    ModelKey {
+                        code: breaks.code,
+                        at: FoundAt::Node(about),
+                    },
+                    ModelFinding::new(breaks.code, grade, Payload::Verdict(Box::new(one))),
+                );
+            }
+        } else {
+            let key = ModelKey {
+                code: breaks.code,
+                at: FoundAt::Node(self.about()),
+            };
+            findings.put(
+                key,
+                ModelFinding::new(
+                    breaks.code,
+                    grade,
+                    Payload::Verdict(Box::new(decided.clone())),
+                ),
+            );
+        }
+    }
+
     /// What the row gives: from what was decided where it was asked, or
     /// from why it was not.
     fn render(&self, findings: &mut Findings<'m>, open: &mut OpenItems<'m>, unproved: &[NodePath]) {
@@ -290,28 +325,7 @@ impl<'m> Row<'m> {
             Outcome::Asked { decided, breaks } => match decided.decision() {
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
-                    let grade = breaks.grade.map(fair_base::Severity::from);
-                    if let Some((model, items)) = decided.break_items() {
-                        for (one_break, one) in items {
-                            let about = match model.place_model_bindings(&one_break.bindings) {
-                                Some(node) => About {
-                                    node,
-                                    subject: self.meta.about.subject.clone(),
-                                },
-                                None => self.about(),
-                            };
-                            let key = ModelKey {
-                                code: breaks.code,
-                                at: FoundAt::Node(about),
-                            };
-                            let payload = Payload::Verdict(Box::new(one));
-                            findings.put(key, ModelFinding::new(breaks.code, grade, payload));
-                        }
-                    } else {
-                        let payload = Payload::Verdict(Box::new(decided.clone()));
-                        let found = ModelFinding::new(breaks.code, grade, payload);
-                        findings.put(key(breaks.code), found);
-                    }
+                    self.render_breaks(decided, breaks, findings);
                     None
                 }
                 // An undecided row is a finding and an open item.
@@ -332,13 +346,28 @@ impl<'m> Row<'m> {
             Outcome::Held { by, .. } => held(by, findings),
             Outcome::NotAsked(skip @ Skip(skipped)) => match skipped {
                 // A goal an error keeps from being asked is not decided, where it is about.
+                // When a std rule rests on a design error, place it at that error's span so
+                // files with parse errors suppress cascaded `model.undecided` findings.
                 Skipped::Failed(error) | Skipped::NoModel(error) => {
+                    let at = if self.meta.about.node.file.is_std()
+                        && let Some(diag) = fair_lang_base::Diags::of(error).into_iter().next()
+                    {
+                        FoundAt::Staged(diag.at())
+                    } else {
+                        FoundAt::Node(self.about())
+                    };
                     let payload = Payload::Unasked {
                         step: self.meta.step,
                         error: error.clone(),
                     };
                     let found = ModelFinding::new(self.meta.undecided, None, payload);
-                    findings.put(key(self.meta.undecided), found);
+                    findings.put(
+                        ModelKey {
+                            code: self.meta.undecided,
+                            at,
+                        },
+                        found,
+                    );
                     None
                 }
                 Skipped::Contract | Skipped::OfCall => None,

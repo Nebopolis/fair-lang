@@ -62,7 +62,7 @@ rule responsive_step_never_waits must then (
 rule exec_is_last_call must then (
   (∃ o ∈ KIND[`op`] · attr_of(o, exec) ≠ none) ⇒ (
     ∀ m ∈ KIND[`machine`] ·
-      ∀ s ∈ inside(m, KIND[transition]) ·
+      ∀ s ∈ nodes_in(m, KIND[transition]) ·
         ∀ o ∈ calls_of(s) ·
           o ∈ KIND[`op`] ∧ attr_of(o, exec) ≠ none ⇒ (
             match index(calls_of(s), o)
@@ -74,7 +74,7 @@ rule exec_is_last_call must then (
 rule exec_ends_machine must then (
   (∃ o ∈ KIND[`op`] · attr_of(o, exec) ≠ none) ⇒ (
     ∀ m ∈ KIND[`machine`] ·
-      ∀ s ∈ inside(m, KIND[transition]) ·
+      ∀ s ∈ nodes_in(m, KIND[transition]) ·
         ∀ o ∈ calls_of(s) ·
           o ∈ KIND[`op`] ∧ attr_of(o, exec) ≠ none ⇒ ends_machine(s)
   )

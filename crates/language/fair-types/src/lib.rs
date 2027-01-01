@@ -1214,53 +1214,6 @@ impl SignedFiles {
     pub fn may_hold_a_name(&self, ty: TyId) -> bool {
         self.records().may_hold_a_name(self.types(), ty)
     }
-
-    /// What a value of `ty`, unrefined, holds directly by its form: the
-    /// records and enums it is, the types of its parts, and the
-    /// interfaces it is.
-    #[must_use]
-    pub fn holds(&self, ty: TyId) -> Holds {
-        let types = self.types();
-        let mut held = Holds::default();
-        match types.kind(types.unrefined(ty)) {
-            kind::TyForm::Record(form) => held.records.push(form.of),
-            kind::TyForm::Enum(form) => held.enums.push(form.of),
-            kind::TyForm::Listed(form) => held.parts.push(form.of),
-            kind::TyForm::Optional(form) => held.parts.push(form.0),
-            kind::TyForm::Refined(form) => held.parts.push(form.of),
-            kind::TyForm::Map(form) => held.parts.extend([form.key, form.value]),
-            kind::TyForm::Tuple(form) => held.parts.extend(&form.0),
-            kind::TyForm::Sum(form) => held.parts.extend(&form.0),
-            kind::TyForm::Met(form) => {
-                held.interfaces.extend(form.0.iter().map(|(of, _)| *of));
-            }
-            kind::TyForm::Base(_)
-            | kind::TyForm::Quantity(_)
-            | kind::TyForm::Opaque(_)
-            | kind::TyForm::Arm(_)
-            | kind::TyForm::None(_)
-            | kind::TyForm::Param(_)
-            | kind::TyForm::Ref(_)
-            | kind::TyForm::Var(_)
-            | kind::TyForm::Error(_) => {}
-        }
-        held
-    }
-}
-
-/// What a value of one type holds directly by its form, as
-/// [`SignedFiles::holds`] answers it.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-#[non_exhaustive]
-pub struct Holds {
-    /// The records it is.
-    pub records: Vec<RecordId>,
-    /// The enums it is.
-    pub enums: Vec<EnumId>,
-    /// The types of its parts.
-    pub parts: Vec<TyId>,
-    /// The interfaces it is.
-    pub interfaces: Vec<InterfaceId>,
 }
 
 /// A place an op changes: the value that answers, or a field of one of its inputs.

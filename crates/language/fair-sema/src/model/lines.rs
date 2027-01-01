@@ -21,7 +21,7 @@ use fair_terms::{Callee, StepMade, TermRef};
 
 use super::Modelled;
 use super::applied::{AttrMisuse, Effect, HasAttrs as _, WrittenAttr, WrittenId};
-use super::declared::{Any, CallWait, CalleeRef, Declared, Limitable};
+use super::declared::{Any, Declared, Limitable};
 use super::flow::{HasFlows as _, Landing, NotTaken, Sent};
 use super::handles::{MachineRef, State, StepRef};
 use super::machine::{Event, Home};
@@ -728,16 +728,17 @@ impl<'m> Crossing<'m> {
         machine_input.map(move |landing| Arrival { model, landing })
     }
 
-    /// How the step waits for it: for the answer of the op it calls, unless the op or an
-    /// effect on the path from the step is `via process.detached`, or the call is written in an
-    /// effect `via clock.blocking`, whose limit caps it (see `StepRef::blocks`); never for a send.
+    /// Whether the step waits for this call's answer (an op not marked `via process.detached`,
+    /// not under a detached or blocking effect; never for a send).
     #[must_use]
-    pub fn waits(&self) -> CallWait {
-        let Some(op) = self.row.sent.makes.call().filter(|_| self.waited) else {
-            return CallWait::NotWaited;
-        };
-        let callee = Callee::Made(StepMade::Op(op));
-        CalleeRef::of(self.row.model, callee).waits()
+    pub fn waits(&self) -> bool {
+        self.waited
+            && self
+                .row
+                .sent
+                .makes
+                .call()
+                .is_some_and(|op| !self.row.model.is_detached(op.symbol()))
     }
 
     /// Whether the call is answered by an event that each state the step enters leaves on, so
@@ -943,25 +944,31 @@ impl<'m> Declared<'m, kind::Event> {
 }
 
 impl<'m, K: Limitable> Declared<'m, K> {
-    /// How a call of it waits: not at all when `via process.detached` cuts it off.
+    /// Whether a call of it waits: not at all when `via process.detached` cuts it off.
     #[must_use]
-    pub fn waits(&self) -> CallWait {
+    pub fn waits(&self) -> bool {
         let sym = self.sym();
-        let made = if let Some(op) = OpId::of(sym) {
-            StepMade::Op(op)
-        } else if let Some(effect) = EffectId::of(sym) {
-            StepMade::Effect(effect)
-        } else {
-            return CallWait::NotWaited;
-        };
-        CalleeRef::of(self.model, Callee::Made(made)).waits()
+        if self.model.is_detached(sym) {
+            return false;
+        }
+        if OpId::of(sym).is_some() {
+            return true;
+        }
+        EffectId::of(sym).is_some_and(|e| {
+            !self
+                .model
+                .reaching()
+                .of(Callee::Made(StepMade::Effect(e)))
+                .blocks
+                .is_empty()
+        })
     }
 
     /// The terms of the `most` of each `clock.limit` in effect on a call of it, over `line`
     /// where one carries the call: the nearest the declaration's chain gives and the nearest
     /// the line's gives. None where the call is not waited for.
     fn limits(&self, line: Option<LineRef<'m>>) -> Vec<TermRef<'m>> {
-        if matches!(self.waits(), CallWait::NotWaited) {
+        if !self.waits() {
             return Vec::new();
         }
         let model = self.model;

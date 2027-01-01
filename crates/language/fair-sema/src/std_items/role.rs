@@ -34,7 +34,7 @@ pub enum ModelFn {
     /// The lines a view's layout writes of a list of values.
     ViewLines,
     /// Nodes of a kind inside a declaration.
-    Inside,
+    NodesIn,
     /// Immediate enclosing declaration of a node.
     OwnerOf,
     /// Folders and `extra.*` modules imported by a folder.

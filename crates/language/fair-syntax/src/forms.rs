@@ -1683,7 +1683,12 @@ fn flow_head() -> impl ShapeRead<Store, Out = FlowHead> + Write<Store> {
         .before(path())
         .skip(mark(Punct::Arrow))
         .then(path())
-        .then(path().sep_end(comma(), Etc::any()).is::<FlowCarries>().braced())
+        .then(
+            path()
+                .sep_end(comma(), Etc::any())
+                .is::<FlowCarries>()
+                .braced(),
+        )
         .is::<FlowHead>()
 }
 

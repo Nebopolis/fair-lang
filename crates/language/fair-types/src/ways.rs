@@ -58,8 +58,10 @@ pub trait ListValues {
     ///
     /// # Errors
     /// Why the nodes could not be listed.
-    fn kind(&mut self, kinds: &[fair_names::language::NodeKind])
-    -> Result<Self::Output, Self::Error>;
+    fn kind(
+        &mut self,
+        kinds: &[fair_names::language::NodeKind],
+    ) -> Result<Self::Output, Self::Error>;
     /// Combines the values collected for each way of one type.
     fn combine(&mut self, parts: Vec<Self::Output>) -> Self::Output;
     /// Filters `values` of the unrefined type `own` by each refinement in

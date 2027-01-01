@@ -155,10 +155,7 @@ impl<'a> ByEval<'a> {
     /// holds one, else holds.
     fn over_declared(&mut self, goal: &OverDeclared<'a>) -> Concluding<'a> {
         let mut breaks: Vec<ModelBreak<'a>> = Vec::new();
-        let mut undecided: Option<(
-            ModelNoValue<'a>,
-            Box<[(fair_base::Name, ModelValue<'a>)]>,
-        )> = None;
+        let mut undecided = None;
         let mut failed: Option<ModelNoValue<'a>> = None;
         for tuple in goal.at.tuples() {
             // A value whose own line holds an error shows that error, and the goal rests on it.

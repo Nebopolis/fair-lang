@@ -453,22 +453,10 @@ impl Vocab {
         Some((self.edge_from?, self.edge_to?))
     }
 
-    /// The `std.store.log` record, where the library marks it.
-    #[must_use]
-    pub const fn log(&self) -> Option<RecordId> {
-        self.log
-    }
-
     /// The `kept` field of `std.store.log`, where the library marks it.
     #[must_use]
     pub const fn log_kept(&self) -> Option<FieldId> {
         self.log_kept
-    }
-
-    /// The `std.observed.fact` record, where the library marks it.
-    #[must_use]
-    pub const fn fact(&self) -> Option<RecordId> {
-        self.fact
     }
 
     /// The `std.world.part_of` record and its `of` field, where the library marks them.

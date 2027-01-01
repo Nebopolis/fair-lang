@@ -334,9 +334,9 @@ impl Applied {
                             Holder::Line(LineAt::Transition(b))
                         ) if a == b
                     );
-                let Some(described) = described
-                    .filter(|described| described.on.contains(&kind) && (described.reaches || own_holder))
-                else {
+                let Some(described) = described.filter(|described| {
+                    described.on.contains(&kind) && (described.reaches || own_holder)
+                }) else {
                     continue;
                 };
                 let repeat = described.repeat;

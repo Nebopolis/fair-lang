@@ -44,11 +44,20 @@ rule fact_since_within_version must then (
     )
   )
 )
+fn is_outside_place(p: NAME) → bool = (
+  attr_of(p, outside) ≠ none
+  ∨ (match owner_of(p)
+    | none → false
+    | @o → (
+      attr_of(o, outside) ≠ none
+      ∨ (match owner_of(o) | none → false | @o2 → attr_of(o2, outside) ≠ none)
+    ))
+)
 rule fact_speaks_of_outside must then (
   ∀ r ∈ KIND[`rule`] ·
     attr_of(r, fact) ≠ none ⇒ (
       open_in(r) ≠ {}
-      ∨ (∃ p ∈ reads_of(r) · attr_of(p, outside) ≠ none)
+      ∨ (∃ p ∈ reads_of(r) · is_outside_place(p))
     )
 )
 rule observed_of_is_outside must then (

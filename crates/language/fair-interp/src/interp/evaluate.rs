@@ -28,37 +28,38 @@ use super::session::{LocalBound, Meaning, Meant, NO_TRUTH, Opens, Repr, Session,
 
 use super::parts::AskedParts;
 
+type Trail = Box<[(Name, EvalValue)]>;
+
 #[derive(Default)]
 struct BreakState {
-    breaks: Vec<Box<[(Name, EvalValue)]>>,
-    undecided: Option<(NoValue, Box<[(Name, EvalValue)]>)>,
-    error: Option<(NoValue, Box<[(Name, EvalValue)]>)>,
+    breaks: Vec<Trail>,
+    undecided: Option<(NoValue, Trail)>,
+    error: Option<(NoValue, Trail)>,
 }
 
 impl BreakState {
     fn record(&mut self, why: NoValue, trail: &[(Name, EvalValue)]) {
-        let slot = if matches!(why, NoValue::Error(_)) {
-            &mut self.error
-        } else {
-            &mut self.undecided
+        let slot = match why {
+            NoValue::Error(_) => &mut self.error,
+            _ => &mut self.undecided,
         };
         slot.get_or_insert_with(|| (why, trail.into()));
     }
 
-    fn finish<'m>(self, model: &'m fair_sema::model::Modelled) -> ModelBreaks<'m> {
-        let bind = |items: Box<[(Name, EvalValue)]>| -> Box<[(Name, ModelValue<'m>)]> {
+    fn finish(self, model: &fair_sema::model::Modelled) -> ModelBreaks<'_> {
+        let bind = |items: Box<[(Name, EvalValue)]>| {
             items
                 .into_iter()
                 .map(|(n, v)| (n, ModelValue::new(model, v)))
                 .collect()
         };
         if !self.breaks.is_empty() {
-            let breaks = self
-                .breaks
-                .into_iter()
-                .map(|b| ModelBreak { bindings: bind(b) })
-                .collect();
-            return ModelBreaks::Breaks(breaks);
+            return ModelBreaks::Breaks(
+                self.breaks
+                    .into_iter()
+                    .map(|b| ModelBreak { bindings: bind(b) })
+                    .collect(),
+            );
         }
         match self.undecided.or(self.error) {
             Some((why, b)) => ModelBreaks::Undecided(ModelNoValue::new(model, why), bind(b)),
@@ -257,24 +258,36 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
         let model = self.model;
         let state = self.in_goal(body.body(), locals, w, |session, w| {
             let mut out = BreakState::default();
-            if let Some(cond) = filter {
-                match session.eval_truth(cond, w) {
-                    Ok(false) => return out,
-                    Ok(true) => {}
-                    Err(why) => {
-                        out.record(why, &initial);
-                        return out;
-                    }
-                }
-            }
-            session.collect_breaks(body, &mut initial, &mut out, w);
+            session.collect_under(filter, body, &mut initial, &mut out, w);
             out
         });
         state.finish(model)
     }
 
+    fn collect_under(
+        &mut self,
+        filter: Option<TermRef<'m>>,
+        body: TermRef<'m>,
+        trail: &mut Vec<(Name, EvalValue)>,
+        out: &mut BreakState,
+        w: &mut Evaluator<'m, V>,
+    ) {
+        if let Some(cond) = filter {
+            match self.eval_truth(cond, w) {
+                Ok(false) => return,
+                Ok(true) => {}
+                Err(why) => return out.record(why, trail),
+            }
+        }
+        self.collect_breaks(body, trail, out, w);
+    }
+
     fn truth_from(meant: Meaning<'m, Evaluator<'m, V>>, at: NodeRef) -> Result<bool, NoValue> {
-        match meant.map_err(Why::no_value)?.known_truth().map_err(Why::no_value)? {
+        match meant
+            .map_err(Why::no_value)?
+            .known_truth()
+            .map_err(Why::no_value)?
+        {
             Some(holds) => Ok(holds),
             None => Err(NoValue::Undecided(at)),
         }
@@ -295,30 +308,26 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
         w: &mut Evaluator<'m, V>,
     ) {
         match term.form() {
-            Form::Binder(binder @ Binder::Value { quant: Binding::Every, filter, body, .. }) => {
-                match self.listed_frames(term, &binder, w) {
-                    Ok(Some(frames)) => {
-                        for (_, bound) in frames {
-                            let mark = trail.len();
-                            push_bound(trail, &bound, false);
-                            self.scoped(bound, |s| {
-                                if let Some(cond) = filter {
-                                    match s.eval_truth(cond, w) {
-                                        Ok(false) => return,
-                                        Ok(true) => {}
-                                        Err(why) => return out.record(why, trail),
-                                    }
-                                }
-                                s.collect_breaks(body, trail, out, w);
-                            });
-                            trail.truncate(mark);
-                        }
-                        return;
+            Form::Binder(
+                binder @ Binder::Value {
+                    quant: Binding::Every,
+                    filter,
+                    body,
+                    ..
+                },
+            ) => match self.listed_frames(term, &binder, w) {
+                Ok(Some(frames)) => {
+                    for (_, bound) in frames {
+                        let mark = trail.len();
+                        push_bound(trail, &bound, false);
+                        self.scoped(bound, |s| s.collect_under(filter, body, trail, out, w));
+                        trail.truncate(mark);
                     }
-                    Ok(None) => {}
-                    Err(why) => return out.record(why.no_value(), trail),
+                    return;
                 }
-            }
+                Ok(None) => {}
+                Err(why) => return out.record(why.no_value(), trail),
+            },
             Form::Op(Operation::Logic(Logic::And, [left, right])) => {
                 self.collect_breaks(left, trail, out, w);
                 return self.collect_breaks(right, trail, out, w);
@@ -331,35 +340,16 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
                 };
             }
             Form::Match(subjects, arms) => {
-                let mut evaluated = Vec::with_capacity(subjects.len());
-                for subject in &subjects {
-                    match self.meant(*subject, w) {
-                        Ok(meant) => evaluated.push((*subject, meant)),
-                        Err(why) => return out.record(why.no_value(), trail),
-                    }
-                }
+                let evaluated: Result<Vec<_>, _> = subjects
+                    .iter()
+                    .map(|&s| Ok((s, self.meant(s, w).map_err(Why::no_value)?)))
+                    .collect();
+                let evaluated = match evaluated {
+                    Ok(v) => v,
+                    Err(why) => return out.record(why, trail),
+                };
                 for arm in &arms {
-                    let matched = self.scoped([], |s| {
-                        let mut pat_binds = Binds::none();
-                        for ((subject, value), pat) in evaluated.iter().zip(&arm.pats) {
-                            let takes = s.takes(Against::of(*subject), value.clone(), *pat, &mut pat_binds, w);
-                            if !Self::truth_from(takes, subject.at())? {
-                                return Ok(false);
-                            }
-                        }
-                        let bound = pat_binds.into_binds();
-                        let mark = trail.len();
-                        push_bound(trail, &bound, true);
-                        s.env.bind_top(bound);
-                        if let Some(when) = arm.when && !s.eval_truth(when, w)? {
-                            trail.truncate(mark);
-                            return Ok(false);
-                        }
-                        s.collect_breaks(arm.value, trail, out, w);
-                        trail.truncate(mark);
-                        Ok(true)
-                    });
-                    match matched {
+                    match self.match_break_arm(&evaluated, arm, trail, out, w) {
                         Ok(true) => return,
                         Ok(false) => {}
                         Err(why) => return out.record(why, trail),
@@ -374,6 +364,47 @@ impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
             Ok(false) => out.breaks.push(trail.clone().into_boxed_slice()),
             Err(why) => out.record(why, trail),
         }
+    }
+
+    fn match_break_arm(
+        &mut self,
+        evaluated: &[(TermRef<'m>, Meant<'m, Evaluator<'m, V>>)],
+        arm: &fair_terms::Arm<fair_terms::Viewed<'m>>,
+        trail: &mut Vec<(Name, EvalValue)>,
+        out: &mut BreakState,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        self.scoped([], |s| {
+            let mut pat_binds = Binds::none();
+            for ((subject, value), pat) in evaluated.iter().zip(&arm.pats) {
+                let takes = s.takes(
+                    Against::of(*subject),
+                    value.clone(),
+                    *pat,
+                    &mut pat_binds,
+                    w,
+                );
+                if !Self::truth_from(takes, subject.at())? {
+                    return Ok(false);
+                }
+            }
+            let bound = pat_binds.into_binds();
+            let mark = trail.len();
+            push_bound(trail, &bound, true);
+            s.env.bind_top(bound);
+            if let Some(when) = arm.when {
+                match s.eval_truth(when, w) {
+                    Ok(true) => {}
+                    res => {
+                        trail.truncate(mark);
+                        return res.map(|_| false);
+                    }
+                }
+            }
+            s.collect_breaks(arm.value, trail, out, w);
+            trail.truncate(mark);
+            Ok(true)
+        })
     }
 
     /// Whether the refinement `meets` asks holds of its value, with the

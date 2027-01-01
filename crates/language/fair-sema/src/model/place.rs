@@ -482,6 +482,19 @@ enum RootOf {
     Store(ValueId),
 }
 
+/// What a design query sees of a place's root.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum QueryRoot {
+    /// A var or store declaration.
+    Sym(Sym),
+    /// A machine instance (`None` for an unbound doer instance).
+    Instance(Option<MachineId>),
+    /// A call parameter (undecided in `reads_of`/`writes_of`).
+    Param(ParamId),
+    /// An op input or answering receiver (undecided in `reads_of`/`writes_of`).
+    CallLocal,
+}
+
 /// What a place is read of.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
 pub struct Root(RootOf);
@@ -516,15 +529,17 @@ impl Root {
         }
     }
 
-    /// The declaration symbol this root names as a design place (var, store
-    /// value, or machine instance), none for call-local parameters.
+    /// What a design query (`reads_of`/`writes_of`) sees of this root: a design
+    /// place symbol, a machine instance (whose var/collection the query resolves),
+    /// a parameter (making the query undecided), or a call-local input/receiver.
     #[must_use]
-    pub(crate) fn node_sym(self) -> Option<Sym> {
+    pub(crate) fn query_root(self) -> QueryRoot {
         match self.0 {
-            RootOf::Held(var) => Some(var.symbol()),
-            RootOf::Store(value) => Some(value.symbol()),
-            RootOf::Instance(whose) => whose.machine().map(Sym::from),
-            RootOf::Param(_) | RootOf::Answering | RootOf::Input(_) => None,
+            RootOf::Held(var) => QueryRoot::Sym(var.symbol()),
+            RootOf::Store(value) => QueryRoot::Sym(value.symbol()),
+            RootOf::Instance(whose) => QueryRoot::Instance(whose.machine()),
+            RootOf::Param(param) => QueryRoot::Param(param),
+            RootOf::Answering | RootOf::Input(_) => QueryRoot::CallLocal,
         }
     }
 

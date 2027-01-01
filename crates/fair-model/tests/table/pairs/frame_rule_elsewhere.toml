@@ -1,0 +1,35 @@
+of = "store.frame top-level op rule"
+says = "A top-level rule on an op carried to a framed component writes a store file that its `store.frame` omits."
+guide = "11, Operations; 13, Model vocabulary"
+
+[both]
+"a.fair" = """
+# fair
+use std.process
+use std.store
+via process.runs
+store.file f1 { path = "a.json", holds = int }
+store.file f2 { path = "b.json", holds = int }
+interface Work
+  op Save(int) → int
+component caller
+component worker
+  via store.frame { writes = { f1 } }
+flow caller → worker { Work.Save }
+effect write_f1 writes f1
+  rule r_f1 must then store.write(f1)
+effect write_f2 writes f2
+  rule r_f2 must then store.write(f2)
+"""
+
+[right]
+"b.fair" = """
+# fair
+rule r_save must when Work.Save then write_f1
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+rule r_save must when Work.Save then write_f2
+"""

@@ -1516,10 +1516,9 @@ fn holder_targets(
 ) -> Vec<Sym> {
     match holder {
         Holder::Decl(sym) => vec![sym],
-        Holder::Line(line @ (LineAt::Transition(_) | LineAt::Case(..))) => Holder::Line(line)
-            .parent(symbols)
-            .into_iter()
-            .collect(),
+        Holder::Line(line @ (LineAt::Transition(_) | LineAt::Case(..))) => {
+            Holder::Line(line).parent(symbols).into_iter().collect()
+        }
         Holder::Line(LineAt::Flow(at)) => {
             flow_targets_by_node.get(&at).cloned().unwrap_or_else(|| {
                 Holder::Line(LineAt::Flow(at))

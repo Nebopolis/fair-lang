@@ -62,7 +62,7 @@ use fair_names::symbols::{
     AnswerId, Callable, Doer, FieldId, FnId, Generic, Group as _, Holder, InterfaceId, MachineId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym, TypeParamId,
 };
-use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, TermId, Walks};
+use fair_terms::{Atom, CallRef, Callee, Lists, Passed, PlaceRef, ReadBy, Walks};
 use fair_types::SignedFiles;
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
@@ -493,13 +493,6 @@ impl Modelled {
         Some(Declared::of(self, sym))
     }
 
-    /// Any declaration at `node`, including unnamed declarations (`provides` and its `op` answers).
-    #[must_use]
-    pub fn any_declared_at(&self, node: NodeRef) -> Option<Declared<'_, Any>> {
-        let sym = self.declarations().any_declared_at(node)?;
-        Some(Declared::of(self, sym))
-    }
-
     /// The declaration the name or member written at `node` names, where
     /// it names one.
     #[must_use]
@@ -674,13 +667,11 @@ impl Modelled {
         None
     }
 
-    /// Functions marked with the optional `observed` attribute.
-    pub fn observed_fns(&self) -> impl Iterator<Item = FnId> + '_ {
-        let applied = &self.model.attrs;
-        (self.vocab().observed.into_iter())
-            .flat_map(move |record| applied.carrying(record))
-            .filter_map(Sym::of_holder)
-            .filter_map(FnId::of)
+    /// Whether `sym` carries `process.detached`.
+    pub(super) fn is_detached(&self, sym: Sym) -> bool {
+        self.vocab()
+            .detached
+            .is_some_and(|d| self.applied().carries(Holder::Decl(sym), d))
     }
 
     /// Callables (`fn` or inherent `op`) marked with the optional `observed` attribute.
@@ -841,11 +832,6 @@ impl Modelled {
     #[must_use]
     pub fn recursion_scc(&self, of: Callable) -> BTreeSet<Callable> {
         self.model.elaborated.calls().recursion_scc(of)
-    }
-
-    /// Every function reachable from `of` through calls.
-    pub fn functions_reached(&self, of: FnId) -> impl Iterator<Item = FnId> + '_ {
-        self.model.elaborated.calls().functions_reached(of)
     }
 
     /// Every callable (`fn`, inherent `op`, or `provides` answer) reachable from `of` through
@@ -1325,7 +1311,9 @@ impl Modelled {
         let mut found = BTreeSet::new();
         let mut open = vec![callee];
         while let Some(next) = open.pop() {
-            open.extend((self.callee_calls_of(next).into_iter()).filter(|made| found.insert(*made)));
+            open.extend(
+                (self.callee_calls_of(next).into_iter()).filter(|made| found.insert(*made)),
+            );
         }
         found
     }
@@ -1491,52 +1479,6 @@ impl Modelled {
                 return reads;
             }
         }
-    }
-
-    /// What the calls that the rules of `doer`, an effect or a writing
-    /// definition, say are made write, as its body names each place.
-    fn named_writes(&self, doer: Doer) -> Reach {
-        if self.lists_calls(doer) {
-            return Reach::NOTHING;
-        }
-        self.of_rules(doer, |rule, ours, terms| {
-            self.model.effects.writes(self, rule, ours, terms)
-        })
-    }
-
-    /// Whether a rule of `doer` states what a call of its `do` list, or one
-    /// its rules name, leaves of a place the call writes.
-    #[must_use]
-    pub fn states_called(&self, doer: Doer) -> bool {
-        let states = self.of_rules(doer, |rule, (_, place), terms| {
-            machine::primed(rule, place, terms)
-        });
-        let mut writes = self.named_writes(doer);
-        if let EffectCalls::Calls(calls) = self.effect_calls(doer) {
-            let ours = (doer.symbol(), &Place::doer());
-            for (callee, call) in calls.into_iter().flatten() {
-                if let Some(site) = effects::Site::of(self, ours, call) {
-                    writes.join(site.carry(self.footprint(callee).writes(), true));
-                }
-            }
-        }
-        states.meets(&writes)
-    }
-
-    /// What `reach` gives of the `then` of each rule of `doer`, joined.
-    fn of_rules(
-        &self,
-        doer: Doer,
-        reach: impl Fn(Viewed<'_, KeptRule>, (Sym, &Place), &[TermId]) -> Reach,
-    ) -> Reach {
-        let mut out = Reach::NOTHING;
-        for rule in self.footprint(Callee::from(doer)).rules() {
-            if let Some(viewed) = self.bodies().view(*rule) {
-                let ours = (viewed.built().owner(), &Place::doer());
-                out.join(reach(viewed, ours, &[viewed.parts().parts.then]));
-            }
-        }
-        out
     }
 
     /// What a call of `callee` at `at` writes, and each thing it touches, made

@@ -193,18 +193,3 @@ fn is_unraised(event: Taken) → bool = (
   rule a_step_no_event_reaches_takes_no_op_that_is_raised must then (
     is_never_taken([event]) ∧ event.by_op ⇒ result
   )
-
-section walks_kept_to_a_component
-
-record Marked { stays: Part, given_to_as_read: set[Part]? }
-fn leaks(marked: Marked, reader: Part) → bool = (
-  match marked.given_to_as_read | none → false | @allowed → reader ≠ marked.stays ∧ reader ∉ allowed
-)
-
-record Wrote { places: set[text], frame: set[text]? }
-fn past_the_frame(wrote: Wrote) → set[text] = (
-  match wrote.frame | none → {} | @frame → wrote.places ∖ frame
-)
-
-record Exec { calls_after: NonNeg, ends_the_machine: bool }
-fn is_last_act(step: Exec) → bool = step.calls_after = 0 ∧ step.ends_the_machine
