@@ -24,7 +24,7 @@ jobs:
   # Merging needs `check`. GitHub counts a skipped check as passed, so this job always runs.
   check:
     if: always()
-    needs: [tested, lints, tests, z3-lean, design]
+    needs: [tested, lints, tests, z3-lean, table, design]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed, or was skipped for files that CI has tested
@@ -120,10 +120,6 @@ jobs:
   z3-lean:
     needs: tested
     if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [questions, table]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -131,17 +127,8 @@ jobs:
       - uses: ./.github/actions/kept-build
         with:
           name: tests
-      - name: Install Z3
-        env:
-          Z3: z3-4.16.0-x64-glibc-2.39
-          Z3_SHA256: 7288c49a5bd6dbafd7b0b0d1f65956b91672da24b08f09242919af159be3418e
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/z3.zip" "https://github.com/Z3Prover/z3/releases/download/z3-4.16.0/$Z3.zip"
-          echo "$Z3_SHA256  $RUNNER_TEMP/z3.zip" | sha256sum --check
-          unzip -q "$RUNNER_TEMP/z3.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/$Z3/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/z3
       - name: Install Lean
-        if: matrix.test == 'questions'
         env:
           ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
           ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
@@ -152,14 +139,33 @@ jobs:
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build the Lean model
-        if: matrix.test == 'questions'
         working-directory: lean
         run: lake build
-      # `questions` also asks the Lean model. `table` asks Z3 alone.
       - name: Hold the checker against Z3 and the Lean model
+        run: cargo test --workspace --test questions -- --ignored
+
+  # Each job asks its part of the table. The number of parts is the number of jobs, so a job more or less leaves no cell out.
+  table:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
+    strategy:
+      # One run shows what every part finds.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: ./.github/actions/kept-build
+        with:
+          name: tests
+      - uses: ./.github/actions/z3
+      - name: Hold the checker against the table
         env:
-          TEST: ${{ matrix.test }}
-        run: cargo test --workspace --test "$TEST" -- --ignored
+          AT: ${{ strategy.job-index }}
+          OF: ${{ strategy.job-total }}
+        run: TABLE_PART="$((AT + 1))/$OF" cargo test --workspace --test table -- --ignored
 
   # Each job asks its part of the goals. The number of parts is the number of jobs, so a job more or less leaves no goal out.
   design:
