@@ -1,0 +1,23 @@
+says = "The entry kind of a file of the store, read by `store.kind`."
+guide = "13, Scope: a rule reads what the store holds through a function of `std.store`; 10, Stated outcomes: what a function reads of a primed place"
+kept = true
+type = "store.entry_kind"
+a = "store.entry_kind.regular"
+b = "store.entry_kind.missing"
+path = "sheet"
+
+[fills]
+uses = "use std.store"
+folder = """
+store.file sheet { path = "/tmp/sheet", holds = text }
+"""
+
+[read]
+folder = "store.kind(sheet{'})"
+component = "store.kind(sheet{'})"
+machine = "store.kind(sheet{'})"
+call = "store.kind(sheet{'})"
+
+[lacks]
+record = "No record holds it."
+type = "Its type is `std.store.kind`'s result, not a declared place's type."

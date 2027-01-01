@@ -1,0 +1,19 @@
+says = "A var of a second component, `helper`, that the worker's call writes."
+guide = "12, Components, interfaces, ops and flows: a var under a component is named as `component.name` from anywhere else"
+kept = false
+path = "helper.p"
+
+[fills]
+folder = """
+component helper
+  var p: {type}
+"""
+
+[read]
+folder = "helper.p{'}"
+component = "helper.p{'}"
+machine = "helper.p{'}"
+call = "helper.p{'}"
+
+[lacks]
+record = "No record holds it."

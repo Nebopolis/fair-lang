@@ -1,0 +1,20 @@
+says = "A field of `work` of type `map[text, int]`."
+guide = "6, Types and values: collections and tuples; 7, Maps"
+kept = false
+type = "map[text, int]"
+a = "{ \"a\": 1 }"
+b = "{ \"b\": 2 }"
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

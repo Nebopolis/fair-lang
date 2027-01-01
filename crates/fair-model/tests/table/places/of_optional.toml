@@ -1,0 +1,20 @@
+says = "A field of `work` of type `int?`, with `none` as one value."
+guide = "6, Types and values: collections and tuples (`T?` is `none ∪ T`)"
+kept = false
+type = "int?"
+a = "1"
+b = "none"
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

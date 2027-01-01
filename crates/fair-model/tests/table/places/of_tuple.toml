@@ -1,0 +1,20 @@
+says = "A field of `work` of a tuple type `(int, int)`."
+guide = "6, Types and values: collections and tuples"
+kept = false
+type = "(int, int)"
+a = "(1, 1)"
+b = "(2, 2)"
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

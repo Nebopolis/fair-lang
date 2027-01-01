@@ -1,0 +1,18 @@
+says = "A var that the call writes whole through a parameter."
+guide = "10, Effects and The frame is whole: an effect writes a parameter whole"
+kept = false
+path = "x"
+
+[fills]
+folder = "var p: {type}"
+params = "(x: {type})"
+args = "(p)"
+
+[read]
+folder = "p{'}"
+component = "p{'}"
+machine = "p{'}"
+call = "x{'}"
+
+[lacks]
+record = "No record holds it."

@@ -1,0 +1,20 @@
+says = "A field of `work` of type `text`."
+guide = "6, Types and values: scalars"
+kept = false
+type = "text"
+a = "\"a\""
+b = "\"b\""
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"
