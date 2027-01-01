@@ -1502,6 +1502,22 @@ impl<'a> BySolver<'_, 'a> {
             Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_)) => return implied,
             Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_) | NoTerm::Faulted(_)) => {}
         }
+        // Any conjunct of a plain rule that reads an observed function and no
+        // unbuilt open function is a claim asked like any other, not stated.
+        if !goal.rule.is_assumed() {
+            let model = self.within.model();
+            for part in Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans(contract) {
+                if part.is_observed_claim(model) {
+                    let said = self.with_capped_budget(implied_cap, |s| {
+                        s.implied(contract, Some(&part), false, Trusted::Shown)
+                    });
+                    match said {
+                        Ok(Concluded::Holds(_)) => {}
+                        other => return other,
+                    }
+                }
+            }
+        }
         let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
         // Bodies and contracts first, so a clash of other laws hides no break of its own.
         let undecided = match self.search(goal.rule, &plan, Trusted::Shown)? {

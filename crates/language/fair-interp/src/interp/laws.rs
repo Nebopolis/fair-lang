@@ -416,7 +416,10 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
     let rules = (layer.every::<kind::Rule>()).filter(|rule| rule.on_events().is_empty());
     let laws = rules.filter_map(|rule| {
         let contract = rule.given_law()?;
-        let of = rule.says_of();
+        let mut of = rule.says_of();
+        if !rule.is_assumed() {
+            of.retain(|sym| !layer.is_observed(*sym));
+        }
         let found = |most: usize| {
             let plan = super::forms::law_plan_of(contract, most);
             let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
@@ -1560,7 +1563,8 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         values: &[EvalValue],
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let Some(contract) = self.model.handle::<kind::Rule>(law.rule).given_law() else {
+        let rule = self.model.handle::<kind::Rule>(law.rule);
+        let Some(contract) = rule.given_law() else {
             return Err(Why::Unused(law.rule));
         };
         let plan = super::forms::law_plan_of(contract, law.binds);
@@ -1577,10 +1581,36 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let head = self.head().under(Opens::Law);
         self.within((head, bound), Keeps::Reads, at, w, |s, w| {
             let (premise, body) = s.where_stated((&vars, &tys), &plan.guards, at, w, |s, w| {
-                s.truth_term(plan.body, w)
+                s.stated_body_truth(rule.is_assumed(), plan.body, w)
             })?;
             Ok(w.implies(premise, body))
         })
+    }
+
+    /// Evaluates the body of a stated law, dropping any conjunct of a plain
+    /// rule that reads an observed function and no unbuilt open function.
+    fn stated_body_truth(
+        &mut self,
+        is_assumed: bool,
+        body: TermRef<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        if !is_assumed {
+            let conjuncts = body.conjuncts();
+            if conjuncts.len() > 1 {
+                let model = self.model;
+                let kept: Vec<_> = conjuncts
+                    .into_iter()
+                    .filter(|&c| model.calls_unbuilt_open([c]) || !model.reads_observed([c]))
+                    .collect();
+                let mut all = Vec::with_capacity(kept.len());
+                for c in kept {
+                    all.push(self.truth_term(c, w)?);
+                }
+                return Ok(super::truths::all(all, w));
+            }
+        }
+        self.truth_term(body, w)
     }
 
     /// What `read` gives of what is stated of `vars`, where each is of its type of `tys` and
@@ -2239,7 +2269,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     self.within((head.clone(), bound), Keeps::Reads, at, w, |s, w| {
                         let (premise, body) =
                             s.where_stated((vars, &tys), &plan.guards, at, w, |s, w| {
-                                s.truth_term(plan.body, w)
+                                s.stated_body_truth(rule.is_assumed(), plan.body, w)
                             })?;
                         let holds = w.implies(premise, body);
                         let met = |trigger: &Trigger| s.law_trigger(trigger, vars);
