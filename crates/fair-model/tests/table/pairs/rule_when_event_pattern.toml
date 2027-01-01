@@ -1,0 +1,33 @@
+of = "rule: event pattern in \"when\""
+says = "An event pattern in a rule's `when` selects the branch where the effect sets another value than the rule needs."
+guide = "13, Rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go { ok: bool } via observed.observed
+record job { state: phase, x: int }
+var w: job
+effect set_one writes w.x
+  rule r1 must then w.x' := 1
+effect set_zero writes w.x
+  rule r0 must then w.x' := 0
+machine m over w.state on ev initial idle terminal done
+  idle on go { @ok }
+    | ok → done do set_one
+    | else → done do set_zero
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for m must when go { ok = true } then x' = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r for m must when go { ok = false } then x' = 1
+"""

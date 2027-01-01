@@ -1,0 +1,17 @@
+of = "op: multiple unnamed parameters"
+says = "An op taking two parameters omits their names, where every parameter must be named."
+guide = "7, Contracts"
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Add(a: int, b: int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Add(int, int) → int
+"""

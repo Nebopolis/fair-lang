@@ -1,0 +1,21 @@
+of = "model: types(T)"
+says = "A sum type has more arms than the model rule over `types(T)` allows."
+guide = "13, Model vocabulary"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then length(types(T)) = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+type T = int ∪ text
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type T = int ∪ text ∪ bool
+"""

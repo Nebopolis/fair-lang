@@ -1,0 +1,28 @@
+of = "op: \"→\" \"stream\""
+says = "A rule reads `answer` of an op whose result is a `stream`, where `answer` has no type."
+guide = "7, Contracts; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+component client
+  via observed.outside
+component server
+  rule r_srv must when Svc.Feed then answer := input
+flow client → server { Svc.Feed }
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Feed(int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Feed(int) → stream int
+"""

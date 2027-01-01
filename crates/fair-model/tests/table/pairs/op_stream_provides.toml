@@ -1,0 +1,25 @@
+of = "op: \"stream\" (in provides)"
+says = "A record provides an interface that declares a `stream` op, which may only be served over a flow."
+guide = "6, Provisions; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op feed = input
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op feed(int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op feed(stream int) → int
+"""

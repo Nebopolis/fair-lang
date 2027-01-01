@@ -1,0 +1,21 @@
+of = "model: fields(R)"
+says = "A field of a record has another type than the model rule over `fields(box)` allows."
+guide = "13, Model vocabulary"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then ∀ f ∈ fields(box) · f.type = int
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { a: int, b: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { a: int, b: text }
+"""

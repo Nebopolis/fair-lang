@@ -1,0 +1,25 @@
+of = "model: ops"
+says = "An op in the design has no result type, breaking the model rule over `ops`."
+guide = "13, Model vocabulary"
+
+[both]
+"b.fair" = """
+# fair
+interface Svc
+  op Ping(int) → int
+rule r must then ∀ o ∈ ops · o.result ≠ none
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Other
+  op Pong(int) → bool
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Other
+  op Pong(int)
+"""

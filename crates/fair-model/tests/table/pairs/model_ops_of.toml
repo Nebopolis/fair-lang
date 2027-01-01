@@ -1,0 +1,24 @@
+of = "model: ops_of(I)"
+says = "An interface adds an op with no input, breaking the model rule over `ops_of(Svc)`."
+guide = "13, Model vocabulary"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then ∀ o ∈ ops_of(Svc) · o.input ≠ none
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Ping(int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Ping(int) → int
+  op Bare() → int
+"""
