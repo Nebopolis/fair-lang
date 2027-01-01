@@ -4,6 +4,3 @@ false-but-silent	store_file_same_path
 guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
 guide-unclear	op_variant_never_given
-true-but-breaks	time_deadline_otherwise_stay
-true-but-undecided	time_last
-true-but-undecided	time_since
