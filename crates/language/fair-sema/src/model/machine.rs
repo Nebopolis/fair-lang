@@ -800,6 +800,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let component = flow::home(layer, self.machine).component();
             let is_near = is_near(layer, rule, (component, self.machine.symbol()));
             let clocked = reads.meets(&clock(layer));
+            let names_clock = reads.places().is_some() && clocked;
             let timed = is_near && clocked;
             // A step keeps a rule of a state that reads nothing it writes. A rule across
             // steps says something of each step it is of, whatever that writes.
@@ -810,7 +811,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                     .symbols()
                     .component_of(rule)
                     .is_none();
-                let of_any = is_of_none && !(across.is_every() && clocked);
+                let of_any = is_of_none && !(across.is_every() && names_clock);
                 let mut steps = model.steps.ids().map(|id| model.steps.get(id));
                 let takes = |step: &Step| across.takes(step.completes());
                 (is_near || of_any) && steps.any(takes)
