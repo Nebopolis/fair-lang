@@ -15,8 +15,8 @@ use fair_names::symbols::{
     FieldId, Generic, Group as _, Holder, OfHolder as _, Sym, UnitId, VariantId,
 };
 use fair_terms::{
-    Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain,
-    LocalRef, Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
+    Arm, Binder, Binding, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain, LocalRef,
+    Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
     expand_domain,
 };
 use fair_types::asks::RefineId;
@@ -25,14 +25,14 @@ use fair_types::kind::{ArmPattern, TyId};
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
     CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, Value, counted,
-    extreme, first_by, imaged, in_order, mapped, summed,
+    extreme, first_by, imaged, in_order, is_extremum_by, mapped, summed,
 };
 
 use super::atom::Atom;
 use super::case::Seen;
 use super::compared::{Compares, ReadOver};
 use super::fold::{Case, Fold, all_known};
-use super::forms::known_of;
+use super::forms::{UndecidedBounds, known_of};
 use super::handles::{
     ArmOf, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, PartOf, Token, Why,
 };
@@ -1469,19 +1469,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let member_sort = self.sort_of(element, w)?;
         let again = w.equal(member, later, &member_sort);
         let two = w.not(again);
-        let mut in_turn = w.truth_of(true);
-        for (((one, desc), (other, _)), (key, _)) in one.into_iter().zip(other).zip(keys).rev() {
-            let sort = self.sort_of(key.ty(), w)?;
-            let same = w.equal(one.clone(), other.clone(), &sort);
-            let (before, after) = if desc { (other, one) } else { (one, other) };
-            let ahead = w.less(before, after, &sort);
-            let tied = truths::both(same, &in_turn, w);
-            in_turn = truths::either(ahead, &tied, w);
-        }
+        let in_turn = self.keys_ahead(one, other, keys, false, w)?;
         let int = w.int_sort();
         let before = w.less(first.clone(), second.clone(), &int);
         let holds = truths::both(two, &in_turn, w);
         Ok(truths::then(before, &holds, w))
+    }
+
+    /// That `one`'s key values come before or tie `other`'s by `keys` in turn
+    /// (reversed when `greatest`).
+    fn keys_ahead(
+        &mut self,
+        one: Vec<(W::Value, bool)>,
+        other: Vec<(W::Value, bool)>,
+        keys: &[(TermRef<'m>, bool)],
+        greatest: bool,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let mut ahead = w.truth_of(true);
+        for (((mine, desc), (theirs, _)), (key, _)) in one.into_iter().zip(other).zip(keys).rev() {
+            let sort = self.sort_of(key.ty(), w)?;
+            let same = w.equal(mine.clone(), theirs.clone(), &sort);
+            let (before, after) = if desc == greatest {
+                (mine, theirs)
+            } else {
+                (theirs, mine)
+            };
+            let strictly = w.less(before, after, &sort);
+            let tied = truths::both(same, &ahead, w);
+            ahead = truths::either(strictly, &tied, w);
+        }
+        Ok(ahead)
     }
 
     /// What the binder of `t` computes to, where its members are known
@@ -4140,24 +4158,206 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What bounds an undecided `value`, of `ty`, at `at`: that it is a
-    /// member of `of` where a domain is given, and that `holds` holds of
-    /// it where a condition is.
+    /// member of `of` where a domain is given, that `holds` holds of it
+    /// where a condition is, and that it is a keyed extremum of `extreme`
+    /// where a free `min`/`max` is.
     pub(super) fn bounded(
         &mut self,
         at: NodeRef,
         (value, ty): (Meant<'m, W>, TyId),
-        (of, holds): (Option<Domain<Viewed<'m>>>, Option<Cond<Viewed<'m>>>),
+        limits: UndecidedBounds<'m>,
         w: &mut W,
     ) -> Vec<Truthful<'m, W>> {
         let mut said = Vec::new();
-        if let Some(of) = of {
+        if let Some(of) = limits.domain {
             said.push(self.member(value.clone(), of, &Common::At(ty), at, w));
         }
-        if let Some(cond) = holds {
-            let it = [(cond.it, LocalBound::Value(value.retyped(self.resolved(ty))))];
+        if let Some(cond) = limits.holds {
+            let it = [(
+                cond.it,
+                LocalBound::Value(value.clone().retyped(self.resolved(ty))),
+            )];
             said.push(self.scoped(it, |s| s.truth_term(cond.holds, w)));
         }
+        if let Some(binder) = limits.extreme {
+            match self.bounded_extreme(at, (value, ty), binder, w) {
+                Ok(each) => said.extend(each),
+                Err(why) => said.push(Err(why)),
+            }
+        }
         said
+    }
+
+    /// That `value`, of `ty`, is one of the members of the keyed `min`/`max`
+    /// `binder` that no taken member beats by its keys, or `none` when `ty`
+    /// is optional and no member is taken.
+    fn bounded_extreme(
+        &mut self,
+        at: NodeRef,
+        (value, ty): (Meant<'m, W>, TyId),
+        binder: TermRef<'m>,
+        w: &mut W,
+    ) -> Result<Vec<Truthful<'m, W>>, Why> {
+        let Form::Binder(Binder::ByKeys {
+            gives,
+            over,
+            vars,
+            filter,
+            keys,
+        }) = binder.form()
+        else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let [var] = &vars[..] else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let greatest = matches!(gives, Keyed::Greatest);
+        let members = self.members_of(&over, w)?;
+        let held = self.shape(ty)?.held();
+        if let Some(holds) = self.known_bounded_extreme(
+            (&value, held.is_some()),
+            (*var, filter, &keys, greatest),
+            &members,
+            w,
+        )? {
+            return Ok(vec![Ok(w.truth_of(holds))]);
+        }
+        let elem_ty = held.unwrap_or(ty);
+        let shape = (elem_ty, ty, held.is_some(), at);
+        let (ranged, known) = self.ranging(&members, true, at, w)?;
+        let scope = self.member_scope(binder, &vars).knowing(known);
+        let mut is_member = |w: &mut W, one: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, one, w, |s, w| {
+                let taken = match filter {
+                    Some(f) => s.truth_term(f, w)?,
+                    None => w.truth_of(true),
+                };
+                let [member] = one else {
+                    return Err(Why::Fault(CheckerFault::MalformedTerm));
+                };
+                let same = s.matches_extreme(&value, member.clone(), shape, w)?;
+                Ok(truths::both(taken, &same, w))
+            })
+        };
+        let reached = w.some(ranged.clone(), 1, &mut is_member);
+        let mut is_first = |w: &mut W, pair: &[W::Value]| -> W::Truth {
+            let holds = (|| -> Truthful<'m, W> {
+                let [one, other] = pair else {
+                    return Err(Why::Fault(CheckerFault::MalformedTerm));
+                };
+                let (t1, k1) = self.in_member_read(&scope, std::slice::from_ref(one), w, |s, w| {
+                    s.keys_of((filter, &keys), w)
+                })?;
+                let (t2, k2) =
+                    self.in_member_read(&scope, std::slice::from_ref(other), w, |s, w| {
+                        s.keys_of((filter, &keys), w)
+                    })?;
+                let same = self.matches_extreme(&value, one.clone(), shape, w)?;
+                let ahead = self.keys_ahead(k1, k2, &keys, greatest, w)?;
+                let mut premise = vec![same];
+                premise.extend(t1);
+                premise.extend(t2);
+                Ok(truths::then(truths::all(premise, w), &ahead, w))
+            })();
+            self.truth_or_failed(holds, w)
+        };
+        let first = w.every(ranged.clone(), 2, &mut is_first);
+        if held.is_none() {
+            return Ok(vec![Ok(reached), Ok(first)]);
+        }
+        let mut is_taken = |w: &mut W, one: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, one, w, |s, w| {
+                match filter {
+                    Some(f) => s.truth_term(f, w),
+                    None => Ok(w.truth_of(true)),
+                }
+            })
+        };
+        let any = w.some(ranged, 1, &mut is_taken);
+        let none_val = self.optional_made(None, ty, w)?;
+        let is_none = self.equal(value, none_val, at, w)?;
+        let absent = truths::then(w.not(any.clone()), &is_none, w);
+        let present = truths::then(any, &reached, w);
+        Ok(vec![Ok(absent), Ok(present), Ok(first)])
+    }
+
+    /// Evaluates [`Self::bounded_extreme`] directly when `value` and every
+    /// member and key of `members` are known whole values; `None` otherwise.
+    fn known_bounded_extreme(
+        &mut self,
+        (value, optional): (&Meant<'m, W>, bool),
+        (var, filter, keys, greatest): (
+            LocalRef<'m>,
+            Option<TermRef<'m>>,
+            &[(TermRef<'m>, bool)],
+            bool,
+        ),
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<bool>, Why> {
+        let Some(candidate) = value.whole() else {
+            return Ok(None);
+        };
+        let items = match self.known_members(members, w) {
+            Fold::Known((items, _)) => items,
+            Fold::Unfolded => return Ok(None),
+            Fold::Refused(why) => return Err(why),
+        };
+        let var_ty = self.resolved(var.ty());
+        let key_orders: Vec<KeyOrder> = keys.iter().map(|&(_, desc)| key_order(desc)).collect();
+        let mut kept = Vec::with_capacity(items.len());
+        for item in items {
+            let Ok(whole) = item.clone().into_whole() else {
+                return Ok(None);
+            };
+            let local = [(var, LocalBound::Value(Meant::known(item, var_ty)))];
+            let read: Result<Option<Option<Vec<Value>>>, Why> = self.scoped(local, |s| {
+                if let Some(filter) = filter {
+                    match s.meant(filter, w)?.known_truth()? {
+                        Some(true) => {}
+                        Some(false) => return Ok(Some(None)),
+                        None => return Ok(None),
+                    }
+                }
+                let mut key_vals = Vec::with_capacity(keys.len());
+                for (key, _) in keys {
+                    let Some(val) = s.meant(*key, w)?.whole().cloned() else {
+                        return Ok(None);
+                    };
+                    key_vals.push(val);
+                }
+                Ok(Some(Some(key_vals)))
+            });
+            match read? {
+                Some(Some(key_vals)) => kept.push((whole, key_vals)),
+                Some(None) => {}
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(is_extremum_by(
+            candidate,
+            &kept,
+            &key_orders,
+            extreme_order(greatest),
+            optional,
+        )))
+    }
+
+    /// That `value` equals `member` (wrapped as present when `optional`).
+    fn matches_extreme(
+        &mut self,
+        value: &Meant<'m, W>,
+        member: W::Value,
+        (elem_ty, ty, optional, at): (TyId, TyId, bool, NodeRef),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let member = Meant::answer(member, elem_ty, w)?;
+        let candidate = if optional {
+            self.optional_made(Some(member), ty, w)?
+        } else {
+            member
+        };
+        self.equal(value.clone(), candidate, at, w)
     }
 
     /// Every value of the type `ty`, where the interpreter lists them: those of

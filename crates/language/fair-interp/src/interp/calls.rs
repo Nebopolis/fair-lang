@@ -1727,12 +1727,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let of = Generic::from(of);
         let said = self.is_stated_of(of, t).and_then(|()| {
             self.call_frame((of, t), Some(callee), bound, |s| {
-                let said = s.bounded(
-                    root.at(),
-                    (applied.clone(), t.ty()),
-                    (limits.domain, limits.holds),
-                    w,
-                );
+                let said = s.bounded(root.at(), (applied.clone(), t.ty()), limits, w);
                 let said: Result<Vec<W::Truth>, Why> = said.into_iter().collect();
                 said.map(|said| truths::all(said, w))
             })

@@ -60,7 +60,7 @@ impl Interpreted {
         let model = self.model();
         let line = model.bodies().open(of.id()).ok().flatten();
         let limits = line.and_then(|line| undecided_limits(line.root()));
-        let limits = limits.filter(|limits| limits.domain.is_some() || limits.holds.is_some());
+        let limits = limits.filter(|limits| limits.is_limited());
         let rules = model.promised(ReadBy::from(of.id()));
         let rules = rules.map(|(rule, _)| Condition::Rule(model.handle(rule)));
         (limits.map(|_| Condition::OfResult).into_iter())
