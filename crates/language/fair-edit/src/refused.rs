@@ -78,6 +78,15 @@ pub(crate) enum Refusal {
     Refused(DraftRefusal),
     /// The node holds no hole as a const's value, a function's body or a field's default.
     NoHole(Labelled),
+    /// The value is none of those the node's hole may take.
+    OutsideHole {
+        /// The node.
+        node: Labelled,
+        /// The value as written.
+        value: String,
+        /// What the hole takes, as it is written.
+        takes: String,
+    },
     /// The const has no name.
     ConstUnnamed,
     /// The file is no new file of the folder of the section's file.
@@ -159,6 +168,9 @@ fair_base::error!(Error(Refusal): Cited {
     Refusal::InFileAlready { node, file } => [then(node), " is in ", cite(&RepoPath::from(file)), " already"],
     Refusal::Refused(refusal) => [then(refusal)],
     Refusal::NoHole(node) => [then(node), " holds no hole as a const's value, a function's body or a field's default"],
+    Refusal::OutsideHole { node, value, takes } => [
+        "`", text(value), "` is none of the values that ", then(node), " may take: `", text(takes), "`",
+    ],
     Refusal::ConstUnnamed => ["the const has no name"],
     Refusal::NotNewFile { to, file } => [cite(&RepoPath::from(to)), " is no new file of the folder of ", cite(&RepoPath::from(file))],
     Refusal::NotInSection { node, section } => [then(node), " is no node of the section ", then(section)],

@@ -13,7 +13,6 @@ enum Refusal =
   | head_unread
   | unchanged
   | no_hole
-  | hole
   subset of_a_text = unread | not_one
 pub opaque record Error { why: Refusal }
 enum Edit = add { member: text } | export | unexport | set { value: text } | resolve { value: text }
@@ -36,7 +35,7 @@ fn refusal(edit: Edit, node: EditedNode, fault: Refusal?) → Refusal? = (
   | Edit.set { etc } → (
     match (node.arena, node.head_reads, node.binds)
     | (Arena.const, false, _) → Refusal.head_unread
-    | (Arena.const, true, Binds.hole) → Refusal.hole
+    | (Arena.const, true, Binds.hole) → fault
     | (Arena.const, true, Binds.value) → fault
     | _ → Refusal.form
   )
@@ -48,9 +47,15 @@ fn marking_refusal(node: EditedNode, exported: bool) → Refusal? = (
   | _ → none
 )
 
-rule a_hole_is_resolved_and_never_set must then (
+rule a_const_that_holds_a_hole_is_set must then (
   ∀ node ∈ EditedNode
-  · ∀ value ∈ text · node.binds = Binds.hole ⇒ refusal(Edit.set { value }, node, none) ≠ none
+  · (
+    ∀ value ∈ text
+    · (
+      node.arena = Arena.const ∧ node.head_reads ∧ node.binds = Binds.hole
+      ⇒ refusal(Edit.set { value }, node, none) = none
+    )
+  )
 )
 rule a_text_that_does_not_read_is_refused must then (
   ∀ node ∈ EditedNode
@@ -201,7 +206,7 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       )
     )
   pub op set_value(self, node: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
-    rule set_changes_a_const_that_binds_a_value must then (
+    rule set_changes_a_const_that_binds_a_value_or_a_hole must then (
       answered(
         self.tree,
         node,
