@@ -1202,8 +1202,16 @@ guide-unclear	log_logged	op_over_flow_machine	state	folder,component,machine	b
 guide-unclear	of_reference	op_over_flow_machine	state	folder,component,machine	a
 guide-unclear	of_reference	op_over_flow_machine	state	folder,component,machine	b
 guide-unclear	var	op_over_flow_machine	changes	folder,component,machine	a
+guide-unclear	var	op_over_flow_machine	changes	folder,component,machine	b
+guide-unclear	var	op_over_flow_machine	either	folder,component,machine	a
 guide-unclear	var	op_over_flow_machine	event	folder,component,machine	a
+guide-unclear	var	op_over_flow_machine	event	folder,component,machine	b
+guide-unclear	var	op_over_flow_machine	event_if	folder,component,machine	a
 guide-unclear	var	op_over_flow_machine	event_if	folder,component,machine	b
+guide-unclear	var	op_over_flow_machine	iff	folder,component,machine	now
+guide-unclear	var	op_over_flow_machine	in_set	folder,component,machine	a
+guide-unclear	var	op_over_flow_machine	keeps	folder,component,machine	now
+guide-unclear	var	op_over_flow_machine	keeps_if	folder,component,machine	now
 guide-unclear	var	op_over_flow_machine	never	folder,component,machine	a
 other-breaks	file_kind	called_twice	state	machine	b
 other-breaks	file_kind	component_effect	state	machine	b
