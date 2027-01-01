@@ -157,6 +157,52 @@ rule r_calls must then (
 }
 
 #[test]
+fn folder_of_takes_of_sends_of_and_runs_over() {
+    let findings = check_files(&[(
+        "app/x.fair",
+        "\
+# fair
+use std.model { folder_of, runs_over, sends_of, steps_of, takes_of }
+enum st = idle | done
+enum ev = go | ping | pong
+  subset triggers = go | ping
+record box { s: st }
+interface Api
+  op Kick(int) → int
+component caller
+component worker
+  var b: box
+  var bare: st
+  effect notify writes bare
+    rule r_n must then send(ev.pong) ∧ bare' := st.done
+  machine m over b.s on ev initial idle terminal done otherwise stay
+    idle on go → done do send(ev.ping), notify
+  machine bare_m over bare on ev initial idle terminal done otherwise stay
+    idle on ping → done
+flow caller → worker { Api.Kick }
+rule r_kick must when Api.Kick then answer := input
+rule r_subset must when ev.triggers then worker.bare' = worker.bare
+rule r_queries must then (
+  folder_of(worker) = app
+  ∧ folder_of(app) = app
+  ∧ (∀ f ∈ flows · folder_of(f) = app)
+  ∧ runs_over(worker.m) = box
+  ∧ runs_over(worker.bare_m) = none
+  ∧ (∀ s ∈ steps_of(worker.m) · takes_of(s) = { ev.go } ∧ sends_of(s) = { ev.ping })
+  ∧ sends_of(worker.notify) = { ev.pong }
+  ∧ takes_of(r_kick) = { Api.Kick }
+  ∧ takes_of(r_subset) = { ev.go, ev.ping }
+)
+",
+    )]);
+    let model: Vec<_> = findings
+        .into_iter()
+        .filter(|(c, ..)| c.starts_with("model."))
+        .collect();
+    assert_eq!(model, Vec::new());
+}
+
+#[test]
 fn reads_of_and_writes_of_places() {
     let text = "\
 use std.model { inside, reads_of, writes_of }

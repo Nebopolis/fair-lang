@@ -72,20 +72,30 @@ fn a_secret_given_to_a_set_that_does_not_compute_is_no_leak() {
 
 #[test]
 fn a_level_a_part_and_a_journey_that_do_not_compute_are_said_not_to_be_checked() {
-    let found = found(
+    let level = found(
         "use std.world\nconst how: world.design_level = ?\nvia world.level { kind = how }\n\
-        interface Api\n  op Get(int) → int\ncomponent whole\n\
-        const which: KIND[`component`] = ?\ncomponent part\n  \
-        via world.part_of { of = which }\nconst goal: KIND[`op`] = ?\n\
-        world.journey trip { from = Api.Get, to = goal }\n",
+         var x: int\neffect work writes x\n  rule r_w must then x' := 1\n",
     );
-    for code in [
-        "levels.undecided",
-        "refinement.undecided",
-        "journeys.undecided",
-    ] {
-        assert!(found.iter().any(|one| one == code), "{code}: {found:?}");
-    }
+    assert!(
+        level.iter().any(|one| one == "model.undecided"),
+        "level: {level:?}"
+    );
+    let part = found(
+        "use std.world\ncomponent whole\nconst which: KIND[`component`] = ?\n\
+         component part\n  via world.part_of { of = which }\n",
+    );
+    assert!(
+        part.iter().any(|one| one == "model.undecided"),
+        "part: {part:?}"
+    );
+    let journey = found(
+        "use std.world\ninterface Api\n  op Get(int) → int\nconst goal: KIND[`op`] = ?\n\
+         world.journey trip { from = Api.Get, to = goal }\n",
+    );
+    assert!(
+        journey.iter().any(|one| one == "model.undecided"),
+        "journey: {journey:?}"
+    );
 }
 
 #[test]

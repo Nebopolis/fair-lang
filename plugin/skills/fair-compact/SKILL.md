@@ -188,7 +188,7 @@ A design has the layers its subject needs, and none is required. Folder and file
 To add detail to one part, write a new folder that refines it:
 
 - Mark each component of the detail that carries a share of the part `via world.part_of { of = PART }`, from `std.world`. The part's folder exports it, and the detail imports it.
-- The checks hold the parts to the whole. Each op or event the part exchanges with an outside component is exchanged by one of its parts (`refinement.uncovered_ingress`, `refinement.uncovered_egress`), and a part exchanges nothing with the outside that the whole does not state (`refinement.unlisted_boundary`).
+- The checks hold the parts to the whole (`model.breaks`). Each op or event the part exchanges with an outside component is exchanged by one of its parts, and a part exchanges nothing with the outside that the whole does not state.
 - The import runs from the detail up, so the summary never names the detail. State a guarantee in the layer whose terms it uses, and do not state it again in another.
 
 These views help a reader of a large design. Write one where someone asks its question:

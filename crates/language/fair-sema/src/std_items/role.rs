@@ -15,9 +15,6 @@ pub enum ModelFn {
     OpsOf,
     /// Every flow of the design.
     Flows,
-    /// The components that refine a given component.
-    #[role(optional)]
-    RefinedBy,
     /// The values the design declares of a record type.
     #[role(optional)]
     Declared,
@@ -39,15 +36,27 @@ pub enum ModelFn {
     /// Immediate enclosing declaration of a node.
     #[role(optional)]
     OwnerOf,
+    /// Folder in which a node is declared, or the node itself when it is a folder.
+    #[role(optional)]
+    FolderOf,
     /// Folders and `extra.*` modules imported by a folder.
     #[role(optional)]
     ImportsOf,
     /// Transition cases and served-op rules of a machine or component.
     #[role(optional)]
     StepsOf,
+    /// Events or ops taken by a transition case or rule.
+    #[role(optional)]
+    TakesOf,
     /// Step-making callees called by a step, rule, effect, op, or definition, in order.
     #[role(optional)]
     CallsOf,
+    /// Items sent directly by a step, rule, effect, op, or definition.
+    #[role(optional)]
+    SendsOf,
+    /// Record holding a machine's state, where its state is a field of a record.
+    #[role(optional)]
+    RunsOver,
     /// Places read by a step, rule, effect, function, op, or definition.
     #[role(optional)]
     ReadsOf,
@@ -75,12 +84,6 @@ pub enum ModelFn {
     /// Items (ops, events, and records) a flow may carry, expanding `etc`.
     #[role(optional)]
     Carries,
-    /// Ops and event variants that start a transition case or rule.
-    #[role(optional)]
-    TakesOf,
-    /// Event variants and records sent by a step, rule, effect, op, or definition.
-    #[role(optional)]
-    SendsOf,
 }
 
 /// The functions of std that read when an occasion last took place.
@@ -164,12 +167,6 @@ pub enum ModelRole {
     /// The mark of a world fact about an outside component (`std.observed.fact`).
     #[role(record, optional)]
     Fact,
-    /// Declares a component refines a higher-level component (`std.world.part_of`).
-    #[role(record, optional)]
-    ComponentRefines,
-    /// The target component field of `std.world.part_of`.
-    #[role(field, optional)]
-    RefinesOf,
     /// The mark of an event its own component's timer raises.
     #[role(record, optional)]
     Timer,
