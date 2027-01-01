@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of, wire, wire_name }
 enum mode = native | tooled_mode
   via wire { case = pascal }
 enum tool = brief | check | reading

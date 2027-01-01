@@ -138,6 +138,22 @@ rule never_both must then ∀ n ∈ int · guess(n) > 0 ∧ guess(n) < 0
 }
 
 #[test]
+fn a_rule_over_the_model_of_an_imported_project_is_not_asked_of_the_importer() {
+    let counts = "# fair
+rule has_flows must then ∃ f ∈ flows · f.from ≠ f.to
+";
+    let library = [LIBRARY[1], LIBRARY[2], ("counts/counts.fair", counts)];
+    let breaks = |found: Vec<String>| found.iter().any(|one| one.contains("counts.has_flows"));
+    assert!(breaks(failing(&design(&std(), &library))));
+    let app = "# fair
+use extra.people.team { rota }
+fn twice(n: rota) → int = n + n
+  rule at_least_eight must then result ≥ 8
+";
+    assert_eq!(failing(&importing(&library, app)), Vec::<String>::new());
+}
+
+#[test]
 fn a_false_law_is_found_for_every_reader() {
     let law = "# fair
 pub fn small(a: int, b: int) → bool = a × b ≤ 5

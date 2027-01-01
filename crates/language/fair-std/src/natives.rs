@@ -17,9 +17,9 @@ use fair_value::{Bound, EvalValue, Evaluated, NoValue};
 
 use crate::wire::WireCase;
 
-/// The functions of std the natives compute besides the core's `reach` and
-/// `spell_wire`, which std marks with their words: the library's, and those
-/// of the `deliver` module.
+/// The functions of std the natives compute besides the core's `reach`,
+/// which std marks with their words: the library's, and those of the
+/// `deliver` module.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 #[role(fn)]
 pub(crate) enum NativeFn {
@@ -41,6 +41,8 @@ pub(crate) enum NativeFn {
     Stem,
     /// A path read from another.
     JoinPath,
+    /// The spelling of a name in a wire case.
+    SpellWire,
     /// The members of a list, each after those its edges lead to.
     TopoOrder,
     /// Whether one version string comes after another.
@@ -66,6 +68,7 @@ impl NativeFn {
             | NativeFn::BaseName
             | NativeFn::Stem
             | NativeFn::JoinPath
+            | NativeFn::SpellWire
             | NativeFn::TopoOrder
             | NativeFn::VersionAfter => false,
             NativeFn::GroupOf | NativeFn::MemberOf | NativeFn::PublicOf => true,
@@ -198,6 +201,14 @@ impl Natives for StdNatives {
             NativeFn::BaseName => path_base_name(function, &reads.path, &call),
             NativeFn::Stem => path_stem(function, &reads.path, &call),
             NativeFn::JoinPath => path_join(function, &reads.path, &call),
+            NativeFn::SpellWire => {
+                let case = (reads.wire.case(call.get(0)?)).map_err(|_| call.outside())?;
+                // `written: text` fixes the argument's form.
+                let EvalValue::Text(written) = call.get(1)? else {
+                    return Err(call.outside());
+                };
+                Ok(EvalValue::Text(Box::from(case.spell(written))))
+            }
             NativeFn::TopoOrder => topo_order(&call, eval),
             NativeFn::VersionAfter => version_after(&call),
             NativeFn::GroupOf => {
@@ -228,20 +239,12 @@ impl Natives for StdNatives {
     fn call_core(
         &self,
         native: CoreNative,
-        reads: &StdReads,
+        _reads: &StdReads,
         call: NativeCall<'_>,
         eval: &mut dyn Evaluating,
     ) -> Evaluated {
         match native {
             CoreNative::Reach => reach(&call, eval),
-            CoreNative::SpellWire => {
-                let case = (reads.wire.case(call.get(0)?)).map_err(|_| call.outside())?;
-                // `written: text` fixes the argument's form.
-                let EvalValue::Text(written) = call.get(1)? else {
-                    return Err(call.outside());
-                };
-                Ok(EvalValue::Text(Box::from(case.spell(written))))
-            }
         }
     }
 }

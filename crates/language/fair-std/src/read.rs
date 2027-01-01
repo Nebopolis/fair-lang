@@ -17,8 +17,7 @@ use crate::deliver::{DeliverModule, MODULE};
 use crate::natives::{NativeFn, StdNatives};
 use crate::wire::WireCase;
 
-/// The core module, by its name and its text, which declares the `wire` the
-/// wire's cases are written beside.
+/// The core module, by its name and its text.
 const CORE: (Name, &str) = (
     fair_base::fixed!(Name, "core"),
     include_str!("../std/core.fair"),
@@ -46,7 +45,7 @@ const CORE_TYPES: [(Name, &str); 4] = [
 ];
 
 /// The library's modules, each by its name and its text, in name order.
-const LIBRARY: [(Name, &str); 25] = [
+const LIBRARY: [(Name, &str); 26] = [
     (
         fair_base::fixed!(Name, "cli"),
         include_str!("../std/cli.fair"),
@@ -144,20 +143,23 @@ const LIBRARY: [(Name, &str); 25] = [
         include_str!("../std/view.fair"),
     ),
     (
+        fair_base::fixed!(Name, "wire"),
+        include_str!("../std/wire.fair"),
+    ),
+    (
         fair_base::fixed!(Name, "world"),
         include_str!("../std/world.fair"),
     ),
 ];
 
-/// The core types' modules as std lays them out: `core`'s text takes the
-/// wire's cases.
+/// The core types' modules as std lays them out.
 pub(crate) fn core() -> impl Iterator<Item = (Name, String)> {
     let (name, text) = &CORE;
-    let wired = (name.clone(), format!("{text}{}", WireCase::declaration()));
+    let core = (name.clone(), (*text).to_owned());
     let others = CORE_TYPES
         .into_iter()
         .map(|(name, text)| (name, text.to_owned()));
-    std::iter::once(wired).chain(others)
+    std::iter::once(core).chain(others)
 }
 
 /// Std's finished model paired with its interpreted natives: the one ground
@@ -192,8 +194,8 @@ impl fmt::Debug for Std {
 
 impl Std {
     /// Lays out std's modules under `std/`, with `WireCase::declaration()`
-    /// added to the text of `core`, which declares `wire`, and `deliver`'s
-    /// text as the bare module, and reads them with std's natives.
+    /// added to the text of `wire`, and `deliver`'s text as the bare module,
+    /// and reads them with std's natives.
     ///
     /// # Errors
     /// Std does not read and declare clean, or lacks a declaration the core
@@ -230,7 +232,12 @@ impl Std {
             files.module(name, text)?;
         }
         for (name, text) in &LIBRARY {
-            let text = edit(name, (*text).to_owned());
+            let text = if name.as_str() == "wire" {
+                format!("{text}{}", WireCase::declaration())
+            } else {
+                (*text).to_owned()
+            };
+            let text = edit(name, text);
             files.module(name.clone(), text)?;
         }
         for (name, text) in &fair_extra::MODULES {

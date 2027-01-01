@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of, wire, wire_name }
 use std.sets
 use std.strings
 

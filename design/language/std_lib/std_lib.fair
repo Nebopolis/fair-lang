@@ -95,11 +95,12 @@ const module_names: list[text] = [
   "tables",
   "uris",
   "view",
+  "wire",
   "world"
 ]
 rule no_two_modules_of_std_share_a_name must then sets.distinct(module_names)
 fn shipped_text(name: text) → text ∈ text where (
-  name = "core" ⇒ strings.contains(self, "enum wire_case")
+  name = "wire" ⇒ strings.contains(self, "enum wire_case")
 )
   via met_by { answer = "enum wire_case" }
 pub fn module_texts(std_read: Std) → list[text] = flatten(

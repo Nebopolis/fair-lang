@@ -1367,8 +1367,7 @@ fn leaf<L: HasTerms + ?Sized>(layer: &L, held: &Held, function: FnId, params: &[
     }
     match vocab.gives.function(function) {
         // The checker computes it from the values it is given.
-        Some(GivenFn::CoreNative(_) | GivenFn::Native { .. }) => values(params),
-        Some(GivenFn::Model(_)) => Reach::NOTHING,
+        Some(GivenFn::CoreNative(_) | GivenFn::Native { .. } | GivenFn::Model(_)) => values(params),
         Some(GivenFn::History(_)) => Reach::all(ReachesAll::history(function)),
         None => Reach::all(ReachesAll::undescribed(function)),
     }

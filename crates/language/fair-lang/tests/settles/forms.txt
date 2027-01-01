@@ -2239,6 +2239,7 @@ rule t_first must then ∀ shelf ∈ [made] · uno ∈ shelf.items
 rule f_second must then ∀ shelf ∈ [made] · due ∈ shelf.items
 
 === y7_the_name_of_a_value_of_an_enum
+use std.wire { name_of, wire }
 enum kind = top_level | inner
   via wire { case = kebab }
 record box { of: kind }

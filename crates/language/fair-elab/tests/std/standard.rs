@@ -60,16 +60,20 @@ fn std_that_leaves_a_computed_function_unmarked_does_not_load() {
 
 #[test]
 fn std_that_leaves_the_wire_spelling_unmarked_does_not_load() {
-    // The core with `spell_wire` unmarked, though `name_of` calls it.
-    let spell = "fn spell_wire(case: wire_case, written: text) → text\n  given spell_wire\n";
-    let unmarked = core().replacen(
-        spell,
-        "fn spell_wire(case: wire_case, written: text) → text\n",
-        1,
-    );
+    // `std.wire` with `spell_wire` unmarked, though `fair-std` computes it.
+    let deliver = fair_deliver::fixture::module().expect("test kinds");
+    let result = fair_std::fixture::read_with_module_edit(language(), deliver, "wire", |text| {
+        let spell = "fn spell_wire(case: wire_case, written: text) → text\n  given spell_wire\n";
+        assert!(text.contains(spell));
+        text.replacen(
+            spell,
+            "fn spell_wire(case: wire_case, written: text) → text\n",
+            1,
+        )
+    });
     assert!(matches!(
-        fails(&unmarked, None),
-        Some(StdError::Missing {
+        result,
+        Err(StdError::Missing {
             word: "spell_wire",
             ..
         })
@@ -142,17 +146,13 @@ fn marking_a_fn_with_a_record_only_word_is_one_names_mark_fault() {
 }
 
 #[test]
-fn std_that_removes_the_wire_mark_does_not_load() {
-    let wire = "record wire { case: wire_case given wire_case_field }\n  given wire\n";
-    assert!(core().contains(wire));
-    let unmarked = core().replacen(
-        wire,
-        "record wire { case: wire_case given wire_case_field }\n",
-        1,
-    );
+fn std_that_removes_the_law_mark_does_not_load() {
+    let law = "record law {}\n  given law\n";
+    assert!(core().contains(law));
+    let unmarked = core().replacen(law, "record law {}\n", 1);
     assert!(matches!(
         fails(&unmarked, None),
-        Some(StdError::Missing { word: "wire", .. })
+        Some(StdError::Missing { word: "law", .. })
     ));
 }
 
@@ -175,7 +175,7 @@ fn std_that_removes_a_store_mark_does_not_load() {
 #[test]
 fn std_with_wire_case_missing_or_extra_variant_does_not_load() {
     let deliver = fair_deliver::fixture::module().expect("test kinds");
-    let missing = fair_std::fixture::read_with_module_edit(language(), deliver, "core", |text| {
+    let missing = fair_std::fixture::read_with_module_edit(language(), deliver, "wire", |text| {
         assert!(text.contains("snake | "));
         text.replacen("snake | ", "", 1)
     });
@@ -188,7 +188,7 @@ fn std_with_wire_case_missing_or_extra_variant_does_not_load() {
     ));
 
     let deliver = fair_deliver::fixture::module().expect("test kinds");
-    let extra = fair_std::fixture::read_with_module_edit(language(), deliver, "core", |text| {
+    let extra = fair_std::fixture::read_with_module_edit(language(), deliver, "wire", |text| {
         assert!(text.contains("snake | "));
         text.replacen("snake | ", "snake | bogus | ", 1)
     });
@@ -272,17 +272,17 @@ fn design_declaring_std_language_name_is_refused() {
 }
 
 #[test]
-fn design_declaring_spell_wire_reports_clash_with_std_core() {
+fn design_declaring_std_core_fn_reports_clash_with_std_core() {
     let built = design(
         std(),
-        &[("a/x.fair", "# fair\nfn spell_wire(x: int) → int = x\n")],
+        &[("a/x.fair", "# fair\nfn trim(x: int) → int = x\n")],
     );
     let diags: Vec<_> = built.diags().into_iter().collect();
     assert_eq!(diags.len(), 1, "unexpected diags: {diags:?}");
     assert_eq!(diags[0].code().to_string(), "names.clash");
     let what = diags[0].what().to_string();
     assert!(
-        what.contains("spell_wire"),
-        "expected finding to name `spell_wire`: {what}"
+        what.contains("trim"),
+        "expected finding to name `trim`: {what}"
     );
 }

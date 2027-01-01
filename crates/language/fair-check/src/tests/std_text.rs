@@ -5,7 +5,6 @@
 use crate::any_size::AnySize;
 use crate::at::FoundAt;
 use crate::finding::{Findings, OpenItems};
-use crate::items::CheckRoles;
 use crate::tests::Design;
 use fair_core::question::{self, Asked};
 use fair_form::{JsonLine, Whole};
@@ -31,9 +30,8 @@ fn part_of(path: &str) -> usize {
 fn holds(nth: usize) {
     let interpreted = fair_deliver::fixture::std().interpreted();
     let model = interpreted.model();
-    let roles = CheckRoles::find(model).expect("std holds what the checks read");
     let is_here = |node| part_of(&declared_path(model, node).unwrap_or_default()) == nth;
-    let ledger = crate::run::over_std(interpreted, roles, &is_here);
+    let ledger = crate::run::over_std(interpreted, &is_here);
     let mut ledger_findings = Findings::default();
     ledger.render(&mut ledger_findings, &mut OpenItems::default());
     let mut failing: Vec<String> = (ledger_findings.iter())

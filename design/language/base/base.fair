@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of }
 via deliver.code { path = "../crates/foundation/fair-base", adopted = true, lang = rust }
 use std.cost
 use std.strings

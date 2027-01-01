@@ -24,6 +24,10 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
         };
         let rule_node = rule.node();
         let Some(range) = rule.ranged() else {
+            // Such a rule of an imported project speaks of that project, whose own check asks it.
+            if rule.is_imported() {
+                continue;
+            }
             if let Some(ruled) = out.rule(about(rule_node), rule) {
                 out.oblige_rule(ruled, about(rule_node), ModelCode::Breaks, |rule| {
                     OverModel { rule }

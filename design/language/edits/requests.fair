@@ -65,6 +65,7 @@ pub enum Refusal =
   | const_unnamed
   | no_doubted_node
   | reads_as_another
+  | outside_hole
   subset by_the_draft = unread | ids_unfollowed | drafted | const_unnamed
 
 fn key_named(d: Keyed, name: NodeName?) → NodeKey? = match name | none → none | @n → d.named(n)
@@ -110,7 +111,8 @@ fn refusal_of(d: Keyed, request: EditRequest) → Refusal?
   )
   | _, EditRequest.move { @node, @to } → why_not_moved(part_named(d, node), to)
   | _, EditRequest.remove { @node } → why_not_taken_out(part_named(d, node))
-  | _, EditRequest.resolve { @node, etc } → why_not_resolved(part_named(d, node))
+  | _, EditRequest.resolve { @node, @value } → why_not_resolved(part_named(d, node), value)
+  | _, EditRequest.set_value { @node, @value } → why_not_set(part_named(d, node), value)
   | _, EditRequest.split_file { @node, @to } → why_not_split(
     part_named(d, node),
     to,
@@ -174,12 +176,28 @@ fn why_not_moved(part: NodePart?, to: DesignPath) → Refusal? = (
     part ≠ none ∧ part.top_level() ∧ part.file ≠ to
   )
 
-fn why_not_resolved(part: NodePart?) → Refusal? = (
+fn why_not_resolved(part: NodePart?, written: text) → Refusal? = (
   match part
   | none → Refusal.no_node
-  | @p → (match p.hole | true → why_not_addressed(p) | false → Refusal.no_hole)
+  | @p → (match p.hole | true → why_not_filled(p, written) | false → Refusal.no_hole)
 )
   rule only_a_hole_is_resolved must when result = none then part ≠ none ∧ part.hole
+
+fn why_not_set(part: NodePart?, written: text) → Refusal? = (
+  match part | @p when p ≠ none ∧ p.hole → why_not_filled(p, written) | _ → why_not_addressed(part)
+)
+
+fn why_not_filled(part: NodePart, written: text) → Refusal? = (
+  match why_not_addressed(part)
+  | none → (match is_outside_hole(part, written) | true → Refusal.outside_hole | false → none)
+  | @why → why
+)
+  rule a_value_outside_its_hole_is_refused must when (
+    ¬ part.is_case_or_via ∧ is_outside_hole(part, written)
+  ) then result = Refusal.outside_hole
+
+fn is_outside_hole(part: NodePart, written: text) → bool ∈ bool
+  via observed
 
 fn why_not_split(part: NodePart?, to: DesignPath, exists: bool) → Refusal? = (
   match part

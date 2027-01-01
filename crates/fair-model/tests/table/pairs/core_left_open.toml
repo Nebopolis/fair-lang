@@ -1,0 +1,25 @@
+of = "core.left_open"
+says = "An attribute type without `via left_open` does not allow an open record carrying `etc`, triggering `shapes.open_record`."
+guide = "8, Attributes; reference kinds (shapes.open_record)"
+
+[both]
+"b.fair" = """
+# fair
+record item { x: int, etc }
+  via external
+"""
+
+[right]
+"a.fair" = """
+# fair
+record external {}
+  via left_open
+  via attr { on = { `record` } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record external {}
+  via attr { on = { `record` } }
+"""

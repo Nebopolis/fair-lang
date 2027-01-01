@@ -1,6 +1,6 @@
 # fair
 use std.sets
-use std.world { declared }
+use std.model { declared }
 enum surface =
   | `op` { op: KIND[`op`] }
   | command { program: text, words: list[text] }

@@ -13,7 +13,6 @@ use crate::any_size::AnySize;
 use crate::check::{HoldsDelivered, ModelCheck, ModelFindings, ShownRow};
 use crate::deliver::Deliver;
 use crate::finding::Findings;
-use crate::items::CheckRoles;
 use crate::layer::Cx;
 use crate::ledger::{HeldBy, Row};
 use crate::oblige::{Entry, GoalDraft};
@@ -52,13 +51,12 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
     pub fn of(design: &'m D) -> Result<Asking<'m, D>, StdError> {
         let stage = design.delivered();
         let within = stage.interpreted();
-        let roles = CheckRoles::find(within.model())?;
         let deliver = Some(Deliver {
             delivered: stage.deliverables(),
         });
         let mut draft = GoalDraft::default();
         let mut findings = Findings::staged(within.model());
-        suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
+        suite::run(&Cx::of(within), deliver, &mut findings, &mut draft);
         Ok(Asking {
             design,
             findings: ModelFindings::of(design, findings),

@@ -10,7 +10,7 @@ record level {
 }
   via attr { on = { folder }, reaches = false }
 record below {}
-  given below_attr
+  via left_open
   via attr {
     on = { `record`, `enum`, `machine`, `interface`, `op`, `fn`, `component`, `rule` },
     reaches = false
@@ -39,8 +39,6 @@ fn refined_by(c: KIND[`component`]) → set[KIND[`component`]] = (
   · part
 )
 fn world_facts → set[KIND[`rule`]] = each r ∈ KIND[`rule`] where attr_of(r, fact) ≠ none · r
-fn declared[R](r: TYPE[R]) → set[R]
-  given declared
 fn world_components → set[KIND[`component`]] = (
   components ∪ sets.union_all(
     each f ∈ KIND[folder] ·
@@ -226,7 +224,7 @@ fn journey_edges → set[graph.edge[NAME]] = (
   along_flows ∪ through_servers ∪ through_steps ∪ through_calls
 )
 rule journey_reaches_end must then (
-  ∀ j ∈ declared(journey) · (
+  ∀ j ∈ model.declared(journey) · (
     match (j.from, j.to)
     | (@from, @to) → to ∈ graph.reach(journey_edges, { from })
   )

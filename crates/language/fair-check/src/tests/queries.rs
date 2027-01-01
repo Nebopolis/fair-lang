@@ -530,6 +530,7 @@ use std.model {
   written_name
 }
 use std.sets { pairs_of }
+use std.wire { wire }
 record inner { x: int }
 record sample {
   first: text,
@@ -574,4 +575,57 @@ rule r_queries must then (
 )
 ";
     assert_eq!(model_findings(text), Vec::new());
+}
+
+#[test]
+fn design_node_functions_and_wire_name_of_decide_symbolic_enum_values() {
+    let text = "\
+use std.model { owner_of, written_name }
+use std.observed
+use std.wire { name_of, wire, wire_name }
+record label { text: text }
+  via attr { on = { variant } }
+enum phase =
+  | idle via label { text = \"waiting\" }
+  | in_progress via wire_name { name = \"running\" }
+  | done_now
+  via wire { case = camel }
+enum ev = start | finish | reset
+record job { state: phase }
+component caller
+  via observed.outside
+component worker
+  var j: job
+  machine m over j.state on ev initial idle otherwise stay
+    idle on start → in_progress
+    in_progress on finish → done_now
+    done_now on reset → idle
+  rule r_wire_holds must then name_of(j.state) ∈ { \"idle\", \"running\", \"doneNow\" }
+  rule r_wire_breaks must then name_of(j.state) ≠ \"running\"
+  rule r_written_holds must then written_name(j.state) ∈ { \"idle\", \"in_progress\", \"done_now\" }
+  rule r_owner_holds must then owner_of(j.state) = phase
+  rule r_attr_holds must then (
+    match attr_of(j.state, label)
+    | none → j.state ≠ phase.idle
+    | @l → l.text = \"waiting\"
+  )
+flow caller → worker { start, finish, reset }
+";
+    let design = crate::tests::Design::load(text);
+    let checked = design.checked();
+    let all: Vec<String> = checked
+        .findings()
+        .map(|shown| format!("{}: {}", shown.code(), fair_base::Plainly(&shown.message())))
+        .collect();
+    let breaks: Vec<String> = checked
+        .findings()
+        .filter(|shown| shown.code().to_string().ends_with(".breaks"))
+        .map(|shown| fair_base::Plainly(&shown.message()).to_string())
+        .collect();
+    assert_eq!(
+        breaks.len(),
+        1,
+        "only r_wire_breaks should break; breaks={breaks:?}, all={all:#?}"
+    );
+    assert!(breaks[0].contains("r_wire_breaks"), "{breaks:?}");
 }

@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of }
 record parcel { weight: int, label: text }
 enum delivery = boxed { ...parcel } | pickup { site: text }
 const sample: delivery = boxed { weight = 2, label = "a" }

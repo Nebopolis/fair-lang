@@ -12,6 +12,8 @@ use fair_base::{
     DesignFile, DesignPath, FileWrites, FilesWrite, NodeKey, PartKey, RepoPath, TextFile, Unwritten,
 };
 use fair_edit::{Described, DesignText, DesignTexts as _, TextOfDesign};
+use fair_interp::eval::Eval;
+use fair_sema::model::declared::kind;
 use fair_syntax::PartKind;
 
 use super::ask::NodeAt;
@@ -298,11 +300,31 @@ impl Design {
     /// [`Error::Edit`] where the request names nothing it can edit, or its
     /// result does not read.
     pub fn edit(&self, request: &EditRequest) -> Result<Edit, Error> {
+        let takes = |files, key| (self.load_again(files)).takes_interim(key);
         let changed = self
             .keyed()
-            .edit(self.modelled(), request)
+            .edit(self.modelled(), request, takes)
             .map_err(Error::edit)?;
         Ok(Edit::of(self, changed))
+    }
+
+    /// Whether no `interim` written on the node `key` is outside what its
+    /// hole may take, one that does not compute counted as inside.
+    fn takes_interim(&self, key: NodeKey) -> bool {
+        let delivered = self.interpreted();
+        let model = delivered.model();
+        let consts = model.declared_by_design::<kind::Const>();
+        let consts = consts.filter_map(|one| Some(one.sound()?.root()));
+        let defaults = model.declared_by_design::<kind::Field>();
+        let defaults = defaults.filter_map(|one| Some(one.sound()?.root()));
+        let bodies = model.declared_by_design::<kind::Fn>();
+        let bodies = bodies.filter_map(|one| Some(model.bodies().open(one.id()).ok()??.root()));
+        let mut eval = Eval::over(delivered);
+        let keyed = self.keyed();
+        !(consts.chain(defaults).chain(bodies))
+            .flat_map(|root| eval.interims_outside(root))
+            .filter_map(|at| keyed.parsed().span(at))
+            .any(|at| keyed.keyed_around(at) == Some(key))
     }
 
     /// The edit that adds each file's lines of `added` after its own, in

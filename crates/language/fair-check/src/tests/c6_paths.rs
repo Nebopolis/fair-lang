@@ -814,6 +814,7 @@ fn real_cmp(x: int, y: int) → bool = x = y
 #[test]
 fn internal_open_record_reports_shapes_open_record() {
     let text = "\
+use std.wire { wire }
 record InternalOpen { x: int, etc }
 record EmptyOpen { etc }
 record WireOpen { x: int, etc }

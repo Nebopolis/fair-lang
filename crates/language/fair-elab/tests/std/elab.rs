@@ -666,7 +666,6 @@ fn a_name_under_a_part_that_failed_rests_on_its_error_and_none_is_left() {
 
 #[test]
 fn a_call_of_an_op_is_lowered_into_a_computed_term() {
-    use fair_sema::std_items::role::CoreNative;
     use fair_terms::Op;
     let text = "fn f(l: list[int]) → int? = first(l)\n\
                 fn g → int = length(\"abc\")\n\
@@ -696,7 +695,6 @@ fn a_call_of_an_op_is_lowered_into_a_computed_term() {
         let ops_call = h_root.as_call().expect("ops stays a Call");
 
         let ops_roles = model.roles::<Op>().expect("std ops");
-        let core_roles = model.roles::<CoreNative>().expect("std core natives");
         let f_decl = model
             .declared_by_design::<kind::Fn>()
             .find(|f| f.name().as_str() == "f")
@@ -716,11 +714,6 @@ fn a_call_of_an_op_is_lowered_into_a_computed_term() {
             .expect("ops callee is a function");
 
         assert!(ops_roles.required(Op::Length).is_computed());
-        assert!(
-            core_roles
-                .handle(CoreNative::spell_wire(core_roles.given()))
-                .is_computed()
-        );
         assert!(!ops_decl.is_computed());
         assert!(!f_decl.is_computed());
     });

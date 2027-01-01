@@ -35,8 +35,8 @@ fn stated_law_verdict(law: StatedLaw) → Result[Verdict, DesignError] = (
   | (_, _, _) when law.fits_with_one_value_each → Result.ok {
     value = stated_as(EvidenceKind.stated)
   }
-  | (_, Sought.out_of_work, _) → Result.ok { value = left_open(BlockerKind.solver) }
-  | (_, _, Sought.out_of_work) → Result.ok { value = left_open(BlockerKind.solver) }
+  | (_, Sought.out_of_work, _) → Result.ok { value = open_verdict(BlockerKind.solver) }
+  | (_, _, Sought.out_of_work) → Result.ok { value = open_verdict(BlockerKind.solver) }
   | (_, _, _) → Result.ok { value = stated_as(EvidenceKind.stated_undecided) }
 )
   rule a_law_no_body_shows_is_never_said_to_be_shown must then (

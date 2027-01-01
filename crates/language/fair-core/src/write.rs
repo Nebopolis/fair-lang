@@ -1933,9 +1933,9 @@ impl<'m> World<'m> for Writer<'m> {
         Ok(self.node(Node::Call(Rc::clone(f), args)))
     }
 
-    /// A call the language computes, or of a function with a body, is
-    /// written as a call. What else has a value at known arguments is known
-    /// by its value alone.
+    /// A call the language computes, or of a function with a body that does
+    /// not read the design, is written as a call. What else has a value at
+    /// known arguments is known by its value alone.
     fn reads_each_call(&self, of: Callable) -> bool {
         let model = self.within.model();
         let op = match of {
@@ -1944,7 +1944,12 @@ impl<'m> World<'m> for Writer<'m> {
         };
         match op {
             Some(op) => !matches!(op, Op::Sees | Op::Fresh),
-            None => model.bodies().sound(of).is_some(),
+            None => {
+                model.bodies().sound(of).is_some()
+                    && !model.callables_reached(of).any(|reached| {
+                        matches!(reached, Callable::Fn(fn_id) if model.vocab().reads_design(fn_id))
+                    })
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of }
 via deliver.code { path = "../crates/language/fair-prove", adopted = true, lang = rust }
 use std.observed
 use language.base { NonNeg }

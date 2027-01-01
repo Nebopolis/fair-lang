@@ -9,7 +9,7 @@ use fair_lang_base::{Diagnosed, MapParts, Reported};
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     ComponentId, Group as _, Holder, MachineId, ModuleId, OfHolder as _, RecordId, RuleId, Sym,
-    VarId, VariantId,
+    ValueId, VarId, VariantId,
 };
 use fair_syntax::NodeRef;
 use fair_terms::CallRef;
@@ -585,17 +585,15 @@ impl Modelled {
             return true;
         };
         let clock_var = self.vocab().now();
-        let kept = Kept {
+        let outlives = Outlives {
             layer: self,
             attrs: self.applied(),
         };
         places.iter().any(|place| {
-            match place.root().state_place() {
-                Some(StatePlace::Var(v)) if v == clock_var => return false,
-                Some(StatePlace::Store(_)) => return false,
-                _ => {}
+            if matches!(place.root().state_place(), Some(StatePlace::Var(v)) if v == clock_var) {
+                return false;
             }
-            !self.resets_in_lifespan(place) && !kept.is_kept(place)
+            !self.resets_in_lifespan(place) && !outlives.outlives(place)
         })
     }
 
@@ -846,7 +844,7 @@ fn populate_lifespan_places(
     lifespans: &mut [Lifespan],
 ) {
     let (symbols, sigs) = (model.signed().names().symbols(), model.signed().sigs());
-    let kept = Kept {
+    let outlives = Outlives {
         layer: model,
         attrs: model.applied(),
     };
@@ -855,12 +853,25 @@ fn populate_lifespan_places(
             continue;
         };
         let place = Place::at(Root::of(StatePlace::Var(var)), &[]);
-        if !kept.is_kept(&place) {
-            kept.unkept(
+        if !outlives.outlives(&place) {
+            outlives.resets(
                 place.clone(),
                 sigs.of(var).ok().copied(),
                 &mut lifespans[idx].starts,
             );
+        }
+        lifespans[idx].holds.add(place);
+    }
+    for value in symbols.design_ids().filter_map(ValueId::of) {
+        if !model.is_held_value(value) {
+            continue;
+        }
+        let Some(idx) = lookup.of_sym(Some(value.symbol())) else {
+            continue;
+        };
+        let place = Place::of_store(value);
+        if !outlives.outlives(&place) {
+            lifespans[idx].starts.add(place.clone());
         }
         lifespans[idx].holds.add(place);
     }
@@ -872,8 +883,8 @@ fn populate_lifespan_places(
         by_lifespan[idx].push(machine);
         let instance = Place::instance(model, machine);
         let ty = sigs.of(machine).ok().and_then(|sig| sig.instance);
-        if !kept.is_kept(&instance) {
-            kept.unkept(instance.clone(), ty, &mut lifespans[idx].starts);
+        if !outlives.outlives(&instance) {
+            outlives.resets(instance.clone(), ty, &mut lifespans[idx].starts);
         }
         lifespans[idx].holds.add(instance);
         if let Some(Ok(modelled)) = model.machine(machine) {
@@ -881,7 +892,7 @@ fn populate_lifespan_places(
             lifespans[idx].starts.add(state.clone());
             lifespans[idx].holds.add(state);
             if let Some(each) = modelled.collection() {
-                if !kept.is_kept(each) {
+                if !outlives.outlives(each) {
                     lifespans[idx].starts.add(each.clone());
                 }
                 lifespans[idx].holds.add(each.clone());
@@ -1416,7 +1427,7 @@ fn find_unlifespanned_writes(
     lookup: &LifespanLookup<'_>,
 ) -> Vec<UnlifespannedWrite> {
     let symbols = model.signed().names().symbols();
-    let kept = Kept {
+    let outlives = Outlives {
         layer: model,
         attrs: model.applied(),
     };
@@ -1425,7 +1436,7 @@ fn find_unlifespanned_writes(
         if !writes.is_unread()
             && !seen.contains_key(&home)
             && lookup.of_home(home).is_none()
-            && writes_outliving(model, &kept, lookup, writes)
+            && writes_outliving(model, &outlives, lookup, writes)
         {
             let at = match home {
                 Home::Component(comp) => symbols.node(comp.symbol()).unwrap_or(fallback_at),
@@ -1476,11 +1487,11 @@ fn find_unlifespanned_writes(
         .collect()
 }
 
-/// Whether `writes` writes any place that outlives memory: `via store.kept`,
-/// a `via held` thing, or a place in a lifespan.
+/// Whether `writes` writes any place that outlives memory: what carries or is
+/// declared by a record marked `via outlives`, or a place in a lifespan.
 fn writes_outliving(
     model: &Modelled,
-    kept: &Kept<'_, Modelled>,
+    outlives: &Outlives<'_, Modelled>,
     lookup: &LifespanLookup<'_>,
     writes: &Reach,
 ) -> bool {
@@ -1488,12 +1499,14 @@ fn writes_outliving(
         return false;
     };
     let (sigs, clock_var) = (model.signed().sigs(), model.vocab().now());
-    let mut outlives = false;
+    let mut writes_any = false;
     for place in places {
         match place.root().state_place() {
             Some(StatePlace::Var(v)) if v == clock_var => continue,
-            Some(StatePlace::Store(_)) => {
-                outlives = true;
+            Some(StatePlace::Store(val)) => {
+                if outlives.outlives(place) || lookup.of_sym(Some(val.symbol())).is_some() {
+                    writes_any = true;
+                }
                 continue;
             }
             _ => {}
@@ -1503,45 +1516,74 @@ fn writes_outliving(
             .ty(sigs, None)
             .and_then(|root_ty| field_ty(model, root_ty, place.path()));
         let mut sink = Reach::NOTHING;
-        if kept.is_kept(place)
-            || kept.unkept(place.clone(), ty, &mut sink)
+        if outlives.outlives(place)
+            || outlives.resets(place.clone(), ty, &mut sink)
             || matches!(
                 place.root().state_place(),
                 Some(StatePlace::Var(var)) if lookup.of_sym(Some(var.symbol())).is_some()
             )
         {
-            outlives = true;
+            writes_any = true;
         }
     }
-    outlives
+    writes_any
 }
 
-/// Which places carry `store.kept`.
-struct Kept<'a, L: ?Sized> {
+/// Which places stay as they were when their lifespan ends: what carries an
+/// attribute whose record carries `std.core.outlives`, or is declared by a
+/// record carrying `std.core.outlives`.
+struct Outlives<'a, L: ?Sized> {
     layer: &'a L,
     attrs: &'a Applied,
 }
 
-impl<L: HasTerms + ?Sized> Kept<'_, L> {
-    fn carries(&self, of: Sym) -> bool {
+impl<L: HasTerms + ?Sized> Outlives<'_, L> {
+    fn record_outlives(&self, rec: RecordId) -> bool {
         self.layer
             .vocab()
-            .kept
-            .is_some_and(|kept| self.attrs.carries(Holder::Decl(of), kept))
+            .outlives
+            .is_some_and(|mark| self.attrs.carries(Holder::Decl(rec.symbol()), mark))
     }
 
-    fn is_kept(&self, place: &Place) -> bool {
-        let var = match place.root().state_place() {
-            Some(StatePlace::Var(var)) => Some(var.symbol()),
-            _ => None,
-        };
-        var.into_iter()
-            .chain(place.path().iter().map(|f| f.symbol()))
-            .any(|of| self.carries(of))
+    fn carries_outliving(&self, of: Sym) -> bool {
+        self.attrs
+            .effects(Holder::Decl(of))
+            .iter()
+            .any(|effect| self.record_outlives(effect.record))
     }
 
-    /// Adds to `out` what a start sets of `place` (each part not kept).
-    fn unkept(&self, place: Place, ty: Option<TyId>, out: &mut Reach) -> bool {
+    fn store_outlives(&self, val: ValueId) -> bool {
+        if self.carries_outliving(val.symbol()) {
+            return true;
+        }
+        let signed = self.layer.signed();
+        signed
+            .sigs()
+            .value(val)
+            .and_then(|ty| signed.types().ty(ty).laid_out_by())
+            .is_some_and(|rec| self.record_outlives(rec))
+    }
+
+    fn outlives(&self, place: &Place) -> bool {
+        match place.root().state_place() {
+            Some(StatePlace::Store(val)) => {
+                return self.store_outlives(val)
+                    || place
+                        .path()
+                        .iter()
+                        .any(|part| self.carries_outliving(part.symbol()));
+            }
+            Some(StatePlace::Var(var)) if self.carries_outliving(var.symbol()) => return true,
+            _ => {}
+        }
+        place
+            .path()
+            .iter()
+            .any(|part| self.carries_outliving(part.symbol()))
+    }
+
+    /// Adds to `out` what a start sets of `place` (each part not outliving).
+    fn resets(&self, place: Place, ty: Option<TyId>, out: &mut Reach) -> bool {
         let signed = self.layer.signed();
         let fields = ty
             .and_then(|ty| signed.types().ty(ty).laid_out_by())
@@ -1550,7 +1592,8 @@ impl<L: HasTerms + ?Sized> Kept<'_, L> {
         for (field, ty) in fields.into_iter().flatten() {
             let at = place.under_fields(&[field]);
             if at != place {
-                keeps |= self.carries(field.symbol()) || self.unkept(at, Some(ty), &mut set);
+                keeps |=
+                    self.carries_outliving(field.symbol()) || self.resets(at, Some(ty), &mut set);
             }
         }
         if keeps {

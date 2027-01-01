@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn latest_on_unlined_value_equals_unlined_pool() {
-        let text = "# fair\nuse std.view { view }\nuse std.world { declared }\n\
+        let text = "# fair\nuse std.view { view }\nuse std.model { declared }\n\
             record task { n: int }\n\
             deliver.page readme { path = \"../README.md\", covers = { task } }\n\
             view left { of = task, at = page { doc = readme }, shows = [n], by = { n }, page = 10 }\n\
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn two_values_on_one_line_give_one_range_goal() {
-        let text = "# fair\nuse std.view { view }\nuse std.world { declared }\n\
+        let text = "# fair\nuse std.view { view }\nuse std.model { declared }\n\
             record task { n: int }\n\
             deliver.page readme { path = \"../README.md\", covers = { task } }\n\
             view left { of = task, at = page { doc = readme }, shows = [n] }\n\
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn failure_records_first_line_error_and_none_for_unlined() {
-        let text = "# fair\nuse std.view { view }\nuse std.world { declared }\n\
+        let text = "# fair\nuse std.view { view }\nuse std.model { declared }\n\
             record task { n: int }\n\
             deliver.page readme { path = \"../README.md\", covers = { task } }\n\
             view left { of = task, at = page { doc = readme }, shows = [n] }\n\

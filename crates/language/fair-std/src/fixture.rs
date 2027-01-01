@@ -11,17 +11,18 @@ use fair_syntax::Language;
 use crate::{DeliverModule, Std};
 
 /// The core types' four modules, by name and text, as `Std::read` lays them
-/// out (`core`'s with the `wire_case` enum `WireCase` declares), `view`,
-/// whose roles the model requires of every std, and the one function of
-/// `world` that `view` uses.
+/// out, `view`, whose roles the model requires of every std, and `model`,
+/// which holds `declared` that `view` uses.
 pub fn core() -> impl Iterator<Item = (Name, String)> {
-    let world = "# fair\nfn declared[R](r: TYPE[R]) → set[R]\n  given declared\n";
     let more = [
+        (
+            fair_base::fixed!(Name, "model"),
+            include_str!("../std/model.fair"),
+        ),
         (
             fair_base::fixed!(Name, "view"),
             include_str!("../std/view.fair"),
         ),
-        (fair_base::fixed!(Name, "world"), world),
     ];
     let more = more.map(|(name, text)| (name, text.to_owned()));
     crate::read::core().chain(more)
