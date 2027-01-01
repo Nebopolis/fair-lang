@@ -8,7 +8,7 @@ machine m over task.state on event initial idle
   busy on stop → idle do disarm
   busy on go → stay
 effect arm writes armed
-  rule r_armed must then armed'
+  rule r_armed must then armed' := true
 effect disarm writes armed
   rule r_disarmed must then armed' = missing
 rule r_idle_unarmed for m must when state = idle then ¬ armed

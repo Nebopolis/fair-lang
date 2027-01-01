@@ -56,7 +56,7 @@ pub record BySeverity {
   pub op add(self, severity: Severity) writes self
     rule it_counts_one_and_stops_at_the_most must then (
       self'
-      = BySeverity {
+      := BySeverity {
         error = self.with(severity, Severity.error),
         warning = self.with(severity, Severity.warning),
         note = self.with(severity, Severity.note),

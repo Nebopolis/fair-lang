@@ -14,9 +14,9 @@ effect inner writes x
   rule r_in must then inc ∨ dbl
 effect twice writes x do inner, inner
 effect one(i: item) writes i.n
-  rule r_one must then i.n' = 1
+  rule r_one must then i.n' := 1
 effect two(i: item) writes i.n
-  rule r_two must then i.n' = 2
+  rule r_two must then i.n' := 2
 effect all writes items
   rule r_all must then ∀ i ∈ items · one(i) ∨ two(i)
 rule r_not3 for m must when state = idle ∧ x = 0 then x' ≠ 3

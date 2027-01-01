@@ -96,13 +96,16 @@ impl<'t> Stated<'t> {
         }
         for rule in under.split("\n  rule ").skip(1) {
             let rule = rule.split("\n    via ").next().unwrap_or(rule);
-            let (name, says) = rule.split_once(" must ").expect("a rule that must hold");
+            let Some((name, says)) = rule.split_once(" must ") else {
+                continue;
+            };
             let (when, then) = says.split_once("then ").expect("a rule says something");
+            let then = then.replace(" := ", " = ");
             facts.push((
                 name,
                 match when.trim().strip_prefix("when ") {
                     Some(when) => format!("({when}) ⇒ ({then})"),
-                    None => then.to_owned(),
+                    None => then,
                 },
             ));
         }

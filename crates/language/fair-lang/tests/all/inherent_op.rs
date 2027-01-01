@@ -354,7 +354,7 @@ record Probe { bias: int }
 fn wrapped_floor(p: Probe) → int = p.floor()
 var probe: Probe
 effect bump writes shared
-  rule adds_one must then shared' = shared + 1
+  rule adds_one must then shared' := shared + 1
 machine m over h.state on ev initial idle
   idle on tick → done do bump
   done on tick → idle
@@ -529,7 +529,7 @@ enum Kind = active | idle
 # fair 1.0
 record Bank { balance: int, fee: int }
   op charge(self, amt: int) writes self.balance
-    rule sets_both must then self.balance' = self.balance - amt ∧ self.fee' = amt
+    rule sets_both must then self.balance' := self.balance - amt ∧ self.fee' := amt
 ";
     let f_write = check_codes(&load_design(&[("project.fair", unframed_write)]));
     assert!(

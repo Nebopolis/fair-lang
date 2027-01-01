@@ -61,5 +61,5 @@ machine m over board.state on event initial idle terminal busy otherwise stay
   idle on go { @pick } → busy do write(pick)
 effect write(s: shape) writes note, outcome
   rule r_written must then (
-    note' = describe(s) ∧ outcome' = report { error = none, message = describe(s) }
+    note' := describe(s) ∧ outcome' := report { error = none, message = describe(s) }
   )

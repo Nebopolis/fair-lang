@@ -754,6 +754,56 @@ impl<'p> Node<'p, Expr> {
         })
     }
 
+    /// Each `:=` and `:∈` that stands where a rule states an outcome: the
+    /// whole of its `then`, a side of `∧`, the right of `⇒`, or the body of a
+    /// `match` arm, at any depth of those alone.
+    #[must_use]
+    pub fn outcomes(self) -> Vec<NodeRef> {
+        let mut stated = Vec::new();
+        let mut open = vec![self];
+        while let Some(at) = open.pop() {
+            let tree = at.tree();
+            match &at.get().0 {
+                ExprKind::Infix(infix) if infix.op.is_outcome() => stated.push(at.at()),
+                ExprKind::Infix(infix) if infix.op.is_and() => {
+                    open.extend([tree.node(infix.right), tree.node(infix.left)]);
+                }
+                ExprKind::Infix(infix) if infix.op.is_implies() => {
+                    open.push(tree.node(infix.right));
+                }
+                ExprKind::Match(form) => {
+                    let arms = tree.many_parts(Some(&form.arms));
+                    open.extend(arms.map(InStore::<Case>::then));
+                }
+                ExprKind::Truth(_)
+                | ExprKind::Number(_)
+                | ExprKind::Text(_)
+                | ExprKind::Collection(_)
+                | ExprKind::Map(_)
+                | ExprKind::Tuple(_)
+                | ExprKind::Name(_)
+                | ExprKind::None
+                | ExprKind::Refine(_)
+                | ExprKind::Field(_)
+                | ExprKind::TupleIndex(_)
+                | ExprKind::Prime(_)
+                | ExprKind::Optional(_)
+                | ExprKind::Apply(_)
+                | ExprKind::Call(_)
+                | ExprKind::Build(_)
+                | ExprKind::Prefix(_)
+                | ExprKind::Within(_)
+                | ExprKind::Infix(_)
+                | ExprKind::Is(_)
+                | ExprKind::Binder(_)
+                | ExprKind::Keyed(_)
+                | ExprKind::Ordered(_)
+                | ExprKind::The(_) => {}
+            }
+        }
+        stated
+    }
+
     /// The patterns of the `is` tests of the conjunction, whose names the
     /// right of `∧` and `⇒` reads: the one rule of what an `is` binds past
     /// it.

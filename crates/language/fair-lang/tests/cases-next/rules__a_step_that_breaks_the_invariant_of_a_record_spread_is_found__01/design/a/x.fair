@@ -6,4 +6,4 @@ record job { ...pool, state: state }
 machine m over job.state on event initial idle otherwise stay
   idle on drain → busy do f
 effect f writes held
-  rule r must then held' = -1
+  rule r must then held' := -1

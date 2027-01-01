@@ -16,7 +16,7 @@ record holder { state: st, top: n0 }
 component c
   var h: holder
   effect raise writes h.top
-    rule r_raise must then h.top'.inner = h.top.inner ∧ h.top'.flag
+    rule r_raise must then h.top'.inner := h.top.inner ∧ h.top'.flag := true
   machine m over h.state on ev initial idle
     idle on go → busy do raise
     busy on go → idle

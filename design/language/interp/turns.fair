@@ -109,8 +109,8 @@ record Turn { from: At, writes: Reach }
 record Turns { taken: list[Turn] = [] }
   op turn_after(self, last: At, touched: Reach) → At writes self.taken
     rule the_call_is_made_at_the_moment_before_and_leaves_one_of_its_own must then (
-      self.taken' = self.taken ++ [Turn { from = last, writes = touched }]
-      ∧ result = At.in_turn { turn = length(self.taken) }
+      self.taken' := self.taken ++ [Turn { from = last, writes = touched }]
+      ∧ result := At.in_turn { turn = length(self.taken) }
     )
   op moment_before(self, at: At) → At = (
     match at

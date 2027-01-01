@@ -32,9 +32,9 @@ rule r_heaviest must then heaviest > 4stone
 var used: int
 var seen: int
 effect add(more: int) → int writes used
-  rule r_added must then used' = used + more ∧ result = used + more
+  rule r_added must then used' := used + more ∧ result := used + more
 effect told writes seen, used do add(2)
-  rule r_told must then seen' = add(2).result
+  rule r_told must then seen' := add(2).result
 enum state = idle | ready
 enum event = load { full: bool } | stop
 record bin { state: state }

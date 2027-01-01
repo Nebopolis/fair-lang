@@ -53,6 +53,6 @@ component cli
     )
   effect print_refusal reads inv writes err
     rule p_refusal must then (
-      match refusal_of(inv.chosen) | none → err' = err | @r → err' = err ++ ["refused"]
+      match refusal_of(inv.chosen) | none → err' := err | @r → err' := err ++ ["refused"]
     )
 flow outside → cli { start, failed }

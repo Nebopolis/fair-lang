@@ -57,4 +57,4 @@ record board { state: phase, total: (int where self ≥ 0), note: text, mark: te
 machine m over board.state on event initial idle terminal busy otherwise stay
   idle on go { @pick } → busy do write(pick)
 effect write(s: shape) writes note
-  rule r_written must then note' = describe(s)
+  rule r_written must then note' := describe(s)

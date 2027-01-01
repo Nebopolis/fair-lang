@@ -8,4 +8,4 @@ machine m over owner.state on event initial idle otherwise stay
   idle on drain → busy do empty(j)
   rule kept must when state = idle ∧ drain then j.key' = j.key
 effect empty(x: pool) writes x
-  rule r must then x' = pool { held = -1, most = x.most }
+  rule r must then x' := pool { held = -1, most = x.most }

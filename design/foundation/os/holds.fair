@@ -67,12 +67,12 @@ enum HoldEvent =
 record Hold { state: HoldState, path_there: bool, lock_there: bool }
 
 effect take_lock writes lock_there
-  rule r_the_lock_file_stands must then lock_there'
+  rule r_the_lock_file_stands must then lock_there' := true
 effect make_path writes path_there
-  rule r_the_path_stands must then path_there'
+  rule r_the_path_stands must then path_there' := true
 effect clear_away(went: bool) writes path_there, lock_there
   rule r_the_path_goes_and_then_its_lock_file must then (
-    path_there' = (path_there ∧ ¬ went) ∧ ¬ lock_there'
+    path_there' := (path_there ∧ ¬ went) ∧ lock_there' := false
   )
 
 component path_holder

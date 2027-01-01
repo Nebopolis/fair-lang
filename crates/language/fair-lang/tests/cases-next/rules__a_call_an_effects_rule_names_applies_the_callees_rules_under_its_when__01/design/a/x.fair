@@ -9,11 +9,11 @@ effect inner writes x
   rule r_in must then x'
 effect outer writes x
   rule r_out must when c then inner
-  rule r_no must when ¬ c then ¬ x'
+  rule r_no must when ¬ c then x' := false
 effect gate writes x
   rule r_gate must when c then inner
 effect other writes d
-  rule r_other must then d' ∧ ¬ inner
+  rule r_other must then d' := true ∧ ¬ inner
 rule r_made for m must when state = idle ∧ c then x' ∧ inner
 rule r_x for m must when state = idle then x' = c
 rule r_not_made for m must when state = idle ∧ ¬ c then ¬ inner

@@ -39,6 +39,7 @@ use fair_terms::{
     Kept, LocalBinding, Roots, Terms,
 };
 use fair_types::asks::RefineId;
+use fair_types::codes::TypesCode;
 use fair_types::kind::{Base, Infer, OpenTy, TyId, Types};
 use fair_types::read::LocalKind;
 use fair_types::signs::Signs;
@@ -766,6 +767,23 @@ where
     let root_locals: Vec<BuiltLocal> = parts.all_parts();
     let root_pats: Vec<BuiltPat> = parts.all_parts();
     let mut closing = types.closing();
+    for (term, at, ty) in draft.becomes_any {
+        match closing.asks(ty, at, &[]) {
+            Ok(asks) if asks.is_empty() => draft.build.states(term),
+            Ok(_) => {
+                let span = files.span(at);
+                let what = "the right of `:∈` asks something of its values, so it may hold none: \
+                            write a plain type, or state an outcome with `:=` or a rule graded \
+                            `may`";
+                draft.build.note_error(Reported::new(
+                    error_code!(TypesCode::Form),
+                    span,
+                    what.into(),
+                ));
+            }
+            Err(_) => {}
+        }
+    }
     let built = draft.build.finish(
         (&roots, &root_locals, &root_pats),
         failure,
@@ -799,6 +817,12 @@ pub(crate) struct DraftBody {
     /// passes over the same node reuse the same symbol without colliding across
     /// distinct form locals (such as `instance` and `answer`) at one rule node.
     bound_at: BTreeMap<(NodeRef, Name), LocalBinding>,
+    /// Where the rule being read may state an outcome. None where it is of no call, and in
+    /// any other body.
+    pub(crate) outcomes: Option<Vec<NodeRef>>,
+    /// Each `:∈` waiting for its type to close so that a type asking something of its values
+    /// is refused.
+    pub(crate) becomes_any: Vec<(Built, NodeRef, OpenTy)>,
     pub(crate) instance: Option<Built>,
     pub(crate) each: BTreeMap<EachId, BuiltLocal>,
     pub(crate) events: Events,
@@ -837,6 +861,8 @@ impl DraftBody {
             itself: None,
             writes_this: false,
             bound_at: BTreeMap::new(),
+            outcomes: None,
+            becomes_any: Vec::new(),
             instance: None,
             each: BTreeMap::new(),
             events: Events::No,

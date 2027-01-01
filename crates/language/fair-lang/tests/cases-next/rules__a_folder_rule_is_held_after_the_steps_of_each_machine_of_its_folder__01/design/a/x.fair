@@ -13,5 +13,5 @@ machine m over task.state on event initial idle
 machine n over lamp.state on event initial idle
   idle, busy on go → stay
 effect raise writes f.up
-  rule r_raised must then f.up'
+  rule r_raised must then f.up' := true
 rule r_never_up must then ¬ f.up

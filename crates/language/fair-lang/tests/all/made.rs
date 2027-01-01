@@ -318,9 +318,9 @@ record task { state: st, n: int }
 component c
   var cur: task
   effect bump writes cur.n
-    rule r_bump must then cur.n' = cur.n + 1
+    rule r_bump must then cur.n' := cur.n + 1
   effect dec writes cur.n
-    rule r_dec must then cur.n' = cur.n - 2
+    rule r_dec must then cur.n' := cur.n - 2
   machine m over cur.state on ev initial idle otherwise stay
     idle on go → busy do bump
     busy on stop → idle do dec
@@ -403,7 +403,7 @@ component desk
     idle on go → sending do dispatch
     sending on sent → done
 effect dispatch writes p
-  rule d_heavy must then p.weight' = long(many ++ [p.weight]) ∧ p.weight' > 0
+  rule d_heavy must then p.weight' := long(many ++ [p.weight]) ∧ p.weight' > 0
 ";
     let files: BTreeMap<DesignFile, DesignText> =
         [(DesignFile::fair(design_path("a/x.fair")), design_text(text))].into();
@@ -509,9 +509,9 @@ component heat
   via observed.outside
   var degrees: int
 component desk
-  rule r_op must when Desk.Take then answer = input.count
+  rule r_op must when Desk.Take then answer := input.count
 effect add(n: int) writes t.count
-  rule r_effect must then t'.count = t.count + n
+  rule r_effect must then t'.count := t.count + n
 machine m over t.state on ev initial idle
   idle on go → busy do add(1)
 rule r_held for m must then t.state = st.idle ∨ t.state = st.busy
@@ -685,7 +685,7 @@ component c
   var cur: att
   var items: list[item]
   effect add writes items
-    rule r_add must then items' = items ++ [_ { n = 1 }]
+    rule r_add must then items' := items ++ [_ { n = 1 }]
     rule r_told must then RULE_BODY
   machine m over cur.state on ev initial idle
     idle on go → busy do add

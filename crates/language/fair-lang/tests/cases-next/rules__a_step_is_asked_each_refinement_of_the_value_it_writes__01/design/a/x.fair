@@ -13,6 +13,6 @@ machine m over box.state on event initial idle otherwise stay
   idle on poke → busy do bad
   busy on poke { @y } → idle do good(y)
 effect bad writes m, o, p, tag, n
-  rule r_bad must then m' = 3 ∧ o' = 0 - 1 ∧ p' = [0 - 1] ∧ tag' = 0 - 1 ∧ n' = 3
+  rule r_bad must then m' := 3 ∧ o' := 0 - 1 ∧ p' := [0 - 1] ∧ tag' := 0 - 1 ∧ n' := 3
 effect good(y: int) writes m, o, p, tag, n
-  rule r_good must then m' = m ∧ o' = y ∧ p' = [1, 2] ∧ tag' = "a" ∧ n' = n
+  rule r_good must then m' := m ∧ o' := y ∧ p' := [1, 2] ∧ tag' := "a" ∧ n' := n

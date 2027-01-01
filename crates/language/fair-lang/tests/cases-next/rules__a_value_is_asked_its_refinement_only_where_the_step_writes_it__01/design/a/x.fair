@@ -63,29 +63,29 @@ fn pickn(m: mode) → int
   | lo → 5
   | hi → 11
 effect p writes n
-  rule r_p must then n' = pickn(md)
+  rule r_p must then n' := pickn(md)
 effect q writes n, k
-  rule r_q must then n' = k'
+  rule r_q must then n' := k'
 effect s writes x
-  rule r_s must then d = 2m ⇒ x' = ""
+  rule r_s must then d = 2m ⇒ x' := ""
 effect t writes x
-  rule r_t must then d = 1m ⇒ x' = ""
+  rule r_t must then d = 1m ⇒ x' := ""
 effect u writes x
-  rule r_u must then a.t = "b" ⇒ x' = ""
+  rule r_u must then a.t = "b" ⇒ x' := ""
 effect k writes x, y
-  rule r_k must then x' = y'
+  rule r_k must then x' := y'
 effect e writes x
-  rule r_e must then (up ⇒ x' = "p") ∧ (¬ up ⇒ x' = "q")
+  rule r_e must then (up ⇒ x' := "p") ∧ (¬ up ⇒ x' := "q")
 effect f writes x
-  rule r_f must then y = "b" ⇒ x' = ""
+  rule r_f must then y = "b" ⇒ x' := ""
 effect g writes n
-  rule r_g must then up ⇒ n' = 11
+  rule r_g must then up ⇒ n' := 11
 effect h writes x
-  rule r_h must then x' = "" ∨ x' = ""
+  rule r_h must then x' := ""
 effect a writes lim
-  rule r_a must then lim' = 10 ∧ (up ⇒ lim' = 11)
+  rule r_a must then lim' := 10 ∧ (up ⇒ lim' := 11)
 effect c writes lim
-  rule r_c must then up ⇒ lim' = 11
+  rule r_c must then up ⇒ lim' := 11
 effect b writes w
-  rule r_hi must when md = hi then w' = ""
-  rule r_lo must when md = lo then w' = "a"
+  rule r_hi must when md = hi then w' := ""
+  rule r_lo must when md = lo then w' := "a"

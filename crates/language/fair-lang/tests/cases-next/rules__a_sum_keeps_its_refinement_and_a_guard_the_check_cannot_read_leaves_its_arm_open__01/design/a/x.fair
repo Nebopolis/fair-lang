@@ -20,8 +20,8 @@ machine m over box.state on event initial idle otherwise stay
   rule r_int must when state = busy then tag ∈ int
   rule r_nn must when state = done then tag ∉ int ∨ tag ≥ 0
 effect setj(v: int ∪ text) writes j
-  rule r_setj must then j' = v
+  rule r_setj must then j' := v
 effect arm(l: int ∪ text) writes tag
-  rule r_armed must then tag' = l
+  rule r_armed must then tag' := l
 effect cpk writes k
-  rule r_cpk must then k' = tag
+  rule r_cpk must then k' := tag

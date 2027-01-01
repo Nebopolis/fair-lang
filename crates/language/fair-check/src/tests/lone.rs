@@ -32,10 +32,11 @@ fn keep_with_the_first_and_break_with_the_second(rows: &[(String, [&str; 2])]) {
 fn a_step_is_asked_the_type_of_a_place_only_where_its_rules_may_break_it() {
     let rows = [
         ("look(top') = 1", 0),
-        ("top' = top", 0),
-        ("(match top.n | 1 → top' = top | _ → look(top') = 1)", 0),
-        ("top.n' = top.n + 1", 1),
-        ("(match top.n | 1 → top' = top | _ → top.n' = 2)", 1),
+        ("top' := top", 0),
+        ("(match top.n | 1 → top' := top | _ → look(top') = 1)", 0),
+        ("top.n' := top.n + 1", 1),
+        ("top'.n := top.n + 1", 1),
+        ("(match top.n | 1 → top' := top | _ → top.n' := 2)", 1),
     ];
     for (says, asked) in rows {
         let design = Design::load(&format!(
@@ -53,17 +54,17 @@ fn an_op_that_no_step_makes_is_asked_what_it_says_and_what_it_leaves() {
     const SINK: &str = "interface Sink\n  op Put(int) → bool writes this\n\
         record held { n: int } where n > 0\n  provides Sink\n    op Put writes n\n      ";
     const SERVED: &str = "interface Srv\n  op Put(int) → int\ncomponent shop\n  var top: int\n  ";
-    let up_or_down = ["top' = top + 1", "top' = top - 1"];
+    let up_or_down = ["top' := top + 1", "top' := top - 1"];
     keep_with_the_first_and_break_with_the_second(&[
         (
             "record row { n: int }\n  op one(self) writes self.n\n    rule a must then SAYS\n\
              var kept: row\nrule b must then kept.n > 5"
                 .into(),
-            ["self.n' = self.n + 1", "self.n' = self.n - 1"],
+            ["self.n' := self.n + 1", "self.n' := self.n - 1"],
         ),
         (
-            format!("{SINK}rule a must then SAYS ∧ answer"),
-            ["n' = n + 1", "n' = input"],
+            format!("{SINK}rule a must then SAYS ∧ answer := true"),
+            ["n' := n + 1", "n' := input"],
         ),
         (
             format!("{SERVED}rule a must when Srv.Put then SAYS\n  rule b must then top > 5"),
@@ -78,7 +79,7 @@ fn an_op_that_no_step_makes_is_asked_what_it_says_and_what_it_leaves() {
         (
             format!(
                 "{SERVED}effect put writes top\n    rule a must then SAYS\n  \
-                 rule c must when Srv.Put then put ∧ answer = input\n  rule b must then top > 5"
+                 rule c must when Srv.Put then put ∧ answer := input\n  rule b must then top > 5"
             ),
             up_or_down,
         ),
@@ -91,8 +92,8 @@ fn an_effect_that_no_step_calls_is_asked_what_it_says_and_what_it_leaves() {
         record task { phase: phase, n: int }\nvar tasks: set[task]\n\
         machine m over task.phase on tick initial idle terminal busy for t ∈ tasks\n  \
         idle on go → busy\n";
-    let up_or_down = ["top' = top + 1", "top' = top - 1"];
-    let field_up_or_down = ["r.n' = r.n + 1", "r.n' = r.n - 1"];
+    let up_or_down = ["top' := top + 1", "top' := top - 1"];
+    let field_up_or_down = ["r.n' := r.n + 1", "r.n' := r.n - 1"];
     keep_with_the_first_and_break_with_the_second(&[
         // A rule of a state, one of every step, and one that names the call.
         (
@@ -147,7 +148,7 @@ fn an_effect_that_no_step_calls_is_asked_what_it_says_and_what_it_leaves() {
              machine m over task.phase on tick initial idle terminal busy for t ∈ tasks\n  \
              idle on go → busy\neffect one(r: task) writes r.n, r.k\n  rule a must then SAYS"
                 .into(),
-            ["r.n' = r.n ∧ r.k' = r.k + 1", "r.n' = r.n + 1 ∧ r.k' = r.k"],
+            ["r.n' := r.n ∧ r.k' := r.k + 1", "r.n' := r.n + 1 ∧ r.k' := r.k"],
         ),
         // What the type of an op's result says, which its named rules show.
         (
@@ -158,14 +159,14 @@ fn an_effect_that_no_step_calls_is_asked_what_it_says_and_what_it_leaves() {
              sets.distinct.holds_unlike_values_at_two_places\n      }\n    }\n\
              effect one(r: row, x: int) writes r.held\n  rule a must then SAYS"
                 .into(),
-            ["r.held' = r.without(x).held", "r.held' = r.without(x).held ++ [x + 1]"],
+            ["r.held' := r.without(x).held", "r.held' := r.without(x).held ++ [x + 1]"],
         ),
         // What an op it calls answers.
         (
             "interface S\n  op G(int) → int\nvar top: int\neffect one writes top do S.G(1)\n  \
              rule a must then SAYS"
                 .into(),
-            ["top' = S.G(1).answer", "top' = S.G(1).answer ∧ top' > S.G(1).answer"],
+            ["top' := S.G(1).answer", "top' := S.G(1).answer ∧ top' > S.G(1).answer"],
         ),
     ]);
 }
@@ -186,7 +187,7 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
         effect one writes f\n  rule a must then SAYS";
     let op = "interface source\n  op get(int) → int\nrule a must when source.get then SAYS";
     let named = "enum side = left | right\nvar x: int\nvar y: bool\n\
-        effect mark(s: side) → bool\n  rule m must then result ⇔ s = left\n\
+        effect mark(s: side) → bool\n  rule m must then result := (s = left)\n\
         effect one writes y\n  rule a must then SAYS";
     let positive = "var x: (int where self > 0)\neffect one writes x\n  rule a must then SAYS";
     // The step's target moves a member of the collection that its call leaves empty.
@@ -194,46 +195,42 @@ fn what_a_call_leaves_is_what_its_rules_say_it_is() {
         var tasks: set[task]\nmachine m over task.state on ev initial idle terminal gone for t ∈ tasks\n  \
         idle on go → gone do wipe\neffect wipe writes tasks\n  rule a must then SAYS";
     let rows = [
-        // What a rule states is of the type of its place, on whichever side of an `∨`.
-        (positive, "x' = 2 ∨ x' = 1", "x' = 0 ∨ x' = 1"),
-        (member, "tasks' = tasks", "tasks' = {}"),
-        (number, "x' = x + 1", "x' > x"),
+        // `:=` states what a call leaves; `=`, `∨`, `is` and `∈` alone state nothing.
+        (
+            positive,
+            "(match x > 0 | true → x' := 2 | false → x' := 1)",
+            "x' = 2 ∨ x' = 1",
+        ),
+        (member, "tasks' := tasks", "tasks' := {}"),
+        (number, "x' := x + 1", "x' = x + 1"),
+        (number, "x' := x + 1", "x' > x"),
         (
             number,
-            "(y > 0 ⇒ x' = 1) ∧ (y ≤ 0 ⇒ x' = 2)",
-            "(y > 0 ⇒ x' = 1) ∧ (y ≤ 0 ⇒ x' > 1)",
+            "(y > 0 ⇒ x' := 1) ∧ (y ≤ 0 ⇒ x' := 2)",
+            "(y > 0 ⇒ x' := 1) ∧ (y ≤ 0 ⇒ x' > 1)",
         ),
-        (number, "x' = y' ∧ y' = 2", "x' = y' ∧ y' = x' ∧ x' > x"),
+        (number, "x' := y' ∧ y' := 2", "x' := y' ∧ y' := x' ∧ x' > x"),
         (
             number,
-            "x' = 1 ∧ (x' > 0 ⇒ y' = 2)",
-            "x' = 1 ∧ (x' > 0 ⇒ y' > y)",
+            "x' := 1 ∧ (x' > 0 ⇒ y' := 2)",
+            "x' := 1 ∧ (x' > 0 ⇒ y' > y)",
         ),
-        // Of an `∨`, the first side whose conditions hold is the outcome.
-        (
-            number,
-            "(y > 0 ∧ x' = 1) ∨ x' = 2",
-            "(y > 0 ∧ x' > 1) ∨ x' = 2",
-        ),
-        (number, "x' = 1 ∨ x' = 2", "(x' = 1 ∨ x' = 2) ∧ x' > 1"),
-        // Any value of a kind, each of which has to meet the other rules.
-        (kind, "x' is done", "x' ≠ x"),
-        (kind, "x' is done { n = 2 }", "x' is done { @n } ∧ n > 2"),
-        (kind, "x' ∈ end", "x' ∈ end ∧ x' ≠ x"),
-        (truth, "x' ⇔ y > 0", "x' ≠ (y > 0)"),
-        (truth, "¬ x'", "x' ≠ (y > 0) ∨ ¬ x'"),
-        (pair, "x'.a = 1 ∧ x'.b = x.b", "x'.a = 1 ∧ x'.b > x.b"),
-        (within, "x' = [(1, none), (2, 3)]", "length(x') = 2"),
+        (kind, "x' :∈ end", "x' is done"),
+        (kind, "x' :∈ end", "x' ∈ end ∧ x' ≠ x"),
+        (truth, "x' := (y > 0)", "x' ≠ (y > 0)"),
+        (truth, "x' := false", "x' ≠ (y > 0) ∨ ¬ x'"),
+        (pair, "x'.a := 1 ∧ x'.b := x.b", "x'.a := 1 ∧ x'.b > x.b"),
+        (within, "x' := [(1, none), (2, 3)]", "length(x') = 2"),
         (
             file,
-            "store.content(f') = \"x\"",
+            "store.content(f') := \"x\"",
             "length(store.content(f')) = 1",
         ),
-        (op, "answer = input", "answer > input"),
+        (op, "answer := input", "answer > input"),
         (
             named,
-            "(∀ s ∈ side · mark(s)) ∧ y' = mark(right).result",
-            "(∃ s ∈ side · mark(s)) ∧ y' = mark(right).result",
+            "(∀ s ∈ side · mark(s)) ∧ y' := mark(right).result",
+            "(∃ s ∈ side · mark(s)) ∧ y' := mark(right).result",
         ),
     ];
     for (design, stated, open) in rows {
@@ -253,16 +250,144 @@ fn a_rule_graded_may_states_one_of_several_outcomes() {
     let op = "interface source\n  op get(int) → int\n\
         rule a must when source.get then answer > input\nrule b may when source.get SAYS";
     let rows = [
-        (effect, "then x' = x + 1", true),
-        (effect, "then x' = x - 1", false),
+        (effect, "then x' := x + 1", true),
+        (effect, "then x' := x - 1", false),
         (effect, "then x' ≥ x", false),
-        (effect, "when x > 0 then x' = x + 1", false),
-        (op, "then answer = input + 1", true),
-        (op, "then answer = input", false),
-        (op, "∧ input > 0 then answer = input + 1", false),
+        (effect, "when x > 0 then x' := x + 1", false),
+        (op, "then answer := input + 1", true),
+        (op, "then answer := input", false),
+        (op, "∧ input > 0 then answer := input + 1", false),
     ];
     for (design, says, is_right) in rows {
         let found = errors(&format!("{}\n", design.replace("SAYS", says)));
         assert_eq!(found.is_empty(), is_right, "{says}\n{design}\n{found:?}");
+    }
+}
+
+/// `:=` and `:∈` stand only where a rule of a call states an outcome, with a
+/// valid left side and a plain type on the right of `:∈`.
+#[test]
+fn becomes_form_states_outcomes_and_equals_states_nothing() {
+    let valid = "\
+use std.store
+store.file f { path = \"a.txt\", holds = text }
+record pair { a: int, b: int }
+var x: int
+var p: pair
+var note: text
+var flag: bool
+effect step(c: bool) → int writes x, p, note, flag, f
+  rule r_all must then (
+    x' := x + 1
+    ∧ p.a' := x
+    ∧ p.b' := p.b
+    ∧ store.content(f') := \"ok\"
+    ∧ note' :∈ text
+    ∧ (match c | true → flag' := true | false → flag' := false)
+    ∧ (c ⇒ result := 1)
+    ∧ (¬ c ⇒ result := 0)
+  )
+interface api
+  op run(int) → int
+rule r_api must when api.run then answer := input + 1
+";
+    assert_eq!(errors(valid), Vec::<String>::new());
+
+    // `=` and other comparisons state nothing; they are asked of the outcome.
+    let states_nothing = [
+        (
+            "eq",
+            "var x: int\neffect one writes x\n  rule r must then x' = x + 1\n",
+        ),
+        (
+            "bare bool",
+            "var x: bool\neffect one writes x\n  rule r must then x'\n",
+        ),
+        (
+            "not bool",
+            "var x: bool\neffect one writes x\n  rule r must then ¬ x'\n",
+        ),
+        (
+            "iff",
+            "var x: bool\nvar y: bool\neffect one writes x\n  rule r must then x' ⇔ y\n",
+        ),
+        (
+            "in type",
+            "var x: int\neffect one writes x\n  rule r must then x' ∈ int ∧ x' > 0\n",
+        ),
+    ];
+    for (label, text) in states_nothing {
+        let found = errors(text);
+        assert_eq!(found, ["steps.undecided"], "{label}: {found:?}");
+    }
+
+    // `:∈` over a plain type does not assume a refined place's own refinement.
+    let breaks_refined = "\
+type non_empty = text where self ≠ \"\"
+var note: non_empty
+effect one writes note
+  rule r must then note' :∈ text
+";
+    assert_eq!(errors(breaks_refined), ["steps.breaks"]);
+}
+
+/// Every refused position, bad left side, non-type right of `:∈`, or refined right of `:∈`.
+#[test]
+fn becomes_is_refused_outside_outcome_positions_and_on_refined_types() {
+    let refused = [
+        (
+            "function rule",
+            "fn f(x: int) → int = x\n  rule r must then result := x\n",
+        ),
+        (
+            "machine rule on event",
+            "enum st = idle | busy\nenum ev = go\nvar s: st\nvar x: int\n\
+             machine m over s on ev initial idle terminal busy\n  idle on go → busy\n\
+             rule r for m must when go then x' := 1\n",
+        ),
+        (
+            "when clause",
+            "var x: int\neffect one writes x\n  rule r must when x' := 1 then true\n",
+        ),
+        (
+            "under or",
+            "var x: int\neffect one writes x\n  rule r must then x' := 1 ∨ x' := 2\n",
+        ),
+        (
+            "left of implies",
+            "var x: int\nvar y: int\neffect one writes x, y\n  rule r must then x' := 1 ⇒ y' := 2\n",
+        ),
+        (
+            "under negation",
+            "var x: bool\neffect one writes x\n  rule r must then ¬ (x' := true)\n",
+        ),
+        (
+            "under forall",
+            "var x: int\neffect one writes x\n  rule r must then ∀ i ∈ { 1 } · x' := i\n",
+        ),
+        (
+            "unprimed left",
+            "var x: int\neffect one writes x\n  rule r must then x := 1\n",
+        ),
+        (
+            "literal left",
+            "var x: int\neffect one writes x\n  rule r must then 1 := x'\n",
+        ),
+        (
+            "collection right of becomes_in",
+            "var x: int\neffect one writes x\n  rule r must then x' :∈ { 1, 2 }\n",
+        ),
+        (
+            "refined type right of becomes_in",
+            "type pos = int where self > 0\nvar x: pos\neffect one writes x\n  \
+             rule r must then x' :∈ pos\n",
+        ),
+    ];
+    for (label, text) in refused {
+        let found = errors(text);
+        assert!(
+            found.iter().any(|code| code == "types.form"),
+            "{label}: expected types.form, got {found:?}"
+        );
     }
 }

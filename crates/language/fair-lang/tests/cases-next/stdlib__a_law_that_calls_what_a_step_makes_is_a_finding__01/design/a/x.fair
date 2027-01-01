@@ -7,6 +7,6 @@ record counted { n: (int where self ≥ 0) }
 fn sized(c: counted, p: text) = c.Size(p) ≥ 0
   via law
 effect bump(c: counted) writes c.n
-  rule b_up must then c.n' = c.n + 1
+  rule b_up must then c.n' := c.n + 1
 fn bumped(c: counted) = bump(c) ⇒ c.n ≥ 0
   via law

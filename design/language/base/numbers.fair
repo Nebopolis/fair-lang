@@ -132,9 +132,9 @@ pub opaque record KeyMint { seed: Digest, minted: NonNeg, taken: set[NodeKey] }
     rule mint_takes_the_next_free_key must when (
       next_free(self.seed, self.minted, self.taken) ≠ none
     ) then (
-      self.minted' = next_free(self.seed, self.minted, self.taken)
-      ∧ result = sequence_key(self.seed, self.minted')
-      ∧ self.taken' = self.taken ∪ { result }
+      self.minted' := next_free(self.seed, self.minted, self.taken)
+      ∧ result := sequence_key(self.seed, self.minted')
+      ∧ self.taken' := self.taken ∪ { result }
     )
 
 fn sequence_key(seed: Digest, at: NonNeg) → NodeKey ∈ NodeKey where (
@@ -325,18 +325,18 @@ pub record Versioned[T] { at: PartVersion, value: T }
   pub op restored(value: T) → Versioned[T] = Versioned { at = Clock {}.now, value }
   pub op new(value: T, clock: Clock) → Versioned[T] writes clock.now
     rule new_is_a_move must then (
-      clock.now' = clock.now + 1 ∧ result.at = clock.now' ∧ result.value = value
+      clock.now' := clock.now + 1 ∧ result.at := clock.now' ∧ result.value := value
     )
   pub op edit(self, value: T, clock: Clock) writes self, clock.now
     rule edit_is_always_a_move must then (
-      clock.now' = clock.now + 1 ∧ self.at' = clock.now' ∧ self.value' = value
+      clock.now' := clock.now + 1 ∧ self.at' := clock.now' ∧ self.value' := value
     )
   pub op set(self, value: T, clock: Clock) writes self, clock.now
     rule set_moves_only_to_another_value must then (
-      self.value' = value
+      self.value' := value
       ∧ (
         match self.value = value
-        | true → self.at' = self.at ∧ clock.now' = clock.now
-        | false → self.at' = clock.now' ∧ clock.now' = clock.now + 1
+        | true → self.at' := self.at ∧ clock.now' := clock.now
+        | false → self.at' := clock.now' ∧ clock.now' := clock.now + 1
       )
     )

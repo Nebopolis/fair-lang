@@ -15,9 +15,9 @@ interface Desk
 rule r_settles must when Desk.Take then ((input'.trouble = none ∧ send(ev.settled)) ∨ (input'.trouble ≠ none ∧ send(ev.troubled))) ∧ Shelf.Get0
 rule r_either must when Desk.Take then (input'.trouble = none ∨ input'.trouble ≠ none)
 effect fetch0(i: ticket) writes i.trouble, i.kept do Shelf.Get0(ref { id = i.id })
-  rule r_fetch0 must then (match Shelf.Get0(ref { id = i.id }).answer | @v0 ∈ item0 → i.trouble' = none ∧ i.kept' = v0 | refused { @slip } → i.trouble' = noted { slip = slip })
+  rule r_fetch0 must then (match Shelf.Get0(ref { id = i.id }).answer | @v0 ∈ item0 → i.trouble' := none ∧ i.kept' := v0 | refused { @slip } → i.trouble' := noted { slip = slip })
 effect name_it(i: ticket) writes i.label
-  rule r_name_it must then i.label' = stamp_of(i.id)
+  rule r_name_it must then i.label' := stamp_of(i.id)
 effect settle(i: ticket)
   rule r_settle must then (i.trouble = none ∧ send(ev.settled)) ∨ (i.trouble ≠ none ∧ send(ev.troubled))
 record desk { n: int }

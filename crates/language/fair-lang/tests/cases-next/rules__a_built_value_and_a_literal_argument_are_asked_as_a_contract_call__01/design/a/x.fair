@@ -9,5 +9,5 @@ component server
     idle on go → busy do send(tick { n = k }), send(tick { n = j })
     busy on tick { @n } → idle do raise(n), raise(0)
 effect raise(v: posn) writes j
-  rule q must then j' = v
+  rule q must then j' := v
 flow server → server { tick }

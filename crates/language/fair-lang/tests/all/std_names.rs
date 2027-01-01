@@ -154,16 +154,16 @@ fn every_skill_fair_snippet_parses_and_primed_call_is_rejected() {
     // Regression check: restoring the invalid primed call `store.content(f)'` must fail.
     let fair_compact = fair_compact_text.unwrap();
     assert!(
-        fair_compact.contains("store.content(f') = x"),
-        "fair-compact/SKILL.md should use `store.content(f') = x`"
+        fair_compact.contains("store.content(f') := x"),
+        "fair-compact/SKILL.md should use `store.content(f') := x`"
     );
-    let broken_prime = fair_compact.replace("store.content(f') = x", "store.content(f)' = x");
+    let broken_prime = fair_compact.replace("store.content(f') := x", "store.content(f)' := x");
     let (_, failures) = check_skill_snippets(&std, &broken_prime);
     assert!(
         failures
             .iter()
-            .any(|msg| msg.contains("store.content(f)' = x")),
-        "putting `store.content(f)' = x` back must fail parsing, got: {failures:?}"
+            .any(|msg| msg.contains("store.content(f)' := x")),
+        "putting `store.content(f)' := x` back must fail parsing, got: {failures:?}"
     );
 
     // Regression check: restoring removed empty-map symbol `∅` must fail.
@@ -404,6 +404,8 @@ fn is_non_fair_code(s: &str) -> bool {
                 | "∩"
                 | "∪"
                 | "⊆"
+                | ":="
+                | ":∈"
                 | "◇≤"
                 | "◇≤d"
         )
@@ -470,6 +472,8 @@ fn wrap_fair_snippet(span: &str) -> Option<String> {
         || norm == "{}"
         || norm.contains(" < ")
         || norm.contains(" > ")
+        || norm.contains(":=")
+        || norm.contains(":∈")
         || norm.starts_with("attr_of(")
         || (norm.contains(" { ") && norm.contains(" = ") && !norm.starts_with('{'));
     has_fair_expr_marker.then(|| {

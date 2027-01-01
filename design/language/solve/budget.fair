@@ -26,22 +26,22 @@ record Budget { goal: Work, step: Work, values: Work, step_values: Work } where 
   op goal_spent(self) → bool = self.goal = 0
   op spend(self, work: Work) writes self.goal, self.step
     rule spending_takes_from_both must then (
-      self.goal' = less(self.goal, work) ∧ self.step' = less(self.step, work)
+      self.goal' := less(self.goal, work) ∧ self.step' := less(self.step, work)
     )
   op set_step_cap(self, most: Work) writes self.step, self.step_values
-    rule a_step_cap_never_adds_work must then self.step' = least(most, self.goal)
+    rule a_step_cap_never_adds_work must then self.step' := least(most, self.goal)
     rule a_step_reads_its_share_alone must then (
-      self.step_values' = least(values_a_unit × self.step', self.values)
+      self.step_values' := least(values_a_unit × self.step', self.values)
     )
   op read(self, values: Work) writes self.goal, self.step, self.values, self.step_values
     rule a_step_that_has_read_all_it_may_ends must then (
-      self.values' = less(self.values, values)
-      ∧ self.step_values' = less(self.step_values, values)
-      ∧ (self.step_values' = 0 ⇒ self.step' = 0)
+      self.values' := less(self.values, values)
+      ∧ self.step_values' := less(self.step_values, values)
+      ∧ (self.step_values' = 0 ⇒ self.step' := 0)
     )
     rule a_read_takes_no_work_of_another_step must then (
       less(self.goal, self.step) ≤ self.goal'
-      ∧ (self.step_values' ≠ 0 ⇒ self.goal' = self.goal ∧ self.step' = self.step)
+      ∧ (self.step_values' ≠ 0 ⇒ self.goal' := self.goal ∧ self.step' := self.step)
     )
 
 rule r_no_work_left_stops_the_step must then ∀ b ∈ Budget · b.goal_spent() ⇒ b.spent()

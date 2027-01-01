@@ -10,5 +10,5 @@ record r { state: st, k: int, got: int }
 machine m over r.state on ev initial idle terminal done
   idle on go → done do keep(fixed_v(fixed { v = k, n = 0 }))
 effect keep(v: int) writes got
-  rule q must then got' = v
+  rule q must then got' := v
 rule r_fixed for m must when go then got' = k

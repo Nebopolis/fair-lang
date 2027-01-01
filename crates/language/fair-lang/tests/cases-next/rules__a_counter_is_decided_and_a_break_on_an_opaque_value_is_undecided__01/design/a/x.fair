@@ -12,7 +12,7 @@ machine m over task.state on event initial idle
   busy on stop → idle
   busy on go → stay
 effect bump writes n, total
-  rule r_bumped must then n' = n + 1 ∧ total' = total + 2
+  rule r_bumped must then n' := n + 1 ∧ total' := total + 2
 rule r_n_bounded for m must then n ≤ 3
 rule r_never_three for m must then n ≠ 3
 rule r_total_grows for m must when go then total' ≥ total

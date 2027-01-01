@@ -31,4 +31,4 @@ record keeper { s: Sized, k: int }
 component c
   var held: keeper
   effect bump writes held
-    rule r_keep must then held' = _ { ...held, k = held.k + 1 }
+    rule r_keep must then held' := _ { ...held, k = held.k + 1 }

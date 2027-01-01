@@ -198,8 +198,9 @@ fn two_way_checkout_keeps_edits → (bool where self)
 fn blob_id(p: path, tree: object_id) → object_id?
   via observed { of = git }
 effect update_ref(r: ref, to: object_id, expected_old: object_id?) writes r.at
-  rule u_expected_old must then (r.at' = to ∨ r.at' = r.at) ∧ (r.at ≠ expected_old ⇒ r.at' = r.at)
+  rule u_expected_old must then (r.at' = to ∨ r.at' = r.at) ∧ (r.at ≠ expected_old ⇒ r.at' := r.at)
     via fact { of = git, source = "git-update-ref(1)" }
+  rule u_may_stay may then r.at' := r.at
 effect update_refs(
   a: ref,
   a_to: object_id,
@@ -210,9 +211,10 @@ effect update_refs(
 ) writes a.at, b.at
   rule u_all_or_none must then (
     ((a.at' = a_to ∧ b.at' = b_to) ∨ (a.at' = a.at ∧ b.at' = b.at))
-    ∧ (a.at ≠ a_old ∨ b.at ≠ b_old ⇒ a.at' = a.at ∧ b.at' = b.at)
+    ∧ (a.at ≠ a_old ∨ b.at ≠ b_old ⇒ a.at' := a.at ∧ b.at' := b.at)
   )
     via fact { of = git, source = "git-update-ref(1)" }
+  rule u_may_stay may then a.at' := a.at ∧ b.at' := b.at
 record trailer { key: text, value: text }
 fn trailers(message: text) → list[trailer] ∈ list[trailer] where (
   ∀ t ∈ self · t.key ≠ "" ∧ trim(t.value) = t.value

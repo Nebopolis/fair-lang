@@ -1775,8 +1775,8 @@ impl<'m> Unmeant<'m> {
                     .text(" and none says what that is: say it by ")
                     .then(&left)
                     .text(
-                        " = … or `is` with a pattern, or state one outcome that they allow in a \
-                         rule graded `may`",
+                        " := … or :∈ T, or state one outcome that they allow in a rule graded \
+                         `may`",
                     )
             }
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),

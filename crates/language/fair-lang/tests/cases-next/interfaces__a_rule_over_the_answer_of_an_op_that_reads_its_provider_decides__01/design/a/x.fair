@@ -22,9 +22,9 @@ component c
   var seen: int
   var got: int
   effect look writes seen do k.Count
-    rule r_seen must then seen' = k.Count().answer
+    rule r_seen must then seen' := k.Count().answer
   effect read writes got do t.Count
-    rule r_got must then got' = t.Count().answer
+    rule r_got must then got' := t.Count().answer
   effect served writes s do Counter.Count()
   machine m over s on ev initial idle terminal busy
     idle on go → busy do look, read

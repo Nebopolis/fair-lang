@@ -9,8 +9,8 @@ machine m over box.state on event initial idle otherwise stay
   idle on quiet → busy do q
   rule r_most must then 0 ≤ p.most'
 effect k writes p.held
-  rule r_k must then p.held' = p.most
+  rule r_k must then p.held' := p.most
 effect b writes p.held
-  rule r_b must then p.held' = p.most + 1
+  rule r_b must then p.held' := p.most + 1
 effect q writes p.held
   rule r_q must then p.most = p.most

@@ -33,14 +33,14 @@ pub opaque record Arena[T] { first: NonNeg, items: list[T] }
   pub op get(self, id: Id[T]) → T? = nth(self.items, id.index - self.first)
   pub op alloc(self, item: T) → Id[T] writes self
     rule alloc_takes_the_next_place must then (
-      self.has_room() ∧ self' = with_item(self, item) ∧ result.index = self.next()
+      self.has_room() ∧ self' := with_item(self, item) ∧ result.index := self.next()
     )
   pub op get_mut(self, id: Id[T], item: T) writes self.items
     rule get_mut_changes_one_value_in_place must then (
-      self.holds(id) ∧ self.items' = replace_at(self.items, id.index - self.first, item)
+      self.holds(id) ∧ self.items' := replace_at(self.items, id.index - self.first, item)
     )
   pub op truncate(self, next: NonNeg) writes self
-    rule truncate_drops_from_the_place_on must then self' = cut_at(self, next)
+    rule truncate_drops_from_the_place_on must then self' := cut_at(self, next)
   pub op ids(self) → list[Id[T]] = self.ids_from(self.first)
   pub op ids_from(self, from: NonNeg) → list[Id[T]] = (
     each index ∈ (max x ∈ { self.first, from } · x) .. self.next() - 1 by index · Id { index }

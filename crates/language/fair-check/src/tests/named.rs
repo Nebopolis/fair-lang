@@ -31,7 +31,7 @@ fn queue(on: &str, hint: &str) -> String {
         rule keeps must when queue.flip then this.all() ⊆ this'.all()\n{on}\
         record listed {{ items: list[int] }}\n  provides queue\n\
         \x20   op all = sets.set_of(this.items)\n    op flip writes items\n{hint}\
-        \x20     rule flips must then items' = rev(items)\n\
+        \x20     rule flips must then items' := rev(items)\n\
         fn rev(xs: list[int]) → list[int]\n  | [] → []\n  | [@x, ...@rest] → rev(rest) ++ [x]\n\
         \x20 rule keeps_each must then sets.set_of(result) = sets.set_of(xs)\n"
     )
@@ -286,7 +286,7 @@ fn a_type_or_a_promise_does_not_show_itself() {
     let by_law =
         by_type.replace("HINT", "") + "fn linked(p: two) → bool = raw(p) = part(p)\n  via law\n";
     let by_promise = "interface sized\n  op size(p: two) → int\n\
-        rule large must when sized.size then answer ≥ 1 ∧ this.size(p) = answer\n\
+        rule large must when sized.size then answer ≥ 1 ∧ answer := this.size(p)\n\
         record box { x: int }\n  provides sized\n    op size = hard(p)\n";
     for (text, code) in [
         (hinted.as_str(), "types.undecided"),

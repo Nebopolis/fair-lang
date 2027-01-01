@@ -4,7 +4,7 @@ enum ev = go
 record srv { state: st }
 var `count`: int
 effect sink writes `count`
-  rule r_sink must then `count`' = -1
+  rule r_sink must then `count`' := -1
 component a
   var s: srv
   var `count`: int

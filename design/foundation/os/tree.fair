@@ -255,20 +255,20 @@ record Batch {
 fn less_one(n: NonNeg) → NonNeg = match n | 0 → 0 | _ → n - 1
 effect stage(made_folder: bool) writes staged, new_folders
   rule r_one_more_part_waits must then (
-    staged' = staged + 1 ∧ new_folders' = (new_folders ∨ made_folder)
+    staged' := staged + 1 ∧ new_folders' := (new_folders ∨ made_folder)
   )
 effect note_removal writes to_remove
-  rule r_one_more_removal_waits must then to_remove' = to_remove + 1
+  rule r_one_more_removal_waits must then to_remove' := to_remove + 1
 effect roll_back(left_a_folder: bool) writes staged, to_remove, new_folders
   rule r_the_parts_go_and_the_folders_it_noted must then (
-    staged' = 0 ∧ to_remove' = 0 ∧ new_folders' = left_a_folder
+    staged' := 0 ∧ to_remove' := 0 ∧ new_folders' := left_a_folder
   )
 effect put_part writes staged, changed
-  rule r_a_part_becomes_its_file must then staged' = less_one(staged) ∧ changed' = changed + 1
+  rule r_a_part_becomes_its_file must then staged' := less_one(staged) ∧ changed' := changed + 1
 effect remove_one writes to_remove, changed
-  rule r_a_file_goes must then to_remove' = less_one(to_remove) ∧ changed' = changed + 1
+  rule r_a_file_goes must then to_remove' := less_one(to_remove) ∧ changed' := changed + 1
 effect drop_the_rest writes staged, to_remove
-  rule r_what_was_not_reached_is_dropped must then staged' = 0 ∧ to_remove' = 0
+  rule r_what_was_not_reached_is_dropped must then staged' := 0 ∧ to_remove' := 0
 
 component tree_writer
 machine batch of tree_writer over Batch.step on BatchEvent initial staging terminal refused, broken_off, cut_off, done otherwise stay

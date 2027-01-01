@@ -111,6 +111,8 @@ enum Punct =
   | within via wire_name { name = "◇≤" }
   | prime via wire_name { name = "'" }
   | colon via wire_name { name = ":" }
+  | becomes via wire_name { name = ":=" }
+  | becomes_in via wire_name { name = ":∈" }
   | arrow via wire_name { name = "→" }
   | comma via wire_name { name = "," }
   | period via wire_name { name = "." }
@@ -128,7 +130,7 @@ enum Punct =
   | rbracket via wire_name { name = "]" }
   subset opens = lparen | lbracket | lbrace
   subset closes = rparen | rbracket | rbrace
-  subset comparisons = eq | ne | lt | le | gt | ge | in | not_in | subset_of
+  subset comparisons = eq | ne | lt | le | gt | ge | in | not_in | subset_of | becomes | becomes_in
   subset sums = plus | minus | union | without | concat
   subset products = times | div | inter
   subset infix = implies | iff | or_ | and | comparisons | range | sums | products

@@ -11,7 +11,7 @@ component keeper
   var records: list[held]
   var x: holder
   effect raise writes x.flag
-    rule r_raise must then x.flag'
+    rule r_raise must then x.flag' := true
   machine m over x.s on ev initial p
     p on go → q do raise
     q on go → p

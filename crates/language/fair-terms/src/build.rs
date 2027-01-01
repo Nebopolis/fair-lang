@@ -1,12 +1,13 @@
 //! The body builder ([`Build`]), its draft term handle ([`BuiltRef`]), and its
 //! finishing pass ([`Roots`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 
 use fair_base::{Name, Parts as _};
 use fair_lang_base::{Arena, Diagnosed, MapParts, MapVar, Reported};
 use fair_names::scope::Named;
+use fair_names::symbols::forms::FormLocal;
 use fair_names::symbols::{FieldId, ParamId, Sym, Symbols, VariantId};
 use fair_syntax::NodeRef;
 use fair_types::asks::{Ask, RefineId};
@@ -103,6 +104,8 @@ pub struct Build {
     meets: Vec<OwesEntry>,
     templates: Vec<HoledEntry>,
     unheld: Vec<Reported>,
+    /// Each term that a rule states an outcome by.
+    outcomes: BTreeSet<Built>,
 }
 
 impl Build {
@@ -121,7 +124,14 @@ impl Build {
             meets: Vec::new(),
             templates: Vec::new(),
             unheld: Vec::new(),
+            outcomes: BTreeSet::new(),
         }
+    }
+
+    /// Notes that a rule states an outcome by `term`: an equality, whose left is what its
+    /// right says, or a membership, whose left is any value of the type.
+    pub fn states(&mut self, term: Built) {
+        self.outcomes.insert(term);
     }
 
     /// Allocates a term of `kind` and `ty` at `at`. A non-error term whose type
@@ -231,6 +241,14 @@ impl Build {
     #[must_use]
     pub fn binds_this(&self, local: BuiltLocal) -> bool {
         self.locals.get(local.0).meta.bound_by.root() == LocalRoot::Answering
+    }
+
+    /// Whether `local` is `result` or `answer`, what a call gives.
+    fn gives(&self, local: BuiltLocal) -> bool {
+        let LocalBinding::Declared(declared) = self.locals.get(local.0).meta.bound_by else {
+            return false;
+        };
+        matches!(declared.form(), Some(FormLocal::Result | FormLocal::Answer))
     }
 
     /// Whether a place rooted at `root` may change across a step.
@@ -441,6 +459,10 @@ impl Build {
         }
         let state = BodyState::of(errors);
         let resting = resting(&finish.terms, &finish.pats, &meets);
+        let outcomes = self.outcomes.iter();
+        let outcomes = outcomes
+            .filter_map(|term| finish.done.get(term).copied())
+            .collect();
         let terms = Terms {
             owner: self.owner,
             arena: finish.terms,
@@ -449,6 +471,7 @@ impl Build {
             roots: kept_roots,
             meets,
             resting,
+            outcomes,
             state,
         };
         BuiltBody {
@@ -582,6 +605,36 @@ impl<'b> BuiltRef<'b> {
     #[must_use]
     pub fn reads_after(self) -> bool {
         matches!(self.bare_ref().raw(), Form::Primed(_))
+    }
+
+    /// The left of the equality or the membership the term is, with the type for `:∈`.
+    #[must_use]
+    pub fn stated_of(self) -> Option<(Built, Option<OpenTy>)> {
+        match self.bare_ref().raw() {
+            Form::Op(Operation::Equal(_, _, [left, _])) => Some((*left, None)),
+            Form::Op(Operation::Member {
+                elem: left,
+                of: MemberIn::Type(ty, _),
+                ..
+            }) => Some((*left, Some(*ty))),
+            _ => None,
+        }
+    }
+
+    /// Whether the term is what a call leaves or gives: a primed place, `result` or `answer`,
+    /// a field of one, or what a function reads of a primed place.
+    #[must_use]
+    pub fn is_left_by_call(self) -> bool {
+        let term = self.bare_ref();
+        match term.raw() {
+            Form::Primed(_) => true,
+            Form::Local(local) => self.build.gives(*local),
+            Form::Op(Operation::Field(_, of)) => self.build.term_ref(*of).is_left_by_call(),
+            Form::Call(_, _, args) => args
+                .iter()
+                .any(|arg| self.build.term_ref(*arg).reads_after()),
+            _ => false,
+        }
     }
 
     /// Symbol directly named by `bare()`: a `const` or `value` atom, a `Call`

@@ -4,7 +4,7 @@ enum ev = go
 record srv { state: st }
 var `count`: int
 effect five writes `count`
-  rule r_five must then `count`' = 5
+  rule r_five must then `count`' := 5
 component b
   var s: srv
   machine n over srv.state on ev initial idle

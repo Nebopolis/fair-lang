@@ -54,8 +54,8 @@ record sequenced { number: KIND[field] }
 record cursor { at: (int where self ≥ 0) }
 fn unread(c: cursor, n: int) = c.at < n
 effect advance(c: cursor, to: int) writes c.at
-  rule q_moves must when c.at < to then c.at' = to
-  rule q_stays must when to ≤ c.at then c.at' = c.at
+  rule q_moves must when c.at < to then c.at' := to
+  rule q_stays must when to ≤ c.at then c.at' := c.at
 record written_as { type: TYPE }
   via attr { on = { field, `record` } }
 record frame { writes: set[NAME[file ∪ dir ∪ log]] = {} given frame_writes }

@@ -392,7 +392,7 @@ fn a_circle_through_an_interface_ends_only_where_a_provider_passes_a_part_on() {
         .to_string();
     let reads = "interface I\n  op o(p: int) → int\n";
     let writes = "record T { total: int }\ninterface I\n  op Add(T) writes input.total\n\
-        rule r_adds must when I.Add then input'.total = input.total + 1\n";
+        rule r_adds must when I.Add then input'.total := input.total + 1\n";
     let endless = [
         (
             reads,
@@ -932,7 +932,7 @@ fn what_is_stated_of_a_function_says_nothing_of_a_value_it_does_not_take() {
         ),
         (
             format!(
-                "{counts}rule same must when Counts.at then answer = n ∧ answer ≥ 0\n\
+                "{counts}rule same must when Counts.at then answer := n ∧ answer ≥ 0\n\
                  fn uses(c: Counts, n: int) → bool = n ≥ 0 ∧ c.at(n) ≥ 1\n"
             ),
             of_n,
@@ -2068,9 +2068,9 @@ fn a_step_that_only_compares_texts_is_decided_whatever_their_letters_are() {
          enum event = begin {{ one: id, base: id }} | find {{ one: id, base: id }} | end\n\
          record entry {{ phase: phase, at: id?, onto: id?, branch: id }}\n\
          effect mark(one: id, base: id) writes entry.at, entry.onto\n  \
-         rule r_mark must then at' = one ∧ onto' = base\n\
+         rule r_mark must then at' := one ∧ onto' := base\n\
          effect move(one: id) writes entry.branch\n  \
-         rule r_move must then branch' = one\n\
+         rule r_move must then branch' := one\n\
          machine entries over entry.phase on event initial idle\n  \
          idle on begin {{ @one, @base }} → begun do mark(one, base)\n  \
          begun on begin → stay\n  \
@@ -2090,7 +2090,7 @@ fn a_type_of_texts_that_reads_a_var_is_read_at_each_moment() {
     let found = told(
         "enum phase = idle | done\nenum event = go\nrecord desk { phase: phase, note: text }\n\
          var held: set[text]\ntype known = text where self ∈ held\n\
-         effect swap writes held\n  rule r_swap must then held' = { \"b\" }\n\
+         effect swap writes held\n  rule r_swap must then held' := { \"b\" }\n\
          machine desks over desk.phase on event initial idle terminal done\n  \
          idle on go → done do swap\n  \
          rule r_note must then note ∈ known ∧ \"c\" ∉ held\n",

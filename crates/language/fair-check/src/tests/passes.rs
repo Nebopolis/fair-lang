@@ -39,7 +39,7 @@ fn dropping(to: &str, more: &str) -> String {
          enum ev = close via observed.observed | drop via observed.observed\n\
          record task {{ state: phase, tries: int }}\n\
          var n: int\n\
-         effect spoil writes n\n  rule spoiled must then n' = 9\n\
+         effect spoil writes n\n  rule spoiled must then n' := 9\n\
          machine m over task.state on ev initial open terminal shut otherwise stay\n\
          \x20 open on ev.close → shut\n  open on ev.drop → {to}\n{more}"
     )
@@ -63,7 +63,7 @@ fn a_step_that_exits_or_refuses_is_held_to_the_rules_over_what_it_writes() {
 #[test]
 fn a_step_that_refuses_keeps_its_instance_and_one_that_exits_leaves_none() {
     let few = "rule few for m must then tries ≤ 5\n";
-    let tried = "effect tried writes tries\n  rule counted must then tries' = 9\n";
+    let tried = "effect tried writes tries\n  rule counted must then tries' := 9\n";
     breaks(
         &dropping("refuse do tried", &format!("{tried}{few}")),
         "few",
@@ -88,7 +88,7 @@ fn a_rule_across_steps_is_asked_of_each_step_it_is_of_whatever_that_writes() {
              enum phase = idle | busy\nenum till = go via observed.observed\n\
              enum door = turn via observed.observed\nenum other = halt\n\
              var paid: phase\nvar open: phase\nvar n: int\nvar k: int\n\
-             effect up writes n\n  rule raised must then n' = n + 1\n\
+             effect up writes n\n  rule raised must then n' := n + 1\n\
              machine a over paid on till initial idle\n\
              \x20 idle on go → busy do up\n  busy on go → exit\n\
              machine b over open on door initial idle terminal busy\n  idle on turn → busy\n\
@@ -140,8 +140,8 @@ fn keeping(does: &str, rules: &str) -> String {
          record task {{ state: phase, own: pair, lost: (int where self ≥ 0) }}\n\
          var n: int\n  via store.kept {{ in = saved }}\n\
          var other: int\n  via store.kept {{ in = saved }}\nvar gone: int\n\
-         effect dirty writes n\n  rule dirtied must then n' = 9\n\
-         effect clean writes n\n  rule cleaned must then n' = 0\n\
+         effect dirty writes n\n  rule dirtied must then n' := 9\n\
+         effect clean writes n\n  rule cleaned must then n' := 0\n\
          machine m over task.state on ev initial idle terminal done otherwise stay\n\
          \x20 idle on go → done do {does}\n{rules}"
     )
@@ -210,7 +210,7 @@ fn a_crash_stops_a_step_between_the_calls_its_effects_make() {
         breaks(&keeping(does, &format!("{effects}{left}")), "left", 0);
     }
     // What an effect writes besides its calls comes after them, and what its rules say of it.
-    let rest = "effect both writes n, other do dirty\n  rule more must then other' = 7\n";
+    let rest = "effect both writes n, other do dirty\n  rule more must then other' := 7\n";
     let later = "rule later for m must when process_event.crashed then other' = 7\n";
     breaks(&keeping("both", &format!("{rest}{later}")), "later", 1);
     // A crash between two calls makes the first alone.
@@ -223,10 +223,10 @@ fn copied(does: &str, rules: &str) -> String {
     // An effect no step calls reads no instance.
     let save = match does {
         "both" => {
-            "effect save writes n\n  rule saved must then n' = 1\n\
+            "effect save writes n\n  rule saved must then n' := 1\n\
              effect both writes n do save, tell\n"
         }
-        _ if does.contains("save") => "effect save writes n\n  rule saved must then n' = 1\n",
+        _ if does.contains("save") => "effect save writes n\n  rule saved must then n' := 1\n",
         _ => "",
     };
     format!(
@@ -328,14 +328,14 @@ fn put(rules: &str) -> String {
 fn a_write_that_breaks_its_type_under_a_condition_is_found() {
     for rules in [
         "  rule less must then m' < 0\n",
-        "  rule less must then m' = n - 5\n",
+        "  rule less must then m' := n - 5\n",
         "  rule less must when n = 5 then m' < 0\n",
         "  rule less must when n = 5 ∧ k = 7 then m' < 0\n",
-        "  rule less must when n > 100 then m' = 0\n",
-        "  rule some must when n > 3 then m' = 1\n  rule less must when n < 0 ∧ k > n then m' = n\n",
+        "  rule less must when n > 100 then m' := 0\n",
+        "  rule some must when n > 3 then m' := 1\n  rule less must when n < 0 ∧ k > n then m' := n\n",
     ] {
         // Where a rule limits the write and none states it, that is the error.
-        let expected = if rules.contains("m' =") {
+        let expected = if rules.contains("m' :=") {
             "steps.breaks"
         } else {
             "steps.undecided"
@@ -365,10 +365,10 @@ fn a_write_that_a_definition_alone_rules_out_of_its_type_is_found() {
 #[test]
 fn a_write_no_rule_gives_under_a_condition_keeps_its_type() {
     for rules in [
-        "  rule more must when n > 0 then m' = n + 1\n",
-        "  rule more must when n = 5 then m' = 1\n",
-        "  rule more must when n > 5 then m' = n\n",
-        "  rule more must when low then m' = 3\n  rule most must when n > k ∧ ¬ low then m' = 2\n",
+        "  rule more must when n > 0 then m' := n + 1\n",
+        "  rule more must when n = 5 then m' := 1\n",
+        "  rule more must when n > 5 then m' := n\n",
+        "  rule more must when low then m' := 3\n  rule most must when n > k ∧ ¬ low then m' := 2\n",
     ] {
         assert_eq!(found(&put(rules)), [], "{rules}");
     }
@@ -381,8 +381,8 @@ fn counting(does: &str, more: &str, asked: &str) -> String {
         "use std.observed\n\
          enum phase = idle | done\nenum ev = go via observed.observed\n\
          record task {{ state: phase }}\nvar n: int\nvar kept: int\n\
-         effect up(k: int) → int writes n\n  rule upped must then n' = n + k ∧ result = n'\n\
-         effect keep(v: int) writes kept\n  rule kept_it must then kept' = v\n{more}\
+         effect up(k: int) → int writes n\n  rule upped must then n' := n + k ∧ result := n'\n\
+         effect keep(v: int) writes kept\n  rule kept_it must then kept' := v\n{more}\
          machine m over task.state on ev initial idle terminal done\n\
          \x20 idle on go → done do {does}\nrule asked for m must when go then {asked}\n"
     )
@@ -429,7 +429,7 @@ fn a_rule_that_reads_what_a_call_gave_holds_of_each_call_so_made() {
     breaks(&more("both().result > n + 3"), "a.asked", 1);
     let after = |then: &str| {
         let own =
-            "effect own → int writes n do up(1)\n  rule one must then result = up(1).result\n";
+            "effect own → int writes n do up(1)\n  rule one must then result := up(1).result\n";
         counting("up(1), own", own, then)
     };
     breaks(&after("own().result = n + 2"), "a.", 0);

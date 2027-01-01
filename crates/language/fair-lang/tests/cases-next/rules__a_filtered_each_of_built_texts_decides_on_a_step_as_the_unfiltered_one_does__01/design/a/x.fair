@@ -54,7 +54,7 @@ component depot
   effect list_riders reads d writes notes
     rule r_rows must then (
       notes'
-      = (
+      := (
         notes
         ++ ["still loaded: " ++ d.name]
         ++ riders(d.order, d.yard, d.prefs)

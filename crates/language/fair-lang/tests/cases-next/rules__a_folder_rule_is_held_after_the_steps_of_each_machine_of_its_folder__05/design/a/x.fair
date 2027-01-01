@@ -8,7 +8,7 @@ interface Server
   op Open(req) → ok
 var `count`: int
 effect put(k: int) writes `count`
-  rule r_put must then `count`' = k
+  rule r_put must then `count`' := k
 component a
   var s: srv
   var `count`: int

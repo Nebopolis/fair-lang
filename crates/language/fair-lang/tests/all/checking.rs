@@ -177,7 +177,7 @@ fn a_goal_that_held_beside_an_error_is_asked_again_once_it_is_put_right() {
             "# fair\nenum state = idle | done\nenum event = go\nrecord task {{ state: state }}\n\
             record other {{ state: state }}\nvar seen: int\nvar kept: int\n\
             effect note(n: int) writes seen\n  rule r_note must then seen' = {sets}\n\
-            effect copied(n: int) writes kept\n  rule r_copied must then kept' = seen + n\n\
+            effect copied(n: int) writes kept\n  rule r_copied must then kept' := seen + n\n\
             machine m over task.state on event initial idle terminal done otherwise stay\n  \
             idle on go → done do note(1)\n\
             machine w over other.state on event initial idle terminal done otherwise stay\n  \
@@ -364,10 +364,10 @@ const CALLED: [(&str, &str); 3] = [
     (
         "shared/shared.fair",
         "# fair\npub record ticket { fee: int }\npub fn heavy(t: ticket) → bool\n\
-         pub effect set_zero(t: ticket) writes t.fee\n  rule r_zero must then t'.fee = 0\n\
+         pub effect set_zero(t: ticket) writes t.fee\n  rule r_zero must then t'.fee := 0\n\
          pub effect need_zero(t: ticket) reads t.fee\n  rule r_need must then t.fee = 0\n\
          pub effect inner(t: ticket) writes t.fee\n  \
-           rule r_inner must when heavy(t) then t'.fee = t.fee + 1\n\
+           rule r_inner must when heavy(t) then t'.fee := t.fee + 1\n\
          pub effect outer(t: ticket) writes t.fee do inner(t)\n\
          pub interface Desk\n  op Take(ticket) writes input.fee\n",
     ),

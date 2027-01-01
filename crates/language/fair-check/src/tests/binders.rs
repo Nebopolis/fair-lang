@@ -453,9 +453,9 @@ fn a_step_keeps_a_count_of_tuples_over_what_it_does_not_write() {
         record box { state: state, held: set[int], log: list[int], n: int }\n\
         machine m over box.state on event initial open\n  \
         open on tick → shut do bump\n  open on take { @k } → open do put(k)\n\
-        effect bump writes n\n  rule r_bump must then n' = n + 1\n\
+        effect bump writes n\n  rule r_bump must then n' := n + 1\n\
         effect put(k: int) writes held, log\n  \
-        rule r_put must then held' = held ∪ { k } ∧ log' = log ++ [k]\n\
+        rule r_put must then held' := held ∪ { k } ∧ log' := log ++ [k]\n\
         rule r_held for m must when n' > n then (count a, b ∈ held' · a < b) = (count a, b ∈ held · a < b)\n\
         rule r_log for m must when n' > n then (count a, b ∈ log' · a < b) = (count a, b ∈ log · a < b)\n\
         rule r_none for m must then (count a, b ∈ held · a < b) = 0\n";
@@ -792,13 +792,13 @@ fn a_rule_that_reads_no_state_is_asked_by_itself_beside_any_machine() {
     let by_place = "fn fits(n: int) → bool = good(n) ⇒ top > 0\n\
         rule r must then ∀ n ∈ {1, 2} · fits(n)\n";
     let rows: [(_, _, &[&str]); 6] = [
-        (part, "seen' = n + 1", &[]),
-        (all, "seen' = n + 1", &["r"]),
+        (part, "seen' := n + 1", &[]),
+        (all, "seen' := n + 1", &["r"]),
         // The step is on the line whose second word is `on`.
         (part, "seen' = n + 1 ∧ seen' = n - 1", &["on"]),
-        (apart, "seen' = n + 1", &["low", "high"]),
-        (sized, "seen' = size_of(n)", &["more"]),
-        (by_place, "top' = 0", &["r"]),
+        (apart, "seen' := n + 1", &["low", "high"]),
+        (sized, "seen' := size_of(n)", &["more"]),
+        (by_place, "top' := 0", &["r"]),
     ];
     for (rules, then, breaks) in rows {
         let mut found = found(&format!(

@@ -452,7 +452,7 @@ fn effects(
     let each = bits.iter().filter(|bit| sets(bit)).map(|bit| {
         format!(
             "{inset}effect set_{state}_{bit}({takes}v: bool) writes {place}.{bit}\n\
-             {inset}  rule r_{state}_{bit} must then {place}.{bit}' = v\n"
+             {inset}  rule r_{state}_{bit} must then {place}.{bit}' := v\n"
         )
     });
     let first = takes.split_once(':').map(|(name, _)| format!("{name}, "));
@@ -465,7 +465,7 @@ fn effects(
         format!(
             "{inset}effect set_{state}_{one}{other}({takes}v: bool, w: bool) \
              writes {place}.{one}, {place}.{other} do set_{state}_{one}({first}v)\n\
-             {inset}  rule r_{state}_{one}{other} must then {place}.{other}' = w\n"
+             {inset}  rule r_{state}_{one}{other} must then {place}.{other}' := w\n"
         )
     });
     each.chain(two).collect()
@@ -908,9 +908,9 @@ impl Drawing for Mixed {
         let refuses = self.refuses.shown(&Mixed::names("server.", "input.v"));
         write!(
             text,
-            "rule r_no for server.{by} must when Srv.Put ∧ ({refuses}) then answer is refused {{ why = full }}\n\
-             rule r_put for server.{by} must when Srv.Put ∧ ¬ (answer is refused) then server.{place}' = {value}\n\
-             rule r_keep for server.{by} must when Srv.Put ∧ answer is refused then server.{place}' = server.{place}\n"
+            "rule r_no for server.{by} must when Srv.Put ∧ ({refuses}) then answer := refused {{ why = full }}\n\
+             rule r_put for server.{by} must when Srv.Put ∧ ¬ (answer is refused) then server.{place}' := {value}\n\
+             rule r_keep for server.{by} must when Srv.Put ∧ answer is refused then server.{place}' := server.{place}\n"
         )
         .expect("a text is written");
         let names = Mixed::names("server.", "");

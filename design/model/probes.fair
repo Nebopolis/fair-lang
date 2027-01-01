@@ -300,7 +300,7 @@ pub effect carry_back_observations(
   sizes: text?
 ) → TableError? writes probes_table, sizes_table
   rule r_a_table_is_replaced_only_where_a_probe_is_for_it_and_both_read must then (
-    (standing_fault(probes, sizes) ≠ none ⇒ result = standing_fault(probes, sizes))
+    (standing_fault(probes, sizes) ≠ none ⇒ result := standing_fault(probes, sizes))
     ∧ (standing_fault(probes, sizes) = none ⇒ result = none ∨ result = TableError.io)
     ∧ (
       store.write(probes_table)
@@ -323,11 +323,17 @@ pub effect carry_back_observations(
       store.write(probes_table)
       ⇒ (
         store.content(probes_table')
-        = table_text(ProbeTable.probes, rows_for(ProbeTable.probes, seen))
+        := table_text(ProbeTable.probes, rows_for(ProbeTable.probes, seen))
       )
     )
     ∧ (
       store.write(sizes_table)
-      ⇒ store.content(sizes_table') = table_text(ProbeTable.sizes, rows_for(ProbeTable.sizes, seen))
+      ⇒ (
+        store.content(sizes_table')
+        := table_text(ProbeTable.sizes, rows_for(ProbeTable.sizes, seen))
+      )
     )
+  )
+  rule r_carry_back_may_fail_with_io may when standing_fault(probes, sizes) = none then (
+    result := TableError.io
   )

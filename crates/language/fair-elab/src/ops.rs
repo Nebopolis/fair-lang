@@ -382,6 +382,44 @@ impl<'a> Elab<'_, 'a> {
         self.compared(at, negated, sides)
     }
 
+    /// Notes that `stated`, the comparison written at `at`, says what a call leaves or gives,
+    /// or fails where no rule may say it there.
+    fn becomes(&mut self, at: NodeRef, stated: DraftTerm) -> DraftTerm {
+        if self.cause(&[stated]).is_some() {
+            return stated;
+        }
+        let what = match &self.draft.outcomes {
+            None => {
+                "`:=` and `:∈` say what a call leaves or gives: write one in the `then` of a rule \
+                 under an effect or on an op, and compare with `=` anywhere else"
+            }
+            Some(places) if !places.contains(&at) => {
+                "what a call leaves or gives is said by the whole of a `then`, by a side of `∧`, \
+                 right of `⇒` or by a `match` arm, where one reading of it holds: compare with \
+                 `=` here"
+            }
+            Some(_) => {
+                let of = self.draft.build.term_ref(stated).stated_of();
+                match of {
+                    Some((of, None)) if self.draft.build.term_ref(of).is_left_by_call() => {
+                        self.draft.build.states(self.bare(stated));
+                        return stated;
+                    }
+                    Some((of, Some(ty))) if self.draft.build.term_ref(of).is_left_by_call() => {
+                        self.draft.becomes_any.push((self.bare(stated), at, ty));
+                        return stated;
+                    }
+                    Some(_) => {
+                        "the left of `:=` and `:∈` is what the call leaves or gives: a primed \
+                         place, `result`, `answer`, or what a function reads of a primed place"
+                    }
+                    None => "the right of `:∈` is a type, each value of which is right",
+                }
+            }
+        };
+        self.fail(error_code!(TypesCode::Form), at, what, vec![stated])
+    }
+
     /// That `left` and `right` are one value, or where `negated`, that they are not.
     pub(super) fn compared(
         &mut self,
@@ -989,6 +1027,16 @@ impl InfixFold for Infixed<'_, '_, '_> {
 
     fn ne(&mut self) -> DraftTerm {
         self.equal(true)
+    }
+
+    fn becomes(&mut self) -> DraftTerm {
+        let stated = self.equal(false);
+        self.elab.becomes(self.at, stated)
+    }
+
+    fn becomes_in(&mut self) -> DraftTerm {
+        let stated = self.within(false);
+        self.elab.becomes(self.at, stated)
     }
 
     fn lt(&mut self) -> DraftTerm {

@@ -28,9 +28,9 @@ component post
   machine m over s on ev initial idle otherwise stay
     idle on go → busy
   effect put(v: int) writes total
-    rule r_put must then total' = v
+    rule r_put must then total' := v
   effect keep(v: int) writes kept
-    rule r_keep must then kept' = level(v) + v
+    rule r_keep must then kept' := level(v) + v
   rule r_low must when Desk.Clash then total' < input
   rule r_high must when Desk.Clash then total' > input
   rule r_one must when Desk.Twice then put(input)

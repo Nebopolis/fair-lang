@@ -400,9 +400,9 @@ component srv
 enum Phase = free | held
 record LockState { phase: Phase, locked: bool = false }
 effect acquire writes locked
-  rule r_acq must then locked'
+  rule r_acq must then locked' := true
 effect release writes locked
-  rule r_rel must then ¬ locked'
+  rule r_rel must then locked' := false
 flow user → srv { LockApi.take, LockApi.release }
 machine m of srv over LockState.phase initial free otherwise refuse
   free on LockApi.take
@@ -412,7 +412,7 @@ machine m of srv over LockState.phase initial free otherwise refuse
   held on LockApi.release → free do release
 rule r_held_has_lock for m must when phase = held then locked
 rule r_free_no_lock for m must when phase = free then ¬ locked
-rule r_take_answer_matches_phase for m must when LockApi.take then (answer ⇔ (phase = free ∧ phase' = held))
+rule r_take_answer_matches_phase for m must when LockApi.take then (answer := (phase = free ∧ phase' = held))
 ";
     design(text, |_, checked| {
         let codes: Vec<_> = checked.findings().map(|f| f.code()).collect();
@@ -435,14 +435,14 @@ component srv
 enum Phase = free | held
 record LockState { phase: Phase, locked: bool = false }
 effect acquire writes locked
-  rule r_acq must then locked'
+  rule r_acq must then locked' := true
 flow user → srv { LockApi.take }
 machine m of srv over LockState.phase initial free otherwise refuse
   free on LockApi.take
     | or → held do acquire gives false
     | or → stay gives false
   held on LockApi.take → stay gives false
-rule r_take_answer_matches_phase for m must when LockApi.take then (answer ⇔ (phase = free ∧ phase' = held))
+rule r_take_answer_matches_phase for m must when LockApi.take then (answer := (phase = free ∧ phase' = held))
 ";
     design(text, |_, checked| {
         let codes: Vec<_> = checked.findings().map(|f| f.code()).collect();

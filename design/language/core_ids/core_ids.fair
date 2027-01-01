@@ -10,7 +10,7 @@ pub opaque record StageId[C, K] { of: Id[K] }
   pub op mint(arena: Arena[K], entry: K) → StageId[C, K] writes arena do arena.alloc(entry)
     via reject { kind = compile_fail }
     rule mint_brands_the_arenas_own_id must then (
-      arena.has_room() ∧ result.of = Id { index = arena.next() }
+      arena.has_room() ∧ result.of := Id { index = arena.next() }
     )
   pub op id(self) → Id[K] = self.of
     via reject { kind = compile_fail }
@@ -62,7 +62,7 @@ pub opaque record Layered[T] { own: T, below: Below[T] }
     below = Below.kept { table = self }
   }
   pub op own_mut(self, own: T) writes self.own
-    rule own_mut_reaches_the_own_layer_alone must then self.own' = own
+    rule own_mut_reaches_the_own_layer_alone must then self.own' := own
   pub op layers(self) → list[T] = layers_of(self)
   pub op kept(self) → list[T] = kept_of(self)
 
@@ -91,5 +91,5 @@ pub opaque record Settled[N, V] { table: Layered[map[N, V]] }
   )
   pub op settle(self, rules: Settles[V], node: N, value: V, at: Span) writes self
     rule settle_writes_one_fact_in_the_own_layer must then (
-      self'.table = with_fact(self.table, node, settled_as(self, rules, node, value, at))
+      self'.table := with_fact(self.table, node, settled_as(self, rules, node, value, at))
     )

@@ -18,6 +18,6 @@ machine m over box.state on event initial idle otherwise stay
   rule r_small must then ¬ (k is large)
   rule r_kind must then k ∈ kind ∪ int
 effect arm(l: int ∪ text) writes tag
-  rule r_armed must then tag' = l
+  rule r_armed must then tag' := l
 effect keep(v: kind ∪ int) writes k
-  rule r_kept must then k' = v
+  rule r_kept must then k' := v

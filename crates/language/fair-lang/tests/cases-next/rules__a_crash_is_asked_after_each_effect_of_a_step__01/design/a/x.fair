@@ -11,7 +11,7 @@ record task {
 machine m over task.state on event initial idle terminal done
   idle on go → done do finish, stage
 effect stage writes staged
-  rule r_staged must then staged'
+  rule r_staged must then staged' := true
 effect finish writes done_flag
-  rule r_finished must then done_flag'
+  rule r_finished must then done_flag' := true
 rule r_staged_first for m must when process_event.crashed then done_flag' ⇒ staged'

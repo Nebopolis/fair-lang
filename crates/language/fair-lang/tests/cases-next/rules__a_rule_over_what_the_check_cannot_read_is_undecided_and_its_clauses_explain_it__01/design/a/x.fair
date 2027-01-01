@@ -9,9 +9,9 @@ machine m over task.state on event initial idle terminal done
   busy on go → stay
   busy on finish → done do disarm
 effect arm writes armed
-  rule r_armed must then armed'
+  rule r_armed must then armed' := true
 effect disarm writes armed
-  rule r_disarmed must then ¬ armed'
+  rule r_disarmed must then armed' := false
 rule r_busy_armed for m must when state = busy then armed
 fn ready
 rule r_ready for m must when state = busy then ready

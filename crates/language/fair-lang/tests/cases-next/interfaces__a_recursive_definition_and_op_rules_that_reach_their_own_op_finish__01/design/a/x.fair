@@ -4,7 +4,7 @@ interface Summed
   op Empty() → bool
   op Count() → int
 rule r_count must when Summed.Count then this.Empty() ⇔ answer = 0
-rule r_empty must when Summed.Empty then answer ⇔ this.Count() = 0
+rule r_empty must when Summed.Empty then answer := (this.Count() = 0)
 record adder { base: int }
   provides Summed
     op Sum = match input | [] → base | [@x, ...@rest] → x + this.Sum(rest)

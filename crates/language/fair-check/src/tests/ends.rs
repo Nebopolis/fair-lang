@@ -32,11 +32,11 @@ fn desk(end: &str, lines: &str) -> String {
     let effects = [
         (
             "open_it",
-            "  effect open_it writes own.open\n    rule open_it_opens must then own.open'\n",
+            "  effect open_it writes own.open\n    rule open_it_opens must then own.open' := true\n",
         ),
         (
             "hold(",
-            "  effect hold(n: int) writes own.n\n    rule hold_holds must then own.n' = n\n",
+            "  effect hold(n: int) writes own.n\n    rule hold_holds must then own.n' := n\n",
         ),
     ];
     let called = effects.iter().filter(|(name, _)| lines.contains(name));
@@ -190,7 +190,8 @@ fn a_run_in_which_nothing_ever_changes_never_began() {
 
 #[test]
 fn an_effect_that_no_step_calls_may_change_what_a_run_goes_on_by() {
-    let shuts = "  effect shut_it writes own.open\n    rule shut_it_shuts must then ¬own.open'\n";
+    let shuts =
+        "  effect shut_it writes own.open\n    rule shut_it_shuts must then own.open' := false\n";
     let lines = format!("    a on go when own.open → b\n    b on go → d\n{shuts}");
     let found = ends(&desk(" terminal d", &lines));
     assert!(matches!(&found[..], [("undecided", _)]), "{found:?}");

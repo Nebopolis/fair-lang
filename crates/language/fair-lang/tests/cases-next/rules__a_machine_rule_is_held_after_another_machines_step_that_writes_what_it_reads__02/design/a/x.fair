@@ -3,9 +3,9 @@ enum st = idle | busy
 enum ev = go
 record srv { state: st }
 effect set_one writes `count`
-  rule r_one must then `count`' = 1
+  rule r_one must then `count`' := 1
 effect zero writes `count`
-  rule r_zero must then `count`' = 0
+  rule r_zero must then `count`' := 0
 component a
   var s: srv
   var `count`: int

@@ -52,6 +52,9 @@ pub(crate) enum Between {
     /// `=` or `≠`.
     #[is(built(from))]
     Eq(EqOp),
+    /// `:=` or `:∈`.
+    #[is(built(from))]
+    Outcome(OutcomeOp),
     /// An operator of order between two numbers.
     #[is(built(from))]
     Order(OrderOp),
@@ -93,6 +96,16 @@ impl InfixOp {
     /// Whether it is `∧`.
     pub(crate) const fn is_and(self) -> bool {
         matches!(self.0, Between::Logic(LogicOp(Connective::And)))
+    }
+
+    /// Whether it is `⇒`.
+    pub(crate) const fn is_implies(self) -> bool {
+        matches!(self.0, Between::Logic(LogicOp(Connective::Implies)))
+    }
+
+    /// Whether it says what a call leaves or gives: `:=` or `:∈`.
+    pub(crate) const fn is_outcome(self) -> bool {
+        matches!(self.0, Between::Outcome(_))
     }
 
     /// Whether it is `∨`.
@@ -147,6 +160,7 @@ impl InfixOp {
             }
             Between::Set(SetOp(SetMaking::Inter)) => Between::Set(SetOp(SetMaking::Union)),
             Between::Logic(LogicOp(Connective::And | Connective::Or))
+            | Between::Outcome(_)
             | Between::Time(_)
             | Between::SubsetOf
             | Between::Range
@@ -218,6 +232,15 @@ pub(crate) enum Modality {
 /// A modal operator over the states of a run, before its one operand.
 #[derive(Clone, Copy, Hash, Debug, Diagnosed, Leaf)]
 pub(crate) struct ModalOp(pub(crate) Modality);
+
+/// An operator between what a call leaves or gives and what that becomes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
+pub(crate) enum OutcomeOp {
+    /// `x' := e`.
+    Becomes,
+    /// `x' :∈ T`: some value of `T`.
+    BecomesIn,
+}
 
 /// An operator of order in time between two truths.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
@@ -323,6 +346,10 @@ pub trait InfixFold {
     fn eq(&mut self) -> Self::Out;
     /// `≠`.
     fn ne(&mut self) -> Self::Out;
+    /// `:=`.
+    fn becomes(&mut self) -> Self::Out;
+    /// `:∈`.
+    fn becomes_in(&mut self) -> Self::Out;
     /// `<`.
     fn lt(&mut self) -> Self::Out;
     /// `≤`.
@@ -369,6 +396,8 @@ impl InfixOp {
             Between::Time(TimeOp::Until) => with.until(),
             Between::Eq(EqOp(Equality::Eq)) => with.eq(),
             Between::Eq(EqOp(Equality::Ne)) => with.ne(),
+            Between::Outcome(OutcomeOp::Becomes) => with.becomes(),
+            Between::Outcome(OutcomeOp::BecomesIn) => with.becomes_in(),
             Between::Order(OrderOp(Ordering::Lt)) => with.lt(),
             Between::Order(OrderOp(Ordering::Le)) => with.le(),
             Between::Order(OrderOp(Ordering::Gt)) => with.gt(),
@@ -547,6 +576,8 @@ ops! {
         infix {
             [Eq(EqOp(Equality::Eq))] = Punct(Eq),
             [Eq(EqOp(Equality::Ne))] = Punct(Ne),
+            [Outcome(OutcomeOp::Becomes)] = Punct(Becomes),
+            [Outcome(OutcomeOp::BecomesIn)] = Punct(BecomesIn),
             [Order(OrderOp(Ordering::Lt))] = Punct(Lt),
             [Order(OrderOp(Ordering::Le))] = Punct(Le),
             [Order(OrderOp(Ordering::Gt))] = Punct(Gt),

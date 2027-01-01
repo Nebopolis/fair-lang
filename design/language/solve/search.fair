@@ -309,13 +309,13 @@ enum SearchEvent =
   | ran { end: RunEnd, spent: (int where self ≥ 1) } via observed
 
 effect answer_with(a: Answer) writes found
-  rule the_answer_is_kept must then found' = a
+  rule the_answer_is_kept must then found' := a
 effect state_facts(facts: set[Closed]) writes stated, rounds
-  rule a_round_states_its_facts must then stated' = stated ∪ facts ∧ rounds' = rounds + 1
+  rule a_round_states_its_facts must then stated' := stated ∪ facts ∧ rounds' := rounds + 1
 effect state_branch(facts: set[Closed]) writes stated
-  rule a_branch_is_no_round must then stated' = stated ∪ facts
+  rule a_branch_is_no_round must then stated' := stated ∪ facts
 effect spend(work: Work) writes left
-  rule a_run_is_paid_for must then left' = less(left, work)
+  rule a_run_is_paid_for must then left' := less(left, work)
 
 machine solve_search over Search.at on SearchEvent initial lowering terminal answered otherwise stay
   lowering on lowered
