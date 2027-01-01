@@ -200,7 +200,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.model
             .state_rules_for(&settle.between)
             .into_iter()
-            .filter(|(id, _)| *id != settle.rule.id())
+            .filter(|(id, _)| *id != settle.rule.id() && self.sees_rule(*id))
             .map(|(id, many)| match many {
                 Some(machine) => HeldRule::of_every(id, machine),
                 None => HeldRule::new(id),
@@ -431,7 +431,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         let held: Vec<HeldRule<'m>> = model
             .state_rules_for(reads)
             .into_iter()
-            .filter(|(id, _)| *id != rule.id())
+            .filter(|(id, _)| *id != rule.id() && self.sees_rule(*id))
             .map(|(id, many)| match many {
                 Some(machine) => HeldRule::of_every(id, machine),
                 None => HeldRule::new(id),

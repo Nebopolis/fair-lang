@@ -223,16 +223,6 @@ pub opaque record Design { std: Std, files: DesignFiles }
       | Result.err { @error } → error is std_broken ∨ error = Error.no_row
       | Result.ok { @value } → (∀ g ∈ value · g.verdict = verdict_word(g.outcome))
     )
-  pub op costs(self, region: Region?) → list[CostEntry] = (
-    each c ∈ found(self, default_limits).costs
-    where is_within(self, region, c.file, c.node)
-    by c.rank
-    by c.command
-    · c
-  )
-    rule r_the_costliest_command_comes_first must then (
-      ∀ a, b ∈ result · sets.precedes(result, a, b) ⇒ a.rank ≤ b.rank
-    )
   pub op covered_items(self, covers: set[NodeKey], excluded: set[NodeKey]) → Result[
     list[NodeKey],
     Error
@@ -273,7 +263,6 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
   pub op project_surface(self) → text ∈ text where starts_with(self, "# derived surface view\n")
 
-pub record CostEntry { command: text, rank: (int where self ≥ 1), file: path, node: NodeKey? }
 pub record SynthesizedVector { node: NodeKey, call: text, gives: text }
 pub record KnownCall { function: text, claim: text }
 pub record ScopeHygiene {

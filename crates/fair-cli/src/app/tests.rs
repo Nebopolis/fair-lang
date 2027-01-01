@@ -18,7 +18,6 @@ const READERS: &[&[&str]] = &[
     &["questions", "@"],
     &["obligations", "@"],
     &["audit", "@"],
-    &["costs", "@"],
     &["show", "m", "--dir", "@"],
     &["refs", "m", "--dir", "@"],
     &["interface", "--dir", "@"],

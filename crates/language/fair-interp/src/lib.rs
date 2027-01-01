@@ -8,10 +8,8 @@
 pub mod cost;
 pub(crate) mod env;
 pub mod eval;
-pub mod growth;
 pub mod interp;
 pub mod library;
-pub mod limit;
 pub(crate) mod moment;
 pub mod range;
 pub mod vectors;

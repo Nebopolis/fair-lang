@@ -331,6 +331,12 @@ impl Trial<'_> {
         self.at
     }
 
+    /// Who asks the goal of this trial.
+    #[must_use]
+    pub fn asker(&self, model: &Modelled) -> super::session::Asker {
+        super::session::Asker::of(model, self.shows().sym())
+    }
+
     /// What its goal shows: what the interface promises, for a rule on the op its definition
     /// defines.
     pub(super) fn shows(&self) -> GoalOf {

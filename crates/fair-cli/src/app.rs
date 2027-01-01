@@ -288,9 +288,6 @@ fn answer(
             write!(out, "{}", std.reference(&part))?;
             Ok(Outcome::Pass)
         }
-        Command::Costs { dir, region, json } => {
-            run_costs(designs, &dir, region.as_deref(), json, out)
-        }
         Command::Version => {
             writeln!(
                 out,
@@ -405,7 +402,6 @@ fn run_inspect(
         | Command::Map { .. }
         | Command::Walk { .. }
         | Command::Reference { .. }
-        | Command::Costs { .. }
         | Command::Version => unreachable!("handled in run"),
     }
 }
@@ -880,25 +876,6 @@ fn run_poke(
     let met: Vec<_> = met.into_iter().collect::<Result<_, _>>()?;
     let report = poking.reported(met.into_iter().flatten().collect());
     writeln!(out, "{report}")?;
-    Ok(Outcome::Pass)
-}
-
-fn run_costs(
-    designs: &Designs,
-    dir: &Path,
-    region: Option<&str>,
-    json: bool,
-    out: &mut dyn Write,
-) -> Result<Outcome, AppError> {
-    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let region = region.map(|words| design.region(words)).transpose()?;
-    let costs = design.costs(region.as_ref());
-    if json {
-        fair_form::Printout::of(&fair_form::Json(&costs))?.write_to(out)?;
-        writeln!(out)?;
-    } else {
-        writeln!(out, "{costs}")?;
-    }
     Ok(Outcome::Pass)
 }
 

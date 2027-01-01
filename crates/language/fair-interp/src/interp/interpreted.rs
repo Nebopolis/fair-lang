@@ -30,6 +30,7 @@ use super::picks::{Picks, PicksOf};
 use fair_types::kind::TyForm;
 
 use super::readback::{OpenValues, Pin};
+use super::session::Asker;
 use super::suits::{first_least, tries};
 
 /// A model with std's natives and, for a design, its deliverables: the door
@@ -58,10 +59,14 @@ pub struct Interpreted {
     said: Mutex<SaidOfTypes>,
     /// The refinements of each such type, each after those its condition rests on.
     in_turn: Mutex<HashMap<TyId, Arc<[Ask]>>>,
+    /// Walks computed for each callable/op so far, keyed by symbol.
+    walks: Mutex<CachedWalks>,
     /// What the design's wait functions answer of its events, ops, and effects,
     /// alongside any wait function failures.
     waits: OnceLock<(WaitSets, Vec<WaitError>)>,
 }
+
+type CachedWalks = HashMap<Sym, Result<BTreeSet<Vec<Sym>>, NoValue>>;
 
 /// What a type says of a value of it, with the parts where that stops.
 pub(super) type SaidUpTo = (Said, Vec<Again>);
@@ -152,6 +157,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
             waits: OnceLock::new(),
         })
     }
@@ -171,6 +177,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
             waits: OnceLock::new(),
         }
     }
@@ -191,8 +198,24 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
             waits: OnceLock::new(),
         }
+    }
+
+    /// Walks of `sym` computed once in this interpretation.
+    pub(crate) fn walks_cached(
+        &self,
+        sym: Sym,
+        compute: impl FnOnce() -> Result<BTreeSet<Vec<Sym>>, NoValue>,
+    ) -> Result<BTreeSet<Vec<Sym>>, NoValue> {
+        let kept = || (self.walks.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = kept().get(&sym) {
+            return found.clone();
+        }
+        let result = compute();
+        kept().insert(sym, result.clone());
+        result
     }
 
     /// A few values of `ty` that meet all it asks of one, made once: none where
@@ -280,6 +303,7 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            walks: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
             waits: OnceLock::new(),
@@ -362,8 +386,13 @@ impl Interpreted {
     #[must_use]
     pub fn stated_beside(&self, rule: RuleId) -> Vec<Sym> {
         let laws = self.laws();
+        let symbols = self.model.signed().names().symbols();
         let linked = laws
-            .linked(laws.stated_of(rule), Beside::rule(Some(rule)))
+            .linked(
+                laws.stated_of(rule),
+                Beside::rule(Some(rule), Asker::Everything),
+                symbols,
+            )
             .unwrap_or_default();
         let mut beside: Vec<Sym> = linked.into_iter().map(Linked::symbol).collect();
         for of in laws.stated_of(rule) {
@@ -384,7 +413,9 @@ impl Interpreted {
         rule: Declared<'m, kind::Rule>,
     ) -> impl Iterator<Item = Declared<'m, kind::CallableDecl>> {
         let laws = self.laws();
-        let of_themselves = laws.of_themselves(laws.stated_of(rule.id()));
+        let symbols = self.model.signed().names().symbols();
+        let of_themselves =
+            laws.of_themselves(laws.stated_of(rule.id()), Asker::Everything, symbols);
         of_themselves.map(|by| self.model.handle(by))
     }
 
@@ -462,15 +493,18 @@ impl Interpreted {
         gave: &OpenValues,
         unsaid: &BTreeSet<Sym>,
         told: &Told,
+        asker: Asker,
     ) -> Option<Vec<Declared<'_, kind::Rule>>> {
         let of: Vec<Sym> = gave.0.iter().map(|(by, _)| by.of.symbol()).collect();
         let is_apart = |by| told.is_apart(by);
+        let symbols = self.model.signed().names().symbols();
         let beside = Beside {
             but: None,
             unsaid,
             is_apart: &is_apart,
+            asker,
         };
-        let linked = self.laws().linked(&of, beside)?;
+        let linked = self.laws().linked(&of, beside, symbols)?;
         let reads_unsaid =
             |rule| (self.laws().stated_of(rule).iter()).any(|by| unsaid.contains(by));
         let mut facts = Vec::with_capacity(linked.len());

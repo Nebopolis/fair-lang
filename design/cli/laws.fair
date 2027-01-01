@@ -116,7 +116,6 @@ fn part_named(c: Command) → text? = (
   | Command.shape { @at, etc } → part_asked(at)
   | Command.poke { @at } → part_asked(at)
   | Command.walk { @at } → part_asked(at)
-  | Command.costs { @at, etc } → part_asked(at)
   | _ → none
 )
 fn answer_to(c: Command, d: Design) → Seen = (

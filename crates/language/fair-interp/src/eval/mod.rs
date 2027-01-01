@@ -72,15 +72,29 @@ pub struct ModelBreak<'m> {
     pub bindings: Box<[(Name, ModelValue<'m>)]>,
 }
 
+/// A single undecided assignment collected from a model rule.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ModelUndecided<'m> {
+    /// Why evaluation did not compute it.
+    pub why: ModelNoValue<'m>,
+    /// Bound names from outermost to innermost with their evaluated values.
+    pub bindings: Box<[(Name, ModelValue<'m>)]>,
+}
+
 /// Outcome of evaluating a model rule with break-witness collection.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ModelBreaks<'m> {
     /// The rule holds for every assignment.
     Holds,
-    /// The rule breaks at one or more assignments.
-    Breaks(Box<[ModelBreak<'m>]>),
-    /// Evaluation could not decide at an assignment.
-    Undecided(ModelNoValue<'m>, Box<[(Name, ModelValue<'m>)]>),
+    /// The rule breaks at one or more assignments, and may also be undecided at others.
+    Breaks {
+        /// Every failing assignment.
+        breaks: Box<[ModelBreak<'m>]>,
+        /// Any undecided assignments encountered alongside the breaks.
+        undecided: Box<[ModelUndecided<'m>]>,
+    },
+    /// Evaluation could not decide at one or more assignments.
+    Undecided(Box<[ModelUndecided<'m>]>),
 }
 
 /// The locals bound around a term the evaluator is asked, which it reads
@@ -254,10 +268,10 @@ impl<'m> Eval<'m> {
         let values = match values {
             Ok(values) => values,
             Err(why) => {
-                return ModelBreaks::Undecided(
-                    ModelNoValue::new(model, why.clone()),
-                    Box::default(),
-                );
+                return ModelBreaks::Undecided(Box::from([ModelUndecided {
+                    why: ModelNoValue::new(model, why.clone()),
+                    bindings: Box::default(),
+                }]));
             }
         };
         let initial: Vec<(Name, EvalValue)> = head

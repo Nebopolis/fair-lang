@@ -38,6 +38,22 @@ fn holders(each: impl IntoIterator<Item = Holder>) -> Value {
     Value::Set(each.into_iter().map(Value::Node).collect())
 }
 
+/// Converts a set of walks into its `.fair` `set[list[NAME]]` value.
+fn walks_value(walks: BTreeSet<Vec<Sym>>) -> Value {
+    Value::Set(
+        walks
+            .into_iter()
+            .map(|walk| {
+                Value::List(
+                    walk.into_iter()
+                        .map(|sym| Value::Node(Holder::Decl(sym)))
+                        .collect(),
+                )
+            })
+            .collect(),
+    )
+}
+
 /// Maps a model query error to the interpreter's [`Why`].
 fn query_err(err: QueryErr, of: FnId) -> Why {
     match err {
@@ -56,6 +72,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         chain: &[AttrSite],
         record: RecordId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        self.attribute_as(chain, record, None, w)
+    }
+
+    fn attribute_as(
+        &mut self,
+        chain: &[AttrSite],
+        record: RecordId,
+        named: Option<TyId>,
         w: &mut W,
     ) -> Meaning<'m, W> {
         let model = self.model;
@@ -82,7 +108,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Ok(None) | Err(_) => return Err(NoValue::Model(field.symbol()).into()),
                 },
             };
-            let value = self.callee(Vec::new(), |session| session.meant(root, w));
+            let value = if w.tracks_value_cost() {
+                let goal = self
+                    .head()
+                    .over(super::session::Opens::Goal, self.moments());
+                self.framed(goal, Vec::new(), |session| session.meant(root, w))
+            } else {
+                self.callee(Vec::new(), |session| session.meant(root, w))
+            };
             given.push((field, root.ty(), value));
         }
         if let Some(ty) = ty {
@@ -91,6 +124,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .map(|(field, _, value)| Ok((field, value?)))
                 .collect::<Result<Vec<_>, Why>>()?;
             return self.record_made(ty, given, w);
+        }
+        if w.tracks_value_cost() {
+            let parts: Vec<Meant<'m, W>> = given
+                .into_iter()
+                .map(|(_, _, value)| value)
+                .collect::<Result<Vec<_>, Why>>()?;
+            let made_ty = named
+                .or_else(|| parts.first().map(|p| p.ty))
+                .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+            let sort = self.sort_of(made_ty, w)?;
+            let mut read = Vec::with_capacity(parts.len());
+            for meant in parts {
+                let value = self.value(meant.clone(), w)?;
+                read.push(super::session::ReadAt { value, meant });
+            }
+            let values = read.iter().map(|part| part.value.clone()).collect();
+            let arm = super::handles::ArmOf::Record(record);
+            let at = super::handles::ArmAt::new(0, arm, model);
+            let made = Meant::answer(w.make(&sort, at, values), made_ty, w)?;
+            return Ok(made.made_of(arm, read));
         }
         // A record no term of the design has the type of is a known value,
         // held at the type of its first field, as it has no other.
@@ -128,11 +181,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
         absent: TyId,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        self.attr_of_as(node, record, None, absent, w)
+    }
+
+    fn attr_of_as(
+        &mut self,
+        node: Holder,
+        record: RecordId,
+        named: Option<TyId>,
+        absent: TyId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
         let chain = self.model.attr_chain(node, record);
         if chain.is_empty() {
             return Ok(known_of(Value::None, absent));
         }
-        self.attribute(&chain, record, w)
+        let made = self.attribute_as(&chain, record, named, w)?;
+        if w.tracks_value_cost() {
+            return self.optional_made(Some(made), absent, w);
+        }
+        Ok(made.retyped(absent))
     }
 
     /// The wire's spelling of the member `named` is, a value of an enum
@@ -286,9 +354,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let (Some(Value::Node(node)), Some(Value::Type(named))) = (arg(0), arg(1)) else {
                     return Err(unread());
                 };
-                let record =
-                    (layer.signed().types().ty(*named).laid_out_by()).ok_or_else(unread)?;
-                return Ok(self.attr_of(*node, record, ty, w)?.retyped(ty));
+                let named = self.resolved(*named);
+                let record = (layer.signed().types().ty(named).laid_out_by()).ok_or_else(unread)?;
+                return self.attr_of_as(*node, record, Some(named), ty, w);
             }
             ModelFn::NameOf => self
                 .name_of_value(arg(0).ok_or_else(unread)?, (ty, at), w)
@@ -350,6 +418,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
             ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
             ModelFn::Carries => query_set(layer.carries(node_arg()?))?,
+            ModelFn::WalksOf => walks_value(crate::cost::walks_of(self.within, node_arg()?, of)?),
+            ModelFn::ElementsOf => query_set(layer.elements_of(node_arg()?))?,
             ModelFn::FieldsOf => {
                 let fields = layer.fields_of(node_arg()?).map_err(map_err)?;
                 Value::List(fields.into_iter().map(Value::Node).collect())

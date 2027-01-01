@@ -27,6 +27,9 @@ pub(crate) use blocking::{Blocker, Loosely, SolverTrace, TimelineTrace, Unmet};
 pub use ruling::{BlockerKind, Decision, EvidenceKind, Ruling};
 pub(crate) use worded::Phrase;
 
+/// Active bindings for a model rule finding.
+pub type ModelBindings<'m> = Box<[(Name, ModelValue<'m>)]>;
+
 /// What the prover decided of one goal, with the goal: it is concluded as
 /// held or broken, it is not decided, or the checker faulted. Equal by the
 /// goal and the verdict.
@@ -339,7 +342,7 @@ impl<'m> Decided<'m> {
     /// model and a single-break verdict.
     #[must_use]
     pub fn break_items(&self) -> Option<(&'m Modelled, Vec<(ModelBreak<'m>, Decided<'m>)>)> {
-        let Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(breaks))) = &self.verdict
+        let Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(breaks, _))) = &self.verdict
         else {
             return None;
         };
@@ -351,14 +354,48 @@ impl<'m> Decided<'m> {
             .map(|one| {
                 let single = Decided::of(
                     self.goal.clone(),
-                    Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(Box::from([
-                        one.clone()
-                    ])))),
+                    Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(
+                        Box::from([one.clone()]),
+                        Box::default(),
+                    ))),
                 );
                 (one.clone(), single)
             })
             .collect();
         Some((asked.rule.owner(), items))
+    }
+
+    /// For an `OverModel` or `OverDeclared` goal, every undecided assignment
+    /// paired with its model and a single-item undecided verdict.
+    #[must_use]
+    pub fn undecided_items(&self) -> Option<(&'m Modelled, Vec<(ModelBindings<'m>, Decided<'m>)>)> {
+        let model = match &self.goal.0 {
+            GoalForms::OverModel(asked) => asked.rule.owner(),
+            GoalForms::OverDeclared(asked) => asked.at.rule().owner(),
+            _ => return None,
+        };
+        let items: Vec<&Uncomputed<'m>> = match &self.verdict {
+            Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(_, undecided)))
+                if !undecided.is_empty() =>
+            {
+                undecided.iter().collect()
+            }
+            Verdict::Undecided(Blocker::Uncomputed(u)) if !u.rest.is_empty() => {
+                std::iter::once(u).chain(u.rest.iter()).collect()
+            }
+            _ => return None,
+        };
+        let rendered = items
+            .into_iter()
+            .map(|u| {
+                let single = Decided::of(
+                    self.goal.clone(),
+                    Verdict::Undecided(Blocker::Uncomputed(u.without_rest())),
+                );
+                (u.bindings.clone(), single)
+            })
+            .collect();
+        Some((model, rendered))
     }
 
     /// Whether it is asked whether some value meets what a function with no body states.
@@ -402,7 +439,6 @@ impl<'m> Evidence<'m> {
             Evidence::Proved { .. } => EvidenceKind::Proved,
             Evidence::Satisfied => EvidenceKind::Satisfied,
             Evidence::Unstated => EvidenceKind::Unstated,
-            Evidence::Unwritten => EvidenceKind::Unwritten,
             Evidence::Runs => EvidenceKind::Runs,
             Evidence::Stated {
                 fits: Fits::Undecided(_),
@@ -427,7 +463,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -442,7 +477,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -458,7 +492,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -473,7 +506,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => &[],
@@ -613,6 +645,7 @@ pub(crate) struct Uncomputed<'m> {
     why: ModelNoValue<'m>,
     of: What<'m>,
     bindings: Box<[(Name, ModelValue<'m>)]>,
+    rest: Box<[Uncomputed<'m>]>,
 }
 
 /// What of a goal evaluation did not compute.
@@ -642,7 +675,26 @@ impl<'m> Uncomputed<'m> {
         match why.culprit() {
             Culprit::Erred(error) => Err(NoTerm::Failed(error.clone())),
             Culprit::Checker(_) => Err(Fault::Checker(why.said()).into()),
-            Culprit::Range | Culprit::Open => Ok(Uncomputed { why, of, bindings }),
+            Culprit::Range | Culprit::Open => Ok(Uncomputed {
+                why,
+                of,
+                bindings,
+                rest: Box::default(),
+            }),
+        }
+    }
+
+    pub(crate) fn with_rest(mut self, rest: Box<[Uncomputed<'m>]>) -> Self {
+        self.rest = rest;
+        self
+    }
+
+    fn without_rest(&self) -> Self {
+        Uncomputed {
+            why: self.why.clone(),
+            of: self.of.clone(),
+            bindings: self.bindings.clone(),
+            rest: Box::default(),
         }
     }
 }
@@ -778,7 +830,7 @@ impl Witness<'_> {
                 out
             }
             Witness::Inputs(inputs, calls) => inputs_shown(inputs, calls),
-            Witness::ModelBreaks(breaks) => model_breaks_shown(breaks),
+            Witness::ModelBreaks(breaks, _) => model_breaks_shown(breaks),
         };
         Phrase::Of(of)
     }
@@ -1020,8 +1072,6 @@ pub(crate) enum Evidence<'m> {
     Satisfied,
     /// It asks nothing: the calls of the step state no rule.
     Unstated,
-    /// The step changes nothing it reads.
-    Unwritten,
     /// It breaks in no state a run comes to, and every such state was gone on
     /// from.
     Runs,
@@ -1138,8 +1188,8 @@ pub(crate) enum Witness<'m> {
         /// Values read from the breaking start state.
         reads: ModelReads<'m>,
     },
-    /// Each failing assignment of a model rule, with its bound names and values.
-    ModelBreaks(Box<[ModelBreak<'m>]>),
+    /// Each failing assignment of a model rule, with any undecided assignments beside it.
+    ModelBreaks(Box<[ModelBreak<'m>]>, Box<[Uncomputed<'m>]>),
     /// States or transition steps where a run within a bound is held.
     Stalls {
         /// The first place where a run is held, with why.

@@ -6,12 +6,8 @@ record blocking {}
   via attr { on = { `effect`, `op` } }
 record responsive {}
   via attr { on = { `component` } }
-record limit { most: duration given limit_most }
-  given limit
+record limit { most: duration }
   via attr { on = { `op`, `effect`, `fn`, `flow`, folder } }
-record cancel { stops: bool given cancel_stops }
-  given cancel
-  via attr { on = { `fn`, `op`, folder } }
 fn limit_of(n: KIND[`op` ∪ `effect`], f: KIND[`flow`]?) → duration? = (
   match (
     match attr_of(n, limit) | none → none | @l → l.most,

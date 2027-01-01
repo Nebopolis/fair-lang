@@ -163,17 +163,6 @@ impl<'m> Goal<'m> {
         }
     }
 
-    /// Whether it asks whether a step keeps a limit that the step changes
-    /// nothing of: no place the limit's guard reads, and not its machine's
-    /// state. Such a step keeps it, whatever else of the step reads.
-    #[must_use]
-    pub(crate) fn unwritten(&self) -> bool {
-        let GoalForms::Step(StepGoal::KeepsLimit(asked)) = &self.0 else {
-            return false;
-        };
-        !asked.step.may_change_guard(asked.limit.step())
-    }
-
     /// The word of its form.
     #[must_use]
     pub const fn form(&self) -> &'static str {
@@ -202,7 +191,6 @@ impl<'m> Goal<'m> {
             GoalForms::Step(StepGoal::Keeps(_)) => "keeps",
             GoalForms::Step(StepGoal::Instances(_)) => "instances",
             GoalForms::Step(StepGoal::StillMeets(_)) => "still_meets",
-            GoalForms::Step(StepGoal::KeepsLimit(_)) => "keeps_limit",
         }
     }
 
@@ -291,7 +279,6 @@ impl<'m> Goal<'m> {
                     StepGoal::Keeps(k) => k.held.rule().any(),
                     StepGoal::Instances(i) => i.member.rule().any(),
                     StepGoal::StillMeets(sm) => sm.refinement.stated_by(),
-                    StepGoal::KeepsLimit(kl) => kl.limit.step().machine().declared().any(),
                 };
                 [Some(asked.step().machine().declared().any()), Some(second)]
             }

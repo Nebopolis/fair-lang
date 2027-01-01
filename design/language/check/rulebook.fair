@@ -5,8 +5,6 @@ use language.base { NonNeg, Severity }
 section rulebook_what_the_checks_read
 
 enum Seen =
-  | command { command: text, reading: Reading, covering: set[Tolerance] }
-  | tolerance { tolerance: Tolerance, covered: set[Reading], all_weighed: bool }
   | recursion { calls: set[RecursiveCall] }
   | transition { events: list[Taken] }
   | op_taken { event: Taken }
@@ -36,7 +34,7 @@ fn owes_an_interim(hole: Hole) → bool = (
   | _ → false
 )
 
-enum Looking = deliver | cost
+enum Looking = deliver | steps | waits
 
 section rulebook_what_each_check_finds
 
@@ -51,11 +49,6 @@ fn warns(when_found: bool, spelled: text) → set[SaidCode] = (
 
 fn found_of(seen: Seen) → set[SaidCode] = (
   match seen
-  | Seen.command { @reading, @covering, etc } → cost_found(reading, covering)
-  | Seen.tolerance { @tolerance, @covered, @all_weighed } → errs(
-    all_weighed ∧ is_stale(tolerance, covered),
-    "cost.undecided"
-  )
   | Seen.recursion { @calls } → errs(¬ recursion_ends(calls), "types.recursion")
   | Seen.transition { @events } → warns(is_never_taken(events), "composition.unreached")
   | Seen.op_taken { @event } → warns(is_unraised(event), "composition.unraised")
@@ -97,7 +90,6 @@ const plain_errors: set[text] = {
   "shapes.degenerate_fn",
   "shapes.bool_table",
   "shapes.prose_comment",
-  "cost.unknown",
   "deliver.place",
   "deliver.path",
   "deliver.check"
@@ -122,17 +114,6 @@ fn send_found(sent: Sent) → set[SaidCode] = (
     | false → { ("flows.unowned", Severity.warning) }
   )
 )
-
-fn cost_found(reading: Reading, covering: set[Tolerance]) → set[SaidCode] = (
-  match costliest(reading)
-  | none → {}
-  | @breach → (
-    match grade_severity(grade_of(reading, covering))
-    | none → {}
-    | @severity → { ("cost." ++ name_of(breach), severity) }
-  )
-)
-  rule a_tolerated_cost_is_still_said must then result = {} ⇔ costliest(reading) = none
 
 section rulebook_kinds
 

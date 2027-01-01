@@ -42,7 +42,6 @@ pub enum Command =
   | blind { dir: path via positional, out: path via positional }
   | poke { at: DirThenPart = [] via positional }
   | reference { topic: text? = none via positional }
-  | costs { at: DirThenPart = [] via positional, json: bool = false }
   | show { node: text via positional, dir: path = "design" }
   | refs { node: text via positional, dir: path = "design" }
   | `interface` {

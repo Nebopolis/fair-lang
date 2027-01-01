@@ -109,6 +109,12 @@ pub enum ModelFn {
     /// Items (ops, events, and records) a flow may carry, expanding `etc`.
     #[role(optional)]
     Carries,
+    /// Nested collection walks made by a function, op, or provided definition.
+    #[role(optional)]
+    WalksOf,
+    /// Records held directly as members of a collection field.
+    #[role(optional)]
+    ElementsOf,
 }
 
 /// The functions of std that read when an occasion last took place.
@@ -183,6 +189,9 @@ pub enum ModelRole {
     /// A function of the library whose value the run gives of its arguments.
     #[role(fn, many, optional)]
     Run,
+    /// The mark of a function whose value states which collections a function or op reads through.
+    #[role(record)]
+    ReadsThrough,
     /// The mark of a fact the world decides.
     #[role(record, optional)]
     Observed,

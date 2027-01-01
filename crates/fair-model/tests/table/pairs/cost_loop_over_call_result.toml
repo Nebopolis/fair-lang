@@ -1,0 +1,28 @@
+of = "cost.budget (loop over what a call gives)"
+says = "Looping over what `get_cards(a)` returns walks `account.cards`, so reading `a.cards` again inside the loop repeats it in one walk."
+guide = "10, Walks"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+record card { id: int }
+record account { cards: list[card] }
+fn get_cards(a: account) → list[card] = each c ∈ a.cards · c
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn run(a: account) → int = sum c ∈ get_cards(a) · c.id
+  via cost.budget { within = account }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn run(a: account) → set[int] = each c ∈ get_cards(a) · sum d ∈ a.cards · d.id
+  via cost.budget { all = true }
+"""

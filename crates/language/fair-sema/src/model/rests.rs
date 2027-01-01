@@ -27,6 +27,16 @@ pub enum GoalOf {
     Claim(Sym),
 }
 
+impl GoalOf {
+    /// The declaration symbol this goal belongs to.
+    #[must_use]
+    pub const fn sym(self) -> Sym {
+        match self {
+            GoalOf::Types(sym) | GoalOf::Promise(sym) | GoalOf::Claim(sym) => sym,
+        }
+    }
+}
+
 /// A declaration, as what a goal rests on.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum On {

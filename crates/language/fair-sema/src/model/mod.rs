@@ -990,23 +990,55 @@ impl Modelled {
         open
     }
 
-    /// Whether `rule` itself calls a function, a definition or an op of the
-    /// design that no body gives.
-    pub(crate) fn calls_open(&self, rule: crate::term::Contract<'_>) -> bool {
+    /// Whether `sym` carries `via observed.observed`.
+    #[must_use]
+    pub fn is_observed(&self, sym: Sym) -> bool {
+        self.observed_mark()
+            .is_some_and(|mark| Declared::<Any>::of(self, sym).carries(mark))
+    }
+
+    /// Whether `terms` read a design function, definition or op carrying
+    /// `via observed.observed` (directly or through bodies they call).
+    #[must_use]
+    pub fn reads_observed<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+    ) -> bool {
+        self.given_reads(terms, false)
+            .into_iter()
+            .any(|sym| self.is_observed(sym))
+    }
+
+    /// Whether `terms` directly call a function, a definition or an op of the
+    /// design that no body gives and that is not `via observed.observed`.
+    #[must_use]
+    pub fn calls_unbuilt_open<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+    ) -> bool {
         let sigs = self.signed().sigs();
         let symbols = self.signed().names().symbols();
-        let terms = rule.when().into_iter().chain([rule.then()]);
-        let mut called = terms.flat_map(fair_terms::TermRef::calls);
+        let mut called = terms.into_iter().flat_map(fair_terms::TermRef::calls);
         called.any(|call| {
             let of = match call.callee.read_by(sigs) {
                 Some(ReadBy::Fn(of)) => Callable::Fn(of),
                 Some(ReadBy::Method(of)) => Callable::Method(of),
                 Some(ReadBy::Answer(of)) => Callable::Answer(of),
-                Some(ReadBy::Op(op)) => return symbols.is_design(op.symbol()),
+                Some(ReadBy::Op(op)) => {
+                    let sym = op.symbol();
+                    return symbols.is_design(sym) && !self.is_observed(sym);
+                }
                 None => return false,
             };
-            symbols.is_design(of.symbol()) && self.is_open(of)
+            let sym = of.symbol();
+            symbols.is_design(sym) && self.is_open(of) && !self.is_observed(sym)
         })
+    }
+
+    /// Whether `rule` itself calls a function, a definition or an op of the
+    /// design that no body gives and that is not `via observed.observed`.
+    pub(crate) fn calls_open(&self, rule: crate::term::Contract<'_>) -> bool {
+        self.calls_unbuilt_open(rule.when().into_iter().chain([rule.then()]))
     }
 
     /// Whether no body gives what a call of `of`, a function, a definition or an op,

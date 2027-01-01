@@ -16,7 +16,6 @@ use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking, uncomputed};
 use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source, Truth};
-use crate::goal::KeepsLimit;
 use crate::verdict::{Concluded, Evidence, UnmetCall, Witness};
 
 /// The session across a step of the handle `H`, of the solver's domain.
@@ -71,20 +70,6 @@ pub(crate) fn definition_keeps<'m, 'e, 's>(
     w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken(true))?;
         confirmed(read.breaks_op(), true)?;
-        Ok(Witness::Step(read.named()).assuming(assumed))
-    })
-}
-
-/// Asks the solver whether the step the session was opened from keeps the
-/// limit `asked` names, where it and the limits assumed held before it.
-pub(crate) fn keeps_limit<'m, 'e, 's>(
-    w: &mut Asking<'m, 'e, 's>,
-    s: &mut Session<'m, 'e, 's, StepRef<'m>>,
-    asked: &KeepsLimit<'m>,
-) -> Concluding<'m> {
-    let kept = s.keeps_limit(&asked.limit, &asked.assumed, w.domain());
-    w.decide(s, kept, |read, _| {
-        let assumed = confirmed_taking(read.taken(true))?;
         Ok(Witness::Step(read.named()).assuming(assumed))
     })
 }

@@ -1994,15 +1994,13 @@ fn classify_std_attr(path: &str) -> Option<(ObligationKind, String)> {
     let canonical = format!("std.{core_norm}");
     if let Some(rest) = norm.strip_prefix("cost.") {
         return match rest {
-            "budget" | "order" | "uses" | "quota" | "call" | "table" | "key" | "runs" => {
-                Some((ObligationKind::CostContract, canonical))
-            }
+            "budget" | "uses" | "table" => Some((ObligationKind::CostContract, canonical)),
             _ => None,
         };
     }
     if let Some(rest) = norm.strip_prefix("clock.") {
         return match rest {
-            "responsive" | "timer" | "limit" | "cancel" | "blocking" => {
+            "responsive" | "timer" | "limit" | "blocking" => {
                 Some((ObligationKind::ClockContract, canonical))
             }
             _ => None,
@@ -2400,7 +2398,7 @@ rule r_real_law must then ∀ m ∈ Mode · is_fast(m) ⇔ m = Mode.fast
             "\
 # fair
 use std.cost
-pub record Item { id: int via cost.key, weight: int }
+pub record Item { id: int, weight: int }
 pub record Store { items: set[Item] }
   via cost.table
   pub op count_heavy(self, limit: int) → int = count x ∈ self.items · x.weight > limit

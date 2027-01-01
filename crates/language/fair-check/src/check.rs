@@ -11,7 +11,6 @@ use fair_syntax::NodeRef;
 
 use crate::at::{FoundAt, PlacesOf};
 use crate::awaiting::Awaits;
-use crate::cost::CommandCost;
 use crate::finding::{Findings, Found, ModelFinding, ModelKey, ModelOpen, OpenItems, Payload};
 use crate::ledger::{Became, BecameKind, HeldBy, Ledger, Outcome, Row};
 use crate::oblige::About;
@@ -129,16 +128,9 @@ pub struct ModelCheck<'m, D: ?Sized> {
     pub(crate) findings: ModelFindings<'m, D>,
     pub(crate) open: OpenItems<'m>,
     pub(crate) ledger: Ledger<'m>,
-    pub(crate) costs: Vec<CommandCost>,
 }
 
 impl<'m, D: HoldsModel + ?Sized> ModelCheck<'m, D> {
-    /// What each command `via cost.budget` reads, as the cost check weighs it.
-    #[must_use]
-    pub fn costs(&self) -> &[CommandCost] {
-        &self.costs
-    }
-
     /// Each finding, in key order.
     pub fn findings(&self) -> impl Iterator<Item = ShownFinding<'m, '_, D>> {
         self.findings.iter()

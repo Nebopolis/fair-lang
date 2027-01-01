@@ -473,6 +473,50 @@ flow worker → ext { Api.Send }
 }
 
 #[test]
+fn model_rule_reports_undecided_beside_breaks_each_at_its_node() {
+    let src = "\
+# fair
+use std.clock
+use std.load
+interface Api
+  op Work(int) → int
+    via clock.limit { most = 1s }
+component caller
+component broken
+  via load.capacity { most = 10 }
+component open
+  via load.capacity { most = 10 }
+flow caller → broken { Api.Work }
+  via load.rate { most = 100, per = 1s }
+flow caller → open { Api.Work }
+";
+    let findings = check_files(&[("a/x.fair", src)]);
+    let breaks: Vec<_> = findings
+        .iter()
+        .filter(|(code, ..)| code == "model.breaks")
+        .collect();
+    let undecided: Vec<_> = findings
+        .iter()
+        .filter(|(code, ..)| code == "model.undecided")
+        .collect();
+    assert_eq!(breaks.len(), 1, "expected one break: {findings:?}");
+    assert_eq!(
+        breaks[0].2, 8,
+        "break should be placed at broken (line 8): {breaks:?}"
+    );
+    assert!(
+        breaks[0].1.contains("a.broken"),
+        "break should name broken: {:?}",
+        breaks[0]
+    );
+    assert_eq!(undecided.len(), 1, "expected one undecided: {findings:?}");
+    assert_eq!(
+        undecided[0].2, 10,
+        "undecided should be placed at open (line 10): {undecided:?}"
+    );
+}
+
+#[test]
 fn fields_of_defaults_holes_types_names_and_pairs() {
     let text = "\
 use std.model {

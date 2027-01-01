@@ -271,7 +271,7 @@ pub struct NodeVia {
     /// Normalized attribute name with leading `"std.core."`, `"std.observed."`, or `"std."`
     /// stripped (for example `"restrict"`, `"reject"`, `"must_use"`, `"outside"`, `"observed"`,
     /// `"fact"`, `"wire"`, `"wire_name"`, `"clock.limit"`, `"store.file"`, `"cost.table"`,
-    /// `"cost.budget"`, `"cost.tolerate"`).
+    /// `"cost.budget"`).
     pub name: String,
     /// Written text of the attribute clause or storage declaration head.
     pub text: String,

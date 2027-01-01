@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{
-    AnswerId, Callable, FnId, Generic, Group as _, OpId, RuleId, Sym, TypeParamId,
+    AnswerId, Callable, FnId, Generic, Group as _, OpId, RuleId, Sym, Symbols, TypeParamId,
 };
 use fair_sema::elaborated::Bodies;
 use fair_sema::form::Valued;
@@ -41,8 +41,8 @@ use super::interpreted::Told;
 use super::machine::{opened_body, opened_rule};
 use super::parts::Says;
 use super::session::{
-    BoundLocals, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Session, Trusted, Truthful,
-    TypeIs, interface_at,
+    Asker, BoundLocals, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Session, Trusted,
+    Truthful, TypeIs, interface_at,
 };
 use super::sorts::SortsBy;
 use super::theory::{Theory, World};
@@ -301,16 +301,19 @@ pub(super) struct Beside<'t> {
     /// What each function that this holds of promises of others, where none of what is left
     /// reads it: it can be given a value whatever those give.
     pub(super) is_apart: &'t dyn Fn(Sym) -> bool,
+    /// Who asks, which decides which rules and promises of other folders are visible.
+    pub(super) asker: Asker,
 }
 
 impl Beside<'_> {
-    /// Nothing but the rule `but`.
-    pub(super) const fn rule(but: Option<RuleId>) -> Beside<'static> {
+    /// Nothing but the rule `but`, seen by `asker`.
+    pub(super) const fn rule(but: Option<RuleId>, asker: Asker) -> Beside<'static> {
         const NONE: &BTreeSet<Sym> = &BTreeSet::new();
         Beside {
             but,
             unsaid: NONE,
             is_apart: &|_| false,
+            asker,
         }
     }
 }
@@ -416,7 +419,10 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
     let rules = (layer.every::<kind::Rule>()).filter(|rule| rule.on_events().is_empty());
     let laws = rules.filter_map(|rule| {
         let contract = rule.given_law()?;
-        let of = rule.says_of();
+        let mut of = rule.says_of();
+        if !rule.is_assumed() {
+            of.retain(|sym| !layer.is_observed(*sym));
+        }
         let found = |most: usize| {
             let plan = super::forms::law_plan_of(contract, most);
             let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
@@ -966,8 +972,13 @@ impl LawTable {
     /// something of in turn, but for the rule `but`. What says something of
     /// fewer calls is first, so what it rules out is not tried in the rest.
     /// None where a part of it is of no form that is read at values.
-    pub(super) fn linked(&self, of: &[Sym], beside: Beside<'_>) -> Option<Vec<Linked<'_>>> {
-        let (laws, promises) = self.bound(of, beside);
+    pub(super) fn linked(
+        &self,
+        of: &[Sym],
+        beside: Beside<'_>,
+        symbols: &Symbols,
+    ) -> Option<Vec<Linked<'_>>> {
+        let (laws, promises) = self.bound(of, beside, symbols);
         if promises.iter().any(|promise| !promise.is_read) {
             return None;
         }
@@ -983,7 +994,12 @@ impl LawTable {
 
     /// The laws and the promises that say something of the functions and ops `of`, and of
     /// those they say something of in turn, but for what `beside` leaves out.
-    fn bound(&self, of: &[Sym], beside: Beside<'_>) -> (Vec<&StatedLaw>, Vec<&PromiseOfOthers>) {
+    fn bound(
+        &self,
+        of: &[Sym],
+        beside: Beside<'_>,
+        symbols: &Symbols,
+    ) -> (Vec<&StatedLaw>, Vec<&PromiseOfOthers>) {
         let mut of: BTreeSet<Sym> = of.iter().copied().collect();
         loop {
             let known = of.len();
@@ -992,7 +1008,9 @@ impl LawTable {
                 beside.unsaid.contains(&by) || !of.contains(&by) && (beside.is_apart)(by)
             };
             let laws = self.stated.iter().filter(|law| {
-                Some(law.rule) != beside.but && law.reads.named().any(|one| of.contains(&one))
+                Some(law.rule) != beside.but
+                    && beside.asker.sees(symbols, law.rule.symbol())
+                    && law.reads.named().any(|one| of.contains(&one))
             });
             let laws: Vec<_> = laws
                 .filter(|law| !law.under.is_some_and(|under| is_free(under, &of)))
@@ -1000,7 +1018,9 @@ impl LawTable {
             let promises = self.promises.iter().filter(|promise| {
                 let by = promise.by.symbol();
                 let is_of_one = promise.reads.named().any(|one| of.contains(&one));
-                (of.contains(&by) || is_of_one) && !is_free(by, &of)
+                beside.asker.sees(symbols, by)
+                    && (of.contains(&by) || is_of_one)
+                    && !is_free(by, &of)
             });
             let promises: Vec<_> = promises.collect();
             for law in &laws {
@@ -1019,19 +1039,31 @@ impl LawTable {
     /// A function that promises something of `of`, or of what is linked to those, that none
     /// of them reads or that reads its own calls, and of which `told` does not say whether
     /// it is apart: where it is, `beside` leaves out what it promises.
-    pub(super) fn waits_on(&self, of: &[Sym], beside: Beside<'_>, told: &Told) -> Option<Callable> {
+    pub(super) fn waits_on(
+        &self,
+        of: &[Sym],
+        beside: Beside<'_>,
+        told: &Told,
+        symbols: &Symbols,
+    ) -> Option<Callable> {
         let mut read: BTreeSet<Sym> = of.iter().copied().collect();
         let mut todo = of.to_vec();
         while let Some(one) = todo.pop() {
-            let promised = self.promises.iter().filter(|by| by.by.symbol() == one);
-            let stated = (self.stated.iter()).filter(|law| law.reads.named().any(|of| of == one));
+            let promised = self
+                .promises
+                .iter()
+                .filter(|by| by.by.symbol() == one && beside.asker.sees(symbols, by.by.symbol()));
+            let stated = (self.stated.iter()).filter(|law| {
+                beside.asker.sees(symbols, law.rule.symbol())
+                    && law.reads.named().any(|of| of == one)
+            });
             let next = (promised.map(|by| &by.reads)).chain(stated.map(|law| &law.reads));
             todo.extend(
                 next.flat_map(Reads::named)
                     .filter(|next| read.insert(*next)),
             );
         }
-        let (_, promises) = self.bound(of, beside);
+        let (_, promises) = self.bound(of, beside, symbols);
         let asks = |promise: &&&PromiseOfOthers| {
             let by = promise.by.symbol();
             (!read.contains(&by) || promise.is_of_itself) && !told.has(by)
@@ -1040,16 +1072,21 @@ impl LawTable {
     }
 
     /// Each function that promises something of its own calls, among those linked to `of`.
-    pub(super) fn of_themselves(&self, of: &[Sym]) -> impl Iterator<Item = Callable> {
-        let (_, promises) = self.bound(of, Beside::rule(None));
+    pub(super) fn of_themselves(
+        &self,
+        of: &[Sym],
+        asker: Asker,
+        symbols: &Symbols,
+    ) -> impl Iterator<Item = Callable> {
+        let (_, promises) = self.bound(of, Beside::rule(None, asker), symbols);
         let of_themselves = promises.into_iter().filter(|promise| promise.is_of_itself);
         of_themselves.map(|promise| promise.by)
     }
 
     /// Whether anything is stated of `of`, but for what `beside` leaves out and what each
     /// promises of its call alone.
-    pub(super) fn are_stated(&self, of: &[Sym], beside: Beside<'_>) -> bool {
-        let (laws, promises) = self.bound(of, beside);
+    pub(super) fn are_stated(&self, of: &[Sym], beside: Beside<'_>, symbols: &Symbols) -> bool {
+        let (laws, promises) = self.bound(of, beside, symbols);
         !laws.is_empty() || !promises.is_empty()
     }
 
@@ -1284,12 +1321,18 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         // What is stated of a function is no reason for an answer stated of it.
         let answered = self.answers_asked();
         let unsaid = self.unsaid.clone();
+        let who = self.asker;
+        let symbols = self.model.signed().names().symbols();
         let asked = |law: &&StatedLaw| {
             let is_of_it = law.of.iter().any(|of| answered.contains(of));
             let is_unsaid = law.under.is_some_and(|under| unsaid.contains(&under));
-            trusted != Trusted::Besides(law.rule) && !is_of_it && !is_unsaid
+            trusted != Trusted::Besides(law.rule)
+                && who.sees(symbols, law.rule.symbol())
+                && !is_of_it
+                && !is_unsaid
         };
-        let is_silent = |by: Sym| answered.contains(&by) || unsaid.contains(&by);
+        let is_silent =
+            |by: Sym| answered.contains(&by) || unsaid.contains(&by) || !who.sees(symbols, by);
         if let Some(case) = self.case.clone() {
             if trusted != Trusted::Shown {
                 self.stated_laws_at(&case, trusted, w);
@@ -1470,7 +1513,11 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         case.makes_calls(false);
         // The rules given at each call that say something of it alone.
         let mut alone: Vec<Vec<RuleId>> = vec![Vec::new(); calls.len()];
-        for law in (self.within.laws().stated.iter()).filter(|law| trusted.gives_stated(law)) {
+        let asker = self.asker;
+        let symbols = self.model.signed().names().symbols();
+        for law in (self.within.laws().stated.iter())
+            .filter(|law| trusted.gives_stated(law) && asker.sees(symbols, law.rule.symbol()))
+        {
             let of_it = |(of, _): &CallGiven| law.of.contains(&of.of.symbol());
             if !calls.iter().any(of_it) {
                 continue;
@@ -1560,7 +1607,8 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         values: &[EvalValue],
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let Some(contract) = self.model.handle::<kind::Rule>(law.rule).given_law() else {
+        let rule = self.model.handle::<kind::Rule>(law.rule);
+        let Some(contract) = rule.given_law() else {
             return Err(Why::Unused(law.rule));
         };
         let plan = super::forms::law_plan_of(contract, law.binds);
@@ -1577,10 +1625,36 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let head = self.head().under(Opens::Law);
         self.within((head, bound), Keeps::Reads, at, w, |s, w| {
             let (premise, body) = s.where_stated((&vars, &tys), &plan.guards, at, w, |s, w| {
-                s.truth_term(plan.body, w)
+                s.stated_body_truth(rule.is_assumed(), plan.body, w)
             })?;
             Ok(w.implies(premise, body))
         })
+    }
+
+    /// Evaluates the body of a stated law, dropping any conjunct of a plain
+    /// rule that reads an observed function and no unbuilt open function.
+    fn stated_body_truth(
+        &mut self,
+        is_assumed: bool,
+        body: TermRef<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        if !is_assumed {
+            let conjuncts = body.conjuncts();
+            if conjuncts.len() > 1 {
+                let model = self.model;
+                let kept: Vec<_> = conjuncts
+                    .into_iter()
+                    .filter(|&c| model.calls_unbuilt_open([c]) || !model.reads_observed([c]))
+                    .collect();
+                let mut all = Vec::with_capacity(kept.len());
+                for c in kept {
+                    all.push(self.truth_term(c, w)?);
+                }
+                return Ok(super::truths::all(all, w));
+            }
+        }
+        self.truth_term(body, w)
     }
 
     /// What `read` gives of what is stated of `vars`, where each is of its type of `tys` and
@@ -2239,7 +2313,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     self.within((head.clone(), bound), Keeps::Reads, at, w, |s, w| {
                         let (premise, body) =
                             s.where_stated((vars, &tys), &plan.guards, at, w, |s, w| {
-                                s.truth_term(plan.body, w)
+                                s.stated_body_truth(rule.is_assumed(), plan.body, w)
                             })?;
                         let holds = w.implies(premise, body);
                         let met = |trigger: &Trigger| s.law_trigger(trigger, vars);
