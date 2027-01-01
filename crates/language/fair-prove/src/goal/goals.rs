@@ -197,14 +197,12 @@ impl<'m> Goal<'m> {
     /// Whether this goal is decided purely by concrete evaluation (`ByEval`),
     /// never invoking the SMT solver or timeline search.
     #[must_use]
-    pub const fn is_fast_eval(&self) -> bool {
-        matches!(
-            &self.0,
-            GoalForms::Narrows(_)
-                | GoalForms::Describes(_)
-                | GoalForms::OverModel(_)
-                | GoalForms::OverDeclared(_)
-        )
+    pub fn is_fast_eval(&self) -> bool {
+        match &self.0 {
+            GoalForms::Narrows(narrows) => !narrows.narrowing.is_condition(),
+            GoalForms::Describes(_) | GoalForms::OverModel(_) | GoalForms::OverDeclared(_) => true,
+            _ => false,
+        }
     }
 
     /// The owning caller declaration if this goal is a [`CanTake`] check, used to

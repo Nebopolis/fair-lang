@@ -532,7 +532,9 @@ impl<'m> Witness<'m> {
                 _ if matches!(self.unassumed(), Witness::Unordered(..)) => goal.unmet(&shown),
                 _ => goal.broken(&shown),
             },
-            GoalForms::Narrows(_) => of.text("it is false of ").then(&shown),
+            GoalForms::Narrows(asked) => (of.cite(asked.narrowing.field().path()))
+                .text(" widens the condition it inherits")
+                .then(&shown),
             GoalForms::Describes(asked) => (of.text("what `via attr` says of "))
                 .cite(asked.record.path())
                 .text(" is no description: ")

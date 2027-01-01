@@ -80,6 +80,21 @@ impl<'a> ByEval<'a> {
     /// Whether the value written is within the value inherited.
     fn narrows(&mut self, goal: &Narrows<'a>) -> Option<Concluded<'a>> {
         let narrowing = goal.narrowing;
+        if narrowing.is_condition() {
+            let child = narrowing.written()?;
+            let parent = narrowing.inherited()?;
+            return match self.eval.narrows(child, parent) {
+                Ok(true) => Some(Concluded::Holds(Evidence::Computed)),
+                Ok(false) => {
+                    let witness = match (self.value(Some(child)), self.value(Some(parent))) {
+                        (Some(child), Some(parent)) => Witness::Widens { child, parent },
+                        _ => Witness::Step(Vec::new()),
+                    };
+                    Some(Concluded::Breaks(witness))
+                }
+                Err(_) => None,
+            };
+        }
         let child = self.value(narrowing.written())?;
         let parent = self.value(narrowing.inherited())?;
         Some(if child.raw().within(parent.raw()) {
@@ -1199,6 +1214,26 @@ impl<'a> BySolver<'_, 'a> {
             return Ok(Concluded::Breaks(Witness::UnmetCalls { first, rest }));
         }
         undecided.map_or_else(|| Ok(Concluded::Holds(Evidence::all(&by))), Err)
+    }
+
+    /// Whether a `condition` field narrows the one it inherits: `child ⇒ parent`
+    /// for every state they read.
+    fn narrows(&self, goal: &Narrows<'a>) -> Concluding<'a> {
+        let (Some(child), Some(parent)) = (goal.narrowing.written(), goal.narrowing.inherited())
+        else {
+            return Err(NoTerm::NO_TACTIC);
+        };
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, self.trusted);
+            s.read_by(self.bodies);
+            let asked = s.narrows(child, parent, w.domain());
+            w.decide(&mut s, asked, |read, _| {
+                if read.narrows(child, parent)? {
+                    return Err(NoTerm::UNCONFIRMED);
+                }
+                Ok(Witness::Step(read.named()))
+            })
+        })
     }
 
     /// Whether a value meets what its type asks, each thing the type says asked at once and
@@ -2749,7 +2784,11 @@ impl<'a> Prover<'a> {
                     Err(_) => solver().meets(goal),
                 },
             },
-            GoalForms::Narrows(goal) => eval.narrows(goal).map_or(Err(NoTerm::NO_TACTIC), eval_hit),
+            GoalForms::Narrows(goal) => match eval.narrows(goal) {
+                Some(decided) => eval_hit(decided),
+                None if goal.narrowing.is_condition() => solver().narrows(goal),
+                None => Err(NoTerm::NO_TACTIC),
+            },
             GoalForms::Describes(goal) => {
                 crate::profile::set_tactic("eval");
                 ByEval::describes(*goal).unwrap_or(Err(NoTerm::NO_TACTIC))

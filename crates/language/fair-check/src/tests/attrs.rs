@@ -211,3 +211,66 @@ fn variant_spread_invariant_holds_when_read_and_breaks_when_violated_in_value_or
         "expected step writing invalid variant payload to fail, got {step_breaks:?}"
     );
 }
+
+#[test]
+fn condition_field_narrows_by_implication_and_reports_counterexample_state() {
+    let base = "use std.observed\n\
+        var n: int\n\
+        component client\n  via observed.outside\n\
+        component server\n\
+        interface Api\n  op Ping()\n";
+
+    // Narrower condition (`n > 10` implies `n > 5`) holds.
+    assert_eq!(
+        attrs(&format!(
+            "{base}via access {{ scope = own, unless = n > 5 }}\n\
+             flow client → server {{ Api.Ping }}\n  via access {{ unless = n > 10 }}\n"
+        )),
+        Vec::<&'static DeclaredCode>::new()
+    );
+
+    // `false` implies any condition.
+    assert_eq!(
+        attrs(&format!(
+            "{base}via access {{ scope = own, unless = n > 5 }}\n\
+             flow client → server {{ Api.Ping }}\n  via access {{ unless = false }}\n"
+        )),
+        Vec::<&'static DeclaredCode>::new()
+    );
+
+    // Wider condition (`n > 0` does not imply `n > 5`) fails with `attrs.widens` and a state for `n`.
+    with(
+        &format!(
+            "{base}via access {{ scope = own, unless = n > 5 }}\n\
+             flow client → server {{ Api.Ping }}\n  via access {{ unless = n > 0 }}\n"
+        ),
+        |design| {
+            let checked = design.checked();
+            let widens: Vec<_> = checked
+                .ledger
+                .rows()
+                .iter()
+                .filter_map(|row| match row.outcome() {
+                    Outcome::Asked { decided, .. } => decided.shown(),
+                    Outcome::Held { .. } | Outcome::NotAsked(_) => None,
+                })
+                .collect();
+            assert_eq!(widens.len(), 1, "expected one attrs.widens, got {widens:?}");
+            assert!(
+                widens[0].contains("widens the condition it inherits when")
+                    && widens[0].contains("= 1"),
+                "expected counterexample state naming `n`, got {}",
+                widens[0]
+            );
+        },
+    );
+
+    // Constant `true` widens constant `false`.
+    assert_eq!(
+        attrs(&format!(
+            "{base}via access {{ scope = own, unless = false }}\n\
+             flow client → server {{ Api.Ping }}\n  via access {{ unless = true }}\n"
+        )),
+        [AttrsCode::Widens.declared()]
+    );
+}

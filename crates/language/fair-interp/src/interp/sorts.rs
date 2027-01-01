@@ -219,14 +219,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.data(FamilyOf::Tuple(elems.len()), Some(elems))?
             }
             TyForm::Param(param) => Shape::Opaque(OpaqueOf::Param(*param)),
-            // A path and a template are text, char for char, and any other reference's value is opaque.
+            // A template is text, a condition is a truth, and any other reference's value is opaque.
             TyForm::Ref(form) => match form.value() {
                 RefValue::Text => Shape::Text,
-                RefValue::Node
-                | RefValue::Member
-                | RefValue::Type
-                | RefValue::Check
-                | RefValue::Unread => Shape::Opaque(OpaqueOf::Ref),
+                RefValue::Truth => Shape::Truth,
+                RefValue::Node | RefValue::Member | RefValue::Type | RefValue::Check => {
+                    Shape::Opaque(OpaqueOf::Ref)
+                }
             },
             TyForm::Opaque(kinds::OpaqueTy(alias)) => Shape::Opaque(OpaqueOf::Alias(*alias)),
             TyForm::Met(_) => Shape::Opaque(OpaqueOf::Interface),

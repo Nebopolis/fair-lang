@@ -993,7 +993,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	1c2fd123
+3aw606qh	enum	language/prove		GoalForm	f3626e6b
 3ay8ngkg	fn	language/sema		is_shown_apart	61ad1379
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
@@ -3674,7 +3674,7 @@ crwd4fam	fn	foundation/form		phrase	26f9170e
 crz9v1jk	fn	language/lang_derive		flat	b3216eea
 cs23hxdr	case	docs/crates_map	dv9b33mx		fb19227b
 cs2k1rzg	record	language/interp		Body	3e5a1529
-cskr8jdx	record	language/prove		Goal	95db5430
+cskr8jdx	record	language/prove		Goal	1cd3c28d
 csm319xa	const	language/base		close_mark	d4165f33
 csmd98wy	fn	foundation/os		followed	225ed4e8
 csttfec7	op	language/sema	h7f7e9g5	is_between_steps_for	3104b2f2
@@ -7205,7 +7205,7 @@ rvr0wk3k	case	language/edits	4zy5m022		a3ad0942
 rvrd0xfr	fn	model		state_before	07e54bea
 rvrsj55s	fn	language/terms		made_here	025e294e
 rvvqjffr	const			fair_lang_base_test	62e65d7c
-rvxr73hg	op	language/prove	cskr8jdx	is_fast_eval	f8b6162e
+rvxr73hg	op	language/prove	cskr8jdx	is_fast_eval	eb993d2b
 rwb6kz44	enum	language		Query	0d65e945
 rwc8whcw	rule	foundation/os	bgt51453	a_streamed_run_may_not_start	1695fa16
 rwgxx4av	record	language/core		Questions	0d27876b

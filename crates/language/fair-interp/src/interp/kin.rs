@@ -212,6 +212,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             {
                 Kin::Unsaid
             }
+            // A condition is a truth expression, so its values are bools.
+            (TyForm::Ref(of), TyForm::Base(kinds::BaseOf(Base::Bool)))
+            | (TyForm::Base(kinds::BaseOf(Base::Bool)), TyForm::Ref(of))
+                if of.value() == RefValue::Truth =>
+            {
+                Kin::Each
+            }
             // Two types of other forms share no value.
             _ => Kin::Never,
         })
