@@ -1,0 +1,26 @@
+says = "A transition whose event pattern tests a field, while another value of the event leaves things as they are."
+guide = "11, An event pattern is read one way: the event's own fields are tested and bound as `on load { full = true }` does"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next now)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go { flag: bool } | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go { flag = true } → {to} do put{args}
+    idle on go { flag = false } → stay
+    {at machine}
+  {at component}
+{at folder}
+"""

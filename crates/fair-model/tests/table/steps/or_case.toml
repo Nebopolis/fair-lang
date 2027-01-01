@@ -1,0 +1,29 @@
+says = "Two nondeterministic cases joined by `| or`, where the first writes the value and the second writes `a`."
+guide = "11, Transitions take cases: `| or` marks an independent nondeterministic outcome"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} on event initial idle{runs}
+    idle on go
+      | or → {to} do put{args}
+      | or → {to a} do put_a{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
