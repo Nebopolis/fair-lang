@@ -34,7 +34,7 @@ A place has a type and two values of it, `a` and `b`. Formulas speak of these na
 | `a`, `b` | the two values, which are never the same |
 | `now`, `next` | what the place holds before the step and after it |
 | `value` | what the step writes in this design: `a`, `b`, or `now` |
-| `kept` | whether a start of the process leaves the place as it was |
+| `kept` | whether a start of the process leaves the place as it was. For a claim over one state it is always true, since the guide asks that of the start that leaves each place as it was |
 | `by_target` | whether the target of a transition writes the place, and no call |
 | `(idle now)`, `(idle next)` | where the place is the state of the machine, that the state is `idle`. Else it is true |
 
@@ -106,7 +106,7 @@ record = "p{'}"
 - `read` says how each place to stand reads it. `{'}` is where the prime goes.
 - `lacks` gives the reason for each place to stand that `read` leaves out. It has `type` where nothing in `fills` has `{type}`.
 - `type`, `a` and `b` are `int`, `1` and `2` where they are left out. `only_two = true` says that the type has no other value.
-- `fills` gives what the place adds to a step's design, by hole. In it, `{type}` is the type. The record that holds the place ends its line with `{where}`, and has `{under}` on a line of its own below.
+- `fills` gives what the place adds to a step's design, by hole. In it, `{type}` is the type. The record that holds the place ends its line with `{where}`, and has `{under}` on a line of its own below. Where that record is `job`, the place fills the holes `where` and `under` of the step with them. Where it is a record of the place's own, they stand in that record's lines under `folder`, and `job` gets neither.
 - `holder` is how a transition reads that record. A place that no record holds has none.
 - `each` stands before a condition over a place that is one of many, as `∀ t ∈ tasks · `.
 - `by_target` marks a place that a transition's target writes. It is what the calls state instead.
@@ -150,6 +150,7 @@ component worker
 - `occasion` is how a `when` names the step. `machine` is the machine that a rule outside it is written `for`, where the occasion is an event.
 - `does` says what the place holds after the step that the occasion names. Where that step has several outcomes, it allows each. A step that leaves a machine in `idle` has `(idle now)`.
 - `others` lists the same for each other step of the design. A rule that names an occasion is not asked of them.
+- A place that is the state of the machine is written by the target and by no call. So a step with two calls has `(ite by_target (= next value) (= next a))`, and one that stops before it reaches its target says `(or by_target ...)` of what the calls wrote.
 - `call` says what `put` does to the place, `(= next value)` where it is left out.
 - `sets_at` is where the lines stand that say what the call writes: `call`, or `component` for an op that rules serve, or `record` for an op of the record that holds the place. `under` is then what stands under that record.
 - `lacks` gives the reason for each hole the design leaves out, and for `occasion` where nothing names the step. A cell that needs it then has no design, for that reason.

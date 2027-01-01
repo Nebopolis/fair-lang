@@ -226,20 +226,34 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
     });
     let (mut report, mut counts) = (String::new(), BTreeMap::new());
     let mut both: BTreeMap<(&str, &str), BTreeSet<bool>> = BTreeMap::new();
+    let mut differing: BTreeMap<_, (Vec<&str>, Said)> = BTreeMap::new();
     for (((cell, design), is_true), said) in designs.iter().zip(truths).zip(found) {
-        both.entry((cell.statement.0, cell.place.0))
-            .or_default()
-            .insert(is_true);
-        let name = format!("{} {}", cell.name(), design.writes.word());
+        let (statement, step, place) = (cell.statement.0, cell.step.0, cell.place.0);
+        let writes = design.writes.word();
+        both.entry((statement, place)).or_default().insert(is_true);
         let differs = said.differs(is_true);
         *counts
             .entry(differs.unwrap_or("the same"))
             .or_insert(0_usize) += 1;
         if is_shown {
-            let _ = writeln!(report, "== {name}: {is_true}\n{}-- {said:?}", design.text);
+            let name = cell.name();
+            let _ = writeln!(
+                report,
+                "== {name} {writes}: {is_true}\n{}-- {said:?}",
+                design.text
+            );
         } else if let Some(how) = differs {
-            let _ = writeln!(report, "{name}\t{how}\t{said:?}");
+            let group = (how, place, step, statement, writes);
+            let (stands, _) = differing.entry(group).or_insert((Vec::new(), said));
+            stands.push(cell.stand.word());
         }
+    }
+    for ((how, place, step, statement, writes), (stands, said)) in differing {
+        let _ = writeln!(
+            report,
+            "{how}\t{statement} {} {step} {place} {writes}\t{said:?}",
+            stands.join(",")
+        );
     }
     println!(
         "{report}{} cells, and no design has the parts of {cannot:#?}",
