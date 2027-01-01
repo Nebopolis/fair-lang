@@ -43,6 +43,7 @@ use fair_names::scope::occurs::NameWritten;
 
 use applied::{Applied, HasAttrs};
 use effects::{Effects, Footprint, Reading, Site, Touch, Touches};
+use held::Held;
 use flow::{DataFlow, HasFlows};
 use handles::MachineRef;
 use lines::LineRef;
@@ -143,6 +144,7 @@ pub(crate) trait HasMachines: HasAttrs {
 pub(crate) struct Model {
     pub(crate) elaborated: Elaborated,
     attrs: Applied,
+    held: Held,
     effects: Effects,
     machines: MachineModels,
     flows: DataFlow,
@@ -344,7 +346,10 @@ impl Modelled {
             }
             let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
             let ours = (viewed.built().owner(), &place::Place::doer());
-            let reads = self.model.effects.reads(self, viewed, ours, &terms);
+            let reads = self
+                .model
+                .effects
+                .reads(self, &self.model.held, viewed, ours, &terms);
             let is_fixed =
                 (reads.places()).is_some_and(|each| !each.is_empty() && !each.iter().any(changes));
             if is_fixed && !reads.meets(&clock) {
@@ -525,37 +530,37 @@ impl Modelled {
         let resolved = place::Place::of(place, &place::Place::doer())?;
         Some(place::PlaceAt::new(
             self,
-            self.model.effects.canon_place(resolved),
+            self.model.held.canon_place(resolved),
         ))
     }
 
     /// Whether `function` carries `std.core.reads_held`.
     #[must_use]
     pub fn reads_held(&self, function: FnId) -> bool {
-        self.model.effects.reads_held(function)
+        self.model.held.reads_held(function)
     }
 
     /// Whether any arm of `ty` is laid out by a held record.
     #[must_use]
     pub fn is_held_ty(&self, ty: TyId) -> bool {
-        self.model.effects.is_held_ty(self, ty)
+        self.model.held.is_held_ty(self, ty)
     }
 
     /// Whether the declared value `id` is laid out by a held record.
     #[must_use]
     pub fn is_held_value(&self, id: fair_names::symbols::ValueId) -> bool {
-        self.model.effects.is_held_value(self, id)
+        self.model.held.is_held_value(self, id)
     }
 
     /// Declared held values whose type fits a held arm of `ty`.
     pub fn held_things_of(&self, ty: TyId) -> impl Iterator<Item = fair_names::symbols::ValueId> + '_ {
-        self.model.effects.held_things_of(self, ty)
+        self.model.held.held_things_of(self, ty)
     }
 
     /// Result type of `reads_held` function `fn_id` applied to a held value of `holder_ty`.
     #[must_use]
     pub fn reads_held_result(&self, fn_id: FnId, holder_ty: TyId) -> Option<TyId> {
-        self.model.effects.reads_held_result(self, fn_id, holder_ty)
+        self.model.held.reads_held_result(self, fn_id, holder_ty)
     }
 
     /// The canonical root of `held`: a var, machine instance, or declared store value.
@@ -563,7 +568,7 @@ impl Modelled {
     pub fn root(&self, held: impl Into<fair_names::symbols::forms::StatePlace>) -> place::Root {
         match held.into() {
             fair_names::symbols::forms::StatePlace::Store(id) => {
-                place::Root::of_store(self.model.effects.canonical_held(id))
+                place::Root::of_store(self.model.held.canonical_held(id))
             }
             other => place::Root::of(other),
         }
@@ -574,8 +579,8 @@ impl Modelled {
         &self,
     ) -> impl Iterator<Item = (&str, Vec<Declared<'_, declared::kind::Value>>)> + '_ {
         self.model
-            .effects
-            .shared_held_paths()
+            .held
+            .shared_paths()
             .map(|(path, ids)| (path, ids.iter().map(|&id| self.handle(id)).collect()))
     }
 
@@ -679,7 +684,9 @@ impl Modelled {
         doer: &place::Place,
         rules: impl IntoIterator<Item = RuleId>,
     ) -> place::Reach {
-        self.model.effects.stated_by_rules(self, doer, rules)
+        self.model
+            .effects
+            .stated_by_rules(self, &self.model.held, doer, rules)
     }
 
     /// The model of `id`, of the layer that declares it, or why it has none;
@@ -1639,7 +1646,9 @@ impl Modelled {
             return Reach::NOTHING;
         }
         self.of_rules(doer, |rule, ours, terms| {
-            self.model.effects.writes(self, rule, ours, terms)
+            self.model
+                .effects
+                .writes(self, &self.model.held, rule, ours, terms)
         })
     }
 
@@ -1757,12 +1766,14 @@ impl Model {
     fn over(elaborated: Elaborated, base: &StageGround) -> Model {
         let files = elaborated.signed().names().files();
         let attrs = Applied::of(&elaborated, base);
-        let effects = Effects::of(&elaborated, &attrs, base);
-        let machines = MachineModels::of(files, &elaborated, (&attrs, &effects), base);
+        let held = Held::of(&elaborated, &attrs, base);
+        let effects = Effects::of(&elaborated, &held, &attrs, base);
+        let machines = MachineModels::of(files, &elaborated, (&attrs, &held, &effects), base);
         let flows = DataFlow::of(&elaborated, &attrs, &effects, &machines, base);
         Model {
             elaborated,
             attrs,
+            held,
             effects,
             machines,
             flows,

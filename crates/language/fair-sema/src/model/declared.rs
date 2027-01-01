@@ -2122,7 +2122,7 @@ impl<'m> Declared<'m, kind::Effect> {
             .map_or(Reach::NOTHING, |w| w.raw().clone());
         let mut listed = Vec::new();
         for term in opened.reads() {
-            match super::effects::named_place(&model.model.effects, term, &doer) {
+            match super::effects::named_place(&model.model.held, term, &doer) {
                 Some(place) => {
                     allowed.add(place.clone());
                     listed.push((place, term.at()));
@@ -2658,9 +2658,9 @@ impl<'m> Declared<'m, kind::Rule> {
         let doer = self
             .machine()
             .map_or_else(Place::doer, |m| Place::instance(self.model, m.id()));
-        let effects = &self.model.model().effects;
-        let reads = effects.reads_of(self.model, (self.id().symbol(), &doer), [term]);
-        if reads.places().is_none() && effects.name_no_place(self.model, vec![term]) {
+        let (effects, held) = (&self.model.model().effects, &self.model.model().held);
+        let reads = effects.reads_of(self.model, held, (self.id().symbol(), &doer), [term]);
+        if reads.places().is_none() && effects.name_no_place(self.model, held, vec![term]) {
             return Reach::NOTHING;
         }
         reads

@@ -42,6 +42,12 @@ use super::sorts::{FamilyOf, Shape};
 use super::theory::{Theory, World};
 use super::truths;
 
+/// What `primed_held` reads the metadata record of: a declared store value or a held local.
+enum PrimedHeld<'a> {
+    Store(ValueId),
+    Local(Root, &'a Atom),
+}
+
 /// Two numbers as values of one number type, and that type's sort.
 type CommonNumbers<V, S> = (V, V, S);
 
@@ -1484,13 +1490,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.atom(&any, t.ty(), at, w);
         };
         match path.root {
-            PlaceRoot::Held(StatePlace::Store(id)) => self.primed_held(
-                (self.model.root(id), None),
-                t.ty(),
-                &path.fields,
-                (next, at),
-                w,
-            ),
+            PlaceRoot::Held(StatePlace::Store(id)) => {
+                self.primed_held(PrimedHeld::Store(id), t.ty(), &path.fields, (next, at), w)
+            }
             PlaceRoot::Held(held) => {
                 let root = self.model.root(held);
                 let atom = Atom::of(AtomOf::Held(root, next));
@@ -1504,15 +1506,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     Ok(LocalBound::Place(atom)) => {
                         if atom.parts.is_empty()
                             && let Some((root, _)) = atom.held_at()
-                            && (root.store().is_some() || self.model.is_held_ty(declared.ty()))
                         {
-                            return self.primed_held(
-                                (root, Some(&atom)),
-                                declared.ty(),
-                                &path.fields,
-                                (next, at),
-                                w,
-                            );
+                            if let Some(id) = root.store() {
+                                return self.primed_held(
+                                    PrimedHeld::Store(id),
+                                    declared.ty(),
+                                    &path.fields,
+                                    (next, at),
+                                    w,
+                                );
+                            }
+                            if self.model.is_held_ty(declared.ty()) {
+                                return self.primed_held(
+                                    PrimedHeld::Local(root, &atom),
+                                    declared.ty(),
+                                    &path.fields,
+                                    (next, at),
+                                    w,
+                                );
+                            }
                         }
                         atom.at(next)
                     }
@@ -1537,22 +1549,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Primed held thing: its immutable metadata record carrying `(root, next)`.
     fn primed_held(
         &mut self,
-        (root, atom): (Root, Option<&Atom>),
+        held: PrimedHeld<'_>,
         ty: TyId,
         fields: &[FieldId],
         (next, at): (Moment, NodeRef),
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let mut value = match root.store() {
-            Some(id) => {
+        let mut value = match held {
+            PrimedHeld::Store(id) => {
                 let root = self.model.root(id);
                 let canon = root.store().unwrap_or(id);
                 let root_ty = self.model.signed().sigs().value(canon).unwrap_or(ty);
                 self.declared_value(canon, root_ty, at, w)?
                     .at_store(root, next)
             }
-            None => self
-                .atom(&atom.expect("held local").at(Moment::Before), ty, at, w)?
+            PrimedHeld::Local(root, atom) => self
+                .atom(&atom.at(Moment::Before), ty, at, w)?
                 .at_store(root, next),
         };
         for &field in fields {

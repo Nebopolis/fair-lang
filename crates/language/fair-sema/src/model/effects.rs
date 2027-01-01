@@ -15,8 +15,7 @@ use fair_base::NodePath;
 use fair_lang_base::{Diagnosed, Diags};
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    Callable, Doer, FnId, Group, Holder, MachineId, OpId, ParamId, RecordId, RuleId, Sym, ValueId,
-    VariantId,
+    Callable, Doer, FnId, Group, Holder, MachineId, OpId, ParamId, RuleId, Sym, ValueId, VariantId,
 };
 use fair_syntax::NodeRef;
 use fair_terms::{
@@ -28,6 +27,7 @@ use fair_types::kind::TyId;
 
 use super::applied::Applied;
 use super::called_at::Called;
+use super::held::Held;
 use super::place::{Part, Place, Reach, ReachesAll, Root};
 use crate::model::{EffectCalls, Modelled, StageGround};
 use fair_core_ids::{Layered, NoIds, Owns};
@@ -214,16 +214,12 @@ impl Waiting {
 /// The signature of every function, effect and op of a layer, and of
 /// std's under it.
 #[derive(Debug, Default, Layers)]
-pub(crate) struct Effects(pub(super) Layered<EffectTable>);
+pub(crate) struct Effects(Layered<EffectTable>);
 
 /// The signatures of one layer's own functions, effects and ops.
 #[derive(Debug, Default)]
 pub(crate) struct EffectTable {
     own: BTreeMap<Callee, Footprint>,
-    pub(super) held_records: BTreeSet<RecordId>,
-    pub(super) reads_held_fns: BTreeSet<FnId>,
-    pub(super) canonical_held: BTreeMap<ValueId, ValueId>,
-    pub(super) shared_held_paths: Vec<(String, Vec<ValueId>)>,
 }
 
 impl NoIds for EffectTable {}
@@ -268,6 +264,7 @@ impl Effects {
     pub(crate) fn calls<L: HasTerms + ?Sized, P: ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         body: Viewed<'_, P>,
         (owner, doer): (Sym, &Place),
         list: &[Does],
@@ -287,7 +284,7 @@ impl Effects {
             .map(|site| match site.reach(owner) {
                 Ok((_, term)) => {
                     let term = sound.term(term);
-                    let mut walker = Walker::new(layer, self, owner, doer);
+                    let mut walker = Walker::new(layer, held, owner, doer);
                     if let Some(call_ref) = term.as_call() {
                         walker.call(call_ref);
                     }
@@ -334,6 +331,7 @@ impl Effects {
     pub(crate) fn stops<L: HasTerms + ?Sized, P: ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         body: Viewed<'_, P>,
         ours: (Sym, &Place),
         call: &CallReach,
@@ -341,7 +339,7 @@ impl Effects {
         let site = match body.0 {
             Viewing::Sound(opened) => (call.site.call())
                 .and_then(|one| opened.terms.term(one.term).as_call())
-                .and_then(|one| Site::read(layer, self, ours, one)),
+                .and_then(|one| Site::read(layer, held, ours, one)),
             Viewing::Unsound(_) => None,
         };
         let Some(site) = site else {
@@ -351,18 +349,24 @@ impl Effects {
                 within: Vec::new(),
             }];
         };
-        self.stops_of(layer, &site, &[])
+        self.stops_of(layer, held, &site, &[])
     }
 
     /// Each point at which a cut may stop the call `site`, in order.
-    pub(crate) fn stops_of_site<L: HasTerms + ?Sized>(&self, layer: &L, site: &Site) -> Vec<Stop> {
-        self.stops_of(layer, site, &[])
+    pub(crate) fn stops_of_site<L: HasTerms + ?Sized>(
+        &self,
+        layer: &L,
+        held: &Held,
+        site: &Site,
+    ) -> Vec<Stop> {
+        self.stops_of(layer, held, site, &[])
     }
 
     /// As [`Self::stops`], of the call `site`, made within calls of `above`.
     fn stops_of<L: HasTerms + ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         site: &Site,
         above: &[Callee],
     ) -> Vec<Stop> {
@@ -377,11 +381,11 @@ impl Effects {
             let above: Vec<Callee> = above.iter().copied().chain([callee]).collect();
             for (nth, call) in list.into_iter().enumerate() {
                 let within = call.and_then(|(_, call)| {
-                    let here = Site::read(layer, self, (doer.symbol(), &Place::doer()), call);
+                    let here = Site::read(layer, held, (doer.symbol(), &Place::doer()), call);
                     here.ok_or_else(|| ReachesAll::failed(doer.symbol()))
                 });
                 let each = match within {
-                    Ok(here) => self.stops_of(layer, &here.through(site), &above),
+                    Ok(here) => self.stops_of(layer, held, &here.through(site), &above),
                     Err(why) => vec![Stop {
                         ended: 1,
                         writes: Reach::all(why),
@@ -425,6 +429,7 @@ impl Effects {
     pub(crate) fn reads<L: HasTerms + ?Sized, P: ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         body: Viewed<'_, P>,
         (owner, doer): (Sym, &Place),
         terms: &[TermId],
@@ -433,17 +438,18 @@ impl Effects {
             return Reach::NOTHING;
         };
         let terms = terms.iter().map(|term| opened.terms.term(*term));
-        self.reads_of(layer, (owner, doer), terms)
+        self.reads_of(layer, held, (owner, doer), terms)
     }
 
     /// What `terms`, each of a sound body, read, through each call they make.
     pub(crate) fn reads_of<'t, L: HasTerms + ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         (owner, doer): (Sym, &Place),
         terms: impl IntoIterator<Item = TermRef<'t>>,
     ) -> Reach {
-        let mut walker = Walker::new(layer, self, owner, doer);
+        let mut walker = Walker::new(layer, held, owner, doer);
         for term in terms {
             walker.value(term);
         }
@@ -455,6 +461,7 @@ impl Effects {
     pub(crate) fn name_no_place<'l, L: HasTerms + ?Sized>(
         &self,
         layer: &'l L,
+        held: &Held,
         mut terms: Vec<TermRef<'l>>,
     ) -> bool {
         let (vocab, symbols) = (layer.vocab(), layer.signed().names().symbols());
@@ -468,8 +475,8 @@ impl Effects {
             terms.extend(layer.conditions_named(term, &mut types));
             for call in term.calls() {
                 let callee = call.callee;
-                if callee.fn_id().is_some_and(|of| self.reads_held(of))
-                    && call.args().any(|arg| self.is_held_ty(layer, arg.ty()))
+                if callee.fn_id().is_some_and(|of| held.reads_held(of))
+                    && call.args().any(|arg| held.is_held_ty(layer, arg.ty()))
                 {
                     return false;
                 }
@@ -500,6 +507,7 @@ impl Effects {
     pub(crate) fn writes<L: HasTerms + ?Sized, P: ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         body: Viewed<'_, P>,
         (owner, doer): (Sym, &Place),
         terms: &[TermId],
@@ -508,7 +516,7 @@ impl Effects {
             return Reach::all(ReachesAll::failed(owner));
         };
         let sound = opened.terms;
-        let mut walker = Walker::new(layer, self, owner, doer);
+        let mut walker = Walker::new(layer, held, owner, doer);
         for term in terms {
             for call in sound.term(*term).step_effects(layer.signed()).0 {
                 walker.call(call);
@@ -547,6 +555,7 @@ impl Effects {
     pub(crate) fn stated_by_rules<L: HasTerms + ?Sized>(
         &self,
         layer: &L,
+        held: &Held,
         doer: &Place,
         rules: impl IntoIterator<Item = RuleId>,
     ) -> Reach {
@@ -555,7 +564,7 @@ impl Effects {
         for rule in rules {
             stated_in_rule(
                 layer,
-                self,
+                held,
                 rule.symbol(),
                 doer,
                 rule,
@@ -574,21 +583,13 @@ impl Effects {
 
     /// The signatures of `layer`'s own functions, effects and ops, whose
     /// calls of std's read those of what `base` stands on.
-    pub(crate) fn of<L: HasTerms>(layer: &L, applied: &Applied, base: &StageGround) -> Self {
+    pub(crate) fn of<L: HasTerms>(
+        layer: &L,
+        held: &Held,
+        applied: &Applied,
+        base: &StageGround,
+    ) -> Self {
         let mut effects = Effects::start(base, |std| &std.model().effects);
-        {
-            let own = effects.0.own_mut();
-            let vocab = layer.vocab();
-            own.held_records = super::held::marked_decls(layer, applied, vocab.held, RecordId::of);
-            own.reads_held_fns =
-                super::held::marked_decls(layer, applied, vocab.reads_held, FnId::of);
-        }
-        let (aliases, shared) = effects.canonical_held_map(layer, applied);
-        {
-            let own = effects.0.own_mut();
-            own.canonical_held = aliases;
-            own.shared_held_paths = shared;
-        }
         let symbols = layer.signed().names().symbols();
         let sigs = layer.signed().sigs();
         let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
@@ -617,11 +618,10 @@ impl Effects {
         }
         let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, sigs));
         let mut drafts: Vec<(Callee, Drafted)> = callees
-            .map(|callee| (callee, Drafted::of(layer, &effects, callee).finish(true)))
+            .map(|callee| (callee, Drafted::of(layer, held, callee).finish(true)))
             .collect();
         for (callee, drafted) in &mut drafts {
-            if let Some(stated) =
-                Drafted::stated(layer, &effects, applied, *callee, rules.get(callee))
+            if let Some(stated) = Drafted::stated(layer, held, applied, *callee, rules.get(callee))
             {
                 *drafted = stated.finish(true);
             }
@@ -632,7 +632,7 @@ impl Effects {
                 .chain(allows.get(callee).into_iter().flatten())
                 .chain(contract_rules.get(callee).into_iter().flatten())
                 .copied();
-            seed_stated(layer, &effects, applied, *callee, drafted, all_rules);
+            seed_stated(layer, held, applied, *callee, drafted, all_rules);
         }
         propagate_drafts(&effects, sigs, &mut drafts);
         let own = drafts.into_iter().map(|(id, drafted)| {
@@ -656,7 +656,7 @@ impl Effects {
 /// Seeds `drafted.stated` and `drafted.rule_sites` from `callee`'s own rules and `step_of`.
 fn seed_stated<L: HasTerms>(
     layer: &L,
-    effects: &Effects,
+    held: &Held,
     applied: &Applied,
     callee: Callee,
     drafted: &mut Drafted,
@@ -669,7 +669,7 @@ fn seed_stated<L: HasTerms>(
     for rule in all_rules {
         stated_in_rule(
             layer,
-            effects,
+            held,
             callee.symbol(),
             &Place::doer(),
             rule,
@@ -776,16 +776,16 @@ impl Site {
     /// `doer`, makes.
     #[must_use]
     pub fn of(model: &Modelled, ours: (Sym, &Place), call: CallRef<'_>) -> Option<Site> {
-        Site::read(model, &model.model.effects, ours, call)
+        Site::read(model, &model.model.held, ours, call)
     }
 
     fn read<L: HasTerms + ?Sized>(
         layer: &L,
-        effects: &Effects,
+        held: &Held,
         (owner, doer): (Sym, &Place),
         call: CallRef<'_>,
     ) -> Option<Site> {
-        let mut walker = Walker::new(layer, effects, owner, doer);
+        let mut walker = Walker::new(layer, held, owner, doer);
         walker.call(call);
         walker.out.sites.pop()
     }
@@ -935,12 +935,7 @@ impl Drafted {
     }
 
     /// What a framed doer (`effect` or framed inherent `op`) reads, writes, and calls.
-    fn of_doer<L: HasTerms + ?Sized>(
-        layer: &L,
-        effects: &Effects,
-        doer: Doer,
-        symbol: Sym,
-    ) -> Drafted {
+    fn of_doer<L: HasTerms + ?Sized>(layer: &L, held: &Held, doer: Doer, symbol: Sym) -> Drafted {
         let failed = Reach::all(ReachesAll::failed(symbol));
         let opened = match layer.bodies().open(doer) {
             Ok(Some(opened)) => opened,
@@ -952,7 +947,7 @@ impl Drafted {
             }
             Err(_) => return Drafted::leaf(failed.clone(), failed),
         };
-        let mut walker = Walker::new(layer, effects, symbol, &Place::doer());
+        let mut walker = Walker::new(layer, held, symbol, &Place::doer());
         walker.effect(symbol, opened.terms, opened.parts);
         walker.out
     }
@@ -962,12 +957,12 @@ impl Drafted {
     /// such a body reads the whole value of each, which `given` lists.
     fn of_body<L: HasTerms + ?Sized>(
         layer: &L,
-        effects: &Effects,
+        held: &Held,
         symbol: Sym,
         body: TermRef<'_>,
         given: impl FnOnce() -> Reach,
     ) -> Drafted {
-        let mut walker = Walker::new(layer, effects, symbol, &Place::doer());
+        let mut walker = Walker::new(layer, held, symbol, &Place::doer());
         walker.value(body);
         if body.has_choice() {
             walker.out.reads.join(given());
@@ -981,7 +976,7 @@ impl Drafted {
     /// function the world gives, whose value a step may change.
     fn stated<L: HasTerms>(
         layer: &L,
-        effects: &Effects,
+        held: &Held,
         applied: &Applied,
         callee: Callee,
         rules: Option<&Vec<RuleId>>,
@@ -1003,9 +998,9 @@ impl Drafted {
                 }
                 let sig = sigs.of(function).ok()?;
                 let is_design = layer.signed().names().symbols().is_design(function);
-                let reads_held = effects.reads_held(function);
+                let reads_held = held.reads_held(function);
                 let args = if reads_held {
-                    reads_held_params(layer, effects, function, &sig.params)
+                    reads_held_params(layer, held, function, &sig.params)
                 } else {
                     values(&sig.params)
                 };
@@ -1023,7 +1018,7 @@ impl Drafted {
             }
             Callee::Made(_) => return None,
         };
-        let mut walker = Walker::new(layer, effects, symbol, &Place::doer());
+        let mut walker = Walker::new(layer, held, symbol, &Place::doer());
         walker.out.reads.join(args);
         for condition in layer.conditions_of(result.into_iter().collect(), &mut walker.types) {
             walker.value(condition);
@@ -1043,7 +1038,7 @@ impl Drafted {
     }
 
     /// What `callee`'s own line and body read and write, and the calls they make.
-    fn of<L: HasTerms + ?Sized>(layer: &L, effects: &Effects, callee: Callee) -> Drafted {
+    fn of<L: HasTerms + ?Sized>(layer: &L, held: &Held, callee: Callee) -> Drafted {
         let symbol = callee.symbol();
         match callee {
             // One that holds an error has no value: what rests on it says so where it stands,
@@ -1052,18 +1047,18 @@ impl Drafted {
                 let Ok(sig) = layer.signed().sigs().of(function) else {
                     return Drafted::leaf(Reach::NOTHING, Reach::NOTHING);
                 };
-                let reads_held = effects.reads_held(function);
+                let reads_held = held.reads_held(function);
                 let callable = match layer.bodies().open(function) {
                     Ok(Some(callable)) => callable,
                     Ok(None) => {
-                        let reads = leaf(layer, effects, function, &sig.params);
+                        let reads = leaf(layer, held, function, &sig.params);
                         return Drafted::leaf(reads, Reach::NOTHING);
                     }
                     Err(_) => return Drafted::leaf(own(&sig.params), Reach::NOTHING),
                 };
-                let mut drafted = Drafted::of_body(layer, effects, symbol, callable.root(), || {
+                let mut drafted = Drafted::of_body(layer, held, symbol, callable.root(), || {
                     if reads_held {
-                        reads_held_params(layer, effects, function, &sig.params)
+                        reads_held_params(layer, held, function, &sig.params)
                     } else {
                         values(&sig.params)
                     }
@@ -1071,7 +1066,7 @@ impl Drafted {
                 if reads_held {
                     drafted
                         .reads
-                        .join(reads_held_params(layer, effects, function, &sig.params));
+                        .join(reads_held_params(layer, held, function, &sig.params));
                 }
                 drafted
             }
@@ -1082,17 +1077,17 @@ impl Drafted {
                 let Ok(Some(callable)) = layer.bodies().open(Callable::Method(method)) else {
                     return Drafted::leaf(own(&sig.params), Reach::NOTHING);
                 };
-                Drafted::of_body(layer, effects, symbol, callable.root(), || {
+                Drafted::of_body(layer, held, symbol, callable.root(), || {
                     values(&sig.params)
                 })
             }
             Callee::Made(made) => match made {
                 StepMade::Op(op) => Drafted::leaf(Reach::all(ReachesAll::op(op)), Reach::NOTHING),
                 StepMade::Effect(effect) => {
-                    Drafted::of_doer(layer, effects, Doer::Effect(effect), symbol)
+                    Drafted::of_doer(layer, held, Doer::Effect(effect), symbol)
                 }
                 StepMade::Method(method) => {
-                    Drafted::of_doer(layer, effects, Doer::Method(method), symbol)
+                    Drafted::of_doer(layer, held, Doer::Method(method), symbol)
                 }
                 StepMade::Provided(provided) => {
                     let failed = Reach::all(ReachesAll::failed(symbol));
@@ -1101,7 +1096,7 @@ impl Drafted {
                     };
                     match layer.bodies().open(Doer::Answer(answer)) {
                         Ok(Some(opened)) => {
-                            let mut walker = Walker::new(layer, effects, symbol, &Place::doer());
+                            let mut walker = Walker::new(layer, held, symbol, &Place::doer());
                             walker.effect(symbol, opened.terms, opened.parts);
                             walker.out
                         }
@@ -1117,7 +1112,7 @@ impl Drafted {
                 match layer.bodies().open(Callable::Answer(answer)) {
                     Ok(Some(callable)) => {
                         let given = || contract(layer, provided, symbol).reads;
-                        Drafted::of_body(layer, effects, symbol, callable.root(), given)
+                        Drafted::of_body(layer, held, symbol, callable.root(), given)
                     }
                     Ok(None) | Err(_) => contract(layer, provided, symbol),
                 }
@@ -1176,7 +1171,7 @@ pub(crate) fn said<P: ?Sized>(
     let Viewing::Sound(opened) = body.0 else {
         return (Reach::NOTHING, Vec::new());
     };
-    let mut walker = Walker::new(model, &model.model.effects, owner, doer);
+    let mut walker = Walker::new(model, &model.model.held, owner, doer);
     walker.reading = Reading::Said;
     for term in terms {
         walker.value(opened.terms.term(term));
@@ -1187,11 +1182,11 @@ pub(crate) fn said<P: ?Sized>(
 
 /// The place `term` names before the step: a var, instance or parameter path,
 /// or a declared store value (canonicalized when sharing a static key path).
-pub(crate) fn named_place(effects: &Effects, term: TermRef<'_>, doer: &Place) -> Option<Place> {
+pub(crate) fn named_place(held: &Held, term: TermRef<'_>, doer: &Place) -> Option<Place> {
     term.place()
         .and_then(|path| Place::of(&path, doer))
         .or_else(|| term.refers().and_then(ValueId::of).map(Place::of_store))
-        .map(|place| effects.canon_place(place))
+        .map(|place| held.canon_place(place))
 }
 
 /// The places `terms` read before the step, and the calls they make or read.
@@ -1200,7 +1195,7 @@ pub(crate) fn named_terms<'t>(
     (owner, doer): (Sym, &Place),
     terms: impl IntoIterator<Item = TermRef<'t>>,
 ) -> (Reach, Vec<Site>) {
-    let mut walker = Walker::new(model, &model.model.effects, owner, doer);
+    let mut walker = Walker::new(model, &model.model.held, owner, doer);
     walker.reading = Reading::Named;
     for term in terms {
         walker.value(term);
@@ -1215,7 +1210,7 @@ pub(crate) fn named_call(
     (owner, doer): (Sym, &Place),
     call: CallRef<'_>,
 ) -> (Reach, Vec<Site>, Option<Site>) {
-    let mut walker = Walker::new(model, &model.model.effects, owner, doer);
+    let mut walker = Walker::new(model, &model.model.held, owner, doer);
     walker.reading = Reading::Named;
     walker.call(call);
     let site = walker.out.sites.pop();
@@ -1231,9 +1226,9 @@ pub(crate) fn named(
     (callee, reading): (Callee, Reading),
     rules: impl Iterator<Item = RuleId>,
 ) -> (Reach, Vec<Site>) {
-    let effects = &model.model.effects;
+    let held = &model.model.held;
     let symbol = callee.symbol();
-    let mut walker = Walker::new(model, effects, symbol, &Place::doer());
+    let mut walker = Walker::new(model, held, symbol, &Place::doer());
     walker.reading = reading;
     if matches!(callee, Callee::Made(StepMade::Op(_))) {
         return (Reach::NOTHING, Vec::new());
@@ -1291,7 +1286,7 @@ pub(crate) fn named(
         let out = walker.out.finish(reading == Reading::Said);
         return (out.reads, out.sites);
     }
-    let reads_held = callee.fn_id().filter(|&of| effects.reads_held(of));
+    let reads_held = callee.fn_id().filter(|&of| held.reads_held(of));
     match callee.callable().map(|of| model.bodies().open(of)) {
         Some(Ok(Some(body))) => walker.value(body.root()),
         Some(Err(_)) => walker.may_read_all(ReachesAll::failed(symbol)),
@@ -1317,7 +1312,7 @@ pub(crate) fn named(
         walker
             .out
             .reads
-            .join(reads_held_params(model, effects, of, &sig.params));
+            .join(reads_held_params(model, held, of, &sig.params));
     }
     let out = walker.out.finish(reading == Reading::Said);
     (out.reads, out.sites)
@@ -1338,7 +1333,7 @@ fn values(params: &[ParamId]) -> Reach {
 /// each held-typed parameter, and the value alone of each other parameter.
 fn reads_held_params<L: HasTerms + ?Sized>(
     layer: &L,
-    effects: &Effects,
+    held: &Held,
     function: FnId,
     params: &[ParamId],
 ) -> Reach {
@@ -1348,7 +1343,7 @@ fn reads_held_params<L: HasTerms + ?Sized>(
         let is_held = sigs
             .of(param)
             .ok()
-            .is_some_and(|&ty| effects.is_held_ty(layer, ty));
+            .is_some_and(|&ty| held.is_held_ty(layer, ty));
         if is_held {
             place.under(&[Part::Read(function)])
         } else {
@@ -1361,7 +1356,7 @@ fn reads_held_params<L: HasTerms + ?Sized>(
 /// What a function with no body reads: what the checker gives says.
 fn leaf<L: HasTerms + ?Sized>(
     layer: &L,
-    effects: &Effects,
+    held: &Held,
     function: FnId,
     params: &[ParamId],
 ) -> Reach {
@@ -1369,8 +1364,8 @@ fn leaf<L: HasTerms + ?Sized>(
     if vocab.ops.role(function.symbol()).is_some() {
         return values(params);
     }
-    if effects.reads_held(function) {
-        return reads_held_params(layer, effects, function, params);
+    if held.reads_held(function) {
+        return reads_held_params(layer, held, function, params);
     }
     match vocab.gives.function(function) {
         // The checker computes it from the values it is given.
@@ -1399,7 +1394,7 @@ fn does(body: &Terms, list: &[Does]) -> Vec<CallSite> {
 /// Reads a sound body's terms into a draft.
 struct Walker<'l, L: ?Sized> {
     layer: &'l L,
-    effects: &'l Effects,
+    held: &'l Held,
     owner: Sym,
     /// The instance the body reads.
     doer: Place,
@@ -1410,10 +1405,10 @@ struct Walker<'l, L: ?Sized> {
 }
 
 impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
-    fn new(layer: &'l L, effects: &'l Effects, owner: Sym, doer: &Place) -> Self {
+    fn new(layer: &'l L, held: &'l Held, owner: Sym, doer: &Place) -> Self {
         Walker {
             layer,
-            effects,
+            held,
             owner,
             doer: doer.clone(),
             reading: Reading::Whole,
@@ -1432,7 +1427,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
     /// The place `term` names: a place it reads, or what the store's
     /// value it is holds.
     fn named(&self, term: TermRef<'_>) -> Option<Place> {
-        named_place(self.effects, term, &self.doer)
+        named_place(self.held, term, &self.doer)
     }
 
     /// Reads what an effect's line names and the calls of its `do` list.
@@ -1461,9 +1456,9 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
                 // A record written whole splits into its fields; a held thing
                 // splits into the `reads_held` functions that take its type.
                 let is_held = named.as_ref().is_some_and(Place::is_stored)
-                    || self.effects.is_held_ty(self.layer, term.ty());
+                    || self.held.is_held_ty(self.layer, term.ty());
                 let split: Vec<Part> = if is_held {
-                    self.effects
+                    self.held
                         .reads_held_for(self.layer, term.ty())
                         .into_iter()
                         .map(Part::Read)
@@ -1524,18 +1519,18 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             }
             return;
         };
-        let reads_held = callee.fn_id().filter(|&of| self.effects.reads_held(of));
+        let reads_held = callee.fn_id().filter(|&of| self.held.reads_held(of));
         let mut paired = Vec::with_capacity(args.len());
         for (nth, arg) in args.enumerate() {
             let place = self.named(arg);
             if let Some(fn_id) = reads_held
-                && self.effects.is_held_ty(self.layer, arg.ty())
+                && self.held.is_held_ty(self.layer, arg.ty())
                 && !place
                     .as_ref()
                     .is_some_and(|p| p.is_stored() || p.root().passed().is_some())
             {
-                for of in self.effects.held_things_of(self.layer, arg.ty()) {
-                    let canon = self.effects.canonical_held(of);
+                for of in self.held.held_things_of(self.layer, arg.ty()) {
+                    let canon = self.held.canonical_held(of);
                     self.out
                         .reads
                         .add(Place::at(Root::of_store(canon), &[Part::Read(fn_id)]));
@@ -1572,13 +1567,13 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             if let Some(place) = Place::of(place, &self.doer) {
                 self.out
                     .reads
-                    .add(self.effects.canon_place(place).by_value());
+                    .add(self.held.canon_place(place).by_value());
             }
         }
         // `f'` is what the store holds under `f` after the step.
         for place in &reads.after {
             if let Some(place) = Place::of(place, &self.doer) {
-                self.out.after.add(self.effects.canon_place(place));
+                self.out.after.add(self.held.canon_place(place));
             }
         }
         for call in reads.calls {
@@ -1705,7 +1700,7 @@ pub(crate) fn is_contract_rule<L: HasTerms + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 fn stated_in_rule<L: HasTerms + ?Sized>(
     layer: &L,
-    effects: &Effects,
+    held: &Held,
     owner: Sym,
     doer: &Place,
     rule: RuleId,
@@ -1719,7 +1714,7 @@ fn stated_in_rule<L: HasTerms + ?Sized>(
     let mut seen_fns = BTreeSet::new();
     stated_in_term(
         layer,
-        effects,
+        held,
         (owner, doer),
         contract.then(),
         makes_calls,
@@ -1759,7 +1754,7 @@ fn peel_written(mut term: TermRef<'_>) -> TermRef<'_> {
 #[allow(clippy::too_many_arguments)]
 fn stated_in_term<L: HasTerms + ?Sized>(
     layer: &L,
-    effects: &Effects,
+    held: &Held,
     (owner, doer): (Sym, &Place),
     term: TermRef<'_>,
     makes_calls: bool,
@@ -1777,13 +1772,13 @@ fn stated_in_term<L: HasTerms + ?Sized>(
             continue;
         }
         if let Some(place) = stated_place_of(left, doer) {
-            stated.add(effects.canon_place(place));
+            stated.add(held.canon_place(place));
         } else if let Form::Call(Callee::Fn(of), _, args) = peel_written(left).form()
-            && effects.reads_held(of)
+            && held.reads_held(of)
         {
             for arg in args {
                 if let Some(place) = stated_place_of(arg, doer) {
-                    stated.add(effects.canon_place(place).under(&[Part::Read(of)]));
+                    stated.add(held.canon_place(place).under(&[Part::Read(of)]));
                 }
             }
         }
@@ -1796,19 +1791,19 @@ fn stated_in_term<L: HasTerms + ?Sized>(
             continue;
         }
         if call.callee.makes_step() {
-            if let Some(site) = Site::read(layer, effects, (owner, doer), call) {
+            if let Some(site) = Site::read(layer, held, (owner, doer), call) {
                 sites.push(site);
             }
         } else if let Callee::Fn(of) = call.callee
             && seen_fns.insert(of)
             && let Some(body) = layer.bodies().sound(Callable::Fn(of))
-            && let Some(outer) = Site::read(layer, effects, (owner, doer), call)
+            && let Some(outer) = Site::read(layer, held, (owner, doer), call)
         {
             let mut inner_stated = Reach::NOTHING;
             let mut inner_sites = Vec::new();
             stated_in_term(
                 layer,
-                effects,
+                held,
                 (of.symbol(), &Place::doer()),
                 body.root(),
                 true,

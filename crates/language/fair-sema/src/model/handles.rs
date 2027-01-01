@@ -1809,12 +1809,12 @@ impl<'m> StepRef<'m> {
         };
         let instance = self.machine.doer();
         let ours = (self.machine.of.machine.symbol(), &instance);
-        let effects = &model.model().effects;
+        let (effects, held) = (&model.model().effects, &model.model().held);
         let mut ended = 0usize;
         let mut found = None;
         'calls: for (nth, call) in self.step.calls.iter().enumerate() {
             let had = ended;
-            for stop in effects.stops(model, body, ours, call) {
+            for stop in effects.stops(model, held, body, ours, call) {
                 ended = had + usize::try_from(stop.ended).unwrap_or(usize::MAX);
                 if ended == stops {
                     let ended_top = if stop.within.is_empty() { nth + 1 } else { nth };

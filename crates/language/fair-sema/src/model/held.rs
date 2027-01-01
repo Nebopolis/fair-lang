@@ -3,76 +3,105 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fair_core_ids::{Layered, NoIds};
+use fair_lang_base::{Diagnosed, Diags};
+use fair_lang_derive::Layers;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
     FieldId, FnId, Generic, Group as _, Holder, RecordId, Sym, TypeParamId, ValueId,
 };
 use fair_syntax::NodeRef;
 use fair_terms::{Atom, Constructed, FieldSource, Form, Operation, TermRef};
-use fair_types::kind::{TyForm, TyId};
+use fair_types::kind::{Ty, TyForm, TyId};
 use fair_value::{EvalValue, Interim, Value};
 
 use crate::elaborated::HasTerms;
 use crate::form::Valued;
 
+use super::StageGround;
 use super::applied::Applied;
-use super::effects::Effects;
 use super::place::{Place, Root};
 
-/// Declarations in `layer` carrying `mark`, filtered through `cast`.
-pub(super) fn marked_decls<L: HasTerms + ?Sized, Id: Ord>(
-    layer: &L,
-    applied: &Applied,
-    mark: Option<RecordId>,
-    cast: impl Fn(Sym) -> Option<Id>,
-) -> BTreeSet<Id> {
-    let Some(mark) = mark else {
-        return BTreeSet::new();
-    };
-    layer
-        .signed()
-        .names()
-        .symbols()
-        .ids()
-        .filter(|&sym| applied.carries(Holder::Decl(sym), mark))
-        .filter_map(cast)
-        .collect()
+/// Held records, `reads_held` functions, and shared static key paths of a layer
+/// and of std's under it.
+#[derive(Debug, Default, Layers)]
+pub(crate) struct Held(Layered<HeldTable>);
+
+#[derive(Debug, Default)]
+pub(crate) struct HeldTable {
+    records: BTreeSet<RecordId>,
+    reads_fns: BTreeSet<FnId>,
+    canonical: BTreeMap<ValueId, ValueId>,
+    shared_paths: Vec<(String, Vec<ValueId>)>,
 }
 
-impl Effects {
+impl NoIds for HeldTable {}
+
+impl Diagnosed for Held {
+    fn diags<'a>(&'a self, _: &mut Diags<'a>) {}
+}
+
+impl Held {
+    /// Collects held records, `reads_held` functions, and shared static key paths
+    /// of `layer` on top of `base`.
+    pub(crate) fn of<L: HasTerms>(layer: &L, applied: &Applied, base: &StageGround) -> Self {
+        let mut held = Held::start(base, |std| &std.model().held);
+        let vocab = layer.vocab();
+        {
+            let own = held.0.own_mut();
+            own.records = marked_decls(layer, applied, vocab.held, RecordId::of);
+            own.reads_fns = marked_decls(layer, applied, vocab.reads_held, FnId::of);
+        }
+        let (canonical, shared_paths) = held.canonical_held_map(layer, applied);
+        {
+            let own = held.0.own_mut();
+            own.canonical = canonical;
+            own.shared_paths = shared_paths;
+        }
+        held
+    }
+
     /// Whether `of` carries `std.core.reads_held`.
     #[must_use]
     pub(crate) fn reads_held(&self, of: FnId) -> bool {
-        self.0.layers().any(|l| l.reads_held_fns.contains(&of))
+        self.0.layers().any(|l| l.reads_fns.contains(&of))
     }
 
-    /// Whether `of` carries `std.core.held`.
+    /// Whether `of` carries `std.core.held_state`.
     #[must_use]
     pub(crate) fn is_held_record(&self, of: RecordId) -> bool {
-        self.0.layers().any(|l| l.held_records.contains(&of))
+        self.0.layers().any(|l| l.records.contains(&of))
     }
 
-    /// Whether any arm of `ty` is laid out by a held record.
-    #[must_use]
-    pub(crate) fn is_held_ty<L: HasTerms + ?Sized>(&self, layer: &L, ty: TyId) -> bool {
+    /// Each arm of `ty` laid out by a held record, paired with that record.
+    fn held_arms<'a, L: HasTerms + ?Sized>(
+        &'a self,
+        layer: &'a L,
+        ty: TyId,
+    ) -> impl Iterator<Item = (Ty<'a>, RecordId)> + 'a {
         layer
             .signed()
             .types()
             .ty(ty)
             .arms_of()
             .into_iter()
-            .any(|arm| arm.laid_out_by().is_some_and(|r| self.is_held_record(r)))
+            .filter_map(|arm| arm.laid_out_by().filter(|&r| self.is_held_record(r)).map(|r| (arm, r)))
+    }
+
+    /// Whether any arm of `ty` is laid out by a held record.
+    #[must_use]
+    pub(crate) fn is_held_ty<L: HasTerms + ?Sized>(&self, layer: &L, ty: TyId) -> bool {
+        self.held_arms(layer, ty).next().is_some()
     }
 
     /// Whether the declared value `id` is laid out by a held record.
     #[must_use]
     pub(crate) fn is_held_value<L: HasTerms + ?Sized>(&self, layer: &L, id: ValueId) -> bool {
-        let signed = layer.signed();
-        signed
+        layer
+            .signed()
             .sigs()
             .value(id)
-            .and_then(|ty| signed.types().ty(ty).laid_out_by())
-            .is_some_and(|r| self.is_held_record(r))
+            .is_some_and(|ty| self.is_held_ty(layer, ty))
     }
 
     /// Declared held values whose type fits a held arm of `ty`.
@@ -82,41 +111,26 @@ impl Effects {
         ty: TyId,
     ) -> impl Iterator<Item = ValueId> + 'a {
         let signed = layer.signed();
-        signed
-            .types()
-            .ty(ty)
-            .arms_of()
-            .into_iter()
-            .filter(|arm| arm.laid_out_by().is_some_and(|r| self.is_held_record(r)))
-            .flat_map(|arm| signed.declared_of(arm.id()))
+        self.held_arms(layer, ty)
+            .flat_map(|(arm, _)| signed.declared_of(arm.id()))
             .filter_map(ValueId::of)
     }
 
     /// Each `reads_held` function that takes a held arm of `ty` as a parameter.
     pub(crate) fn reads_held_for<L: HasTerms + ?Sized>(&self, layer: &L, ty: TyId) -> Vec<FnId> {
         let signed = layer.signed();
-        let types = signed.types();
-        let records: Vec<RecordId> = types
-            .ty(ty)
-            .arms_of()
-            .into_iter()
-            .filter_map(|arm| arm.laid_out_by().filter(|&r| self.is_held_record(r)))
-            .collect();
+        let records: Vec<RecordId> = self.held_arms(layer, ty).map(|(_, r)| r).collect();
         if records.is_empty() {
             return Vec::new();
         }
         self.0
             .layers()
-            .flat_map(|l| l.reads_held_fns.iter().copied())
+            .flat_map(|l| l.reads_fns.iter().copied())
             .filter(|&fn_id| {
                 signed.sigs().of(fn_id).ok().is_some_and(|sig| {
                     sig.params.iter().any(|&p| {
                         signed.sigs().of(p).ok().is_some_and(|&pty| {
-                            types
-                                .ty(pty)
-                                .arms_of()
-                                .into_iter()
-                                .any(|arm| arm.laid_out_by().is_some_and(|r| records.contains(&r)))
+                            self.held_arms(layer, pty).any(|(_, r)| records.contains(&r))
                         })
                     })
                 })
@@ -149,9 +163,9 @@ impl Effects {
             let Ok(&pty) = signed.sigs().of(param) else {
                 continue;
             };
-            for arm in types.ty(pty).arms_of() {
-                if let Some((rec, arm_args)) = arm.laid_out_at()
-                    && rec == holder_rec
+            for (arm, rec) in self.held_arms(layer, pty) {
+                if rec == holder_rec
+                    && let Some((_, arm_args)) = arm.laid_out_at()
                 {
                     for (&arm_arg, &actual) in arm_args.iter().zip(holder_args) {
                         if let TyForm::Param(tp) = types.kind(arm_arg)
@@ -173,7 +187,7 @@ impl Effects {
     pub(crate) fn canonical_held(&self, id: ValueId) -> ValueId {
         self.0
             .layers()
-            .find_map(|l| l.canonical_held.get(&id).copied())
+            .find_map(|l| l.canonical.get(&id).copied())
             .unwrap_or(id)
     }
 
@@ -194,17 +208,14 @@ impl Effects {
     }
 
     /// Groups of declared held values sharing one static key path, with that path.
-    pub(crate) fn shared_held_paths(&self) -> impl Iterator<Item = (&str, &[ValueId])> + '_ {
+    pub(crate) fn shared_paths(&self) -> impl Iterator<Item = (&str, &[ValueId])> + '_ {
         self.0
             .layers()
-            .flat_map(|l| l.shared_held_paths.iter())
+            .flat_map(|l| l.shared_paths.iter())
             .map(|(path, ids)| (path.as_str(), ids.as_slice()))
     }
 
-    /// Maps each declared held value whose concrete `held_key`/`held_parent` path is
-    /// statically known and shared with another to the least `ValueId` with that path,
-    /// and collects each shared `(path, ids)` group.
-    pub(super) fn canonical_held_map<L: HasTerms + ?Sized>(
+    fn canonical_held_map<L: HasTerms + ?Sized>(
         &self,
         layer: &L,
         applied: &Applied,
@@ -251,6 +262,25 @@ impl Effects {
         }
         (aliases, shared)
     }
+}
+
+fn marked_decls<L: HasTerms + ?Sized, Id: Ord>(
+    layer: &L,
+    applied: &Applied,
+    mark: Option<RecordId>,
+    cast: impl Fn(Sym) -> Option<Id>,
+) -> BTreeSet<Id> {
+    let Some(mark) = mark else {
+        return BTreeSet::new();
+    };
+    layer
+        .signed()
+        .names()
+        .symbols()
+        .ids()
+        .filter(|&sym| applied.carries(Holder::Decl(sym), mark))
+        .filter_map(cast)
+        .collect()
 }
 
 fn key_fields<L: HasTerms + ?Sized>(
@@ -342,14 +372,17 @@ fn read_step<L: HasTerms + ?Sized>(
     };
     let parent = match parent_field {
         None => None,
-        Some(pf) => match peel(field_term(layer, value, record, pf)?).form() {
-            Form::Atom(Atom::Value(id)) => Some(id),
-            _ => match peel(field_term(layer, value, record, pf)?).written(names, signed)? {
-                Interim::Whole(Value::None) => None,
-                Interim::Whole(Value::Node(Holder::Decl(sym))) => Some(ValueId::of(sym)?),
-                _ => return None,
-            },
-        },
+        Some(pf) => {
+            let p = peel(field_term(layer, value, record, pf)?);
+            match p.form() {
+                Form::Atom(Atom::Value(id)) => Some(id),
+                _ => match p.written(names, signed)? {
+                    Interim::Whole(Value::None) => None,
+                    Interim::Whole(Value::Node(Holder::Decl(sym))) => Some(ValueId::of(sym)?),
+                    _ => return None,
+                },
+            }
+        }
     };
     Some((key.to_string(), parent, at))
 }

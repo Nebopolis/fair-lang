@@ -772,16 +772,16 @@ impl<'m> Building<'m> {
         let model = self.model;
         let first = says.first().or(allows.first())?;
         let at = Declared::<kind::Rule>::of(model, first.symbol()).at()?;
-        let effects = &model.model().effects;
+        let (effects, held) = (&model.model().effects, &model.model().held);
         let (mut reads, mut writes) = (Reach::NOTHING, Reach::NOTHING);
         let doer = Place::doer();
         let each = says.iter().chain(&allows);
         for viewed in each.filter_map(|rule| model.bodies().view(*rule)) {
             let parts = &viewed.parts().parts;
             let owner = viewed.built().owner();
-            reads.join(effects.reads(model, viewed, (owner, &doer), &said_by(parts)));
+            reads.join(effects.reads(model, held, viewed, (owner, &doer), &said_by(parts)));
             // What its `when` names is read, and what its `then` names is made.
-            writes.join(effects.writes(model, viewed, (owner, &doer), &[parts.then]));
+            writes.join(effects.writes(model, held, viewed, (owner, &doer), &[parts.then]));
             writes.join(primed(viewed, &doer, &said_by(parts)));
         }
         let ty_of = |place: &Place| {

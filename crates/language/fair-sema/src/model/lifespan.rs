@@ -359,7 +359,7 @@ impl<'m> EndStep<'m> {
             Some((CutStep::Lone(lone), _)) => lone.reads().clone(),
             None => Reach::NOTHING,
         };
-        let effects = &self.model.model().effects;
+        let (effects, held) = (&self.model.model().effects, &self.model.model().held);
         for &rule in self.says() {
             let Some(viewed) = self.model.bodies().view(rule) else {
                 continue;
@@ -369,7 +369,7 @@ impl<'m> EndStep<'m> {
                 .parts
                 .machine()
                 .map_or_else(Place::doer, |m| Place::instance(self.model, m));
-            read.join(kept_reads(self.model, effects, viewed, &doer));
+            read.join(kept_reads(self.model, held, effects, viewed, &doer));
         }
         read
     }
@@ -466,7 +466,13 @@ impl<'m> EndRule<'m> {
             let parts = &viewed.parts().parts;
             let doer = (parts.machine()).map_or_else(Place::doer, |of| Place::instance(model, of));
             let reads = if self.keeps.is_state {
-                kept_reads(model, &model.model().effects, viewed, &doer)
+                kept_reads(
+                    model,
+                    &model.model().held,
+                    &model.model().effects,
+                    viewed,
+                    &doer,
+                )
             } else {
                 super::machine::primed(viewed, &doer, &said_by(parts))
             };
@@ -1011,7 +1017,7 @@ fn visit_served_cuts<'m>(
     doer: &Place,
     mut visit: impl FnMut(u32, RuleId, CallRef<'m>, u32, Reach),
 ) {
-    let (effects, signed) = (&model.model().effects, model.signed());
+    let (effects, held, signed) = (&model.model().effects, &model.model().held, model.signed());
     let mut next_call = 0u32;
     for rule_id in rules {
         let Some(viewed) = model.bodies().view(rule_id) else {
@@ -1029,7 +1035,7 @@ fn visit_served_cuts<'m>(
             let Some(site) = Site::of(model, ours, call) else {
                 continue;
             };
-            for stop in effects.stops_of_site(model, &site) {
+            for stop in effects.stops_of_site(model, held, &site) {
                 if stop.ended == 0 {
                     continue;
                 }
@@ -1047,7 +1053,7 @@ fn collect_cuts(
     lifespans: &[Lifespan],
 ) -> BTreeMap<usize, Vec<(Option<Cut>, Reach)>> {
     let mut out: BTreeMap<usize, Vec<(Option<Cut>, Reach)>> = BTreeMap::new();
-    let effects = &model.model().effects;
+    let (effects, held) = (&model.model().effects, &model.model().held);
 
     // 1. Machine steps (transition cases and served ops).
     for (idx, lifespan) in lifespans.iter().enumerate() {
@@ -1070,7 +1076,7 @@ fn collect_cuts(
                     let mut ended = 0u32;
                     for (nth, call) in step_ref.step.calls.iter().enumerate() {
                         let had = ended;
-                        for stop in effects.stops(model, body, ours, call) {
+                        for stop in effects.stops(model, held, body, ours, call) {
                             ended = had + stop.ended;
                             let mut writes = Reach::NOTHING;
                             for prev in &step_ref.step.calls[..nth] {
@@ -1118,7 +1124,7 @@ fn collect_cuts(
             }
             let Some(site) = lone.site() else { continue };
             let cuts = out.entry(idx).or_default();
-            for stop in effects.stops_of_site(model, &site) {
+            for stop in effects.stops_of_site(model, held, &site) {
                 if stop.ended > 0 {
                     cuts.push((
                         Some(Cut {
@@ -1223,7 +1229,13 @@ fn collect_event_rules(
             is_may,
             stated_places,
             named_events,
-            reads: kept_reads(model, &model.model().effects, viewed, &doer),
+            reads: kept_reads(
+                model,
+                &model.model().held,
+                &model.model().effects,
+                viewed,
+                &doer,
+            ),
         });
     }
     out
@@ -1370,7 +1382,11 @@ fn collect_end_refinements(
     clk: &Reach,
     read: &mut Reach,
 ) -> Vec<(Place, TyId, Ask)> {
-    let (sigs, effects) = (model.signed().sigs(), &model.model().effects);
+    let (sigs, effects, held) = (
+        model.signed().sigs(),
+        &model.model().effects,
+        &model.model().held,
+    );
     let place_ty = |place: &Place| -> Option<TyId> {
         let machine_ty = place
             .root()
@@ -1390,6 +1406,7 @@ fn collect_end_refinements(
         if let Some(opened) = model.bodies().sound(ask.refine) {
             let ext = effects.reads_of(
                 model,
+                held,
                 (opened.terms.owner(), &Place::doer()),
                 opened.roots(),
             );
