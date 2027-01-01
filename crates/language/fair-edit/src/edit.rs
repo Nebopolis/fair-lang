@@ -59,7 +59,8 @@ pub enum EditRequest {
         /// The value as written.
         value: String,
     },
-    /// Writes a new value for a const that holds one, not a hole.
+    /// Writes a new value for a const that holds one, or in the place of the
+    /// hole it holds, which keeps the const.
     Set {
         /// The const.
         node: NodeName,
@@ -169,11 +170,18 @@ impl Keyed {
     /// Makes `request` in memory: the design's files as it leaves them,
     /// with the ids table followed to them, a key minted for each node it
     /// adds. `meaning` is the model of these files, which a rename, a move
-    /// and a resolve ask by position.
+    /// and a resolve ask by position. A set and a resolve of a hole that
+    /// names its values ask `takes` whether, in the files it is given, the
+    /// hole of the node takes its `interim`.
     ///
     /// # Errors
     /// A name of the request names no node, or the design refuses it.
-    pub fn edit(&self, meaning: &Modelled, request: &EditRequest) -> Result<DesignFiles, Error> {
+    pub fn edit(
+        &self,
+        meaning: &Modelled,
+        request: &EditRequest,
+        takes: impl Fn(DesignFiles, NodeKey) -> bool,
+    ) -> Result<DesignFiles, Error> {
         let mut drafts = Drafts::new(self);
         match request {
             EditRequest::Rename { node, to } => self.rename(meaning, node, to, &mut drafts)?,
@@ -186,9 +194,15 @@ impl Keyed {
             EditRequest::Export(node) => self.export(self.named(node)?, true, &mut drafts)?,
             EditRequest::Unexport(node) => self.export(self.named(node)?, false, &mut drafts)?,
             EditRequest::Resolve { hole, value } => {
-                self.resolve(meaning, self.named(hole)?, value, &mut drafts)?;
+                let key = self.named(hole)?;
+                self.resolve(meaning, key, value, &mut drafts)?;
+                self.keep_to_hole(key, value, takes)?;
             }
-            EditRequest::Set { node, value } => self.set(self.named(node)?, value, &mut drafts)?,
+            EditRequest::Set { node, value } => {
+                let key = self.named(node)?;
+                self.set(key, value, &mut drafts)?;
+                self.keep_to_hole(key, value, takes)?;
+            }
             EditRequest::SplitFile { section, to } => {
                 self.split_file(self.named(section)?, to, &mut drafts)?;
             }
@@ -523,6 +537,36 @@ impl Keyed {
             }
         }
         (drafts.of(&file).resolve(node, value)).map_err(|why| self.refused(key, why))
+    }
+
+    /// Refuses `value` for the hole of the node `key`, where it holds one that
+    /// names its values and does not take it.
+    fn keep_to_hole(
+        &self,
+        key: NodeKey,
+        value: &str,
+        takes: impl Fn(DesignFiles, NodeKey) -> bool,
+    ) -> Result<(), Error> {
+        if !self.part_of(key)?.1.hole {
+            return Ok(());
+        }
+        let value = value.trim();
+        let (file, node) = self.slot(key)?;
+        let mut trial = Drafts::new(self);
+        let tried = trial.of(&file).try_value(node, value);
+        let Some((word, at)) = tried.map_err(|why| self.refused(key, why))? else {
+            return Ok(());
+        };
+        if takes(self.drafted(trial)?, key) {
+            return Ok(());
+        }
+        let text = self.files().fair_text(&file).unwrap_or_default();
+        let written = text.get(at.start() as usize..at.end() as usize);
+        Err(Error(Refusal::OutsideHole {
+            node: self.labelled(key),
+            value: value.to_owned(),
+            takes: format!("{word}{}", written.unwrap_or_default()),
+        }))
     }
 
     fn settle(
