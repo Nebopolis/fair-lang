@@ -1907,3 +1907,29 @@ fn call_outcomes_with_any_may_and_served_op_refusal_settle_from_rules() {
         rule r must then srv.note ≠ 2\n";
     assert_eq!(error_codes(served_refuse), Vec::<String>::new());
 }
+
+#[test]
+fn bare_calls_supply_arbitrary_arguments_for_omitted_parameters() {
+    // Bare `do give` where `give(v: int)` writes `v` breaks `note ≠ 2` for `v = 2`,
+    // and keeps `note > 0` when `v` has a refined parameter type `int where self > 0`.
+    let breaks = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect give(v: int) writes note\n  rule r_set must then note' := v\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do give\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(breaks), ["steps.breaks"]);
+
+    let holds = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        type pos = int where self > 0\n\
+        effect give(v: pos) writes note\n  rule r_set must then note' := v\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do give\n\
+        rule r must then note > 0\n";
+    assert_eq!(error_codes(holds), Vec::<String>::new());
+
+    // Bare call named inside a rule of another effect also gets an arbitrary argument.
+    let named_breaks = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect give(v: int) writes note\n  rule r_set must then note' := v\n\
+        effect run writes note\n  rule r_run must then give\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do run\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(named_breaks), ["steps.breaks"]);
+}

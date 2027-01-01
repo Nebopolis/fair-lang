@@ -907,13 +907,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
             values.push(value);
         }
         let types = self.call_types(callee, t);
+        let site = self.head().site(t.at());
+        let mut arg_types: Vec<TyId> = args.iter().map(|arg| arg.ty()).collect();
+        for (one, ty) in self.omitted_args((callee, &site, t.at()), &types, values.len(), w)? {
+            values.push(one.value);
+            arg_types.push(ty);
+            places.push(one.place);
+        }
         let made = MadeAt {
             callee,
             taken: None,
             args: values,
-            types: args.iter().map(|arg| arg.ty()).collect(),
+            types: arg_types,
             gives_at: self.gives_at(callee, &types).types,
-            site: self.head().site(t.at()),
+            site,
         };
         let always = w.truth_of(true);
         let one = self.named_call(made, (always, types), places, (now, next));
@@ -1643,18 +1650,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if depth >= MAX_NAMED_DEPTH {
             return Ok(());
         }
-        let places = args
+        let mut places: Vec<Option<Atom>> = args
             .iter()
             .map(|a| a.place().and_then(|p| self.place_at(&p, now)))
             .collect();
-        let values = args.iter().map(|a| self.meant(*a, w)).collect();
+        let mut values: Vec<Meaning<'m, W>> = args.iter().map(|a| self.meant(*a, w)).collect();
         let types = self.call_types(callee, t);
         let site = self.head().site(t.at());
+        let mut arg_types: Vec<TyId> = args.iter().map(|a| a.ty()).collect();
+        for (one, ty) in self.omitted_args((callee, &site, t.at()), &types, values.len(), w)? {
+            values.push(one.value);
+            arg_types.push(ty);
+            places.push(one.place);
+        }
         let made = MadeAt {
             callee,
             taken: None,
             args: values,
-            types: args.iter().map(|a| a.ty()).collect(),
+            types: arg_types,
             gives_at: self.gives_at(callee, &types).types,
             site: site.clone(),
         };

@@ -2536,19 +2536,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         reached.push(own.clone().into_truth(w)?);
                         let holds = truths::all(reached, w);
                         let at_types = self.call_types(callee, t);
+                        let mut made_args: Vec<Meaning<'m, W>> =
+                            written.iter().cloned().map(Ok).collect();
+                        let mut made_types = types;
+                        let mut places: Vec<Option<Atom>> = args
+                            .iter()
+                            .map(|arg| self.place_at(&arg.place()?, now))
+                            .collect();
+                        for (one, ty) in
+                            self.omitted_args((callee, &site, at), &at_types, made_args.len(), w)?
+                        {
+                            made_args.push(one.value);
+                            made_types.push(ty);
+                            places.push(one.place);
+                        }
                         let made = MadeAt {
                             callee,
                             taken: Some(holds.clone()),
-                            args: written.iter().cloned().map(Ok).collect(),
-                            types,
+                            args: made_args,
+                            types: made_types,
                             gives_at: self.gives_at(callee, &at_types).types,
                             site,
                         };
-                        let places = args.iter().map(|arg| {
-                            let place = arg.place()?;
-                            self.place_at(&place, now)
-                        });
-                        let places = places.collect();
                         let named = self.named_call(made, (holds, at_types), places, (now, next));
                         let layer = self.innermost_mut();
                         layer.made.push(named.made.clone());

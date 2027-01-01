@@ -893,14 +893,58 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(truths::all(all, w))
     }
 
+    /// Fresh arbitrary arguments for parameters a bare call omitted, starting
+    /// after `given` arguments already read, paired with their resolved types.
+    pub(super) fn omitted_args(
+        &mut self,
+        (callee, site, at): (Callee, &Site, NodeRef),
+        types: &TypesAre<'m, W>,
+        given: usize,
+        w: &mut W,
+    ) -> Result<Vec<(Argued<'m, W>, TyId)>, Why> {
+        let sigs = self.model.signed().sigs();
+        let passes = callee.passes(sigs).map_err(|why| Why::Error(why.clone()))?;
+        if given >= passes.len() {
+            return Ok(Vec::new());
+        }
+        let takes = callee
+            .sig(sigs)
+            .map_err(|why| Why::Error(why.clone()))?
+            .takes(sigs);
+        let skip = usize::from(matches!(passes.first(), Some(Passed::Answering)));
+        let head = Opening {
+            types: types.clone(),
+            ..self.head().clone()
+        };
+        self.reheaded(head, |session| {
+            let mut out = Vec::with_capacity(passes.len() - given);
+            for (nth, passed) in passes.iter().enumerate().skip(given) {
+                let Some(raw_ty) = nth.checked_sub(skip).and_then(|i| takes.get(i).copied()) else {
+                    break;
+                };
+                let ty = session.resolved(raw_ty);
+                let (named, index) = match *passed {
+                    Passed::Param(param) => (Some(param.symbol()), nth),
+                    Passed::Input(idx) => (None, idx),
+                    Passed::Answering => (None, nth),
+                };
+                let atom = Atom::of(AtomOf::CallArg(site.clone(), named, index));
+                let value = session.atom(&atom, ty, at, w);
+                out.push((Argued { value, place: None }, ty));
+            }
+            Ok(out)
+        })
+    }
+
     /// The meaning of each argument of `call`, a call of a `do` list, read at
-    /// the moment it is made.
+    /// the moment it is made, with arbitrary values for omitted parameters.
     pub(super) fn made_args(
         &mut self,
         call: CallRef<'m>,
+        types: &TypesAre<'m, W>,
         (from, to): (Moment, Moment),
         w: &mut W,
-    ) -> Result<Vec<Argued<'m, W>>, Why> {
+    ) -> Result<(Vec<Argued<'m, W>>, Vec<TyId>), Why> {
         let layer: &'m Modelled = self.model;
         let params: Result<usize, Why> = match call.callee.passes(layer.signed().sigs()) {
             Ok(passes) => Ok(passes.len()),
@@ -908,17 +952,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         // The arguments are read at the moment the call is made.
         let head = self.head();
+        let site = head.site(call.term.at());
         let moment = Opening {
-            gave_of: OfCall::Before(head.site(call.term.at())),
+            gave_of: OfCall::Before(site.clone()),
             ..head.over(Opens::Moment, (from, Some(to)))
         };
         self.framed(
             moment,
             Vec::new(),
-            |session| -> Result<Vec<Argued<'m, W>>, Why> {
+            |session| -> Result<(Vec<Argued<'m, W>>, Vec<TyId>), Why> {
                 let params = params?;
                 let args = call.args();
-                let mut argued = Vec::with_capacity(args.len());
+                let mut argued = Vec::with_capacity(params);
+                let mut arg_types = Vec::with_capacity(params);
                 for arg in args.take(params) {
                     let place = arg
                         .place()
@@ -930,8 +976,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         session.meant(arg, w)
                     };
                     argued.push(Argued { value, place });
+                    arg_types.push(arg.ty());
                 }
-                Ok(argued)
+                let omitted = session.omitted_args(
+                    (call.callee, &site, call.term.at()),
+                    types,
+                    argued.len(),
+                    w,
+                )?;
+                for (one, ty) in omitted {
+                    argued.push(one);
+                    arg_types.push(ty);
+                }
+                Ok((argued, arg_types))
             },
         )
     }
@@ -954,21 +1011,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let term = call.term;
         let callee = call.callee;
         let at = term.at();
-        let argued = self.made_args(call, (from, to), w);
         let given = |rule: &RuleId| GivenOf::Rule(*rule, Some(at));
         let site = self.head().site(at);
         // The body of a generic one is read at the types the call gives.
         let doer = callee.doer();
         let types = self.call_types(callee, term);
-        let arg_types: Vec<TyId> = call.args().map(TermRef::ty).collect();
-        let args = match &argued {
-            Ok(argued) => argued.iter().map(|one| one.value.clone()).collect(),
-            Err(why) => vec![Err(why.clone())],
-        };
-        let argued_ok = match argued {
-            Ok(argued) => argued,
+        let argued = self.made_args(call, &types, (from, to), w);
+        let (argued_ok, arg_types, args) = match argued {
+            Ok((argued, arg_types)) => {
+                let args: Vec<_> = argued.iter().map(|one| one.value.clone()).collect();
+                (argued, arg_types, args)
+            }
             Err(why) => {
-                self.made_call_failed(made, args, arg_types, site, why, parts, cursor);
+                let arg_types = call.args().map(TermRef::ty).collect();
+                self.made_call_failed(
+                    made,
+                    vec![Err(why.clone())],
+                    arg_types,
+                    site,
+                    why,
+                    parts,
+                    cursor,
+                );
                 return;
             }
         };
