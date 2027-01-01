@@ -85,6 +85,7 @@ effect tell(extra: list[Closed]) writes givens, told
 effect tell_all_again writes told
   rule every_given_is_told_again must then told' := givens
 effect lose_what_was_told writes told
+  rule what_was_told_is_lost must then told' := []
 
 machine question_session over Question.at on SessionEvent initial sound otherwise stay
   sound on givens_lowered { @extra } → sound do tell(extra)

@@ -3263,6 +3263,7 @@ b9nr5r1r	fn	language/prove		left_verdict	7a15e809
 b9xb87wf	enum	language/elab		FieldRead	c199bbd6
 baarsxms	fn	language/edits		has_each_id_once	979475a9
 bacwcr7j	fn	language/types		variants_type	3d177cf2
+batc4pg3	rule	language/solve	bg7cvsw8	what_was_told_is_lost	67dd0bb5
 baxbdw2n	case	language/sema	cdweq3p7		04e5799e
 bay16dg0	fn	language/base		is_node_key	8af99e56
 baz64srg	case	language/types	s1k6qr1e		64b89f1f

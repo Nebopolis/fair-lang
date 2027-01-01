@@ -1545,6 +1545,14 @@ impl<'m> StepRef<'m> {
         Some(opened.terms.term(term))
     }
 
+    /// Types this step's `gives` expression can produce, recursing into `match` arms.
+    #[must_use]
+    pub fn answer_tys(&self) -> Option<Vec<TyId>> {
+        let mut out = Vec::new();
+        super::declared::collect_term_tys(self.answer()?, &mut out);
+        Some(out)
+    }
+
     /// The viewed guard for this step, paired with its transition body's terms.
     ///
     /// # Errors

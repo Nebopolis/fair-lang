@@ -28,7 +28,7 @@ kind	ambiguous-variant	A bare variant of several enums is `names.ambiguous` (rul
 kind	owed-prose	A node owes its prose: a hole its `asks`, a hole chosen among a set its `interim`, and a hold, an accept or a fact about the world its `why` (open.asks, open.interim, open.why).
 kind	converted-lines	A node with no row in the ids table is a no_row error on both sides, at the line its node starts. The converter moved, joined or left out nodes of the case, so the new text starts them on other lines.
 kind	unreached	A transition none of whose events a flow, a send, a timer or an observation brings is never taken: `composition.unreached` (D1, row 22).
-kind	silent	A function with no definition, no contract and no `via observed`, and an effect that states no reads, writes, calls, result, rule or attribute, is a question: `open.silent` (the question silence raises).
+kind	silent	A function with no definition, no contract and no `via observed`, an effect that states nothing of what it does, a place in `writes` that no rule states and no call writes, a step serving an op with a result that states no answer, or an op result arm that no serving step gives, is a question: `open.silent` (the question silence raises).
 kind	served-step	An op the rules of no machine serve is a step of the first machine of the component a flow carries it to, so the composition asks what raises it, and the rules on it are held across that step (D1).
 kind	d1-decided	The new core decides a goal the old core left undecided, or reads a write, a contract or an op's answer the old core did not: a break it shows is one the step or the function allows (D1).
 kind	d1-open	A goal the new core leaves undecided where the old core decided it: the solver's model and evaluation disagree, the model gives no value of a call, a function the checker computes does not settle within its bound, or a budget ends the search.
@@ -171,7 +171,7 @@ interfaces__a_definition_with_no_body_and_only_may_rules_keeps_no_rule_of_its_op
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[names.no_row]	11	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[types.writes]	4	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[steps.breaks]	3	lone-step
-interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	note[open.silent]	1	new-case
+interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	note[open.silent]	3	silent
 interfaces__a_provisions_type_arguments_read_outside_its_providers_fields__01	+	error[names.no_row]	3	new-case
 interfaces__a_pure_op_in_do_whose_result_a_rule_reads_checks_clean__01	+	error[names.no_row]	6	new-case
 interfaces__a_recursive_definition_and_op_rules_that_reach_their_own_op_finish__01	-	error[steps.undecided]	1	decided-now
@@ -352,7 +352,7 @@ rules__a_call_of_itself_passes_the_rest_of_a_list_and_list_cases_cover_every_lis
 rules__a_call_of_itself_passes_the_rest_of_a_list_and_list_cases_cover_every_list__01	-	error[types.recursion]	1	baseline
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[types.form]	1	prime-no-place
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[flows.unbrought]	1	baseline
-rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[open.silent]	1	silent
+rules__a_call_under_a_forall_is_read_and_not_made__01	+	note[open.silent]	5	silent
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[steps.undecided]	1	unasked
 rules__a_call_under_a_forall_is_read_and_not_made__01	-	error[steps.undecided]	1	s5-interim
 rules__a_call_under_a_forall_is_read_and_not_made__01	+	error[steps.breaks]	3	stated-outcome
@@ -1126,3 +1126,51 @@ rules__a_write_sets_the_content_a_rule_states__01	+	error[steps.no_lifespan]	1	l
 stdlib__a_frame_names_the_store_files_it_writes__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	error[steps.no_lifespan]	1	lifespan
+interfaces__a_definition_frame_checks_writes_under_input__01	+	note[open.silent]	2	silent
+interfaces__every_definition_keeps_its_ops_contract_and_writes_only_what_its_op_writes__01	+	note[open.silent]	2	silent
+reading__another_folder_reads_a_var_its_components_entry_lists__01	+	note[open.silent]	1	silent
+rules__a_blocking_effect_reached_through_another_with_no_limit_breaks_naming_both__01	+	note[open.silent]	1	silent
+rules__a_blocking_effect_with_a_limit_inside_the_bound_holds__01	+	note[open.silent]	1	silent
+rules__a_blocking_effect_with_no_limit_breaks_the_bound_naming_it__01	+	note[open.silent]	1	silent
+rules__a_call_a_rule_only_reads_under_a_negation_is_not_a_step_that_blocks__01	+	note[open.silent]	2	silent
+rules__a_call_is_found_where_a_later_gated_call_breaks_its_rules__01	+	note[open.silent]	2	silent
+rules__a_call_made_only_where_its_gate_holds_is_not_made_where_the_step_states_the_gate_false__01	+	note[open.silent]	1	silent
+rules__a_call_made_only_where_its_gate_holds_is_not_made_where_the_step_states_the_gate_false__02	+	note[open.silent]	1	silent
+rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	note[open.silent]	3	silent
+rules__a_call_that_writes_a_place_its_callers_writes_omits_is_an_error__01	+	note[open.silent]	5	silent
+rules__a_call_under_a_negation_is_read_and_its_writes_need_no_frame__01	+	note[open.silent]	3	silent
+rules__a_detached_effect_on_the_path_is_not_waited_for__01	+	note[open.silent]	1	silent
+rules__a_limit_on_the_blocking_effect_a_step_reaches_caps_the_wait__01	+	note[open.silent]	1	silent
+rules__a_records_invariant_holds_before_a_step_and_is_asked_after_one__01	+	note[open.silent]	1	silent
+rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__01	+	note[open.silent]	1	silent
+rules__a_rule_over_a_collection_is_held_over_its_slots_before_and_after_a_step__02	+	note[open.silent]	1	silent
+rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	note[open.silent]	1	silent
+rules__a_tie_and_a_list_written_out_are_asked_the_invariant__01	+	note[open.silent]	1	silent
+rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[open.silent]	1	silent
+rules__each_call_and_member_picks_its_own_disjunct__01	+	note[open.silent]	1	silent
+rules__set_laws_decide_a_rule_over_a_step__01	+	note[open.silent]	1	silent
+rules__the_refused_arm_of_an_op_is_a_step_the_rules_are_held_after__01	+	note[open.silent]	1	silent
+rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__01	+	note[open.silent]	1	silent
+rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	+	note[open.silent]	1	silent
+toolbox__a_tile_brief_gives_an_effects_result_in_its_signature__01	+	note[open.silent]	1	silent
+world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	note[open.silent]	1	silent
+compose__a_call_and_the_transition_it_reaches_are_held_to_the_rules_as_one_step__01	+	note[open.silent]	1	silent
+compose__an_op_a_machine_calls_on_itself_reaches_the_instance_its_key_picks__01	+	note[open.silent]	1	silent
+compose__an_op_a_machine_calls_on_itself_reaches_the_instance_its_key_picks__02	+	note[open.silent]	1	silent
+compose__an_op_a_machine_calls_reaches_the_callee_in_the_states_it_calls_it_from__01	+	note[open.silent]	1	silent
+compose__an_op_a_rule_calls_reaches_the_callee_in_the_states_its_conditions_allow__01	+	note[open.silent]	1	silent
+compose__two_machines_of_one_component_ruling_one_op_is_ambiguous__01	+	note[open.silent]	2	silent
+rules__a_call_limit_shorter_than_the_receivers_bound_caps_the_wait__01	+	note[open.silent]	1	silent
+rules__a_call_to_a_receiver_with_no_bound_breaks_the_bound__01	+	note[open.silent]	1	silent
+rules__a_call_waits_for_its_receivers_answer_within_the_bound__01	+	note[open.silent]	1	silent
+rules__a_cycle_of_waits_between_components_breaks_the_bound__01	+	note[open.silent]	2	silent
+rules__a_folder_rule_is_held_after_the_steps_of_each_machine_of_its_folder__05	+	note[open.silent]	1	silent
+rules__a_reply_walk_that_calls_back_into_the_outer_chain_breaks_naming_the_cycle__01	+	note[open.silent]	2	silent
+rules__a_rule_over_either_op_serves_each__01	+	note[open.silent]	2	silent
+rules__an_op_served_makes_its_calls_in_turn__01	+	note[open.silent]	1	silent
+rules__an_op_the_rules_serve_is_a_step_the_rules_are_held_after__01	+	note[open.silent]	1	silent
+rules__an_op_the_rules_serve_is_a_step_the_rules_are_held_after__02	+	note[open.silent]	1	silent
+rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	note[open.silent]	1	silent
+rules__an_ops_fields_are_bound_where_a_transition_writes_them__01	+	note[open.silent]	1	silent
+rules__an_ops_limit_is_a_bound_its_server_proves__01	+	note[open.silent]	3	silent
+world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	note[open.silent]	1	silent

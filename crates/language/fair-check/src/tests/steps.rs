@@ -1166,7 +1166,7 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
     let fill = "effect fill[T](x: T) → T?\n  rule r_is must then result := x\n";
     let make = "effect make[T](n: int) → T?\n  rule r_is must then result := none\n";
     let add = "record bag[T] { items: list[T] }\n  op add(self, item: T) → T? writes self.items\n\
-        \x20   rule r_is must then result := item\n";
+        \x20   rule r_is must then result := item ∧ self.items' := self.items\n";
     let push = "interface stack[T]\n  op push(item: T) → T? writes this\n\
         rule r_is must when stack.push then answer := item\n";
     let twice = "make[text](x) ∧ make[int](x) ∧ seen' := make[int](x).result";

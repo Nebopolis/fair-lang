@@ -2015,6 +2015,41 @@ impl<'m> Declared<'m, kind::DoerDecl> {
         unlisted
     }
 
+    /// Each place its own `writes` names that neither its rules state nor any
+    /// call it makes writes. Empty where it has no `writes`, its body fails to
+    /// open, or it has no modelled footprint.
+    #[must_use]
+    pub fn unstated_writes(&self) -> Vec<(NodeRef, PlaceAt<'m>)> {
+        let Some(opened) = self.sound() else {
+            return Vec::new();
+        };
+        if opened.parts.writes.is_empty() || self.rules().any(|rule| rule.open().is_err()) {
+            return Vec::new();
+        }
+        let Some(footprint) = self
+            .model
+            .model()
+            .effects
+            .try_signature(self.callee().callee)
+        else {
+            return Vec::new();
+        };
+        let (stated, by_calls, doer) =
+            (footprint.stated(), footprint.callee_writes(), Place::doer());
+        let mut missing = Vec::new();
+        for term in opened.writes() {
+            let Some(place) = super::effects::named_place(term, &doer) else {
+                continue;
+            };
+            if !stated.touches(|one| one.meets(&place))
+                && !by_calls.touches(|one| one.meets(&place))
+            {
+                missing.push((term.at(), PlaceAt::new(self.model, place)));
+            }
+        }
+        missing
+    }
+
     /// The design's own rules that stand under it as an effect or a
     /// definition with a frame, in the order declared.
     pub fn rules(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
@@ -2066,6 +2101,26 @@ impl Declared<'_, kind::RoutineDecl> {
                 .nontrivial_routines
                 .contains(&routine)
         })
+    }
+}
+
+/// Peels implicit narrowing and coercions from `term`.
+fn peel_term(mut term: fair_terms::TermRef<'_>) -> fair_terms::TermRef<'_> {
+    while let Form::Narrowed(inner) | Form::Op(Operation::Coerce(_, inner)) = term.form() {
+        term = inner;
+    }
+    term
+}
+
+/// Collects the types of values `term` can produce, recursing into `match` arms.
+pub(super) fn collect_term_tys(term: fair_terms::TermRef<'_>, out: &mut Vec<TyId>) {
+    let term = peel_term(term);
+    if let Form::Match(_, arms) = term.form() {
+        for arm in arms {
+            collect_term_tys(arm.value, out);
+        }
+    } else {
+        out.push(term.ty());
     }
 }
 
@@ -2529,6 +2584,39 @@ impl<'m> Declared<'m, kind::Rule> {
     pub fn is_may(&self) -> bool {
         self.view()
             .is_some_and(|viewed| viewed.parts().parts.grade.breaks().is_none())
+    }
+
+    /// Types this rule's `then` states for `answer` (`:=` or `:∈`). Returns
+    /// `None` when the rule fails to open or speaks of `answer` without
+    /// stating it whole (a field write, `=`, `is`, or another constraint).
+    #[must_use]
+    pub fn stated_answers(&self) -> Option<Vec<TyId>> {
+        let contract = self.sound()?;
+        let mut out = Vec::new();
+        let Some(answer) = contract.answering().answer else {
+            return Some(out);
+        };
+        for one in contract.then().descendants() {
+            let Some((left, becomes)) = one.outcome() else {
+                continue;
+            };
+            if peel_term(left).is_read_of(answer) {
+                match becomes {
+                    fair_terms::Becomes::Value(val) => collect_term_tys(val, &mut out),
+                    fair_terms::Becomes::Any(ty) => out.push(ty),
+                }
+            } else if left.descendants().into_iter().any(|d| d.is_read_of(answer)) {
+                return None;
+            }
+        }
+        if out.is_empty()
+            && (contract.when().into_iter().chain([contract.then()]))
+                .flat_map(fair_terms::TermRef::descendants)
+                .any(|d| d.is_read_of(answer))
+        {
+            return None;
+        }
+        Some(out)
     }
 
     /// Whether it is of the contract of `op`, which says the same of each call whoever serves

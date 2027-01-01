@@ -810,7 +810,10 @@ fn a_rule_that_reads_no_state_is_asked_by_itself_beside_any_machine() {
             fn kept(s: set[int]) → set[int] = each n ∈ s where good(n) · n\n{rules}\
             effect up(n: int) writes seen, top\n  rule r_up must then {then}\n"
         ));
-        found.retain(|(code, _)| *code != FlowsCode::Unbrought.declared());
+        found.retain(|(code, _)| {
+            *code != FlowsCode::Unbrought.declared()
+                && *code != crate::codes::OpenCode::Silent.declared()
+        });
         assert_eq!(found, breaking(breaks), "{rules}{then}");
     }
 }
