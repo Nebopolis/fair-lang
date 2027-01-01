@@ -1,0 +1,20 @@
+says = "A field of `work` of sum type `int ∪ text`, with a value of each arm."
+guide = "6, Types and values: sums and a sum in parentheses"
+kept = false
+type = "(int ∪ text)"
+a = "1"
+b = "\"b\""
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

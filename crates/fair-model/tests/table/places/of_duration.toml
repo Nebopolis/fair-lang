@@ -1,0 +1,20 @@
+says = "A field of `work` of type `duration`."
+guide = "6, Types and values: units and scalars"
+kept = false
+type = "duration"
+a = "1s"
+b = "2s"
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

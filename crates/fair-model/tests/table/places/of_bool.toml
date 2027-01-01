@@ -1,0 +1,21 @@
+says = "A field of `work` of type `bool`."
+guide = "6, Types and values: scalars"
+kept = false
+type = "bool"
+a = "true"
+b = "false"
+only_two = true
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

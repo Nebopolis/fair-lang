@@ -1,0 +1,21 @@
+says = "A field of `work` of an enum whose variants carry fields, with two values of one variant."
+guide = "6, Types and values: enums are sums"
+kept = false
+type = "tag"
+a = "tag.mark { n = 1 }"
+b = "tag.mark { n = 2 }"
+path = "work.p"
+holder = "work"
+
+[fills]
+folder = "enum tag = mark { n: int } | plain"
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"
