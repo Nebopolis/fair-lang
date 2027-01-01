@@ -10,8 +10,8 @@ use fair_base::{DesignFile, DesignPath, NodeKey, RepoPath, TextFile, Word as _};
 use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::Format as _;
 use fair_lang::{
-    Declarations, Design, DesignText, NodeName, Notes, Part, Query, Std, Taken, WrittenText,
-    fixture,
+    Declarations, Design, DesignText, NodeName, Notes, Part, PartKind, Query, Std, Taken,
+    WrittenText, fixture,
 };
 
 fn design_text(text: &str) -> DesignText {
@@ -294,23 +294,62 @@ fn text_written_outside_the_language_keeps_its_keys_and_mints_by_the_seed_alone(
     assert_eq!(key(&after, "jobs.job"), key(&base, "jobs.job"));
     assert!(key(&after, "jobs.extra").is_some());
 
-    // A table that keys a node the design keys already by a key the design lacks is refused.
-    let apart = load(&std, &grown, minted(&load(&std, &grown, None)));
+    // A table that keys each node anew gives the design's nodes their own keys back.
     let over = minted(&load(&std, JOBS, None));
     written.ids(over, minted(&load(&std, &grown, None)));
-    let Taken::Refused(refused) = base.taken(&written).expect("verdict") else {
-        panic!("a hand key is refused");
+    let after = left_by(&std, &base, &grown, &written);
+    assert_eq!(key(&after, "jobs.job"), key(&base, "jobs.job"));
+    assert_eq!(key(&after, "jobs.job.key"), key(&base, "jobs.job.key"));
+    assert!(key(&after, "jobs.extra").is_some());
+}
+
+#[test]
+fn a_key_that_another_step_took_over_several_passes_stays_there() {
+    let std = loaded();
+    let base = load(&std, JOBS, minted(&load(&std, JOBS, None)));
+    let grown = format!("{JOBS}  busy on go → stay\n");
+    let (once, ids) = taken_text(&std, &base, &grown);
+    let keys = |design: &Design| -> BTreeSet<NodeKey> {
+        let nodes = design.parts().iter().filter_map(Part::as_node);
+        nodes.map(|node| node.key).collect()
     };
-    assert_eq!(refused.paths(), [RepoPath::from(&DesignFile::IDS)]);
-    let shown = fair_base::Plainly(&refused).to_string();
-    assert!(
-        shown.contains(&key(&apart, "jobs.job").expect("keyed").to_string()),
-        "{shown}"
-    );
-    assert!(
-        !shown.contains(&key(&apart, "jobs.extra").expect("keyed").to_string()),
-        "{shown}"
-    );
+    let had = keys(&base);
+    let steps: Vec<NodeKey> = (once.parts().iter())
+        .filter_map(Part::as_node)
+        .filter(|node| node.kind == PartKind::Transition)
+        .map(|node| node.key)
+        .collect();
+    let old = steps
+        .iter()
+        .rfind(|key| had.contains(key))
+        .expect("a step kept");
+    let new = steps
+        .iter()
+        .find(|key| !had.contains(key))
+        .expect("a step added");
+
+    // The writer's own passes gave the two steps each other's key.
+    let ids = ids.expect("a table").text().to_owned();
+    let swapped = (ids.replace(&old.to_string(), "swapped0"))
+        .replace(&new.to_string(), &old.to_string())
+        .replace("swapped0", &new.to_string());
+    let mut written = WrittenText::default();
+    let path = "jobs/x.fair".parse::<DesignPath>().expect("a design path");
+    written.fair(path, Some(design_text(&grown)));
+    written.ids(base.files().ids().cloned(), Some(design_text(&swapped)));
+    let after = left_by(&std, &base, &grown, &written);
+    assert_eq!(keys(&after), keys(&once));
+}
+
+/// The design that `written` leaves of `base`, whose one file it writes as `text`.
+fn left_by(std: &Std, base: &Design, text: &str, written: &WrittenText) -> Design {
+    let Taken::Edit(taken) = base.taken(written).expect("verdict") else {
+        panic!("the language takes it");
+    };
+    let ids = (taken.change().files().get(&TextFile::Ids).cloned())
+        .flatten()
+        .or_else(|| base.files().ids().cloned());
+    load(std, text, ids)
 }
 
 /// `base` with `text` written as its one file by the language, and the ids table it then holds.

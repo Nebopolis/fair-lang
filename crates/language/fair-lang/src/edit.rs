@@ -324,11 +324,12 @@ impl Design {
     /// it writes in its one spelling, and the ids table as the rows the
     /// writer added and removed over the table it wrote it over reach this
     /// design's table, followed to the files, a key minted for each node no
-    /// row keys. A key the written table gives must be this design's, or be
-    /// on a node the text adds. The one way such text reaches a design file.
+    /// row keys. Where the written table keys a node of this design anew and
+    /// leaves its key out, that key goes back on it. The one way such text
+    /// reaches a design file.
     ///
-    /// Returns [`Taken::Refused`] when a written file does not read or the
-    /// table keys a node by another rule, taking none of it.
+    /// Returns [`Taken::Refused`] when a written file does not read, taking
+    /// none of it.
     ///
     /// # Errors
     /// Where formatting the taken files fails unexpectedly.
@@ -343,7 +344,7 @@ impl Design {
             };
             files.insert(TextFile::Ids, table);
         }
-        let read = self.load_again(DesignChange(files).onto(self.files()));
+        let mut read = self.load_again(DesignChange(files).onto(self.files()));
         let unread: Vec<DesignPath> = (read.unread().iter())
             .filter(|path| written.fair.contains_key(*path))
             .cloned()
@@ -351,9 +352,9 @@ impl Design {
         if !unread.is_empty() {
             return Ok(Taken::Refused(Untaken::of_unread(unread)));
         }
-        let unminted = read.keyed().unminted(self.keyed());
-        if !unminted.is_empty() {
-            return Ok(Taken::Refused(Untaken::of_unminted(unminted)));
+        if let Some(ids) = read.keyed().put_back(self.keyed()) {
+            let table = BTreeMap::from([(TextFile::Ids, Some(ids))]);
+            read = self.load_again(DesignChange(table).onto(read.files()));
         }
         let formatted = read
             .keyed()
