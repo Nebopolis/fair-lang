@@ -1,0 +1,21 @@
+of = "PATTERN: \"∈\" TYPE"
+says = "A bare `∈ TYPE` pattern narrows the subject `x` to that arm, so reading `x.v` in the wrong arm fails."
+guide = "10, Cases over a sum"
+
+[both]
+"b.fair" = """
+# fair
+record box { v: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn read_val(x: box ∪ int) → int = match x | ∈ box → x.v | ∈ int → x
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn read_val(x: box ∪ int) → int = match x | ∈ int → x.v | ∈ box → x.v
+"""

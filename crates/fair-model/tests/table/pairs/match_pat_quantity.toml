@@ -1,0 +1,22 @@
+of = "PATTERN: QUANTITY"
+says = "A quantity pattern in a `match` does not match the duration value."
+guide = "6, Units; 10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const d: duration = 5s
+rule r must then is_five(d)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn is_five(x: duration) → bool = match x | 5s → true | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn is_five(x: duration) → bool = match x | 3s → true | _ → false
+"""

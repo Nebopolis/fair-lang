@@ -1,0 +1,21 @@
+of = "CMP: \"is\" vs \"∈\""
+says = "`is` is written with a type name instead of a variant, where `∈` is required."
+guide = "10, Cases over a sum"
+
+[both]
+"b.fair" = """
+# fair
+type item = int ∪ text
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn is_num(x: item) → bool = x ∈ int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn is_num(x: item) → bool = x is int
+"""

@@ -1,0 +1,22 @@
+of = "PATTERN: \"none\""
+says = "A `match` on an optional takes the `none` case and gives another value than the rule needs."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const x: int? = none
+rule r must then or_zero(x) = 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn or_zero(v: int?) → int = match v | none → 0 | @n → n
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn or_zero(v: int?) → int = match v | none → 1 | @n → n
+"""

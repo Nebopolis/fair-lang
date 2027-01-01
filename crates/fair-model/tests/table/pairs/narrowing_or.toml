@@ -1,0 +1,21 @@
+of = "narrowing: ∨ right side"
+says = "The right side of `∨` reads a field of an optional that the left side did not rule out as `none`."
+guide = "7, Narrowing"
+
+[both]
+"b.fair" = """
+# fair
+record box { v: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn ok(x: box?) → bool = x = none ∨ x.v > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn ok(x: box?) → bool = x ≠ none ∨ x.v > 0
+"""

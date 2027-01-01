@@ -1,0 +1,24 @@
+of = "folder: pub rule assumed across folders"
+says = "A rule in another folder relies on a guarantee that is not marked `pub rule`."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+fn use_pick(x: int) → int = sub.pick(x)
+  rule r_use must then result > 0
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub fn pick(x: int) → int
+pub rule r_pos must then ∀ x ∈ int · pick(x) > 0
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+pub fn pick(x: int) → int
+rule r_pos must then ∀ x ∈ int · pick(x) > 0
+"""

@@ -1,0 +1,31 @@
+of = "op: interface value call writes contract"
+says = "A transition calls a writing op on a value of an interface whose contract sets `input.x` to another value than the rule needs."
+guide = "10, Ops on values; 12, Rules on an op"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record box { x: int }
+interface Writer
+  op Set(box) writes input.x
+record holder { state: phase, target: box, w: Writer }
+var h: holder
+machine m over h.state on ev initial idle terminal done
+  idle on go → done do w.Set(target)
+  rule r must when go then target.x' = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_set must when Writer.Set then input.x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_set must when Writer.Set then input.x' := 2
+"""
