@@ -165,6 +165,51 @@ fn unbounded_range(a: account) → int = sum i ∈ 1 .. a.open_limit · i
     assert!(found[0].1.contains("a.account.open_limit"), "{found:?}");
 }
 
+/// A limit on the cards of one account says nothing of another's.
+#[test]
+fn a_limit_on_one_value_leaves_the_others_growing() {
+    let text = "\
+record card { id: int }
+record account { cards: list[card] }
+fn pairs(few: (account where length(self.cards) ≤ 5), a: account) → int = (
+  sum c ∈ a.cards · length(a.cards) + length(few.cards)
+)
+  via cost.budget { all = true }
+";
+    let found = model_findings(text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "model.breaks");
+    assert!(found[0].1.contains("a.pairs"), "{found:?}");
+}
+
+#[test]
+fn comparing_or_joining_two_growing_collections_reads_both() {
+    let text = "\
+record card { id: int, tags: list[int] }
+record account { cards: list[card] }
+fn compares(a: account, b: account) → bool = ∀ c ∈ a.cards · a.cards = b.cards
+  via cost.budget { all = true }
+fn joins(a: account, b: account) → list[list[card]] = each c ∈ a.cards · a.cards ++ b.cards
+  via cost.budget { all = true }
+fn is_bare(a: account) → bool = ∀ c ∈ a.cards · c.tags = []
+  via cost.budget { within = account.cards }
+fn with_one(a: account) → list[list[int]] = each c ∈ a.cards · c.tags ++ [0]
+  via cost.budget { within = account.cards }
+fn same_id(a: account, n: int) → bool = ∀ c ∈ a.cards · c.id = n
+  via cost.budget { within = account.cards }
+";
+    let found = model_findings(text);
+    assert_eq!(found.len(), 2, "{found:?}");
+    for name in ["a.compares", "a.joins"] {
+        assert!(
+            found
+                .iter()
+                .any(|(c, m)| c == "model.breaks" && m.contains(name)),
+            "expected break for {name}: {found:?}"
+        );
+    }
+}
+
 #[test]
 fn cost_uses_overrides_body_and_answers_bodyless_functions() {
     let text = "\

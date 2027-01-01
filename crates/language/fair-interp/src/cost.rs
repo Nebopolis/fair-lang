@@ -299,6 +299,17 @@ impl Checked {
     }
 }
 
+/// How many values a type has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Grown {
+    /// A fixed number.
+    Fixed,
+    /// As many as this declaration.
+    With(Sym),
+    /// No end of them, each a list, a set or a map.
+    Collections,
+}
+
 /// What a loop iterates over.
 #[derive(Clone, Debug)]
 pub(crate) struct Over {
@@ -331,8 +342,8 @@ pub(crate) struct WalkDomain {
     open: Vec<Sym>,
     /// Symbol of the current top-level target, used only as fallback for unnamed origins.
     current: Option<Sym>,
-    /// Symbol of `std.core.int` (fallback for unbounded primitive `over_sort`).
-    int_sym: Option<Sym>,
+    /// What a type with no end of values grows with: `std.core.int`.
+    unbounded: Grown,
 }
 
 impl WalkDomain {
@@ -382,7 +393,7 @@ impl WalkDomain {
                     .into_iter()
                     .map(|read| (Box::new(Checked::default()), Box::new(read)))
                     .collect();
-                self.choose(&None, cases, false)
+                self.choose(&Grown::Fixed, cases, false)
             }
         }
     }
@@ -427,68 +438,75 @@ fn looped(over: &Over, size: &Walks, each: &Read) -> Read {
     over.read.and(&each.looped(size))
 }
 
+/// What comparing or joining two values of `sort` reads: both whole where they are
+/// collections, and neither where one is of a constant size.
+fn both_read(a: &Walked, b: &Walked, sort: Grown) -> Read {
+    let (one, other) = (a.size(), b.size());
+    let read = a.read.and(&b.read);
+    if sort != Grown::Collections || one.0.is_empty() || other.0.is_empty() {
+        return read;
+    }
+    read.reading(&one).reading(&other)
+}
+
 impl<'m> Sorts<'m> for WalkDomain {
-    type Sort = Option<Sym>;
-    type Family = Option<Sym>;
-    type Unlaid = Option<Sym>;
+    type Sort = Grown;
+    type Family = Grown;
+    type Unlaid = Grown;
 
-    fn truth_sort(&mut self) -> Option<Sym> {
-        None
+    fn truth_sort(&mut self) -> Grown {
+        Grown::Fixed
     }
 
-    fn int_sort(&mut self) -> Option<Sym> {
-        self.int_sym
+    fn int_sort(&mut self) -> Grown {
+        self.unbounded
     }
 
-    fn ratio_sort(&mut self) -> Option<Sym> {
-        self.int_sym
+    fn ratio_sort(&mut self) -> Grown {
+        self.unbounded
     }
 
-    fn text_sort(&mut self) -> Option<Sym> {
-        self.int_sym
+    fn text_sort(&mut self) -> Grown {
+        self.unbounded
     }
 
-    fn list_sort(&mut self, _: &Option<Sym>) -> Option<Sym> {
-        None
+    fn list_sort(&mut self, _: &Grown) -> Grown {
+        Grown::Collections
     }
 
-    fn set_sort(&mut self, _: &Option<Sym>) -> Option<Sym> {
-        None
+    fn set_sort(&mut self, _: &Grown) -> Grown {
+        Grown::Collections
     }
 
-    fn map_sort(&mut self, _: &Option<Sym>, _: &Option<Sym>) -> Option<Sym> {
-        None
+    fn map_sort(&mut self, _: &Grown, _: &Grown) -> Grown {
+        Grown::Collections
     }
 
     /// A finite enum has a constant number of variants and does not grow.
-    fn finite_sort(&mut self, _: Enumerated<'m>) -> Option<Sym> {
-        None
+    fn finite_sort(&mut self, _: Enumerated<'m>) -> Grown {
+        Grown::Fixed
     }
 
-    fn family(&mut self, data: DeclaredData<'m>, _: &[Option<Sym>]) -> Option<Sym> {
-        data.declared_sym()
+    fn family(&mut self, data: DeclaredData<'m>, _: &[Grown]) -> Grown {
+        data.declared_sym().map_or(Grown::Fixed, Grown::With)
     }
 
-    fn define(
-        &mut self,
-        _: &Option<Sym>,
-        _: DataShape<'m, Option<Sym>>,
-    ) -> Result<(), Option<Sym>> {
+    fn define(&mut self, _: &Grown, _: DataShape<'m, Grown>) -> Result<(), Grown> {
         Ok(())
     }
 
-    fn data_sort(&mut self, family: &Option<Sym>, _: &[Option<Sym>]) -> (Option<Sym>, Option<Sym>) {
+    fn data_sort(&mut self, family: &Grown, _: &[Grown]) -> (Grown, Grown) {
         (*family, *family)
     }
 
-    fn lay_out(&mut self, _: Option<Sym>, _: DataShape<'m, Option<Sym>>) {}
+    fn lay_out(&mut self, _: Grown, _: DataShape<'m, Grown>) {}
 
-    fn opaque_sort(&mut self, _: OpaqueSort<'m>) -> Option<Sym> {
-        None
+    fn opaque_sort(&mut self, _: OpaqueSort<'m>) -> Grown {
+        self.unbounded
     }
 
-    fn failed_sort(&mut self, _: Unmeant<'m>) -> Option<Sym> {
-        None
+    fn failed_sort(&mut self, _: Unmeant<'m>) -> Grown {
+        Grown::Fixed
     }
 }
 
@@ -514,7 +532,7 @@ impl<'m> Theory<'m> for WalkDomain {
         })
     }
 
-    fn number(&mut self, n: Rational, _: &Option<Sym>) -> Box<Walked> {
+    fn number(&mut self, n: Rational, _: &Grown) -> Box<Walked> {
         Box::new(Walked::shaped(
             Shape {
                 number: Some(n),
@@ -524,15 +542,15 @@ impl<'m> Theory<'m> for WalkDomain {
         ))
     }
 
-    fn text(&mut self, _: &str, _: &Option<Sym>) -> Box<Walked> {
+    fn text(&mut self, _: &str, _: &Grown) -> Box<Walked> {
         Box::new(Walked::default())
     }
 
-    fn finite(&mut self, _: &Option<Sym>, _: ArmAt<'m>) -> Box<Walked> {
+    fn finite(&mut self, _: &Grown, _: ArmAt<'m>) -> Box<Walked> {
         Box::new(Walked::default())
     }
 
-    fn opaque(&mut self, _: &Option<Sym>, _: crate::interp::handles::Token<'m>) -> Box<Walked> {
+    fn opaque(&mut self, _: &Grown, _: crate::interp::handles::Token<'m>) -> Box<Walked> {
         Box::new(Walked::default())
     }
 
@@ -588,35 +606,35 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Checked::of([&a.read, &b.read]))
     }
 
-    fn equal(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Checked> {
+    fn equal(&mut self, a: Box<Walked>, b: Box<Walked>, sort: &Grown) -> Box<Checked> {
         let mut capped = WalkDomain::cap_bound(&a, &b);
         capped.extend(WalkDomain::cap_bound(&b, &a));
         Box::new(Checked {
             capped,
-            ..Checked::of([&a.read, &b.read])
+            ..Checked::of([&both_read(&a, &b, *sort)])
         })
     }
 
-    fn less(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Checked> {
+    fn less(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Checked> {
         Box::new(Checked {
             capped: WalkDomain::cap_bound(&a, &b),
             ..Checked::of([&a.read, &b.read])
         })
     }
 
-    fn at_most(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Checked> {
+    fn at_most(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Checked> {
         Box::new(Checked {
             capped: WalkDomain::cap_bound(&a, &b),
             ..Checked::of([&a.read, &b.read])
         })
     }
 
-    fn add(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn add(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Walked> {
         let shape = WalkDomain::joined_count(&a, &b, Walks::or, |x, y| x.checked_add(y).ok());
         Box::new(Walked::shaped(shape, [a.as_ref(), b.as_ref()]))
     }
 
-    fn sub(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn sub(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Walked> {
         let shape = if let (Some(x), Some(y)) = (a.shape.number, b.shape.number) {
             Shape {
                 number: x.checked_sub(y).ok(),
@@ -631,12 +649,12 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Walked::shaped(shape, [a.as_ref(), b.as_ref()]))
     }
 
-    fn mul(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn mul(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Walked> {
         let shape = WalkDomain::joined_count(&a, &b, Walks::nest, |x, y| x.checked_mul(y).ok());
         Box::new(Walked::shaped(shape, [a.as_ref(), b.as_ref()]))
     }
 
-    fn div(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn div(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Walked> {
         let shape = if let (Some(x), Some(y)) = (a.shape.number, b.shape.number) {
             Shape {
                 number: x.checked_div(y).ok(),
@@ -651,7 +669,7 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Walked::shaped(shape, [a.as_ref(), b.as_ref()]))
     }
 
-    fn neg(&mut self, a: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn neg(&mut self, a: Box<Walked>, _: &Grown) -> Box<Walked> {
         let shape = Shape {
             number: a.shape.number.and_then(|x| x.checked_neg().ok()),
             ..Shape::default()
@@ -659,38 +677,44 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Walked::shaped(shape, [a.as_ref()]))
     }
 
-    fn union(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn union(&mut self, a: Box<Walked>, b: Box<Walked>, sort: &Grown) -> Box<Walked> {
         let shape = Shape {
             size: Some(a.size().or(&b.size())),
             each: a.shape.each.clone().or_else(|| b.shape.each.clone()),
             ..Shape::default()
         };
-        Box::new(Walked::shaped(shape, [a.as_ref(), b.as_ref()]))
+        Box::new(Walked {
+            read: both_read(&a, &b, *sort),
+            shape,
+        })
     }
 
-    fn inter(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
-        Box::new(Walked::shaped(a.shape.within(), [a.as_ref(), b.as_ref()]))
+    fn inter(&mut self, a: Box<Walked>, b: Box<Walked>, sort: &Grown) -> Box<Walked> {
+        Box::new(Walked {
+            read: both_read(&a, &b, *sort),
+            shape: a.shape.within(),
+        })
     }
 
-    fn without(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
-        Box::new(Walked::shaped(a.shape.within(), [a.as_ref(), b.as_ref()]))
+    fn without(&mut self, a: Box<Walked>, b: Box<Walked>, sort: &Grown) -> Box<Walked> {
+        self.inter(a, b, sort)
     }
 
-    fn concat(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
-        self.union(a, b, &None)
+    fn concat(&mut self, a: Box<Walked>, b: Box<Walked>, sort: &Grown) -> Box<Walked> {
+        self.union(a, b, sort)
     }
 
-    fn subset(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Option<Sym>) -> Box<Checked> {
+    fn subset(&mut self, a: Box<Walked>, b: Box<Walked>, _: &Grown) -> Box<Checked> {
         let read = a.read.and(&b.read).reading(&a.size()).reading(&b.size());
         Box::new(Checked::of([&read]))
     }
 
-    fn member(&mut self, v: Box<Walked>, of: Box<Walked>, _: &Option<Sym>) -> Box<Checked> {
+    fn member(&mut self, v: Box<Walked>, of: Box<Walked>, _: &Grown) -> Box<Checked> {
         let read = v.read.and(&of.read).reading(&of.size());
         Box::new(Checked::of([&read]))
     }
 
-    fn list(&mut self, _: &Option<Sym>, items: Vec<Box<Walked>>) -> Box<Walked> {
+    fn list(&mut self, _: &Grown, items: Vec<Box<Walked>>) -> Box<Walked> {
         let unboxed: Vec<Walked> = items.into_iter().map(|item| *item).collect();
         let shape = Shape {
             size: Some(Walks::default()),
@@ -701,11 +725,11 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Walked::shaped(shape, &unboxed))
     }
 
-    fn set(&mut self, _: &Option<Sym>, items: Vec<Box<Walked>>) -> Box<Walked> {
-        self.list(&None, items)
+    fn set(&mut self, _: &Grown, items: Vec<Box<Walked>>) -> Box<Walked> {
+        self.list(&Grown::Fixed, items)
     }
 
-    fn empty_map(&mut self, _: &Option<Sym>) -> Box<Walked> {
+    fn empty_map(&mut self, _: &Grown) -> Box<Walked> {
         Box::new(Walked::shaped(
             Shape {
                 size: Some(Walks::default()),
@@ -715,7 +739,7 @@ impl<'m> Theory<'m> for WalkDomain {
         ))
     }
 
-    fn map(&mut self, _: &Option<Sym>, pairs: Vec<(Box<Walked>, Box<Walked>)>) -> Box<Walked> {
+    fn map(&mut self, _: &Grown, pairs: Vec<(Box<Walked>, Box<Walked>)>) -> Box<Walked> {
         let parts: Vec<&Walked> = pairs
             .iter()
             .flat_map(|(k, v)| [k.as_ref(), v.as_ref()])
@@ -729,7 +753,7 @@ impl<'m> Theory<'m> for WalkDomain {
         ))
     }
 
-    fn range(&mut self, low: Box<Walked>, high: Box<Walked>, _: &Option<Sym>) -> Box<Walked> {
+    fn range(&mut self, low: Box<Walked>, high: Box<Walked>, _: &Grown) -> Box<Walked> {
         let size = if low.shape.number.is_some() && high.shape.number.is_some() {
             Walks::default()
         } else {
@@ -746,7 +770,7 @@ impl<'m> Theory<'m> for WalkDomain {
         ))
     }
 
-    fn make(&mut self, _: &Option<Sym>, at: ArmAt<'m>, parts: Vec<Box<Walked>>) -> Box<Walked> {
+    fn make(&mut self, _: &Grown, at: ArmAt<'m>, parts: Vec<Box<Walked>>) -> Box<Walked> {
         if at.is_tuple() {
             let size = parts
                 .iter()
@@ -772,13 +796,7 @@ impl<'m> Theory<'m> for WalkDomain {
         }
     }
 
-    fn part(
-        &mut self,
-        v: Box<Walked>,
-        part: PartAt<'m>,
-        _: &Option<Sym>,
-        _: &Option<Sym>,
-    ) -> Box<Walked> {
+    fn part(&mut self, v: Box<Walked>, part: PartAt<'m>, _: &Grown, _: &Grown) -> Box<Walked> {
         let Some(field) = part.field() else {
             return v;
         };
@@ -790,7 +808,7 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Walked::shaped(shape, [v.as_ref()]))
     }
 
-    fn is_arm(&mut self, v: Box<Walked>, arm: ArmAt<'m>, _: &Option<Sym>) -> Box<Checked> {
+    fn is_arm(&mut self, v: Box<Walked>, arm: ArmAt<'m>, _: &Grown) -> Box<Checked> {
         if let Some(held) = v.shape.held {
             let base = *self.truth_of(arm.is_held() == held);
             return Box::new(Checked {
@@ -801,28 +819,22 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Checked::of([&v.read]))
     }
 
-    fn inject(&mut self, v: Box<Walked>, _: &Option<Sym>, _: &Option<Sym>) -> Box<Walked> {
+    fn inject(&mut self, v: Box<Walked>, _: &Grown, _: &Grown) -> Box<Walked> {
         v
     }
 
-    fn provide(
-        &mut self,
-        v: Box<Walked>,
-        _: &Option<Sym>,
-        _: &Option<Sym>,
-        _: ProvidedAt,
-    ) -> Box<Walked> {
+    fn provide(&mut self, v: Box<Walked>, _: &Grown, _: &Grown, _: ProvidedAt) -> Box<Walked> {
         v
     }
 
-    fn whole_part(&mut self, v: Box<Walked>, _: &Option<Sym>, _: &Option<Sym>) -> Box<Walked> {
+    fn whole_part(&mut self, v: Box<Walked>, _: &Grown, _: &Grown) -> Box<Walked> {
         v
     }
 
     /// Each arm of a `match` is its own walk, unconditionally unioned with no guard filtering.
     fn choose(
         &mut self,
-        _: &Option<Sym>,
+        _: &Grown,
         cases: Vec<(Box<Checked>, Box<Walked>)>,
         _: bool,
     ) -> Box<Walked> {
@@ -863,7 +875,7 @@ impl<'m> Theory<'m> for WalkDomain {
         Box::new(Walked { read, shape })
     }
 
-    fn failed(&mut self, _: Unmeant<'m>, _: &Option<Sym>) -> Box<Walked> {
+    fn failed(&mut self, _: Unmeant<'m>, _: &Grown) -> Box<Walked> {
         let mut failed = Walked::default();
         failed.read.unmeant = true;
         Box::new(failed)
@@ -908,7 +920,7 @@ macro_rules! walk_natives {
                 &mut self,
                 $first: Box<Walked>,
                 $($rest: Box<Walked>,)*
-                _: &Option<Sym>,
+                _: &Grown,
             ) -> Option<Box<Walked>> {
                 Some(Box::new(native(fair_terms::Op::$variant, &$first, &[$(&$rest),*])))
             } )*
@@ -1010,7 +1022,7 @@ impl<'m> World<'m> for WalkDomain {
     type Callee = ();
     type Func = ();
 
-    fn fresh(&mut self, _: &Option<Sym>, of: Entity<'m>) -> Box<Walked> {
+    fn fresh(&mut self, _: &Grown, of: Entity<'m>) -> Box<Walked> {
         let size = of
             .origin()
             .or(self.current)
@@ -1032,9 +1044,11 @@ impl<'m> World<'m> for WalkDomain {
     }
 
     fn assume(&mut self, holds: Box<Checked>, given: Given<'m>) {
-        if given.is_refinement() {
-            self.capped.extend(holds.capped);
-        }
+        let capped = holds.capped.into_iter().filter(|col| match col {
+            Col::Decl(of) => given.types_each(*of),
+            Col::Call(..) => given.is_refinement(),
+        });
+        self.capped.extend(capped);
     }
 
     fn read_open(&mut self, _: ReadOpen<'m>, _: Option<Box<Checked>>) {}
@@ -1043,7 +1057,7 @@ impl<'m> World<'m> for WalkDomain {
 
     fn computed_callee(&mut self, _: Calling<'m>) {}
 
-    fn function(&mut self, (): &(), _: &[Option<Sym>], _: &Option<Sym>) {}
+    fn function(&mut self, (): &(), _: &[Grown], _: &Grown) {}
 
     fn apply(&mut self, (): &(), at: CallAt<'m>, args: &[Box<Walked>]) -> Box<Walked> {
         let given = Walked::of(args.iter().map(Box::as_ref));
@@ -1077,7 +1091,7 @@ impl<'m> World<'m> for WalkDomain {
         (): &(),
         at: CallAt<'m>,
         args: Vec<Box<Walked>>,
-        _: &Option<Sym>,
+        _: &Grown,
         body: CallBody<'_, Self, Box<Walked>>,
         _: ValueHolds<'_, Self, Box<Checked>, Box<Walked>>,
     ) -> Box<Walked> {
@@ -1119,25 +1133,20 @@ impl<'m> World<'m> for WalkDomain {
         Box::new(Walked { read, ..gave })
     }
 
-    fn made(&mut self, _: CallAt<'m>, args: Vec<(Box<Walked>, Option<Sym>)>) -> Box<Checked> {
+    fn made(&mut self, _: CallAt<'m>, args: Vec<(Box<Walked>, Grown)>) -> Box<Checked> {
         Box::new(Checked::of(args.iter().map(|(arg, _)| &arg.read)))
     }
 
-    fn gave(
-        &mut self,
-        _: CallAt<'m>,
-        args: Vec<(Box<Walked>, Option<Sym>)>,
-        _: &Option<Sym>,
-    ) -> Box<Walked> {
+    fn gave(&mut self, _: CallAt<'m>, args: Vec<(Box<Walked>, Grown)>, _: &Grown) -> Box<Walked> {
         Box::new(Walked::of(args.iter().map(|(arg, _)| arg.as_ref())))
     }
 
-    fn over_items(&mut self, items: Vec<Box<Walked>>, _: &Option<Sym>) -> Box<Over> {
-        let listed = self.list(&None, items);
-        self.over_collection(listed, &None)
+    fn over_items(&mut self, items: Vec<Box<Walked>>, _: &Grown) -> Box<Over> {
+        let listed = self.list(&Grown::Fixed, items);
+        self.over_collection(listed, &Grown::Fixed)
     }
 
-    fn over_collection(&mut self, of: Box<Walked>, _: &Option<Sym>) -> Box<Over> {
+    fn over_collection(&mut self, of: Box<Walked>, _: &Grown) -> Box<Over> {
         Box::new(Over {
             size: of.size(),
             read: of.read,
@@ -1148,11 +1157,18 @@ impl<'m> World<'m> for WalkDomain {
 
     fn over_sort(
         &mut self,
-        sort: &Option<Sym>,
+        sort: &Grown,
         _: Unmeant<'m>,
         _: ValueHolds<'_, Self, Box<Checked>, Box<Walked>>,
     ) -> Box<Over> {
-        let size = (*sort).map_or_else(Walks::default, |sym| Walks::one(Col::Decl(sym)));
+        let grown = match *sort {
+            Grown::Collections => self.unbounded,
+            Grown::Fixed | Grown::With(_) => *sort,
+        };
+        let size = match grown {
+            Grown::With(sym) => Walks::one(Col::Decl(sym)),
+            Grown::Fixed | Grown::Collections => Walks::default(),
+        };
         Box::new(Over {
             read: Read::default(),
             size,
@@ -1165,10 +1181,10 @@ impl<'m> World<'m> for WalkDomain {
         &mut self,
         (low, high): (Box<Walked>, Box<Walked>),
         _: Option<usize>,
-        _: &Option<Sym>,
+        _: &Grown,
     ) -> Box<Over> {
-        let range = self.range(low, high, &None);
-        self.over_collection(range, &None)
+        let range = self.range(low, high, &Grown::Fixed);
+        self.over_collection(range, &Grown::Fixed)
     }
 
     fn every(
@@ -1201,7 +1217,7 @@ impl<'m> World<'m> for WalkDomain {
         over: Box<Over>,
         vars: usize,
         body: TupleHolds<'_, Self, Box<Checked>, Box<Walked>>,
-        _: &Option<Sym>,
+        _: &Grown,
     ) -> Box<Walked> {
         let size = WalkDomain::repeat_size(&over.size, vars);
         let mut read = Read::default();
@@ -1223,7 +1239,7 @@ impl<'m> World<'m> for WalkDomain {
         &mut self,
         over: Box<Over>,
         body: MemberValue<'_, Self, Box<Checked>, Box<Walked>>,
-        _: &Option<Sym>,
+        _: &Grown,
     ) -> Box<Walked> {
         let mut reads = Vec::new();
         for member in Self::members(&over, 1) {
@@ -1248,7 +1264,7 @@ impl<'m> World<'m> for WalkDomain {
         &mut self,
         over: Box<Over>,
         body: MemberValue<'_, Self, Box<Checked>, Box<Walked>>,
-        _: &Option<Sym>,
+        _: &Grown,
     ) -> Box<Walked> {
         let mut reads = Vec::new();
         for member in Self::members(&over, 1) {
@@ -1279,7 +1295,7 @@ impl<'m> World<'m> for WalkDomain {
         over: Box<Over>,
         body: MemberValue<'_, Self, Box<Checked>, Box<Walked>>,
         _: bool,
-        _: &Option<Sym>,
+        _: &Grown,
     ) -> Box<Walked> {
         let mut reads = Vec::new();
         for member in Self::members(&over, 1) {
@@ -1302,7 +1318,7 @@ impl<'m> World<'m> for WalkDomain {
         over: Box<Over>,
         keys: MemberKeys<'_, Self, Box<Checked>, Box<Walked>>,
         _: bool,
-        _: &Option<Sym>,
+        _: &Grown,
     ) -> Box<Walked> {
         let mut reads = Vec::new();
         for member in Self::members(&over, 1) {
@@ -1325,8 +1341,8 @@ impl<'m> World<'m> for WalkDomain {
 
     fn law(
         &mut self,
-        _: &[Option<Sym>],
-        _: &[Option<Sym>],
+        _: &[Grown],
+        _: &[Grown],
         _: LawBody<'_, Self, Box<Checked>, Box<Walked>>,
         _: bool,
         _: Given<'m>,
@@ -1392,7 +1408,7 @@ impl<'m> WalkReader<'m> {
                 capped: BTreeSet::new(),
                 open: Vec::new(),
                 current: None,
-                int_sym,
+                unbounded: int_sym.map_or(Grown::Fixed, Grown::With),
             },
         };
         reader.read_through();
