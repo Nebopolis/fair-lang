@@ -1,0 +1,7 @@
+says = "A rule of a state with a condition on that state in its `when`."
+guide = "13, Scope and the bullet on the occasion: a state rule reads fields of one state and holds where its `when` holds"
+stands = ["folder", "component", "machine"]
+over = "state"
+text = "rule r must when ({each}{now} ≠ {a}) then {each}{now} ≠ {b}"
+claim = "(=> (distinct now a) (distinct now b))"
+writes = ["a", "b"]

@@ -1,0 +1,7 @@
+says = "A step rule with `⇔` between the state before and the state after."
+guide = "7, Expressions: `⇔` is logical equivalence"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r must then {next} = {a} ⇔ {now} = {a}"
+claim = "(= (= next a) (= now a))"
+writes = ["now", "a"]
