@@ -1,0 +1,7 @@
+says = "A rule of a state with `∃` over a written-out set whose condition reads the place."
+guide = "7, Expressions and 13, Scope: `∃` binds over a set written out, and a state rule holds after every step"
+stands = ["folder", "component", "machine"]
+over = "state"
+text = "rule r must then {each}∃ x ∈ { {a}, {b} } · x = {b} ∧ {now} ≠ x"
+claim = "(distinct now b)"
+writes = ["a", "b"]

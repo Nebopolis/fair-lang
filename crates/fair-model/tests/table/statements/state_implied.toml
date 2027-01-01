@@ -1,0 +1,7 @@
+says = "A rule of a state whose condition is written with `⇒` in its `then`."
+guide = "7, Expressions and 13, Scope: `⇒` is logical implication in a state rule"
+stands = ["folder", "component", "machine"]
+over = "state"
+text = "rule r must then {each}{now} ≠ {a} ⇒ {now} ≠ {b}"
+claim = "(=> (distinct now a) (distinct now b))"
+writes = ["a", "b"]

@@ -1,0 +1,7 @@
+says = "A step rule with a claim on the next state joined by `∨`."
+guide = "7, Expressions: `∨` is logical disjunction"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r must then {next} = {a} ∨ {next} = {now}"
+claim = "(or (= next a) (= next now))"
+writes = ["a", "b"]

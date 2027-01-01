@@ -1,0 +1,7 @@
+says = "A step rule with `¬` before the whole of a claim on the next state."
+guide = "7, Prefix operators: `¬` binds tighter than any infix operator, so `¬(a = b)` negates a comparison"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r must then ¬({next} = {b})"
+claim = "(not (= next b))"
+writes = ["a", "b"]

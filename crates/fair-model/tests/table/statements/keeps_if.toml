@@ -1,0 +1,7 @@
+says = "A rule of every step with a condition on the state before in its `when`."
+guide = "13, Scope: a step rule with no event in its `when` is asked of every step where its `when` condition holds before the step"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r must when {now} ≠ {b} then {next} = {now}"
+claim = "(=> (distinct now b) (= next now))"
+writes = ["now", "b"]

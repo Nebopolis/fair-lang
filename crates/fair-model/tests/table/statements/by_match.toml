@@ -1,0 +1,7 @@
+says = "A rule of a state with a `match` on the place in its `then`."
+guide = "7, Matching, not conditionals and 13, Scope: a `match` chooses by cases and a state rule holds after every step"
+stands = ["folder", "component", "machine"]
+over = "state"
+text = "rule r must then {each}match {now} | {b} → false | _ → true"
+claim = "(distinct now b)"
+writes = ["a", "b"]
