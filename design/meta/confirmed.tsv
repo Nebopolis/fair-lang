@@ -8336,10 +8336,6 @@
 
 95ha2a45	s8an18b8:src/model/value.rs	ModelValue::truth	29ef872d
 
-966tt9ka	tg5w6s9t:src/ask.rs	Design::duplicate_store_files_in	6a2c2388
-
-966tt9ka	tg5w6s9t:src/ask.rs	Design::duplicate_store_files_in::field_of	bac98dbf
-
 966tt9ka	tg5w6s9t:src/ask.rs	Design::external_uses	42c75e49
 
 966tt9ka	tg5w6s9t:src/ask.rs	Design::holds_part	a787711b
@@ -8348,13 +8344,7 @@
 
 966tt9ka	tg5w6s9t:src/ask.rs	Design::unused_exports_in	e3fc00ae
 
-966tt9ka	tg5w6s9t:src/ask.rs	DuplicateStoreFile	2b22a2ff
-
 966tt9ka	tg5w6s9t:src/ask.rs	ScopeHygiene	1e746f2f
-
-966tt9ka	tg5w6s9t:src/ask.rs	join_store_steps	5d851d4d
-
-966tt9ka	tg5w6s9t:src/ask.rs	read_store_step	f94f7c34
 
 967cacag	s8an18b8:src/model/mod.rs	Modelled::every_at_rest	361c5d46
 
@@ -11385,8 +11375,6 @@ csmd98wy	z0ys07xq:src/disk.rs	Disk::resolved	e113572a
 csttfec7	s8an18b8:src/model/start.rs	ObligationRef::given_in	f06df1b1
 
 ct0htkpt	46e774mr:src/words.rs	Render::reference	84df0fb9
-
-g70340gs	4wycjk5d:src/keyed.rs	Keyed::put_back	39afd8af
 
 ct40shr1	46e774mr:src/words.rs	OwnWords	2e8564d9
 
@@ -15133,6 +15121,8 @@ g6wp8djp	z0ys07xq:src/end.rs	<End as fmt::Display>::fmt	3025b375
 g6wp8djp	z0ys07xq:src/end.rs	<Printed as fmt::Display>::fmt	a0b89545
 
 g6wp8djp	z0ys07xq:src/end.rs	lines	321a5da4
+
+g70340gs	4wycjk5d:src/keyed.rs	Keyed::put_back	39afd8af
 
 g760s3g9	a4v9xr0s:tests/form.rs	read_by_absent_unfed_and_present_map_file_of_variants	d7852b99
 

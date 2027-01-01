@@ -110,6 +110,9 @@ pub(crate) enum AttrsCode {
     /// A `via met_by` that states no answer of what carries it.
     #[codes(code = "no_answer", severity = Error)]
     NoAnswer,
+    /// A function `via reads_held` that does not take a single held parameter.
+    #[codes(code = "reads_held", severity = Error)]
+    ReadsHeld,
 }
 
 /// The codes of the `model` kind: rules over the model's declarations,

@@ -250,9 +250,9 @@ impl<'m> ObligationRef<'m> {
                 for case in &viewed.parts().cases {
                     let mut calls = case.does.iter().map(Does::call);
                     if let Some(nth) = calls.position(|call| call.is_some_and(is_in)) {
-                        let effects = &self.model.model.effects;
+                        let (effects, held) = (&self.model.model.effects, &self.model.model.held);
                         let ours = (text.owner(), doer);
-                        let calls = effects.calls(self.model, viewed, ours, &case.does);
+                        let calls = effects.calls(self.model, held, viewed, ours, &case.does);
                         for call in calls.iter().take(nth) {
                             written.join(call.writes().clone());
                         }
@@ -421,8 +421,8 @@ impl Modelled {
             let asked = self.bodies().sound(owed.ask.refine);
             terms.extend(asked.iter().flat_map(Opened::roots));
         }
-        let effects = &self.model.effects;
-        effects.reads_of(self, (text.owner(), doer), terms)
+        let (effects, held) = (&self.model.effects, &self.model.held);
+        effects.reads_of(self, held, (text.owner(), doer), terms)
     }
 
     /// Each declaration whose text gives a value of a state where a type asks a
@@ -497,7 +497,7 @@ impl Modelled {
         let ty = |place: &Place| field_ty(self, place.root().ty(sigs, doer)?, place.path());
         for read in reads.places().into_iter().flatten() {
             for (place, _, ask) in asked(self, read, ty) {
-                out.add(place.under(&ask.fields_read()));
+                out.add(place.under_fields(&ask.fields_read()));
             }
         }
         out

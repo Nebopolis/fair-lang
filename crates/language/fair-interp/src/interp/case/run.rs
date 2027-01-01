@@ -17,15 +17,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{FieldId, RuleId, Sym};
+use fair_names::symbols::{RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{
     Comes, Graded as _, HeldRule, Kept as KeptBy, MachineRef, MemberRule, State, StepRef, Stepping,
 };
 use fair_sema::model::machine::Event;
-use fair_sema::model::place::{Place, Root};
+use fair_sema::model::place::{Part, Place, Root};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_types::kind::TyId;
@@ -116,7 +115,7 @@ pub struct Far {
 }
 
 /// A place, by its root and the fields read of it.
-pub(super) type At = (Root, Box<[FieldId]>);
+pub(super) type At = (Root, Box<[Part]>);
 
 /// What each place read or written so far holds: none where no rule says what
 /// the last step that wrote it left.
@@ -257,8 +256,8 @@ impl Running {
     /// What `atom`, a place as the step leaves it, is said to hold.
     fn said(&self, atom: &Atom) -> Option<&EvalValue> {
         self.left.iter().find_map(|(of, value)| {
-            let below = (of.root == atom.root).then(|| atom.fields.strip_prefix(&*of.fields));
-            (below.flatten()?.iter()).try_fold(value, |value, field| value.field(*field))
+            let below = (of.root == atom.root).then(|| atom.parts.strip_prefix(&*of.parts));
+            (below.flatten()?.iter()).try_fold(value, |value, part| value.field(part.field()?))
         })
     }
 }
@@ -346,7 +345,7 @@ impl Case<'_> {
 
     /// What the place at `path` of `root` holds where the run stands, given a
     /// value where it is first read: none where it has none.
-    fn holds(&self, root: Root, path: &[FieldId]) -> Option<EvalValue> {
+    fn holds(&self, root: Root, path: &[Part]) -> Option<EvalValue> {
         let is_away = |run: &mut Running| {
             run.many.contains(&root) && !run.held.keys().any(|(one, _)| *one == root)
         };
@@ -364,9 +363,10 @@ impl Case<'_> {
             }
             if known.is_some() || is_whole {
                 let whole = self.holds_whole(at)?;
-                return path[cut..].iter().try_fold(whole, |whole, field| {
-                    self.read_field(*field);
-                    whole.field(*field).cloned()
+                return path[cut..].iter().try_fold(whole, |whole, part| {
+                    let field = part.field()?;
+                    self.read_field(field);
+                    whole.field(field).cloned()
                 });
             }
         }
@@ -375,7 +375,7 @@ impl Case<'_> {
 
     /// What is read at `path` of the instance at `root` where none stands: none
     /// where a rule over each is read, and else any value in the step taken.
-    fn holds_no_instance(&self, root: Root, path: &[FieldId]) -> Option<EvalValue> {
+    fn holds_no_instance(&self, root: Root, path: &[Part]) -> Option<EvalValue> {
         let taken = self.running(|run| {
             if run.absent || run.stage == Stage::Looking {
                 run.wants = true;
@@ -402,7 +402,7 @@ impl Case<'_> {
         self.running(|run| {
             run.held.remove(at);
             let each = fields.into_iter().map(|field| {
-                let path = at.1.iter().copied().chain([field]).collect();
+                let path = at.1.iter().copied().chain([Part::Field(field)]).collect();
                 ((at.0, path), None)
             });
             run.held.extend(each);
@@ -440,7 +440,7 @@ impl Case<'_> {
             // It is made of its fields, each of which may be read alone.
             let fields = values.borrow().fields_of(ty)?;
             let each = fields.into_iter().map(|field| {
-                let path = at.1.iter().copied().chain([field]).collect();
+                let path = at.1.iter().copied().chain([Part::Field(field)]).collect();
                 Some((field, self.holds_whole((at.0, path))?))
             });
             let each = each.collect::<Option<Vec<_>>>()?;
@@ -474,7 +474,7 @@ impl Case<'_> {
         if let Some((root, moment)) = atom.held_at()
             && moment.is_before()
         {
-            return self.holds(root, &atom.fields);
+            return self.holds(root, &atom.parts);
         }
         let mut values = self.values.as_ref()?.borrow_mut();
         let now = values.now_var();
@@ -496,9 +496,9 @@ impl Case<'_> {
             }
             AtomOf::Event(_) if run.brought.is_some() => {
                 let brought = run.brought.as_ref()?;
-                let read = |value: &EvalValue, field: &FieldId| value.field(*field).cloned();
-                return (atom.fields.iter())
-                    .try_fold(brought.clone(), |value, field| read(&value, field));
+                let read = |value: &EvalValue, part: &Part| value.field(part.field()?).cloned();
+                return (atom.parts.iter())
+                    .try_fold(brought.clone(), |value, part| read(&value, part));
             }
             // Whether a rule of a call has the step make the call it names.
             AtomOf::Event(_) | AtomOf::OpArg(..) | AtomOf::CallArg(..) | AtomOf::Made(_) => {}
@@ -935,7 +935,7 @@ impl<'m> Cases<'_, 'm> {
 
     /// The time where the run stands.
     fn time(&self) -> Result<EvalValue, Said> {
-        let root = Root::of(StatePlace::Var(self.values.borrow().now_var()));
+        let root = self.within.model().root(self.values.borrow().now_var());
         self.case.holds(root, &[]).ok_or(Said::Refused)
     }
 
@@ -1475,7 +1475,7 @@ impl<'m> Cases<'_, 'm> {
                     return Ok(());
                 };
                 for field in fields {
-                    let path = at.1.iter().copied().chain([field]).collect();
+                    let path = at.1.iter().copied().chain([Part::Field(field)]).collect();
                     self.left_at((at.0, path), step, (&mut *s, &mut *w), held)?;
                 }
                 Ok(())
@@ -1554,8 +1554,8 @@ impl<'m> Cases<'_, 'm> {
         // What was true before is said by the steps.
         read.retain(|atom| !matches!(atom.root, AtomOf::Temporal(_)));
         let is_around = |atom: &Atom, one: &Atom| {
-            let is_below = one.fields.len() > atom.fields.len();
-            one.root == atom.root && is_below && one.fields.starts_with(&atom.fields)
+            let is_below = one.parts.len() > atom.parts.len();
+            one.root == atom.root && is_below && one.parts.starts_with(&atom.parts)
         };
         let whole = read
             .iter()
@@ -1654,7 +1654,9 @@ impl<'m> Cases<'_, 'm> {
             let of = at_of(place);
             let within = |at: &At, value: &EvalValue| {
                 let path = of.1.strip_prefix(&*at.1).filter(|_| at.0 == of.0)?;
-                (path.iter()).try_fold(value.clone(), |whole, field| whole.field(*field).cloned())
+                (path.iter()).try_fold(value.clone(), |whole, part| {
+                    whole.field(part.field()?).cloned()
+                })
             };
             let is_it = |at: &At| *at == of || is_around(at, &of);
             match stood.get(nth)?.iter().find(|(at, _)| is_it(at)) {
@@ -1662,7 +1664,7 @@ impl<'m> Cases<'_, 'm> {
                 // What was first read later has held the same since the start.
                 None => (run.start.iter()).find_map(|(atom, value)| {
                     let (root, _) = atom.held_at()?;
-                    within(&(root, atom.fields.clone()), value)
+                    within(&(root, atom.parts.clone()), value)
                 }),
             }
         };

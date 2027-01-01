@@ -42,6 +42,13 @@ use super::sorts::{FamilyOf, Shape};
 use super::theory::{Theory, World};
 use super::truths;
 
+/// What `primed_held` reads the metadata record of: a declared store value or a held local.
+#[derive(Clone, Copy)]
+enum PrimedHeld<'a> {
+    Store(ValueId),
+    Local(Root, &'a Atom),
+}
+
 /// Two numbers as values of one number type, and that type's sort.
 type CommonNumbers<V, S> = (V, V, S);
 
@@ -789,7 +796,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Local(local) => self.local_of(local, at, w),
             Form::Held(held) => {
                 let (now, _) = self.moments();
-                let atom = Atom::of(AtomOf::Held(Root::of(held), now));
+                let atom = Atom::of(AtomOf::Held(self.model.root(held), now));
                 self.atom(&atom, t.ty(), at, w)
             }
             Form::Primed(place) => self.primed(t, &place, w),
@@ -855,7 +862,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Operation::Range([low, high]) => self.ranged(t, low, high, w),
             Operation::Field(field, of) => {
                 let (now, _) = self.moments();
-                let atom = t.place().and_then(|path| self.place_at(&path, now));
+                let atom = t
+                    .place()
+                    .and_then(|path| self.place_at(&path, now))
+                    .filter(|atom| {
+                        atom.held_at().is_none_or(|(root, _)| {
+                            root.store().is_none() && !self.model.is_held_ty(of.ty())
+                        })
+                    });
                 // A run gives a value to what is read alone.
                 if let Some(atom) = &atom
                     && self.in_run()
@@ -1492,28 +1506,61 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.atom(&any, t.ty(), at, w);
         };
         match path.root {
+            PlaceRoot::Held(StatePlace::Store(id)) => {
+                self.primed_held(PrimedHeld::Store(id), t.ty(), &path.fields, (next, at), w)
+            }
             PlaceRoot::Held(held) => {
-                let root = Root::of(held);
+                let root = self.model.root(held);
                 let atom = Atom::of(AtomOf::Held(root, next));
                 if let Some(ty) = root.ty(self.model.signed().sigs(), None) {
                     return self.through(atom, ty, &path.fields, t, w);
                 }
-                self.atom(&atom.under(&path.fields), t.ty(), at, w)
+                self.atom(&atom.under_fields(&path.fields), t.ty(), at, w)
             }
             PlaceRoot::Local(declared) => {
                 let place = match self.stands(declared) {
-                    Ok(LocalBound::Place(atom)) => atom.at(next),
+                    Ok(LocalBound::Place(atom)) => {
+                        if atom.parts.is_empty()
+                            && let Some((root, _)) = atom.held_at()
+                        {
+                            if let Some(id) = root.store() {
+                                return self.primed_held(
+                                    PrimedHeld::Store(id),
+                                    declared.ty(),
+                                    &path.fields,
+                                    (next, at),
+                                    w,
+                                );
+                            }
+                            if self.model.is_held_ty(declared.ty()) {
+                                return self.primed_held(
+                                    PrimedHeld::Local(root, &atom),
+                                    declared.ty(),
+                                    &path.fields,
+                                    (next, at),
+                                    w,
+                                );
+                            }
+                        }
+                        atom.at(next)
+                    }
                     Ok(LocalBound::Provided(atom, from, by)) if path.fields.is_empty() => {
                         return self.provided_at(&atom.at(next), (from, t.ty()), &by, at, w);
                     }
-                    Ok(LocalBound::Value(value)) if path.fields.is_empty() => {
-                        if let Some(id) = value.declared.and_then(ValueId::of) {
-                            Atom::of(AtomOf::Held(Root::of(StatePlace::Store(id)), next))
-                        } else {
+                    Ok(LocalBound::Value(value)) => {
+                        let of = value.declared.and_then(ValueId::of);
+                        let Some(id) = of.filter(|id| self.model.is_held_value(*id)) else {
                             return self.atom(&any, t.ty(), at, w);
-                        }
+                        };
+                        return self.primed_held(
+                            PrimedHeld::Store(id),
+                            declared.ty(),
+                            &path.fields,
+                            (next, at),
+                            w,
+                        );
                     }
-                    Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => {
+                    Ok(LocalBound::Provided(..)) => {
                         return self.atom(&any, t.ty(), at, w);
                     }
                     Err(_) => {
@@ -1523,9 +1570,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         };
                     }
                 };
-                self.atom(&place.under(&path.fields), t.ty(), at, w)
+                self.atom(&place.under_fields(&path.fields), t.ty(), at, w)
             }
         }
+    }
+
+    /// Primed held thing: its immutable metadata record carrying `(root, next)`.
+    fn primed_held(
+        &mut self,
+        held: PrimedHeld<'_>,
+        ty: TyId,
+        fields: &[FieldId],
+        (next, at): (Moment, NodeRef),
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let mut value = match held {
+            PrimedHeld::Store(id) => {
+                let root_ty = self.model.signed().sigs().value(id).unwrap_or(ty);
+                self.declared_value(id, root_ty, at, w)?
+                    .at_store(self.model.root(id), next)
+            }
+            PrimedHeld::Local(root, atom) => self
+                .atom(&atom.at(Moment::Before), ty, at, w)?
+                .at_store(root, next),
+        };
+        for &field in fields {
+            let holder = value.ty;
+            value = self.read_field(value, field, holder, w)?;
+        }
+        Ok(value)
     }
 
     /// The value at `path` of the record `atom` stands for, of the type
@@ -1544,13 +1617,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             // A field of a value that is no record is read directly.
             if self.fields_of(ty).is_err() {
                 let rest = path.get(nth..).unwrap_or_default();
-                return self.atom(&atom.under(rest), t.ty(), t.at(), w);
+                return self.atom(&atom.under_fields(rest), t.ty(), t.at(), w);
             }
             let declared = self.field_ty(*field, ty)?;
             if self.kept_through(&atom) {
                 self.atom(&atom, ty, t.at(), w)?;
             }
-            atom = atom.with(*field);
+            atom = atom.with_field(*field);
             ty = declared;
         }
         self.atom(&atom, ty, t.at(), w)
@@ -1561,7 +1634,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn kept_through(&self, atom: &Atom) -> bool {
         match atom.held_at() {
             Some((root, moment)) if !moment.is_before() => {
-                self.does_to(moment, &Place::at(root, &atom.fields)).kept()
+                self.does_to(moment, &Place::at(root, &atom.parts)).kept()
             }
             _ => true,
         }
@@ -1757,7 +1830,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(known_of(Value::Truth(true), t.ty()));
         }
         let read = self.meant(left, w);
+        let prev_excluded = self.excluded_sites.len();
+        if op == Logic::Or {
+            let mut nodes = Vec::new();
+            positive_or_calls(left, &mut nodes);
+            let head = self.head();
+            let sites: Vec<_> = nodes.into_iter().map(|at| head.site(at)).collect();
+            self.excluded_sites.extend(sites);
+        }
         let joined = self.joined(op, read.clone(), |s, w| s.meant(right, w), t.ty(), w);
+        self.excluded_sites.truncate(prev_excluded);
         if op != Logic::Or || self.head().reading != CallReading::Chosen {
             return joined;
         }
@@ -1839,6 +1921,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (left, right) = (self.meant(left_t, w)?, self.meant(right_t, w)?);
         for (side, ty) in [(&left, left_ty), (&right, right_ty)] {
             self.give_type_stated(side, ty, at, w);
+        }
+        if let Some(is_one) = self.one_held_thing(&left, &right) {
+            return Ok(known_of(Value::Truth(is_one), t.ty()));
         }
         self.folded_truth(
             [left, right],
@@ -2098,5 +2183,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         )?;
         self.met_as(met, &made, w);
         Ok(made)
+    }
+}
+
+/// Calls whose making directly implies `t` holds (a positive call or a disjunction of them).
+fn positive_or_calls(t: TermRef<'_>, out: &mut Vec<NodeRef>) {
+    match t.form() {
+        Form::Call(..) => out.push(t.at()),
+        Form::Narrowed(inner) | Form::Op(Operation::Coerce(_, inner)) => {
+            positive_or_calls(inner, out);
+        }
+        Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
+            positive_or_calls(a, out);
+            positive_or_calls(b, out);
+        }
+        _ => {}
     }
 }

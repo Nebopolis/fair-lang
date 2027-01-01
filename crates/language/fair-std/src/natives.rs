@@ -25,6 +25,8 @@ use crate::wire::WireCase;
 pub(crate) enum NativeFn {
     /// The whole path of a file or a dir.
     PathOf,
+    /// The whole path of a file or a dir where it has no unfilled holes, else none.
+    FixedPath,
     /// The members of a list, each after those its edges lead to.
     TopoOrder,
     /// Whether one version string comes after another.
@@ -41,7 +43,10 @@ impl NativeFn {
     /// Whether it computes its value from the design being evaluated.
     pub(crate) const fn reads_design(self) -> bool {
         match self {
-            NativeFn::PathOf | NativeFn::TopoOrder | NativeFn::VersionAfter => false,
+            NativeFn::PathOf
+            | NativeFn::FixedPath
+            | NativeFn::TopoOrder
+            | NativeFn::VersionAfter => false,
             NativeFn::GroupOf | NativeFn::MemberOf | NativeFn::PublicOf => true,
         }
     }
@@ -127,6 +132,7 @@ impl Natives for StdNatives {
     ) -> Evaluated {
         match computes {
             NativeFn::PathOf => path_of(function, &reads.store, &call, eval),
+            NativeFn::FixedPath => fixed_path(function, &reads.store, &call, eval),
             NativeFn::TopoOrder => topo_order(&call, eval),
             NativeFn::VersionAfter => version_after(&call),
             NativeFn::GroupOf => {
@@ -220,6 +226,21 @@ fn path_of(
         }
     }
     Err(NoValue::Past(Bound::Depth, call.at()))
+}
+
+/// The whole path of a file or a dir where its path and every enclosing dir's
+/// path have no unfilled template holes; `none` where a hole leaves it open.
+fn fixed_path(
+    function: Declared<'_, kind::Fn>,
+    reads: &StoreFields,
+    call: &NativeCall<'_>,
+    eval: &mut dyn Evaluating,
+) -> Evaluated {
+    match path_of(function, reads, call, eval) {
+        Ok(whole) => Ok(whole),
+        Err(NoValue::Holed(_) | NoValue::Outside(_)) => Ok(EvalValue::None),
+        Err(why) => Err(why),
+    }
 }
 
 /// Every node a path of edges leads to from the nodes of the second

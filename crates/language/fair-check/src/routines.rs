@@ -422,6 +422,7 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             && !function.is_unconstrained_free();
         let routine = Declared::<kind::RoutineDecl>::from(function);
         if !defined
+            && !cx.model().reads_held(function.id())
             && !observed_mark.is_some_and(|mark| function.carries(mark))
             && !routine.has_nontrivial_rule()
         {

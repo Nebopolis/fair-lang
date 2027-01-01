@@ -43,7 +43,7 @@ use super::gave::OfCall;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
-use super::outcome::Telling;
+use super::outcome::{StatedPlace, Telling};
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -488,6 +488,9 @@ pub(super) struct Meant<'m, W: Theory<'m>> {
     /// The declaration this value came from, where a term or range bound a
     /// declared value or const directly.
     pub(super) declared: Option<Sym>,
+    /// The held root and moment this held-thing value reads at, when primed
+    /// or bound to a held parameter.
+    pub(super) store_at: Option<(Root, Moment)>,
 }
 
 /// What a meaning holds.
@@ -566,6 +569,7 @@ impl<'m, W: Theory<'m>> Clone for Meant<'m, W> {
             held: self.held.clone(),
             ty: self.ty,
             declared: self.declared,
+            store_at: self.store_at,
         }
     }
 }
@@ -577,12 +581,19 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
             held: Repr::Known(value),
             ty,
             declared: None,
+            store_at: None,
         }
     }
 
     /// Records the declaration this value came from.
     pub(super) const fn declared_as(mut self, sym: Sym) -> Self {
         self.declared = Some(sym);
+        self
+    }
+
+    /// Records the held root and moment this held-thing value reads at.
+    pub(super) const fn at_store(mut self, root: Root, moment: Moment) -> Self {
+        self.store_at = Some((root, moment));
         self
     }
 
@@ -599,6 +610,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Value(value),
                 ty,
                 declared: None,
+                store_at: None,
             }),
         }
     }
@@ -614,6 +626,7 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
                 held: Repr::Truth(truth),
                 ty,
                 declared: None,
+                store_at: None,
             }),
         }
     }
@@ -724,11 +737,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     pub(super) fn placed(&self) -> Option<&Self> {
         match &self.held {
             Repr::Placed(_, was) => Some(was),
-            Repr::Known(_)
-            | Repr::Value(_)
-            | Repr::Made(..)
-            | Repr::Listed(..)
-            | Repr::Truth(_) => None,
+            Repr::Made(_, made) => match (made.arm, made.parts.as_slice()) {
+                (ArmOf::Arm(..), [was]) => Some(&was.meant),
+                _ => None,
+            },
+            Repr::Known(_) | Repr::Value(_) | Repr::Listed(..) | Repr::Truth(_) => None,
         }
     }
 
@@ -748,6 +761,9 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
     /// their domain values: the same value, the same parts it made each
     /// of, or nothing of either.
     pub(super) fn knows_as(&self, other: &Self) -> bool {
+        if self.store_at != other.store_at {
+            return false;
+        }
         match (&self.held, &other.held) {
             (Repr::Known(a), Repr::Known(b)) => a == b,
             (Repr::Made(_, a), Repr::Made(_, b)) => a == b,
@@ -992,6 +1008,8 @@ pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) touches: Touches,
     /// Whether a `do` list makes it.
     pub(super) by_do: bool,
+    /// Call sites on the left of an enclosing `∨` whose making rules out this call.
+    pub(super) excludes: Vec<Site>,
 }
 
 impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
@@ -1005,6 +1023,7 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
             writes: self.writes.clone(),
             touches: self.touches.clone(),
             by_do: self.by_do,
+            excludes: self.excludes.clone(),
         }
     }
 }
@@ -1377,8 +1396,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
-    /// Each place stated at a moment during this step, with the whole reach truth where it is stated.
-    pub(super) stated_places: Vec<(Atom, W::Truth)>,
+    /// Each place that something of this step states or leaves open at a moment.
+    pub(super) stated_places: Vec<StatedPlace<W::Truth>>,
     /// Static fact per moment: places that some rule ending at that moment states in some state.
     pub(super) moment_stated: HashMap<Moment, Reach>,
     /// `(moment, root)` pairs for which no stay sentence may be given.
@@ -1454,6 +1473,8 @@ pub struct Session<'m, W: World<'m>> {
     /// The case it reads the goal's inputs and its endless types at, where
     /// the goal is asked of one.
     pub(super) case: Option<Case<'m>>,
+    /// Call sites on the left of an enclosing `∨` that rule out calls on its right.
+    pub(super) excluded_sites: Vec<Site>,
     /// The step's plan, where it stands across a step.
     plan: Option<Rc<StepPlan<'m>>>,
 }
@@ -1591,6 +1612,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             promised_apart: RefCell::new(BTreeMap::new()),
             diverted: None,
             case: None,
+            excluded_sites: Vec::new(),
             plan: over.plan(),
         };
         Interpreting { session, over }

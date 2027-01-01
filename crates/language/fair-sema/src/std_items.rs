@@ -43,17 +43,6 @@ impl<R: Role> Claims<R> {
     }
 }
 
-/// Whether a log of the store lives in memory or on disk (`std.store.keeping`).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
-pub enum Keeping {
-    /// Lives in the lifespan of what declares it.
-    Memory,
-    /// Outlives the lifespan.
-    Disk,
-}
-
-impl LibraryEnum for Keeping {}
-
 /// What a flow promises of arrivals (`std.core.delivery_mode`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
 pub enum DeliveryMode {
@@ -84,7 +73,6 @@ pub const CORE_WORDS: &[Words] = &[
     ModelRole::WORDS,
     InterpRole::WORDS,
     CoreNative::WORDS,
-    Keeping::WORDS,
     DeliveryMode::WORDS,
 ];
 
@@ -189,6 +177,14 @@ pub struct Vocab {
     pub(crate) met_by: RecordId,
     /// That answer.
     pub(crate) met_by_answer: FieldId,
+    /// The optional `std.core.held` record mark.
+    pub(crate) held: Option<RecordId>,
+    /// The optional `std.core.reads_held` function mark.
+    pub(crate) reads_held: Option<RecordId>,
+    /// The optional `std.core.rule_advice` rule mark.
+    pub(crate) rule_advice: Option<RecordId>,
+    /// The optional `say` field of `std.core.rule_advice`.
+    pub(crate) rule_advice_say: Option<FieldId>,
     /// The mark of a library function stating which collections a function or op reads through.
     pub(crate) reads_through: RecordId,
     /// The optional mark of a fact the world decides.
@@ -202,12 +198,6 @@ pub struct Vocab {
     /// The optional mark of a var or a field that a start of its lifespan
     /// leaves as it was.
     pub(crate) kept: Option<RecordId>,
-    /// The optional `std.store.log` record.
-    pub(crate) log: Option<RecordId>,
-    /// The optional `kept` field of `std.store.log`.
-    pub(crate) log_kept: Option<FieldId>,
-    /// The optional `std.store.keeping` enum cases.
-    pub(crate) keeping: Option<Cases<Keeping>>,
     /// The optional source field of a graph edge.
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
@@ -251,11 +241,6 @@ impl Vocab {
             ends: ModelRole::lifespan_ends(&model),
             cuts: ModelRole::lifespan_cuts(&model),
         };
-        let keeping = match std.library_cases::<Keeping>() {
-            Ok(cases) => Some(cases),
-            Err(StdError::Missing { .. }) => None,
-            Err(why) => return Err(why),
-        };
         let delivers = DeliversRoles {
             record: ModelRole::delivers(&model),
             as_field: ModelRole::delivers_as(&model),
@@ -268,7 +253,7 @@ impl Vocab {
             text: InterpRole::wire_name_text(&interp),
         };
         let gives = Gives::sorted(
-            (&model_fns, &history_fns, &model),
+            (&model_fns, &history_fns),
             (&core_natives, &natives),
             claims,
         );
@@ -290,6 +275,10 @@ impl Vocab {
             holds_by_rules: InterpRole::holds_by_rules(&interp),
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
+            held: ModelRole::held(&model),
+            reads_held: ModelRole::reads_held(&model),
+            rule_advice: ModelRole::rule_advice(&model),
+            rule_advice_say: ModelRole::rule_advice_say(&model),
             reads_through: ModelRole::reads_through(&model),
             observed: ModelRole::observed(&model),
             outside: ModelRole::outside(&model),
@@ -301,9 +290,6 @@ impl Vocab {
                 ModelRole::not_waited(&model),
             ],
             kept: ModelRole::kept(&model),
-            log: ModelRole::log(&model),
-            log_kept: ModelRole::log_kept(&model),
-            keeping,
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
             ops,
@@ -399,10 +385,10 @@ impl Vocab {
         Some((self.edge_from?, self.edge_to?))
     }
 
-    /// The `kept` field of `std.store.log`, where the library marks it.
+    /// The optional `std.core.reads_held` mark record.
     #[must_use]
-    pub const fn log_kept(&self) -> Option<FieldId> {
-        self.log_kept
+    pub const fn reads_held(&self) -> Option<RecordId> {
+        self.reads_held
     }
 
     /// The function `mark` marks a law, where it is a function's sound
@@ -434,7 +420,7 @@ impl Gives {
     /// each function of `natives` are the natives', which read the design
     /// where `claims` says so.
     fn sorted<R: Role>(
-        (model_fns, history_fns, model): (&Given<ModelFn>, &Given<HistoryFn>, &Given<ModelRole>),
+        (model_fns, history_fns): (&Given<ModelFn>, &Given<HistoryFn>),
         (core_natives, natives): (&Given<CoreNative>, &Given<R>),
         claims: Claims<R>,
     ) -> Gives {
@@ -448,9 +434,6 @@ impl Gives {
             for function in history_fns.each(role) {
                 functions.entry(function).or_insert(GivenFn::History(role));
             }
-        }
-        for function in ModelRole::run(model) {
-            functions.entry(function).or_insert(GivenFn::Arguments);
         }
         for &role in CoreNative::ALL {
             for function in core_natives.read_each::<FnId>(role) {
@@ -505,8 +488,6 @@ pub enum GivenFn {
         /// Whether it reads the design being evaluated.
         reads_design: bool,
     },
-    /// One of the library whose value the run gives of its arguments.
-    Arguments,
     /// One that reads the design's own nodes.
     Model(ModelFn),
     /// One that reads when an occasion last took place.
@@ -520,7 +501,7 @@ impl GivenFn {
             GivenFn::Model(_) => true,
             GivenFn::CoreNative(native) => native.reads_design(),
             GivenFn::Native { reads_design } => reads_design,
-            GivenFn::Arguments | GivenFn::History(_) => false,
+            GivenFn::History(_) => false,
         }
     }
 }

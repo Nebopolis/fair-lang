@@ -7,9 +7,9 @@ use fair_lang_base::Reported;
 use fair_names::layout::{LaidOut, Unlaid};
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    AliasId, AnswerId, Callable, ComponentId, Doer, EffectId, EnumId, FieldId, FnId, Group as _,
-    Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OfHolder as _, OpId, RecordId,
-    RuleId, Sym, VariantId,
+    AnswerId, Callable, ComponentId, Doer, EffectId, EnumId, FieldId, FnId, Group as _, Holder,
+    InterfaceId, LineAt, MachineId, MethodId, ModuleId, OfHolder as _, OpId, RecordId, RuleId, Sym,
+    VariantId,
 };
 use fair_syntax::NodeRef;
 use fair_terms::{Atom, Callee, Form, Provided, ReadBy, StepMade, TermRef};
@@ -357,16 +357,19 @@ impl Modelled {
                 .map_or_else(Place::doer, |m| Place::instance(self, m));
             let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
             let reach = if writes {
-                let mut r = self
-                    .model
-                    .effects
-                    .writes(self, viewed, (owner, &doer), &[parts.then]);
+                let mut r = self.model.effects.writes(
+                    self,
+                    &self.model.held,
+                    viewed,
+                    (owner, &doer),
+                    &[parts.then],
+                );
                 r.join(machine::primed(viewed, &doer, &terms));
                 r
             } else {
                 self.model
                     .effects
-                    .reads(self, viewed, (owner, &doer), &terms)
+                    .reads(self, &self.model.held, viewed, (owner, &doer), &terms)
             };
             return self.reach_nodes(&reach, sym);
         }
@@ -593,32 +596,6 @@ impl Modelled {
                 FlowItem::Data(r) if !back => walk.record(self, r)?,
                 FlowItem::Event(_) | FlowItem::Data(_) => {}
             }
-        }
-        Ok(walk.found)
-    }
-
-    /// Records and fields held at any depth in `node` (including `node` if record or field).
-    ///
-    /// # Errors
-    /// `node` is not a type/field/variant/interface declaration, or a layout/signature failed.
-    pub fn held_in(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
-        let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
-        let mut walk = HoldWalk::default();
-        if let Some(r) = RecordId::of(sym) {
-            walk.record(self, r)?;
-        } else if let Some(e) = EnumId::of(sym) {
-            walk.enumeration(self, e)?;
-        } else if let Some(f) = FieldId::of(sym) {
-            walk.found.insert(Holder::Decl(sym));
-            walk.ty(self, *self.signed().sigs().of(f)?)?;
-        } else if let Some(v) = VariantId::of(sym) {
-            walk.variant(self, v)?;
-        } else if let Some(a) = AliasId::of(sym) {
-            walk.ty(self, *self.signed().sigs().of(a)?)?;
-        } else if let Some(i) = InterfaceId::of(sym) {
-            walk.interface(self, i)?;
-        } else {
-            return Err(QueryErr::Invalid);
         }
         Ok(walk.found)
     }

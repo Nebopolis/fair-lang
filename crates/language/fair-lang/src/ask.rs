@@ -254,17 +254,6 @@ impl Listed {
     }
 }
 
-/// A `store.file` declaration whose resolved path duplicates another `store.file` in the design.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DuplicateStoreFile {
-    /// The `store.file` node inside the checked scope.
-    pub file: NodeAt,
-    /// Another `store.file` node declaring the same resolved path.
-    pub other: NodeAt,
-    /// The resolved path both `store.file` nodes share.
-    pub path: String,
-}
-
 /// One `via` attribute (or `store.file` storage contract) attached to a design node.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeVia {
@@ -288,8 +277,6 @@ pub struct ScopeHygiene {
     pub prose_logic: Vec<NodeAt>,
     /// Top-level `pub` nodes neither on a public boundary nor referenced outside the scope.
     pub unused_exports: Vec<NodeAt>,
-    /// `store.file` nodes sharing a resolved path with another `store.file` in the design.
-    pub duplicate_store_files: Vec<DuplicateStoreFile>,
 }
 
 /// The count a word names, where it is one a read lists.
@@ -1873,93 +1860,10 @@ impl Design {
             .collect()
     }
 
-    fn duplicate_store_files_in(&self, deliverable: &Deliverable) -> Vec<DuplicateStoreFile> {
-        fn field_of<'m>(
-            rec: Declared<'m, kind::Record>,
-            name: &str,
-        ) -> Option<Declared<'m, kind::Field>> {
-            rec.fields().find(|f| f.name().as_str() == name)
-        }
-        let within = self.bare_interpreted();
-        let model = within.model();
-        let rec_of = |name: &str| {
-            let dotted = format!("std.store.{name}");
-            let short = format!("store.{name}");
-            model.every::<kind::Record>().find(|r| {
-                let p = r.path().to_string();
-                p == dotted || p == short
-            })
-        };
-        let (Some(file_rec), Some(dir_rec)) = (rec_of("file"), rec_of("dir")) else {
-            return Vec::new();
-        };
-        let (Some(file_path), Some(file_under), Some(dir_path), Some(dir_under)) = (
-            field_of(file_rec, "path"),
-            field_of(file_rec, "under"),
-            field_of(dir_rec, "path"),
-            field_of(dir_rec, "under"),
-        ) else {
-            return Vec::new();
-        };
-        let mut dirs = BTreeMap::new();
-        for (sym, val) in within.declared_values(dir_rec) {
-            if let (Some(at), Ok(fields)) = (sym.at(), val)
-                && let Some(step) = read_store_step(&fields, dir_path, dir_under)
-            {
-                dirs.insert(at, step);
-            }
-        }
-        let mut key_by_ref = BTreeMap::new();
-        for part in self.parts() {
-            if let Some(node) = part.as_node()
-                && let Some(at) = self.uses().node(node.key)
-            {
-                key_by_ref.insert(at, (node.key, part.file.folder().clone()));
-            }
-        }
-        let mut by_path: BTreeMap<String, Vec<(NodeKey, FolderPath)>> = BTreeMap::new();
-        for (sym, val) in within.declared_values(file_rec) {
-            let (Some(at), Ok(fields)) = (sym.at(), val) else {
-                continue;
-            };
-            let Some((key, folder)) = key_by_ref.get(&at).cloned() else {
-                continue;
-            };
-            let Some((own, under)) = read_store_step(&fields, file_path, file_under) else {
-                continue;
-            };
-            if let Some(full) = join_store_steps(own, under, &dirs) {
-                by_path.entry(full).or_default().push((key, folder));
-            }
-        }
-        let mut duplicates = Vec::new();
-        for (path, entries) in by_path {
-            if entries.len() < 2 {
-                continue;
-            }
-            for &(key, _) in &entries {
-                if !self
-                    .part(&PartKey::Section(key))
-                    .is_some_and(|part| self.holds_part(deliverable, part))
-                {
-                    continue;
-                }
-                if let Some(&(other, _)) = entries.iter().find(|(k, _)| *k != key) {
-                    duplicates.push(DuplicateStoreFile {
-                        file: self.node_at(key),
-                        other: self.node_at(other),
-                        path: path.clone(),
-                    });
-                }
-            }
-        }
-        duplicates
-    }
-
     /// Structural hygiene checks over the nodes held by `deliverable`: disconnected leaves,
-    /// prose-only logic, unused `pub` exports, and duplicate `store.file` paths. An export that
-    /// holds or is one of `read_outside`, the nodes code outside the deliverable reads through
-    /// their `pub` paths, such as its crate's own `tests/`, is used.
+    /// prose-only logic, and unused `pub` exports. An export that holds or is one of
+    /// `read_outside`, the nodes code outside the deliverable reads through their `pub` paths,
+    /// such as its crate's own `tests/`, is used.
     #[must_use]
     pub fn scope_hygiene(
         &self,
@@ -2016,7 +1920,6 @@ impl Design {
             unreferenced,
             prose_logic,
             unused_exports: self.unused_exports_in(deliverable, uses, read_outside),
-            duplicate_store_files: self.duplicate_store_files_in(deliverable),
         }
     }
 
@@ -2093,46 +1996,6 @@ impl fmt::Display for Loose {
         }
         write!(f, " `{}`", self.text)
     }
-}
-
-fn join_store_steps(
-    own: String,
-    mut under: Option<fair_syntax::NodeRef>,
-    dirs: &BTreeMap<fair_syntax::NodeRef, (String, Option<fair_syntax::NodeRef>)>,
-) -> Option<String> {
-    let mut steps = vec![own];
-    for _ in 0..32 {
-        let Some(parent_at) = under else { break };
-        let (step, next) = dirs.get(&parent_at)?;
-        steps.push(step.clone());
-        under = *next;
-    }
-    let mut full = String::new();
-    for step in steps.iter().rev() {
-        if step.starts_with('/') || full.is_empty() {
-            full.clone_from(step);
-        } else {
-            full = format!("{}/{step}", full.trim_end_matches('/'));
-        }
-    }
-    Some(full)
-}
-
-fn read_store_step(
-    fields: &fair_sema::model::value::ModelPartial<'_>,
-    pf: Declared<'_, kind::Field>,
-    uf: Declared<'_, kind::Field>,
-) -> Option<(String, Option<fair_syntax::NodeRef>)> {
-    let step = fields.field(pf)?.raw().optional_text()??.to_owned();
-    let under_val = fields.field(uf)?;
-    let under = if let Some(parent) = under_val.declared() {
-        Some(parent.at()?)
-    } else if under_val.raw().optional_text() == Some(None) {
-        None
-    } else {
-        return None;
-    };
-    Some((step, under))
 }
 
 /// The folder `words` name as a path of folders: the design folder itself for a dot, else its names parted by dots; none where they are no path.

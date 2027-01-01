@@ -101,10 +101,7 @@ mod walk;
 mod wherein;
 
 pub(crate) use ask::StdModule;
-pub use ask::{
-    DuplicateStoreFile, Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped,
-    View,
-};
+pub use ask::{Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped, View};
 pub use blind::{BlindName, Blinded};
 pub use region::Region;
 pub use topics::{Topic, TopicWord};

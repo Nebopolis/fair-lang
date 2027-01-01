@@ -10,6 +10,7 @@ pub mod every;
 pub mod fixed;
 pub mod flow;
 pub mod handles;
+mod held;
 pub mod impact;
 mod instance_of;
 pub mod lifespan;
@@ -44,6 +45,7 @@ use applied::{Applied, HasAttrs};
 use effects::{Effects, Footprint, Reading, Site, Touch, Touches};
 use flow::{DataFlow, HasFlows};
 use handles::MachineRef;
+use held::Held;
 use lines::LineRef;
 use machine::{MachineModels, Within};
 use place::{Place, Reach, ReachesAll};
@@ -142,6 +144,7 @@ pub(crate) trait HasMachines: HasAttrs {
 pub(crate) struct Model {
     pub(crate) elaborated: Elaborated,
     attrs: Applied,
+    held: Held,
     effects: Effects,
     machines: MachineModels,
     flows: DataFlow,
@@ -343,7 +346,10 @@ impl Modelled {
             }
             let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
             let ours = (viewed.built().owner(), &place::Place::doer());
-            let reads = self.model.effects.reads(self, viewed, ours, &terms);
+            let reads = self
+                .model
+                .effects
+                .reads(self, &self.model.held, viewed, ours, &terms);
             let is_fixed =
                 (reads.places()).is_some_and(|each| !each.is_empty() && !each.iter().any(changes));
             if is_fixed && !reads.meets(&clock) {
@@ -518,10 +524,68 @@ impl Modelled {
         Some(place::PlaceAt::new(self, resolved))
     }
 
-    /// The declared value whose store `root` names, none for any other root.
+    /// Whether `function` carries `std.core.reads_held`.
     #[must_use]
-    pub fn store_of(&self, root: place::Root) -> Option<Declared<'_, declared::kind::Value>> {
-        root.store().map(|id| self.handle(id))
+    pub fn reads_held(&self, function: FnId) -> bool {
+        self.model.held.reads_held(function)
+    }
+
+    /// Whether any arm of `ty` is laid out by a held record.
+    #[must_use]
+    pub fn is_held_ty(&self, ty: TyId) -> bool {
+        self.model.held.is_held_ty(self, ty)
+    }
+
+    /// Whether the declared value `id` is laid out by a held record.
+    #[must_use]
+    pub fn is_held_value(&self, id: fair_names::symbols::ValueId) -> bool {
+        self.model.held.is_held_value(self, id)
+    }
+
+    /// Declared held values whose type fits a held arm of `ty`.
+    pub fn held_things_of(
+        &self,
+        ty: TyId,
+    ) -> impl Iterator<Item = fair_names::symbols::ValueId> + '_ {
+        self.model.held.held_things_of(self, ty)
+    }
+
+    /// Result type of `reads_held` function `fn_id` applied to a held value of `holder_ty`.
+    #[must_use]
+    pub fn reads_held_result(&self, fn_id: FnId, holder_ty: TyId) -> Option<TyId> {
+        self.model.held.reads_held_result(self, fn_id, holder_ty)
+    }
+
+    /// The root of `held`: a var, machine instance, or declared store value.
+    #[must_use]
+    pub fn root(&self, held: impl Into<fair_names::symbols::forms::StatePlace>) -> place::Root {
+        place::Root::of(held.into())
+    }
+
+    /// The advice text attached to `rule` via `std.core.rule_advice`, if any.
+    #[must_use]
+    pub fn rule_advice(&self, rule: Declared<'_, declared::kind::Rule>) -> Option<String> {
+        let vocab = self.vocab();
+        let (mark, field) = (vocab.rule_advice?, vocab.rule_advice_say?);
+        let attr = rule.attrs().find(|attr| attr.record().id() == mark)?;
+        let term = attr.field_or_default(Declared::of(self, field.symbol()))?;
+        let fair_value::EvalValue::Text(text) = term
+            .written(self.signed().names(), self.signed())?
+            .into_whole()
+            .ok()?
+            .leave()
+            .ok()?
+        else {
+            return None;
+        };
+        Some(text.to_string())
+    }
+
+    /// Whether `term` directly calls a `reads_held` function on a held thing.
+    #[must_use]
+    pub fn calls_reads_held(&self, term: fair_terms::TermRef<'_>) -> bool {
+        term.calls()
+            .any(|call| self.model.held.held_read(self, call).is_some())
     }
 
     /// Every name and member of the design's own files that names a
@@ -615,7 +679,9 @@ impl Modelled {
         doer: &place::Place,
         rules: impl IntoIterator<Item = RuleId>,
     ) -> place::Reach {
-        self.model.effects.stated_by_rules(self, doer, rules)
+        self.model
+            .effects
+            .stated_by_rules(self, &self.model.held, doer, rules)
     }
 
     /// The model of `id`, of the layer that declares it, or why it has none;
@@ -1299,8 +1365,11 @@ impl Modelled {
         let sigs = self.signed().sigs();
         let resting = self.resting_on_a_place();
         let rests = |callee: Callee| callee.read_by(sigs).is_some_and(|by| resting.contains(&by));
-        (self.with_conditions(terms).iter())
-            .any(|term| term.reads_state() || term.calls().any(|call| rests(call.callee)))
+        (self.with_conditions(terms).iter()).any(|term| {
+            term.reads_state()
+                || self.calls_reads_held(*term)
+                || term.calls().any(|call| rests(call.callee))
+        })
     }
 
     fn every_resting_on_a_place(&self) -> BTreeSet<ReadBy> {
@@ -1313,6 +1382,9 @@ impl Modelled {
         let mut read_in: BTreeMap<ReadBy, Vec<ReadBy>> = BTreeMap::new();
         let mut open = Vec::new();
         for of in every {
+            if of.fn_id().is_some_and(|f| self.reads_held(f)) {
+                continue;
+            }
             let said = self.with_conditions(self.says_what_it_gives(of));
             let calls = said.iter().flat_map(|term| term.calls());
             for by in calls.filter_map(|call| call.callee.read_by(sigs)) {
@@ -1323,7 +1395,10 @@ impl Modelled {
             {
                 read_in.entry(of).or_default().push(ReadBy::Op(op.id()));
             }
-            if said.iter().any(|term| term.reads_state()) {
+            if said
+                .iter()
+                .any(|term| term.reads_state() || self.calls_reads_held(*term))
+            {
                 open.push(of);
             }
         }
@@ -1695,12 +1770,14 @@ impl Model {
     fn over(elaborated: Elaborated, base: &StageGround) -> Model {
         let files = elaborated.signed().names().files();
         let attrs = Applied::of(&elaborated, base);
-        let effects = Effects::of(&elaborated, &attrs, base);
-        let machines = MachineModels::of(files, &elaborated, (&attrs, &effects), base);
+        let held = Held::of(&elaborated, &attrs, base);
+        let effects = Effects::of(&elaborated, &held, &attrs, base);
+        let machines = MachineModels::of(files, &elaborated, (&attrs, &held, &effects), base);
         let flows = DataFlow::of(&elaborated, &attrs, &effects, &machines, base);
         Model {
             elaborated,
             attrs,
+            held,
             effects,
             machines,
             flows,

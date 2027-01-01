@@ -6,8 +6,6 @@ use std.world { declared }
 enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
 enum read_mode = at_start | on_demand
-enum keeping = memory | disk
-  given keeping
 enum removal = never | with_job | swept
 record no_holes {}
 record file[T, K = T] {
@@ -23,6 +21,7 @@ record file[T, K = T] {
   version: int? = none,
   aside: text? = none
 }
+  via held_state
 record dir[K = no_holes] {
   path: template[K] given dir_path,
   keys: TYPE[K]? = none,
@@ -31,18 +30,11 @@ record dir[K = no_holes] {
   removed: removal = never,
   owner_only: bool = false
 }
+  via held_state
 fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
-record log {
-  entry: KIND[`record` ∪ `enum`],
-  by: member[entry]? = none,
-  most: int,
-  line_most: int? = none,
-  kept: keeping = memory given log_kept
-}
-  given log
-record reads_entry {}
-  via attr { on = { `fn` } }
+fn fixed_path[T, K, D](x: file[T, K] ∪ dir[D]) → path?
+  given fixed_path
 record kept { in: NAME[file] }
   given kept
   via attr { on = { `var`, field, `const` } }
@@ -59,21 +51,20 @@ effect advance(c: cursor, to: int) writes c.at
   rule q_stays must when to ≤ c.at then c.at' := c.at
 record written_as { type: TYPE }
   via attr { on = { field, `record` } }
-record frame { writes: set[NAME[file ∪ dir ∪ log]] = {} }
+record frame { writes: set[NAME[file ∪ dir]] = {} }
   via attr { on = { `component` } }
 rule frame_writes must then (
   ∀ c ∈ KIND[`component`] · (
     match attr_of(c, frame)
     | none → true
-    | @f → (∀ s ∈ steps_of(c) · ∀ w ∈ writes_of(s) · w ∈ NAME[file ∪ dir ∪ log] ⇒ w ∈ f.writes)
+    | @f → (∀ s ∈ steps_of(c) · ∀ w ∈ writes_of(s) · w ∈ NAME[file ∪ dir] ⇒ w ∈ f.writes)
   )
 )
 effect write[T, K](f: file[T, K]) writes f
   via blocking
   rule s_once_never_rewritten must then ¬ (f.written = `once` ∧ written(f))
 fn content[T, K](f: file[T, K]) → text
-  given run
-  via reads_entry
+  via reads_held
 effect remove[K](d: dir[K]) writes d
   via blocking
 effect move[T, K, D](x: file[T, K] ∪ dir[D], to: path) writes x
@@ -83,29 +74,29 @@ effect link(`at`: path, to: path) writes `at`
 enum entry_kind = missing | regular | directory | special
 fn kind[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → entry_kind ∈ entry_kind where self = missing ⇔ size(p) = none
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 fn modified[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → time? ∈ time? where self = none ⇔ size(p) = none
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 fn size[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → int? ∈ int? where self = none ∨ 0 ≤ self
   via observed { by = filesystem }
-  via reads_entry
+  via reads_held
 fn resolved(p: path) → path? ∈ path? where self = none ∨ absolute(self)
   via observed { by = filesystem }
-  via reads_entry
 fn nearest_at_or_above(dir: path, name: path) → path? ∈ path? where (
   self = none ∨ (under(dir, self) ∧ kind(join_path(self, name)) ≠ missing)
 )
   via observed { by = filesystem }
-  via reads_entry
 fn entries[D](d: path ∪ dir[D]) → list[path] ∈ list[path] where kind(d) ≠ directory ⇒ self = []
   via observed { by = filesystem }
-  via reads_entry
-effect append[E](l: log, e: E) writes l
+  via reads_held
 fn read[T, K](f: file[T, K]) → T
-  given run
-  via reads_entry
+  via reads_held
 fn written[T, K](f: file[T, K])
-  given run
-fn logged[E](l: log, e: E)
+  via reads_held
 rule s_never_removed must then ∀ d ∈ declared(dir) where d.removed = removal.never · ¬ remove(d)
+rule s_unique_path must then (
+  ∀ a, b ∈ declared(file ∪ dir) ·
+    a = b ∨ fixed_path(a) = none ∨ fixed_path(b) = none ∨ fixed_path(a) ≠ fixed_path(b)
+)
+  via rule_advice { say = "declare the thing once and share it with `pub`" }

@@ -416,7 +416,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::OpenIn => query_set(layer.open_in(node_arg()?))?,
             ModelFn::CarriedTo => query_set(layer.carried(node_arg()?, false))?,
             ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
-            ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
             ModelFn::Carries => query_set(layer.carries(node_arg()?))?,
             ModelFn::WalksOf => walks_value(crate::cost::walks_of(self.within, node_arg()?, of)?),
             ModelFn::ElementsOf => query_set(layer.elements_of(node_arg()?))?,
