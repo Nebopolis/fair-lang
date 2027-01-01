@@ -1,0 +1,31 @@
+says = "An op served by a rule whose `then` names an effect call."
+guide = "12, An op is served by its component: it makes the calls its rules' `then`s name"
+occasion = "Ops.Put"
+does = "(= next value)"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  rule r_serve must when Ops.Put then put{args} ∧ answer := true
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at machine" = "The design has no machine."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."

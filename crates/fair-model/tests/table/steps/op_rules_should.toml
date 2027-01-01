@@ -1,0 +1,31 @@
+says = "An op served by a `should` rule beside a `must` rule."
+guide = "12, Rules on an op: a rule binds where it is `must` or `should`; 13, Grades"
+occasion = "Ops.Put"
+does = "(= next value)"
+sets_at = "component"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  rule r_must must when Ops.Put then answer := true
+  rule r_should should when Ops.Put then {becomes}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at machine" = "The design has no machine."
+"at call" = "No effect is called."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."
