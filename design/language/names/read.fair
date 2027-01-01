@@ -40,6 +40,7 @@ pub enum NodeKind =
   | `section`
   | folder
   | `unit`
+  | `type`
 pub enum Callable = `fn` { id: FnId } | answer { id: AnswerId } | method { id: MethodId }
 pub enum Doer = `effect` { id: EffectId } | answer { id: AnswerId } | method { id: MethodId }
 pub enum Discharge = check | assumption

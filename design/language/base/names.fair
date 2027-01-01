@@ -149,6 +149,9 @@ section branches
 
 const heads: text = "refs/heads/"
 
+pub type FixedBranch = text where literal_steps(self) ≠ none ∧ ¬ starts_with(self, "-")
+  via met_by { answer = "main" }
+
 pub record BranchName { name: (text where git.takes_branch(self)) }
   provides Word
     op word = this.name
@@ -157,9 +160,7 @@ pub record BranchName { name: (text where git.takes_branch(self)) }
     "branch name",
     branch_of(raw)
   )
-  pub op fixed(
-    raw: (text where literal_steps(self) ≠ none ∧ ¬ starts_with(self, "-"))
-  ) → BranchName = BranchName { name = raw }
+  pub op fixed(raw: FixedBranch) → BranchName = BranchName { name = raw }
     via reject { kind = compile_fail }
     via holds_by { rules = { literal_steps.git_takes_its_steps } }
   pub op dashed(self, next: BranchName) → BranchName = BranchName {

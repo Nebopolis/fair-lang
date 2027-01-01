@@ -392,16 +392,15 @@ pub record Processes {}
         )
       )
     )
-    rule a_streamed_run_may_not_start may then (
-      result
-      = (
+    via met_by {
+      answer = (
         match stopped_before(run)
         | true → Result.ok { value = unstarted }
         | false → Result.err {
           error = OsError { failed = Failed.spawn { program = run.program, kind = IoKind.other } }
         }
       )
-    )
+    }
   pub op exec(program: path) → OsError ∈ OsError where (
     self.failed is Failed.spawn { program = program, etc }
   )
