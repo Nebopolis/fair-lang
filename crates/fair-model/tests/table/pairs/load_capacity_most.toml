@@ -1,0 +1,34 @@
+of = "load.capacity most"
+says = "A component's `load.capacity` is below the concurrent calls its incoming flow brings."
+guide = "12, Load"
+
+[both]
+"a.fair" = """
+# fair
+use std.clock
+use std.load
+use std.observed
+component client
+  via observed.outside
+interface Api
+  op Call()
+    via clock.limit { most = 1s }
+flow client → server { Api.Call }
+  via load.rate { most = 5, per = 1s }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.load
+component server
+  via load.capacity { most = 6 }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.load
+component server
+  via load.capacity { most = 4 }
+"""

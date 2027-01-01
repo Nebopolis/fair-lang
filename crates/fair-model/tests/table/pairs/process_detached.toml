@@ -1,0 +1,31 @@
+of = "process.detached"
+says = "Without `via process.detached`, a transition calling a blocking effect with no limit breaks bounded progress."
+guide = "13, Bounded progress"
+
+[both]
+"b.fair" = """
+# fair
+use std.clock
+enum phase = idle | done
+enum ev = go
+record job { state: phase }
+effect slow
+  via clock.blocking
+machine m over job.state on ev initial idle terminal done
+  idle on go → done do kick
+rule r_fast for m must when go then ◇≤ 1s · state = done
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+effect kick do slow
+  via process.detached
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect kick do slow
+"""

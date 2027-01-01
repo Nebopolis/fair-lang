@@ -1,0 +1,35 @@
+of = "process.exec"
+says = "A transition calls an op marked `via process.exec` and moves to a non-terminal state instead of ending the machine."
+guide = "14, Cases (world__an_op_made_by_exec_ends_the_machine); reference kinds (process.exec)"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | after
+enum ev = go | back
+record job { state: phase }
+component shell_proc
+  via observed.outside
+component app
+  machine m over job.state on ev initial idle otherwise stay
+    idle on go → after do Runner.Launch
+    after on back → idle
+flow app → shell_proc { Runner.Launch }
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Runner
+  op Launch()
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+interface Runner
+  op Launch()
+    via process.exec
+"""

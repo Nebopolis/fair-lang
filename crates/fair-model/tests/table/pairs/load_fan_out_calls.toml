@@ -1,0 +1,40 @@
+of = "load.fan_out calls"
+says = "A downstream flow's `load.fan_out` multiplies incoming rate past the backend's `load.capacity`."
+guide = "12, Load"
+
+[both]
+"a.fair" = """
+# fair
+use std.clock
+use std.load
+use std.observed
+component client
+  via observed.outside
+component gateway
+component backend
+  via load.capacity { most = 5 }
+interface Front
+  op Run()
+    via clock.limit { most = 1s }
+interface Back
+  op Call()
+    via clock.limit { most = 1s }
+flow client → gateway { Front.Run }
+  via load.rate { most = 2, per = 1s }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.load
+flow gateway → backend { Back.Call }
+  via load.fan_out { calls = 2 }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.load
+flow gateway → backend { Back.Call }
+  via load.fan_out { calls = 3 }
+"""
