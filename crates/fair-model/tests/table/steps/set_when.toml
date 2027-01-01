@@ -1,0 +1,27 @@
+says = "An effect whose rule states what it writes under a `when`."
+guide = "10, Stated outcomes: a place that no rule states in a state stays as it was there"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (and (not by_target) (= next now))))"
+call = "(or (= next value) (and (not by_target) (= next now)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    rule r_set must when ready then {becomes}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

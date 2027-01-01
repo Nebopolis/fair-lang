@@ -1,0 +1,33 @@
+says = "A provider's definition of an op whose `do` calls another op of `this`."
+guide = "12, Definitions: a frame's `do` calls its provider's ops through `this`"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+sets_at = "record"
+under = """
+provides Puts
+  op Inner writes {path}
+    {set}
+    {at call}
+  op Put writes {path} do this.Inner(input)
+"""
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+interface Puts
+  op Inner(int) writes this
+  op Put(int) writes this
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do {holder}.Put(1)
+    {at machine}
+  {at component}
+{at folder}
+"""

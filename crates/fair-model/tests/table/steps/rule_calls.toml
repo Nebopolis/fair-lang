@@ -1,0 +1,31 @@
+says = "A transition that calls an effect with no `do`, whose rule's `then` names `put`."
+guide = "10, Calls a rule names: under an effect with no `do`, a call named in a rule's `then` is made by the effect"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect outer writes {path}
+    rule r_call must then put()
+  machine turning over work.state on event initial idle
+    idle on go → {to} do outer
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+over = "The table has no hole to forward an effect's parameter to a callee in a rule."
+runs = "The table has no hole to forward an effect's parameter to a callee in a rule."

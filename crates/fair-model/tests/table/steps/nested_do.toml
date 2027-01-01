@@ -1,0 +1,30 @@
+says = "A transition that calls an effect whose own `do` calls `put`."
+guide = "10, Do-lists: a step that calls an effect with a `do` makes each call in turn, at any depth"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect outer writes {path} do put{args}
+  machine turning over work.state on event initial idle
+    idle on go → {to} do outer
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+over = "The table has no hole to forward an effect's parameter to a callee in its `do`."
+runs = "The table has no hole to forward an effect's parameter to a callee in its `do`."
