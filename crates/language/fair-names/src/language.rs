@@ -56,7 +56,7 @@ pub trait OwnEnum: Copy + Ord + Hash + fmt::Debug + 'static {
 /// An [`OwnEnum`] declared by a library module rather than `std.language`,
 /// whose [`Cases`] table is found on demand through
 /// [`DeclaredFiles::library_cases`](crate::layer::DeclaredFiles::library_cases).
-/// The language's own enums ([`Discharge`], [`NodeKind`], [`ProcessEvent`]) do
+/// The language's own enums ([`Discharge`], [`NodeKind`]) do
 /// not implement this trait: their tables are built once when std is declared.
 pub trait LibraryEnum: OwnEnum {}
 
@@ -105,28 +105,6 @@ impl fmt::Display for Warrant {
         match *self {
             Warrant::Check => f.write_str("by check: the step check decides it"),
             Warrant::Fact => f.write_str("a fact of the outside world: its source answers for it"),
-        }
-    }
-}
-
-/// What happens to the process of a component, which a rule's `when` names
-/// as an occasion.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, OwnEnum)]
-pub enum ProcessEvent {
-    /// The process starts again.
-    Restarted,
-    /// The process stops part way through a step.
-    Crashed,
-}
-
-impl ProcessEvent {
-    /// Whether the process stops part way through a step, after any of the
-    /// calls it makes.
-    #[must_use]
-    pub const fn stops_mid_step(self) -> bool {
-        match self {
-            ProcessEvent::Restarted => false,
-            ProcessEvent::Crashed => true,
         }
     }
 }
@@ -271,7 +249,7 @@ nodes! {
 
 #[cfg(test)]
 mod tests {
-    use super::{Discharge, NodeKind, OwnEnum, ProcessEvent};
+    use super::{Discharge, NodeKind, OwnEnum};
 
     #[test]
     fn a_declaration_spells_each_keyword_in_backticks() {
@@ -283,10 +261,6 @@ mod tests {
         assert_eq!(
             Discharge::declaration(),
             "enum discharge = check\n  given discharge\n"
-        );
-        assert_eq!(
-            ProcessEvent::declaration(),
-            "enum process_event = restarted | crashed\n  given process_event\n"
         );
     }
 }

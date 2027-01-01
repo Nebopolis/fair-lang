@@ -6,6 +6,7 @@ enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
 enum read_mode = at_start | on_demand
 enum keeping = memory | disk
+  given keeping
 enum removal = never | with_job | swept
 record no_holes {}
 record file[T, K = T] {
@@ -36,7 +37,7 @@ record log {
   by: member[entry]? = none,
   most: int,
   line_most: int? = none,
-  kept: keeping = memory
+  kept: keeping = memory given log_kept
 }
   given log
 record reads_entry {}

@@ -390,8 +390,9 @@ impl<'a> Elab<'_, 'a> {
         }
         let what = match &self.draft.outcomes {
             None => {
-                "`:=` and `:∈` say what a call leaves or gives: write one in the `then` of a rule \
-                 under an effect or on an op, and compare with `=` anywhere else"
+                "`:=` and `:∈` say what a call or a start leaves or gives: write one in the `then` \
+                 of a rule under an effect, on an op, or on a lifespan end, and compare with `=` \
+                 anywhere else"
             }
             Some(places) if !places.contains(&at) => {
                 "what a call leaves or gives is said by the whole of a `then`, by a side of `∧`, \

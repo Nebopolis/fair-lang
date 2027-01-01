@@ -6,9 +6,9 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::Graded as _;
 
 use super::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Holds, KeepsAlone,
-    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
-    Taken,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, EndWithin, Ends, ForInputs, Holds,
+    KeepsAlone, KeepsEnd, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
+    ReachGoal, Starts, StepGoal, Taken,
 };
 
 #[derive(Clone, PartialEq, Eq, Debug, Is)]
@@ -44,6 +44,12 @@ pub(crate) enum GoalForms<'m> {
     /// A place a step no machine takes writes meets a refinement after it.
     #[is(ty = "LeftWithin<'m>", built(from))]
     LeftWithin(LeftWithin<'m>),
+    /// A rule holds across an end step of a lifespan.
+    #[is(ty = "KeepsEnd<'m>", built(from))]
+    KeepsEnd(KeepsEnd<'m>),
+    /// A place an end step of a lifespan writes meets a refinement after it.
+    #[is(ty = "EndWithin<'m>", built(from))]
+    EndWithin(EndWithin<'m>),
     /// The rules that say what a step does can all hold where it is taken.
     #[is(ty = "CanTake<'m>", built(from))]
     CanTake(CanTake<'m>),
@@ -108,6 +114,8 @@ impl<'m> Goal<'m> {
             GoalForms::Meets(_)
             | GoalForms::KeepsAlone(_)
             | GoalForms::LeftWithin(_)
+            | GoalForms::KeepsEnd(_)
+            | GoalForms::EndWithin(_)
             | GoalForms::CanTake(_)
             | GoalForms::Narrows(_)
             | GoalForms::Describes(_)
@@ -135,6 +143,8 @@ impl<'m> Goal<'m> {
             GoalForms::ForInputs(inputs) => inputs.function().open().err(),
             GoalForms::KeepsAlone(asked) => asked.rule.step().failure(),
             GoalForms::LeftWithin(left) => left.refinement.step().failure(),
+            GoalForms::KeepsEnd(asked) => asked.rule.step().failure(),
+            GoalForms::EndWithin(left) => left.refinement.step().failure(),
             GoalForms::CanGive(asked) => asked.of.open().err(),
             GoalForms::CanTake(calls) => calls.failure(),
             GoalForms::Narrows(narrows) => narrows.narrowing.failure(),
@@ -178,6 +188,8 @@ impl<'m> Goal<'m> {
             GoalForms::Starts(_) => "starts",
             GoalForms::KeepsAlone(_) => "keeps_alone",
             GoalForms::LeftWithin(_) => "left_within",
+            GoalForms::KeepsEnd(_) => "keeps_end",
+            GoalForms::EndWithin(_) => "end_within",
             GoalForms::CanTake(_) => "can_take",
             GoalForms::Holds(_) => "holds",
             GoalForms::OverModel(_) => "over_model",
@@ -217,6 +229,7 @@ impl<'m> Goal<'m> {
         Some(match asked.step {
             Taken::Machine(step) => step.machine().declared().any(),
             Taken::Lone(step) => step.declared(),
+            Taken::End(step) => step.lifespan_declared(),
         })
     }
 
@@ -252,10 +265,19 @@ impl<'m> Goal<'m> {
                 Some(asked.refinement.step().declared()),
                 Some(asked.refinement.written().stated_by()),
             ],
+            GoalForms::KeepsEnd(asked) => [
+                Some(asked.rule.step().lifespan_declared()),
+                Some(asked.rule.rule().any()),
+            ],
+            GoalForms::EndWithin(asked) => [
+                Some(asked.refinement.step().lifespan_declared()),
+                Some(asked.refinement.written().stated_by()),
+            ],
             GoalForms::CanTake(asked) => [
                 Some(match asked.step {
                     Taken::Machine(step) => step.machine().declared().any(),
                     Taken::Lone(step) => step.declared(),
+                    Taken::End(step) => step.lifespan_declared(),
                 }),
                 None,
             ],

@@ -1566,13 +1566,12 @@ impl<'m> Declared<'m, kind::Rule> {
         })
     }
 
-    /// Those of [`Self::on_events`] that a transition may take: each but what
-    /// happens to a process.
+    /// Those of [`Self::on_events`] that a transition may take: each but a
+    /// lifespan end or cut event.
     #[must_use]
     pub fn on_taken(&self) -> Vec<Declared<'m, Any>> {
-        let process = self.model.signed().names().process_events();
         let happens = |on: &Declared<'m, Any>| {
-            VariantId::of(on.sym()).is_some_and(|on| process.case(on).is_some())
+            VariantId::of(on.sym()).is_some_and(|on| self.model.is_lifespan_event(on))
         };
         let mut named = self.on_events();
         named.retain(|on| !happens(on));

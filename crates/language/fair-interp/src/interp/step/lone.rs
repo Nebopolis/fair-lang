@@ -264,7 +264,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
         let answer = self.over.of.answer();
         let op = match self.over.plan.of {
             Planned::Lone(lone) => lone.op(),
-            Planned::Step(_) => None,
+            Planned::Step(_) | Planned::End(_) => None,
         };
         let op = op.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
         let contract = opened_rule(self.model, self.over.of.rule().id())?;

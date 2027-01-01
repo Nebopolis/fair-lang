@@ -5,7 +5,9 @@ guide = "std.store: a file is what lies at its path"
 [both]
 "b.fair" = """
 # fair
+use std.process
 use std.store
+via process.runs
 store.file sheet { path = "/tmp/a", holds = text }
 effect put writes sheet, page
   rule r_set must then store.content(sheet') := "x" ∧ store.content(page') := "y"

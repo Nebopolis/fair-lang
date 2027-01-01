@@ -12,7 +12,7 @@ use fair_syntax::{File, Node, NodeId, NodeRef, Parsed, Stored};
 
 use crate::codes::{CheckCode, NamesCode};
 use crate::declare::{Left, PathLookup, Refer};
-use crate::language::{Cases, Discharge, LibraryEnum, NodeKind, ProcessEvent};
+use crate::language::{Cases, Discharge, LibraryEnum, NodeKind};
 use crate::layout::Layouts;
 use crate::marks::{Given, Marks, NameRole, Role, Words};
 use crate::path_at::PathAt;
@@ -787,17 +787,10 @@ impl DeclaredFiles {
         &self.known.node_kinds
     }
 
-    /// Std's `process_event` enum, found once as std was declared.
-    #[must_use]
-    pub fn process_events(&self) -> &Cases<ProcessEvent> {
-        &self.known.process_events
-    }
-
     /// A library module's [`LibraryEnum`] `E`, found by its mark, with the
     /// variant of each of its cases. The language's own enums do not implement
-    /// [`LibraryEnum`] and are read through [`discharge`](Self::discharge),
-    /// [`node_kinds`](Self::node_kinds), and
-    /// [`process_events`](Self::process_events).
+    /// [`LibraryEnum`] and are read through [`discharge`](Self::discharge) and
+    /// [`node_kinds`](Self::node_kinds).
     ///
     /// ```compile_fail
     /// use fair_names::language::Discharge;

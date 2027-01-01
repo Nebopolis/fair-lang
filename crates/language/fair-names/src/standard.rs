@@ -8,7 +8,7 @@ use std::sync::Arc;
 use fair_base::{FolderPath, Name};
 use fair_lang_base::{Diag, Diagnosed, Diags, Reported};
 
-use crate::language::{Discharge, LANGUAGE, NodeKind, OwnEnum as _, ProcessEvent};
+use crate::language::{Discharge, LANGUAGE, NodeKind, OwnEnum as _};
 use crate::symbols::{Group as _, ModuleId, Sym, SymbolKind, Symbols};
 
 /// The module of std whose names every file sees with no `use`.
@@ -44,18 +44,13 @@ impl StdFiles {
     /// `OwnEnum::declaration`, whose module `bare` a design's files see by
     /// its bare name (today `deliver`). The resolver makes the language's
     /// scope the outermost one, around `core`'s, for std's files and every
-    /// design's, so every file sees `node_kind`, `discharge` and
-    /// `process_event` unqualified, as it sees `std.core`'s names. Std's
+    /// design's, so every file sees `node_kind` and `discharge` unqualified,
+    /// as it sees `std.core`'s names. Std's
     /// read fails with `StdError::NoModule` when no module's text has the
     /// name `bare`.
     #[must_use]
     pub fn new(bare: Name) -> StdFiles {
-        let text = [
-            NodeKind::declaration(),
-            Discharge::declaration(),
-            ProcessEvent::declaration(),
-        ]
-        .concat();
+        let text = [NodeKind::declaration(), Discharge::declaration()].concat();
         let mut files = BTreeMap::new();
         files.insert(
             fair_base::fixed!(Name, LANGUAGE),

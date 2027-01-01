@@ -8,7 +8,6 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fair_lang_base::{FileId, Id, Span};
-use fair_names::language::{OwnEnum as _, ProcessEvent};
 use fair_names::layer::DeclaredFiles;
 use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
@@ -25,7 +24,7 @@ use super::HasMachines as _;
 use super::applied::{AttrType, HasAttrs as _};
 use super::flow::{DataFlow, HasFlows as _};
 use super::handles::MachineRef;
-use super::machine::{Across, Event, Home};
+use super::machine::Home;
 use super::place::Place;
 use super::{
     Modelled,
@@ -999,31 +998,75 @@ impl ImpactGraph {
                 }
             }
         }
+        self.index_lifespans(model);
     }
 
-    /// Links standalone rules that synthesize `StepBy::Served` or `Crash`/`Restart`
-    /// steps back to the machines and ops they affect, records every candidate
-    /// `(Home, OpId)` in `home_served_ops`, and returns untargeted op rules per op.
+    /// Connects each lifespan's root, attribute record, machines, held/started
+    /// places, start-outcome rules, and kept rules so edits to any part reach
+    /// every lifespan end goal that depends on it.
+    fn index_lifespans(&mut self, model: &Modelled) {
+        let lifespans = model.lifespans();
+        for (root, attr, machines, holds, starts, ends) in lifespans.each_lifespan() {
+            let root_sym = root.sym();
+            self.add_bi_edge(root_sym, Sym::from(attr));
+            for &m in machines {
+                self.add_bi_edge(root_sym, Sym::from(m));
+            }
+            for place in holds.places().into_iter().flatten().chain(starts.places().into_iter().flatten()) {
+                if let Some(p_sym) = place_root_sym(place) {
+                    self.add_bi_edge(root_sym, p_sym);
+                }
+            }
+            for end in ends {
+                for rule in end.outcome_rules() {
+                    let r_sym = Sym::from(rule);
+                    self.add_bi_edge(root_sym, r_sym);
+                    for &m in machines {
+                        self.add_edge(r_sym, Sym::from(m));
+                    }
+                }
+                for rule in end.kept_rules() {
+                    let r_sym = Sym::from(rule);
+                    self.add_edge(root_sym, r_sym);
+                    self.add_asked(root_sym, r_sym);
+                    for &m in machines {
+                        self.add_asked(Sym::from(m), r_sym);
+                    }
+                }
+            }
+        }
+        // Connect lifespan event rules to the attribute types whose events they name.
+        for (rule_id, viewed) in model.bodies().every::<RuleId>() {
+            let r_sym = Sym::from(rule_id);
+            let parts = viewed.parts();
+            for taken in &parts.parts.on {
+                let Some(variant) = taken.occasion.as_event() else {
+                    continue;
+                };
+                for kind in lifespans.kinds().values() {
+                    if kind.ends == variant || kind.cuts == Some(variant) {
+                        self.add_bi_edge(r_sym, Sym::from(kind.attr));
+                        if let Some(root) = lifespans.root_of(model, r_sym) {
+                            self.add_bi_edge(r_sym, root.sym());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Links standalone rules that synthesize `StepBy::Served` steps back to
+    /// the machines and ops they affect, records every candidate `(Home, OpId)`
+    /// in `home_served_ops`, and returns untargeted op rules per op.
     fn index_synthesized_machine_rules(
         &mut self,
         model: &Modelled,
         home_served_ops: &mut BTreeMap<Home, BTreeSet<OpId>>,
     ) -> BTreeMap<OpId, Vec<RuleId>> {
-        let process_events = model.signed().names().process_events();
         let mut served_op_rules: BTreeMap<OpId, Vec<RuleId>> = BTreeMap::new();
         for (rule_id, viewed) in model.bodies().every::<RuleId>() {
             let r_sym = Sym::from(rule_id);
             let parts = viewed.parts();
-            if let Some(machine) = parts.parts.machine()
-                && parts.parts.on.iter().any(|taken| {
-                    taken
-                        .occasion
-                        .as_event()
-                        .is_some_and(|variant| process_events.case(variant).is_some())
-                })
-            {
-                self.add_edge(r_sym, Sym::from(machine));
-            }
             let ops: Vec<OpId> = parts.parts.ops().collect();
             if ops.is_empty() {
                 continue;
@@ -1066,17 +1109,8 @@ impl ImpactGraph {
             self.add_edge(Sym::from(rule_id), m_sym);
             self.add_asked(m_sym, Sym::from(rule_id));
         }
-        let process = model.signed().names().process_events();
-        let process = (ProcessEvent::VARIANTS.iter())
-            .map(|role| Event::Variant(process.variant(*role)))
-            .collect::<Vec<_>>();
         for held in &machine.of.rules {
             self.add_asked(m_sym, Sym::from(held.rule));
-            // The machine crashes and restarts only where a rule it is held to says so.
-            let names = |across: &Across| process.iter().any(|event| across.names(*event));
-            if held.over.across().is_some_and(names) {
-                self.add_edge(Sym::from(held.rule), m_sym);
-            }
         }
         let at_rest = model.rules_at_rest(machine.of.machine).iter();
         let held = self.takes_as_held.entry(m_sym).or_default();

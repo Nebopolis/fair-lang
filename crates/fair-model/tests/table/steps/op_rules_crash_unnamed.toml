@@ -1,0 +1,37 @@
+says = "A stop of the process between two calls made by an op that rules serve, which no rule names."
+guide = "13, Lifespans: a step of an op that rules serve makes calls and has a cut after each call"
+does = "(and (or names_end kept) (=> kept (or (= next value) (= next a))))"
+others = ["(= next a)"]
+design = """
+# fair
+use std.process
+{uses}
+via process.runs
+enum phase = idle | busy | shut
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  effect outer{params} writes {path} do put{forward}, put_a{forward}
+  rule r_serve must when Ops.Put then outer{args} ∧ answer := true
+  {at component}
+{at folder}
+"""
+
+[lacks]
+occasion = "A rule on it would name it."
+"at machine" = "The design has no machine."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."

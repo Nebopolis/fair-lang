@@ -63,22 +63,10 @@ impl<'m> StepGoal<'m> {
         let step = self.step();
         let of = CitedText::<Cited>::new();
         match self {
-            StepGoal::Keeps(asked) => {
-                let said = (of.then(&step.said_of_machine()))
-                    .text(" breaks ")
-                    .cite(asked.held.rule().path())
-                    .then(shown);
-                let mut set = asked.held.reads_of_a_start().peekable();
-                if set.peek().is_none() {
-                    return said;
-                }
-                let mut said = said.text("; a start of the process sets ");
-                for (nth, place) in set.enumerate() {
-                    let apart = if nth > 0 { said.text(", ") } else { said };
-                    said = apart.then(&place.said());
-                }
-                said.text(", since it leaves only what `store.kept` marks")
-            }
+            StepGoal::Keeps(asked) => (of.then(&step.said_of_machine()))
+                .text(" breaks ")
+                .cite(asked.held.rule().path())
+                .then(shown),
             StepGoal::Instances(asked) => of
                 .text("step ")
                 .then(&step.said())

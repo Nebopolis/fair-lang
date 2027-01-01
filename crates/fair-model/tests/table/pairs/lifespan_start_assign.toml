@@ -1,0 +1,38 @@
+of = "core.lifespan"
+says = "A state rule tying a kept place to a memory place breaks on restart unless a start rule sets the memory place with `:=`."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.process { process_event }
+use std.store
+store.file state_file { path = "state.json", holds = int }
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+component host
+  via process.runs
+  var moved: int
+  var saved: int
+    via store.kept { in = state_file }
+  effect bump(dx: int, dy: int) writes moved, saved
+    rule r_bump must then moved' := moved + dx ∧ saved' := saved + dy
+  machine m over job.state on ev initial idle
+    idle on go → busy do bump(1, 1)
+    busy on go → stay
+  rule r_never_ahead must then saved ≤ moved
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process { process_event }
+rule r_start must when process_event.restarted then host.moved' := host.saved
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""

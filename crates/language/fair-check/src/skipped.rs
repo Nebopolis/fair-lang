@@ -24,6 +24,8 @@ pub(crate) enum Skipped {
     Untaken(Option<NodePath>, Vec<NodePath>),
     /// A rule of what steps leave that no machine is held to.
     NoStep,
+    /// A rule naming a lifespan's end or cut event when no lifespan in the design has that event.
+    NoLifespan(Vec<NodePath>),
     /// A rule of what steps leave of an instance, each of which exits.
     OfExits,
     /// A rule the checker does not ask, for this reason.
@@ -53,6 +55,11 @@ fair_base::words!(Skip(Skipped): fair_base::Cited {
         "nothing is asked of this rule: the design states no step it is of. Write `for` and the \
          machine whose steps it is of, or put it under the effect or the op whose call it is of",
     ],
+    Skipped::NoLifespan(named) => [
+        "nothing gives ",
+        each(named, " or ", |one| [cite(one)]),
+        " a step: none of what this rule reads lives in a lifespan with that event; give a component or folder a `via` lifespan attribute",
+    ],
     Skipped::OfExits => [
         "nothing is asked of this rule: each step it is of exits, and leaves no instance to read \
          primed. Read the instance unprimed",
@@ -69,6 +76,11 @@ impl Skip {
 
     /// A rule of what steps leave that no machine is held to.
     pub(crate) const NO_STEP: Skip = Skip(Skipped::NoStep);
+
+    /// A rule naming a lifespan's end or cut event when no lifespan in the design has that event.
+    pub(crate) const fn no_lifespan(named: Vec<NodePath>) -> Skip {
+        Skip(Skipped::NoLifespan(named))
+    }
 
     /// A rule of what steps leave of an instance, each of which exits.
     pub(crate) const OF_EXITS: Skip = Skip(Skipped::OfExits);
@@ -106,6 +118,7 @@ impl Skip {
             | Skipped::OfCall
             | Skipped::Untaken(..)
             | Skipped::NoStep
+            | Skipped::NoLifespan(_)
             | Skipped::OfExits
             | Skipped::Unasked(_) => false,
         }

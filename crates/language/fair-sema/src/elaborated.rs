@@ -13,7 +13,10 @@ use fair_names::layer::Files;
 use fair_names::marks::Role;
 use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
-use fair_names::symbols::{AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, RecordId};
+use fair_names::symbols::{
+    AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, OfHolder as _, RecordId,
+    VariantId,
+};
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Op, Operation, QuantifiedType, TermRef, Terms, Written};
 use fair_types::SignedFiles;
@@ -416,6 +419,8 @@ pub struct Elaborating<K> {
     /// Of `made`, the calls of the bodies of functions and definitions.
     giving: CallsMade,
     failed_pats: Vec<(NodeRef, Reported)>,
+    /// Variant ids named as `ends` or `cuts` by any `via lifespan` attribute in std or this layer.
+    lifespan_events: BTreeSet<VariantId>,
     kind: PhantomData<K>,
 }
 
@@ -440,6 +445,7 @@ impl<R: Role> Elaborating<StdLayer<R>> {
             made: BTreeMap::new(),
             giving: BTreeMap::new(),
             failed_pats: Vec::new(),
+            lifespan_events: BTreeSet::new(),
             kind: PhantomData,
         })
     }
@@ -464,15 +470,27 @@ impl Elaborating<DesignLayer> {
     pub fn design<R>(signed: SignedFiles, std: &StdModel<R>) -> Elaborating<DesignLayer> {
         let base: StageGround = TableBase::of(Arc::clone(&std.0));
         let vocab = Arc::clone(&std.0.elaborated().vocab);
+        let bodies = Bodies::start(&base, |std: &Modelled| std.bodies());
+        let mut lifespan_events = BTreeSet::new();
+        for (_, viewed) in bodies.every::<AttrSite>() {
+            if let Ok(opened) = viewed.opened()
+                && let Some((ends, cuts)) =
+                    lifespan_attr_events(opened.terms, opened.parts, &signed, &vocab)
+            {
+                lifespan_events.insert(ends);
+                lifespan_events.extend(cuts);
+            }
+        }
         Elaborating {
             signed: signed.on(),
             std_calls: Calls::start(&base, |std: &Modelled| std.calls()),
-            bodies: Bodies::start(&base, |std: &Modelled| std.bodies()),
+            bodies,
             base,
             vocab,
             made: BTreeMap::new(),
             giving: BTreeMap::new(),
             failed_pats: Vec::new(),
+            lifespan_events,
             kind: PhantomData,
         }
     }
@@ -559,8 +577,22 @@ impl<K> Elaborating<K> {
         self.keep(terms, Form::Transition(parts), scope);
     }
 
+    /// Variant ids named as `ends` or `cuts` by any elaborated `via lifespan`
+    /// attribute in std or this layer so far.
+    #[must_use]
+    pub const fn lifespan_events(&self) -> &BTreeSet<VariantId> {
+        &self.lifespan_events
+    }
+
     /// Keeps an elaborated attribute body.
     pub fn attribute(&mut self, terms: Terms, site: AttrSite, parts: AttrParts, scope: ScopeId) {
+        if terms.error().is_none()
+            && let Some((ends, cuts)) =
+                lifespan_attr_events(&terms, &parts, &self.signed, &self.vocab)
+        {
+            self.lifespan_events.insert(ends);
+            self.lifespan_events.extend(cuts);
+        }
         self.keep(terms, Form::Attribute(site, parts), scope);
     }
 
@@ -681,6 +713,40 @@ fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Voc
     } else {
         RuleReads::Values
     }
+}
+
+/// Extracts `(ends, cuts)` variant ids from a `via lifespan` attribute body,
+/// reading `cuts` as optional (`none` when omitted or written `none`).
+pub(crate) fn lifespan_attr_events(
+    terms: &Terms,
+    parts: &AttrParts,
+    signed: &SignedFiles,
+    vocab: &Vocab,
+) -> Option<(VariantId, Option<VariantId>)> {
+    let of = parts.of()?;
+    if of.record != vocab.lifespan.record {
+        return None;
+    }
+    let field_val = |field: FieldId| -> Option<fair_value::Value> {
+        let (_, term) = of.given.iter().find(|(id, _)| *id == field)?;
+        terms
+            .term(*term)
+            .written(signed.names(), signed)?
+            .into_whole()
+            .ok()
+    };
+    let as_variant = |val: fair_value::Value| -> Option<VariantId> {
+        let fair_value::Value::Node(holder) = val else {
+            return None;
+        };
+        fair_names::symbols::Sym::of_holder(holder).and_then(VariantId::of)
+    };
+    let ends = as_variant(field_val(vocab.lifespan.ends)?)?;
+    let cuts = match field_val(vocab.lifespan.cuts) {
+        None | Some(fair_value::Value::None) => None,
+        Some(val) => Some(as_variant(val)?),
+    };
+    Some((ends, cuts))
 }
 
 /// The head of `then` over the declared values of an unrefined record type,

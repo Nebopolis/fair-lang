@@ -45,6 +45,7 @@ use super::session::{
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, both, either, is_known, then};
 
+mod end;
 mod lone;
 
 /// One event a step takes: that it is taken on it, and the rules of the
@@ -291,6 +292,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut held: Vec<RuleId> = match plan.of {
             Planned::Step(step) => step.machine().state_rules().collect(),
             Planned::Lone(lone) => lone.before().collect(),
+            Planned::End(end) => end.before().collect(),
         };
         held.sort_by_key(|a| symbols.path(a.symbol()));
         self.pending_held = held.iter().map(|id| HeldRule::new(*id)).collect();
@@ -312,6 +314,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let (taking, asked) = self.take_lone(&plan, lone, cursor, w);
                 (vec![taking], asked)
             }
+            Planned::End(end) => self.take_end(&plan, end, cursor, w),
         };
         // Each read of a call made that waited is tied to every call now.
         let waiting = match std::mem::replace(&mut self.given, StepGiven::Taken(taking)) {
@@ -2003,11 +2006,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.of_each_instance(of, holds_of, w)
     }
 
-    /// That `holds_of` says so, before any step, of each of the many instances
+    /// That `holds_of` says so, at `moment`, of each of the many instances
     /// of the machine `of` there is.
-    fn of_each_instance(
+    fn of_each_instance_at(
         &mut self,
         of: MachineRef<'m>,
+        moment: Moment,
         holds_of: impl Fn(&mut Self, Meant<'m, W>, &mut W) -> Truthful<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
@@ -2019,7 +2023,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(w.truth_of(true));
         };
         let member = self.resolved(member);
-        let collection = self.atom(&Atom::held(each, Moment::Before), ty, at, w)?;
+        let collection = self.atom(&Atom::held(each, moment), ty, at, w)?;
         if let Some(known) = collection.known_members() {
             let mut all = Vec::with_capacity(known.len());
             for one in known {
@@ -2040,6 +2044,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             })
         };
         Ok(w.every(over, 1, &mut each))
+    }
+
+    /// That `holds_of` says so, before any step, of each of the many instances
+    /// of the machine `of` there is.
+    fn of_each_instance(
+        &mut self,
+        of: MachineRef<'m>,
+        holds_of: impl Fn(&mut Self, Meant<'m, W>, &mut W) -> Truthful<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        self.of_each_instance_at(of, Moment::Before, holds_of, w)
     }
 
     /// Gives the domain that each machine `start` says is in an initial state
@@ -2085,11 +2100,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.assume(any, Given::new(GivenOf::Step, None, self.model), w);
     }
 
-    /// That `machine` is in an initial state before any step, as is each
+    /// That `machine` is in an initial state at `moment`, as is each
     /// instance of one that runs many.
-    fn in_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+    pub(super) fn in_initial_at(
+        &mut self,
+        machine: MachineRef<'m>,
+        moment: Moment,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         if machine.collection().is_none() {
-            return self.one_initial(machine, w);
+            return self.one_initial_at(machine, moment, w);
         }
         let of_one = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
             let mut held = one;
@@ -2099,14 +2119,30 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             s.is_initial(machine, &held, w)
         };
-        self.of_each_instance(machine, of_one, w)
+        self.of_each_instance_at(machine, moment, of_one, w)
+    }
+
+    /// That `machine` is in an initial state before any step, as is each
+    /// instance of one that runs many.
+    fn in_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        self.in_initial_at(machine, Moment::Before, w)
+    }
+
+    /// That the one instance of `machine` is in an initial state at `moment`.
+    pub(super) fn one_initial_at(
+        &mut self,
+        machine: MachineRef<'m>,
+        moment: Moment,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let held = self.state_meant(machine, moment, w)?;
+        self.is_initial(machine, &held, w)
     }
 
     /// That the one instance of `machine` a step is asked of is in an initial
     /// state before any step.
     fn one_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
-        let held = self.state_meant(machine, Moment::Before, w)?;
-        self.is_initial(machine, &held, w)
+        self.one_initial_at(machine, Moment::Before, w)
     }
 
     /// Whether the state `held` is an initial one of `machine`.

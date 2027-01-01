@@ -1,0 +1,32 @@
+of = "process.runs"
+says = "A rule naming a lifespan end event when none of what it reads lives in a lifespan with that event is an error."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process { process_event }
+use std.store
+store.file state_file { path = "state.json", holds = int }
+rule r_kept must when process_event.restarted then host.saved' = host.saved
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+use std.store
+component host
+  via process.runs
+  var saved: int
+    via store.kept { in = state_file }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+component host
+  var saved: int
+    via store.kept { in = state_file }
+"""

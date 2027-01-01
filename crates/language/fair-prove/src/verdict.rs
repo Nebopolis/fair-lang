@@ -166,6 +166,8 @@ impl<'m> Decided<'m> {
                 GoalForms::Step(step) => not_decided(&step.asked(), why),
                 GoalForms::KeepsAlone(asked) => not_decided(&asked.asked(), why),
                 GoalForms::LeftWithin(left) => not_decided(&left.asked(), why),
+                GoalForms::KeepsEnd(asked) => not_decided(&asked.asked(), why),
+                GoalForms::EndWithin(left) => not_decided(&left.asked(), why),
                 GoalForms::CanTake(calls) => not_decided(&calls.asked(), why),
                 GoalForms::Ends(ends) => not_decided(&ends.asked(), why),
                 GoalForms::ForInputs(_)
@@ -184,7 +186,9 @@ impl<'m> Decided<'m> {
             }
             .text(match &self.goal.0 {
                 GoalForms::CanGive(asked) if !asked.states_an_answer() => why.hint_of_an_answer(),
-                GoalForms::LeftWithin(_) | GoalForms::Step(StepGoal::StillMeets(_)) => {
+                GoalForms::LeftWithin(_)
+                | GoalForms::EndWithin(_)
+                | GoalForms::Step(StepGoal::StillMeets(_)) => {
                     why.hint_of_a_place()
                 }
                 _ => crate::small::named_on(&self.goal).map_or("", |of| why.hint(of)),
@@ -527,6 +531,8 @@ impl<'m> Witness<'m> {
             GoalForms::Step(goal) => goal.broken(&shown),
             GoalForms::KeepsAlone(goal) => goal.broken(&shown),
             GoalForms::LeftWithin(goal) => goal.broken(&shown),
+            GoalForms::KeepsEnd(goal) => goal.broken(&shown),
+            GoalForms::EndWithin(goal) => goal.broken(&shown),
             GoalForms::CanTake(goal) => match self {
                 Witness::UnmetCalls { .. } => goal.unmet(&shown),
                 _ if matches!(self.unassumed(), Witness::Unordered(..)) => goal.unmet(&shown),

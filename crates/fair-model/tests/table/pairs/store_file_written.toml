@@ -5,7 +5,9 @@ guide = "13, Cases (rules__a_once_file_written_again_breaks_s_once_never_rewritt
 [both]
 "b.fair" = """
 # fair
+use std.process
 use std.store
+via process.runs
 enum phase = idle | busy
 enum ev = go
 record job { state: phase }

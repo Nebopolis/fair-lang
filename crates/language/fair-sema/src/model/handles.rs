@@ -33,9 +33,9 @@ use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
     Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, NamedStep, Naming, StateNth, Step,
-    StepBy, StepId, StepTake, TakerId, clock, process_events, stood,
+    StepBy, StepId, StepTake, TakerId, clock, stood,
 };
-use super::place::{Place, PlaceAt, Reach, ReachAt, ReachesAll, Root};
+use super::place::{Place, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
@@ -523,12 +523,6 @@ pub trait Graded<'m>: Copy {
 pub trait Stepping<'m>: Clone {
     /// The step the handle is asked across.
     fn step(&self) -> StepRef<'m>;
-
-    /// The places that hold any value of their types after the step, beside
-    /// those it writes.
-    fn sets(&self) -> Reach {
-        Reach::NOTHING
-    }
 }
 
 /// A rule a step is asked to keep, whose session asks whether the step
@@ -581,30 +575,6 @@ impl<'m, K: Clone> Stepping<'m> for StepRule<'m, K> {
     fn step(&self) -> StepRef<'m> {
         self.step
     }
-
-    // A start meets each rule of a state, so one is asked of the start that sets nothing.
-    fn sets(&self) -> Reach {
-        let mut rules = self.step.machine.of.rules.iter();
-        let held = rules.find(|held| held.rule == self.rule);
-        let is_across = held.is_some_and(|held| !held.over.is_state());
-        let starts = self.step.starts().filter(|_| is_across);
-        starts.cloned().unwrap_or(Reach::NOTHING)
-    }
-}
-
-/// A step as a run takes it, which goes on from what a start of the process
-/// sets.
-#[derive(Clone, Copy, Debug)]
-pub struct RunStep<'m>(pub StepRef<'m>);
-
-impl<'m> Stepping<'m> for RunStep<'m> {
-    fn step(&self) -> StepRef<'m> {
-        self.0
-    }
-
-    fn sets(&self) -> Reach {
-        self.0.starts().cloned().unwrap_or(Reach::NOTHING)
-    }
 }
 
 impl<'m> Stepping<'m> for Refinement<'m> {
@@ -620,23 +590,6 @@ impl<'m> Stepping<'m> for StepRef<'m> {
 }
 
 impl<'m, K: Copy> Kept<'m> for StepRule<'m, K> {}
-
-impl<'m> HeldRule<'m> {
-    /// The places it reads after the step that a start of the process sets,
-    /// but for the state of the machine, which is an initial one.
-    pub fn reads_of_a_start(&self) -> impl Iterator<Item = PlaceAt<'m>> + use<'m> {
-        let machine = self.step.machine;
-        let sets = self.sets();
-        let rules = machine.of.rules.iter();
-        let held = rules.filter(|held| held.rule == self.rule);
-        let read = held.filter_map(|held| held.reads_after.places()).flatten();
-        let is_set =
-            |place: &&Place| !machine.of.state.holds(place) && sets.touches(|one| one.meets(place));
-        let read: Vec<Place> = read.filter(is_set).cloned().collect();
-        read.into_iter()
-            .map(move |place| PlaceAt::new(machine.model, place))
-    }
-}
 
 // The values are in the order of their ids.
 impl<'m, 'b, T> Per<'m, 'b, State<'m>, T> {
@@ -1450,10 +1403,6 @@ impl<'m> StepRef<'m> {
                     .then(&goes.said(symbols)),
                 Err(_) => CitedText::new().text("otherwise"),
             },
-            StepBy::Restart => CitedText::new().text("restart"),
-            StepBy::Crash(crash) => CitedText::new()
-                .text(&format!("crash after call {} of ", crash.call + 1))
-                .then(&self.machine.step(crash.of).said()),
             StepBy::Served(op) => CitedText::new().text("on ").cite(symbols.path(op.symbol())),
         }
     }
@@ -1636,23 +1585,6 @@ impl<'m> StepRef<'m> {
         )
     }
 
-    /// How many calls end in it, at any depth, before a crash stops it: none where it makes
-    /// each of its calls.
-    #[must_use]
-    pub fn stops_after(&self) -> Option<usize> {
-        match self.step.by {
-            StepBy::Crash(crash) => Some(usize::try_from(crash.call).unwrap_or(usize::MAX) + 1),
-            StepBy::Case(_) | StepBy::Otherwise | StepBy::Restart | StepBy::Served(_) => None,
-        }
-    }
-
-    /// The places a start of the process sets in it, each to a value the design does not
-    /// say: none in a step in which the process goes on.
-    fn starts(&self) -> Option<&'m Reach> {
-        let machine: &'m MachineModel = self.machine.of;
-        self.step.starts().then_some(&machine.process.starts)
-    }
-
     /// How its guard lets it be taken when its state and event arrive.
     #[must_use]
     pub fn taking(&self) -> StepTaking<'m> {
@@ -1769,11 +1701,7 @@ impl<'m> StepRef<'m> {
         };
         match self.step.by {
             StepBy::Case(case) => entry.case == case,
-            StepBy::Crash(crash) => {
-                let ended = u32::try_from(self.ended().len()).unwrap_or(u32::MAX);
-                entry.case == crash.case && entry.call < ended
-            }
-            StepBy::Otherwise | StepBy::Restart | StepBy::Served(_) => false,
+            StepBy::Otherwise | StepBy::Served(_) => false,
         }
     }
 
@@ -1792,12 +1720,9 @@ impl<'m> StepRef<'m> {
         })
     }
 
-    /// Its own calls that end: each, but the one a crash stops it within.
+    /// Its own calls that end.
     fn ended(&self) -> &'m [CallReach] {
-        let calls: &'m [CallReach] = &self.step.calls;
-        let is_cut = !self.step.stops_in.is_empty();
-        let ended = calls.len() - usize::from(is_cut);
-        calls.get(..ended).unwrap_or_default()
+        &self.step.calls
     }
 
     /// The callees it makes straight from its bodies: its own calls, and those of the rules it
@@ -1852,8 +1777,58 @@ impl<'m> StepRef<'m> {
                 bodies.entry((*body, None)).or_default().add(*times);
             }
         }
+        Ok(bodies)
+    }
+
+    /// Whether a cut of this case step after `ended_top` completed top-level calls
+    /// (and partial nested calls `within`) makes a send of `record`.
+    pub(crate) fn sends_cut(
+        &self,
+        record: Declared<'_, kind::Record>,
+        ended_top: usize,
+        within: &[StopsIn],
+    ) -> Result<bool, &'m Reported> {
+        let model = self.machine.model;
+        let Some(case) = self.step.by.as_case() else {
+            return Ok(false);
+        };
+        let item = FlowItem::Data(record.id());
+        // Direct sends written in the transition's own `do` list before the cut.
+        let top_cut = if within.is_empty() {
+            ended_top
+        } else {
+            ended_top + 1
+        };
+        if let Some(line) = &self.step.line {
+            let body = BodyKey::Transition(line.step);
+            for (_, sent) in model.flows().written(body) {
+                if !sent.made {
+                    continue;
+                }
+                let made = match sent.entry {
+                    None => true,
+                    Some(entry) => {
+                        entry.case == case
+                            && usize::try_from(entry.call).unwrap_or(usize::MAX) < top_cut
+                    }
+                };
+                if made && SentRef::of(model, sent).sends(item)? {
+                    return Ok(true);
+                }
+            }
+        }
+        // Sends inside completed top-level callees and partially completed nested `do` lists.
+        let mut reaching = model.reaching();
+        let mut bodies: BTreeMap<(BodyKey, Option<StopsIn>), Times> = BTreeMap::new();
+        for call in self.step.calls.get(..ended_top).unwrap_or_default() {
+            if let Some(site) = call.site().call() {
+                for (body, times) in &reaching.of(site.callee).bodies {
+                    bodies.entry((*body, None)).or_default().add(*times);
+                }
+            }
+        }
         let mut waited = true;
-        for stop in &self.step.stops_in {
+        for stop in within {
             let (reached, waits) = reaching.stopped(*stop, waited);
             waited = waits;
             for (body, times) in &reached.bodies {
@@ -1861,7 +1836,14 @@ impl<'m> StepRef<'m> {
                 bodies.entry((*body, stop)).or_default().add(*times);
             }
         }
-        Ok(bodies)
+        for ((body, stop), _) in bodies {
+            for (_, sent) in model.flows().written(body) {
+                if sent.made && self.comes_to(sent, stop) && SentRef::of(model, sent).sends(item)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Each effect `via clock.blocking` its calls reach, at any depth, that no
@@ -2763,18 +2745,19 @@ impl Modelled {
             .map(|(rule, ..)| Declared::of(self, rule.symbol()))
     }
 
-    /// Whether `rule` says of a place what a start or a stop of its process
-    /// leaves there, which only a step of a machine shows.
+    /// Whether `rule` names only lifespan end/cut events, which only a lifespan
+    /// end step shows (or point 7 reports as an error when nothing lives in it).
     fn is_of_a_start(&self, rule: Viewed<'_, KeptRule>) -> bool {
         let parts = &rule.parts().parts;
-        let named = process_events(self, rule.parts()).count();
-        if named == 0 || named < parts.on.len() {
+        if parts.on.is_empty() {
             return false;
         }
-        let terms: Vec<TermId> = parts.when.into_iter().chain([parts.then]).collect();
-        let ours = (rule.built().owner(), &Place::doer());
-        let reads = self.model.effects.reads(self, rule, ours, &terms);
-        reads.touches(|_| true)
+        parts.on.iter().all(|taken| {
+            taken
+                .occasion
+                .as_event()
+                .is_some_and(|variant| self.is_lifespan_event(variant))
+        })
     }
 
     /// Each op that several machines of one home could serve, so none does, with them.

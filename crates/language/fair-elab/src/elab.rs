@@ -67,6 +67,7 @@ macro_rules! run_body {
         let draft = DraftBody::of($job, $self.sink.signed().names());
         let scope = draft.scope;
         let ($t, $p, failed_pats, $g) = {
+            let lifespan_events = $self.sink.lifespan_events().clone();
             let mut reader = $self.sink.reader($self.files);
             let read = finish_body(
                 reader.unifier(&mut $self.open),
@@ -75,6 +76,7 @@ macro_rules! run_body {
                 $self.files,
                 $self.defaults,
                 $self.doers,
+                &lifespan_events,
                 |$elab| $build,
             );
             for (node, is) in read.settled {
@@ -736,6 +738,7 @@ fn finish_body<'e, 'a, P, Q>(
     files: &'e Files,
     defaults: &'e BTreeSet<FieldId>,
     doers: &'e decl::Doers,
+    lifespan_events: &'e BTreeSet<VariantId>,
     make: impl FnOnce(&mut Elab<'_, 'a>) -> (P, Option<Reported>),
 ) -> BodyRead<Q>
 where
@@ -751,6 +754,7 @@ where
             files,
             defaults,
             doers,
+            lifespan_events,
             draft: &mut draft,
         };
         let (parts, failure) = make(&mut elab);
@@ -844,6 +848,7 @@ pub(crate) struct Elab<'e, 'a> {
     pub(crate) files: &'e Files,
     pub(crate) defaults: &'e BTreeSet<FieldId>,
     pub(crate) doers: &'e decl::Doers,
+    pub(crate) lifespan_events: &'e BTreeSet<VariantId>,
     pub(crate) draft: &'e mut DraftBody,
 }
 
@@ -1122,6 +1127,7 @@ impl<'a> Elab<'_, 'a> {
             files,
             defaults,
             doers,
+            lifespan_events,
             draft,
         } = self;
         types.trial(|types| {
@@ -1131,6 +1137,7 @@ impl<'a> Elab<'_, 'a> {
                 files,
                 defaults,
                 doers,
+                lifespan_events,
                 draft,
             };
             with(&mut nested)

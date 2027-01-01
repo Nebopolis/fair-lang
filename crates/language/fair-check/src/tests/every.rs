@@ -253,6 +253,7 @@ rule r_wide must then ∀ one ∈ world.declared(layout) · one.width > 5
 fn a_step_that_removes_a_declared_dir_breaks_the_rule_that_keeps_each() {
     let text = "\
 use std.observed
+use std.process
 use std.store
 use std.world
 store.dir cache { path = \"cache\", removed = swept }
@@ -262,6 +263,7 @@ record task { state: state }
 component user
   via observed.outside
 component sweeper
+  via process.runs
   var t: task
   machine m over t.state on event initial idle otherwise stay
     idle on go → busy
@@ -269,5 +271,6 @@ component sweeper
 flow user → sweeper { go, wipe }
 rule r_kept must then ∀ d ∈ world.declared(store.dir) where d.removed = store.removal.swept · ¬ store.remove(d)
 ";
-    assert_eq!(found(text), breaking(&["r_kept"]));
+    // Both the transition step and the process crash after `store.remove(cache)` break `r_kept`.
+    assert_eq!(found(text), breaking(&["r_kept", "r_kept"]));
 }

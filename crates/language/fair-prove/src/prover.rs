@@ -27,9 +27,9 @@ use fair_terms::TermRef;
 use fair_value::EvalValue;
 
 use crate::goal::{
-    self, CanGive, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds,
-    KeepsAlone, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Posed, ReachGoal,
-    Starts, StepGoal,
+    self, CanGive, CanTake, CaseTaken, Describes, Disjoint, EndWithin, ForInputs, Goal, GoalForms,
+    Holds, KeepsAlone, KeepsEnd, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
+    Posed, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::across::OfCalls;
 use crate::lower::{
@@ -1080,7 +1080,7 @@ impl<'a> BySolver<'_, 'a> {
         };
         // Whoever makes a call meets what it asks, which some state has to allow.
         let allowed = match goal.step {
-            goal::Taken::Machine(_) => Ok(stated),
+            goal::Taken::Machine(_) | goal::Taken::End(_) => Ok(stated),
             goal::Taken::Lone(step) => {
                 let before = CallCheck::before(step.model());
                 self.solve(|w| {
@@ -1120,7 +1120,7 @@ impl<'a> BySolver<'_, 'a> {
     /// Whether the rules of the step `goal` is of can all hold together in some state.
     fn as_a_whole(&self, goal: &CanTake<'a>) -> Concluding<'a> {
         let asks = match goal.step {
-            goal::Taken::Machine(_) => OfCalls::Together,
+            goal::Taken::Machine(_) | goal::Taken::End(_) => OfCalls::Together,
             goal::Taken::Lone(_) => OfCalls::Alone,
         };
         self.of_calls(goal, asks)
@@ -1141,6 +1141,11 @@ impl<'a> BySolver<'_, 'a> {
             }
             goal::Taken::Lone(step) => {
                 let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                let is_stated = s.states_calls(w.domain());
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+            }
+            goal::Taken::End(step) => {
+                let mut s = Interpreting::across_end(within, (step, step), false, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
                 Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
             }
@@ -1170,6 +1175,10 @@ impl<'a> BySolver<'_, 'a> {
             }
             goal::Taken::Lone(step) => {
                 let mut s = Interpreting::across_lone(within, (step, step), self.trusted)?;
+                lower::across::of_calls(w, &mut s, asks)
+            }
+            goal::Taken::End(step) => {
+                let mut s = Interpreting::across_end(within, (step, step), false, self.trusted)?;
                 lower::across::of_calls(w, &mut s, asks)
             }
         })
@@ -1277,6 +1286,25 @@ impl<'a> BySolver<'_, 'a> {
             let of = (goal.refinement.step(), goal.refinement.clone());
             let mut s = Interpreting::across_lone(self.within, of, self.trusted)?;
             lower::across::left_within(w, &mut s)
+        })
+    }
+
+    /// What an end step of a lifespan does to a rule of the design.
+    fn keeps_end(&self, goal: KeepsEnd<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let of = (goal.rule.step(), goal.rule);
+            let mut s = Interpreting::across_end(self.within, of, false, self.trusted)?;
+            s.read_by(self.bodies);
+            lower::across::keeps_end(w, &mut s)
+        })
+    }
+
+    /// What an end step of a lifespan leaves of a refinement of a place it writes.
+    fn end_within(&self, goal: &EndWithin<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let of = (goal.refinement.step(), goal.refinement.clone());
+            let mut s = Interpreting::across_end(self.within, of, true, self.trusted)?;
+            lower::across::end_within(w, &mut s)
         })
     }
 
@@ -2799,6 +2827,8 @@ impl<'a> Prover<'a> {
             GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::KeepsAlone(goal) => solver().keeps_alone(*goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
+            GoalForms::KeepsEnd(goal) => solver().keeps_end(*goal),
+            GoalForms::EndWithin(goal) => solver().end_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),
             GoalForms::Reach(goal) => solver().reach(*goal),

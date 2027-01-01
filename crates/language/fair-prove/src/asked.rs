@@ -366,6 +366,21 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                 let claim = s.still_meets(&mut w);
                 question((Part::Goal, Asks::Kept), (s, w), claim)
             }
+            GoalForms::KeepsEnd(goal) => {
+                let of = (goal.rule.step(), goal.rule);
+                let mut s = Interpreting::across_end(self.within, of, false, Trusted::All)?;
+                let mut w = (self.fresh)();
+                s.read_by(self.bodies);
+                let claim = s.keeps_end(&mut w);
+                question(WHOLE, (s, w), claim)
+            }
+            GoalForms::EndWithin(goal) => {
+                let of = (goal.refinement.step(), goal.refinement.clone());
+                let mut s = Interpreting::across_end(self.within, of, true, Trusted::All)?;
+                let mut w = (self.fresh)();
+                let claim = s.still_meets(&mut w);
+                question((Part::Goal, Asks::Kept), (s, w), claim)
+            }
             GoalForms::CanTake(goal) => return Ok(Stated::Asked(self.can_take(goal)?)),
             GoalForms::Step(goal) => self.step(goal)?,
         };
@@ -501,6 +516,14 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                     )?)
                 })
             }
+            goal::Taken::End(step) => self.calls_hold(None, || {
+                Ok(Interpreting::across_end(
+                    within,
+                    (step, step),
+                    false,
+                    Trusted::All,
+                )?)
+            }),
         }
     }
 

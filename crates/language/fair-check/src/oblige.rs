@@ -11,9 +11,9 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 pub(crate) use fair_prove::{
-    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds,
-    Instances, Keeps, KeepsAlone, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel,
-    PairCovered, Reached, Starts, StillMeets, Taken,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, EndWithin, Ends, ForInputs, Goal,
+    Holds, Instances, Keeps, KeepsAlone, KeepsEnd, Leaves, LeftWithin, Meets, Narrows,
+    OverDeclared, OverModel, PairCovered, Reached, Starts, StillMeets, Taken,
 };
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{Graded, StepRef};
@@ -279,14 +279,25 @@ impl<'m> Asked<'_, 'm> {
                 None | Some(Err(NotAsked::Failed(_))) => continue,
                 Some(Err(why)) => Skip::unasked(why),
                 Some(Ok(_)) if route.says_of_a_call() => Skip::OF_CALL,
+                Some(Ok(_)) if cx.model().is_start_outcome_rule(rule.id()) => Skip::OF_CALL,
                 Some(Ok(_)) if rule.has_step_on_error() => continue,
                 Some(Ok(_)) if rule.is_of_an_exit() => Skip::OF_EXITS,
                 Some(Ok(_)) => {
-                    let named: Vec<_> = rule.on_taken().iter().map(Declared::path).collect();
-                    if named.is_empty() {
-                        Skip::NO_STEP
+                    let unheld_lifespan: Vec<_> = cx
+                        .model()
+                        .lifespan_events_of(rule.id())
+                        .into_iter()
+                        .map(|decl| decl.path())
+                        .collect();
+                    if !unheld_lifespan.is_empty() {
+                        Skip::no_lifespan(unheld_lifespan)
                     } else {
-                        Skip::untaken(rule.steps_of().map(|of| of.path()), named)
+                        let named: Vec<_> = rule.on_taken().iter().map(Declared::path).collect();
+                        if named.is_empty() {
+                            Skip::NO_STEP
+                        } else {
+                            Skip::untaken(rule.steps_of().map(|of| of.path()), named)
+                        }
                     }
                 }
             };

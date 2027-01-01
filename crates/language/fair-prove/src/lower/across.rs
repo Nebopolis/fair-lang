@@ -10,6 +10,7 @@ use fair_interp::interp::recorded::Recorded;
 use fair_interp::interp::session::{Across, Interpreting};
 use fair_sema::model::declared::Promised;
 use fair_sema::model::handles::{Kept, Refinement, StepRef};
+use fair_sema::model::lifespan::{EndRefinement, EndRule};
 use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
 
 use super::scope::Satisfied;
@@ -107,6 +108,34 @@ pub(crate) fn keeps_alone<'m, 'e, 's>(
 pub(crate) fn left_within<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, LoneRefinement<'m>>,
+) -> Concluding<'m> {
+    let asked = s.still_meets(w.domain());
+    w.decide(s, asked, |read, _| {
+        let assumed = confirmed_taking(read.taken(true))?;
+        let met = read.still_meets();
+        Witness::broken(met, || read.named()).map(|witness| witness.assuming(assumed))
+    })
+}
+
+/// Asks the solver whether the end step of a lifespan the session was opened
+/// across keeps the rule it was opened from.
+pub(crate) fn keeps_end<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, EndRule<'m>>,
+) -> Concluding<'m> {
+    let asked = s.keeps_end(w.domain());
+    w.decide(s, asked, |read, _| {
+        let assumed = confirmed_taking(read.taken(true))?;
+        confirmed(read.breaks_end(), true)?;
+        Ok(Witness::Step(read.named()).assuming(assumed))
+    })
+}
+
+/// Asks the solver whether the end step of a lifespan the session was opened
+/// across leaves the place its refinement names within it.
+pub(crate) fn end_within<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, EndRefinement<'m>>,
 ) -> Concluding<'m> {
     let asked = s.still_meets(w.domain());
     w.decide(s, asked, |read, _| {

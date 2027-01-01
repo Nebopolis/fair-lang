@@ -1,0 +1,39 @@
+of = "process.runs"
+says = "A component writing a store file without a lifespan is an error."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+store.file state_file { path = "state.json", holds = int }
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+use std.store
+component writer
+  via process.runs
+  effect save writes state_file
+    rule r_save must then store.read(state_file') := 1
+  machine m over job.state on ev initial idle
+    idle on go → busy do save
+    busy on go → stay
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+component writer
+  effect save writes state_file
+    rule r_save must then store.read(state_file') := 1
+  machine m over job.state on ev initial idle
+    idle on go → busy do save
+    busy on go → stay
+"""

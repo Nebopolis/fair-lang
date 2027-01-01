@@ -1264,7 +1264,10 @@ record Full { x: nat }
 fn process_event_rule_and_served_op_rule_edits_reach_machine_and_match_full() {
     let crash_before = "\
 # fair
+use std.process
+use std.process { process_event }
 use std.store
+via process.runs
 enum state = idle | done
 enum event = go
 store.file saved { path = \"s.json\", holds = task }

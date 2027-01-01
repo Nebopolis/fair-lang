@@ -42,7 +42,6 @@ fn step_with(to: Goes, writes: Reach) -> Step {
         on: Ok(Box::default()),
         guard: Ok(Guard::ALWAYS),
         calls: Box::default(),
-        stops_in: Box::default(),
         tested: Reach::NOTHING,
         reads: Reach::NOTHING,
         writes,

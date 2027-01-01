@@ -48,7 +48,8 @@ A place has a type and two values of it, `a` and `b`. Formulas speak of these na
 | `a`, `b` | the two values, which are never the same |
 | `now`, `next` | what the place holds before the step and after it |
 | `value` | what the step writes in this design: `a`, `b`, or `now` |
-| `kept` | whether a start of the process leaves the place as it was. For a claim over one state it is always true, since the guide asks that of the start that leaves each place as it was |
+| `kept` | whether a lifespan end leaves the place as it was |
+| `names_end` | whether the statement names the lifespan end or cut event in its `when` |
 | `by_target` | whether the target of a transition writes the place, and no call |
 | `(idle now)`, `(idle next)` | where the place is the state of the machine, that the state is `idle`. Else it is true |
 | `(put x)` | what the call leaves where it found `x`: the `value`, or `x` where it writes what the place holds |
@@ -196,7 +197,7 @@ component worker
 
 `{set a}`, `{becomes a}` and `{to a}` are for a second call or case, which writes `a` whatever the `value` is. `b` and `now` go there too.
 
-A process can stop and start at any time, in every design. Only the steps named `restart` and `crash` speak of that, so that one answer is not in every row.
+Only the steps named `restart` and `crash` put the design in `std.process.runs` so that starts and cuts are asked there. Designs whose place is kept in another step get a clean-only lifespan (`cuts = none`) so writing what outlives memory is valid without adding cuts to every row.
 
 ## Parts that do not go together
 

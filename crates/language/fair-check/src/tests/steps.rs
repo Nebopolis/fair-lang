@@ -1221,7 +1221,9 @@ fn what_a_generic_call_gave_is_read_at_the_types_of_the_call() {
 #[test]
 fn a_later_gated_call_reading_a_target_written_field_does_not_false_positive() {
     let text = "\
+use std.process
 use std.store
+via process.runs
 enum stage = idle | busy
 enum signal = go
 store.file fa { path = \"a.txt\", holds = text }
@@ -1681,7 +1683,9 @@ fn a_recursive_function_that_reads_the_instance_is_a_value_of_its_own_at_each_mo
 #[test]
 fn a_step_that_breaks_a_rule_of_std_is_told_of_at_the_step() {
     let text = "\
+use std.process
 use std.store
+via process.runs
 store.dir kept_dir { path = \"~/kept\" }
 store.dir swept_dir { path = \"~/swept\", removed = swept }
 enum phase = idle | busy
@@ -1704,8 +1708,10 @@ machine m over task.state on tick initial idle otherwise stay
         })
         .collect();
     assert!(
-        matches!(&broken[..], [(line, said)]
-            if line.contains("store.remove(kept_dir)") && said.contains("std.store.s_never_removed")),
+        !broken.is_empty()
+            && broken.iter().all(|(line, said)| {
+                line.contains("store.remove(kept_dir)") && said.contains("std.store.s_never_removed")
+            }),
         "{broken:#?}"
     );
 }

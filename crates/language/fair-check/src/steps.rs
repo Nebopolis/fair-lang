@@ -4,18 +4,81 @@
 
 use std::collections::BTreeSet;
 
+use crate::check::Report;
 use crate::codes::{StepsCode, WaitsCode};
-use fair_base::KindCode;
-use fair_sema::model::declared::{Declared, kind};
+use crate::finding::Found;
+use fair_base::{Cited, CitedText, DeclaredCode, KindCode, NodePath};
+use fair_deliver::FindingCites;
+use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::Kept;
+use fair_sema::model::place::PlaceAt;
 use fair_syntax::NodeRef;
 
 use crate::layer::Cx;
 use crate::oblige::{
-    About, Answers, Asked, CanTake, Goal, Holds, Keeps, KeepsAlone, LeftWithin, Starts, StillMeets,
-    Taken,
+    About, Answers, Asked, CanTake, EndWithin, Goal, Holds, Keeps, KeepsAlone, KeepsEnd,
+    LeftWithin, Starts, StillMeets, Taken,
 };
 use crate::within::Subject;
+
+enum LifespanFinding {
+    UnlifespannedComponent(NodePath),
+    UnlifespannedFolder(NodePath),
+    BadStartTarget {
+        place: CitedText<Cited>,
+        lifespan: NodePath,
+    },
+}
+
+fair_base::words!(LifespanFinding: FindingCites {
+    LifespanFinding::UnlifespannedComponent(home) => [
+        cite(home),
+        " writes what outlives memory and lives in no lifespan: give it a `via` lifespan attribute",
+    ],
+    LifespanFinding::UnlifespannedFolder(home) => [
+        "steps in ",
+        cite(home),
+        " write what outlives memory and live in no lifespan: give the folder or a component a `via` lifespan attribute",
+    ],
+    LifespanFinding::BadStartTarget { place, lifespan } => [
+        then(place),
+        " does not start anew when ",
+        cite(lifespan),
+        " ends, so a start rule cannot set it",
+    ],
+});
+
+impl Found for LifespanFinding {
+    fn code(&self) -> &'static DeclaredCode {
+        match self {
+            LifespanFinding::UnlifespannedComponent(_)
+            | LifespanFinding::UnlifespannedFolder(_) => StepsCode::NoLifespan.declared(),
+            LifespanFinding::BadStartTarget { .. } => StepsCode::StartPlace.declared(),
+        }
+    }
+}
+
+/// Checks structural lifespan obligations: steps writing places that outlive memory
+/// must live in a lifespan, and start-outcome rules (`:=` / `:∈`) may target only
+/// places that start anew in their lifespan.
+pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
+    let model = cx.model();
+    for one in model.unlifespanned_writes() {
+        let home = model.handle::<Any>(one.home).path();
+        let found = if one.is_folder {
+            LifespanFinding::UnlifespannedFolder(home)
+        } else {
+            LifespanFinding::UnlifespannedComponent(home)
+        };
+        out.say((one.at, Subject::WHOLE), &found);
+    }
+    for bad in model.bad_start_targets() {
+        let place = PlaceAt::new(model, bad.place.clone()).said();
+        let lifespan = model.handle::<Any>(bad.lifespan).path();
+        let found = LifespanFinding::BadStartTarget { place, lifespan };
+        out.say((bad.at, Subject::node(bad.at)), &found);
+    }
+}
 
 /// Each rule a machine is held to, after or across each step that writes
 /// what it reads; each refinement of a place a step writes, after it; and
@@ -52,9 +115,49 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
         }
     }
     alone(cx, out);
+    lifespan_ends(cx, out);
     starting(cx, out);
     unheld(cx, out);
     answering(cx, out);
+}
+
+/// That each end step of every lifespan keeps every rule asked across it,
+/// leaves every place it sets or writes within its refinements, and has
+/// satisfiable start-outcome rules.
+fn lifespan_ends<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
+    for end in cx.model().lifespan_ends() {
+        let named = end.named();
+        if end.has_start_rules() {
+            let about = About {
+                node: end.at(),
+                subject: Subject::end(named),
+            };
+            let goal = CanTake {
+                step: Taken::End(end),
+            };
+            out.oblige(about, goal, StepsCode::Breaks);
+        }
+        for refinement in end.refinements() {
+            let about = About {
+                node: refinement
+                    .written()
+                    .stated_by()
+                    .at_design()
+                    .unwrap_or(end.at()),
+                subject: Subject::after_end(refinement.written().stated_by(), named),
+            };
+            out.oblige(about, EndWithin { refinement }, StepsCode::Breaks);
+        }
+        for kept in end.rules() {
+            let rule = kept.rule();
+            let at_end = (end.at(), Subject::after_end(rule.any(), named));
+            let about = about(rule, Subject::end(named), at_end);
+            if let Some(ruled) = out.rule(about.clone(), rule) {
+                let goal = |_| KeepsEnd { rule: kept };
+                out.oblige_rule(ruled, about, StepsCode::Breaks, goal);
+            }
+        }
+    }
 }
 
 /// That the rules of each step no machine takes can all hold, that it leaves

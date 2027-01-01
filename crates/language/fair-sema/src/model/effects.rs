@@ -57,14 +57,6 @@ impl CallReach {
     pub(crate) const fn writes(&self) -> &Reach {
         &self.writes
     }
-
-    /// It, where a crash stops it once it wrote `writes`.
-    pub(crate) fn stopped(&self, writes: Reach) -> CallReach {
-        CallReach {
-            writes,
-            ..self.clone()
-        }
-    }
 }
 
 /// A point at which a crash may stop a call: after a call that ends within
@@ -346,6 +338,11 @@ impl Effects {
         self.stops_of(layer, &site, &[])
     }
 
+    /// Each point at which a cut may stop the call `site`, in order.
+    pub(crate) fn stops_of_site<L: HasTerms + ?Sized>(&self, layer: &L, site: &Site) -> Vec<Stop> {
+        self.stops_of(layer, site, &[])
+    }
+
     /// As [`Self::stops`], of the call `site`, made within calls of `above`.
     fn stops_of<L: HasTerms + ?Sized>(
         &self,
@@ -610,7 +607,7 @@ impl Site {
 
     /// The call of `callee` at `at` in a body whose instance is `doer`, each
     /// thing it is given with its place of `args`, where it is one.
-    pub(crate) const fn given(
+    pub const fn given(
         (callee, at): (Callee, NodeRef),
         doer: Place,
         args: Vec<(Passed, Option<Place>)>,

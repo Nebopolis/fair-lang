@@ -12,10 +12,10 @@ pub mod handles;
 pub mod impact;
 mod instance_of;
 pub mod lines;
+pub mod lifespan;
 pub mod lone;
 pub mod machine;
 pub mod place;
-mod process;
 mod reach;
 pub mod recursion;
 pub mod rests;
@@ -174,6 +174,8 @@ pub struct Modelled {
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
     /// The steps no machine takes, built on the first ask.
     lone: OnceLock<Vec<lone::LoneStep>>,
+    /// The lifespans of the design and their end steps, built on the first ask.
+    lifespans: OnceLock<lifespan::Lifespans>,
     /// What the steps no machine takes write, built on the first ask.
     written_alone: OnceLock<lone::WrittenAlone>,
     /// What is named of the state by each callee that a rule names a call of.
@@ -270,6 +272,7 @@ impl Modelled {
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
             lone: OnceLock::new(),
+            lifespans: OnceLock::new(),
             written_alone: OnceLock::new(),
             named_reads: OnceLock::new(),
             told: OnceLock::new(),
@@ -315,6 +318,7 @@ impl Modelled {
             };
             place.root().is_instance()
                 || self.changes_beside_steps(place)
+                || self.resets_in_lifespan(place)
                 || machines.iter().any(is_written)
         };
         let clock = machine::clock(self);
@@ -595,13 +599,14 @@ impl Modelled {
         reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
     }
 
-    /// Whether some step is asked to keep `rule`: one of a machine, or one no
-    /// machine takes.
+    /// Whether some step is asked to keep `rule`: one of a machine, one no
+    /// machine takes, or a lifespan end step.
     pub(crate) fn is_held(&self, rule: RuleId) -> bool {
         let held = self.held.get_or_init(|| {
             (self.model.machines.modelled(Within::Every))
                 .flat_map(|(_, model)| model.rules.iter().map(|held| held.rule))
                 .chain(self.kept_alone())
+                .chain(self.kept_by_lifespans())
                 .collect()
         });
         held.contains(&rule)

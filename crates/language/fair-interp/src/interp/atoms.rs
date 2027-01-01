@@ -58,6 +58,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // A place is one value of its own type, whatever type a reader of it asks.
         let ty = self.place_ty(atom).unwrap_or(ty);
+        // A store file, dir or log before the step is its declared value, so a
+        // step that keeps it leaves `x'` equal to unprimed `x`.
+        if atom.fields.is_empty()
+            && let Some((root, moment)) = atom.held_at()
+            && moment.is_before()
+            && let Some(of) = self.model.store_of(root)
+        {
+            return self.declared_value(of.id(), ty, at, w);
+        }
         let mut opened: Option<(ReachesAll, Moment)> = None;
         if let Some((root, moment)) = atom.held_at()
             && !moment.is_before()
