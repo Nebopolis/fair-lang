@@ -950,9 +950,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<Option<ArmParts>, Why> {
         let signed = self.model.signed();
+        let order = ArmOf::order(arms.iter().map(|(arm, _)| *arm), signed);
         // The arm of its form that is found so far, with the type that something refines.
         let mut found: Option<(ArmParts, TyId, RefineId)> = None;
-        for (arm, parts) in arms {
+        for nth in order {
+            let (arm, parts) = &arms[nth];
             let ty = match arm {
                 ArmOf::Arm(_, ty) => *ty,
                 _ => None,

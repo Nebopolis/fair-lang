@@ -1,0 +1,38 @@
+of = "TYPE: TMEET \"∪\" TMEET (list of interfaces)"
+says = "A list of a wider interface stands at the arm of the included interface, so comparing it with the same list widened to the included interface is true."
+guide = "6, Interfaces as types; 7, What the solver reads"
+
+[both]
+"a.fair" = """
+# fair
+interface Sized
+  op Size() → int
+interface Wider
+  ...Sized
+  op More() → int
+record box { a: int, b: int }
+  provides Sized
+    op Size = a
+  provides Wider
+    op Size = a
+    op More = b
+record named { p: list[Sized], q: list[Wider] }
+fn wide(x: box) → list[Wider] = [x]
+fn less(x: list[Wider]) → list[Sized] = x
+fn into(x: list[Sized]) → list[Sized] ∪ list[Wider] = x
+fn placed(x: list[Wider]) → list[Sized] ∪ list[Wider] = x
+"""
+
+[right]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then result
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then ¬ result
+"""

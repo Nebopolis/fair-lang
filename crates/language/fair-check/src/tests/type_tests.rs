@@ -265,6 +265,100 @@ fn two_values_of_a_sum_are_one_where_both_arms_hold_the_value() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Where one arm of a sum holds every value of another as it is and no test tells the two
+/// apart, a value stands at the wider arm in evaluation and in the solver, in either arm order.
+#[test]
+fn a_wider_interface_stands_at_the_arm_that_holds_all_of_it() {
+    let base = "interface Sized\n  op Size() → int\n\
+        interface Wider\n  ...Sized\n  op More() → int\n\
+        interface Named\n  op Tag() → int\n\
+        record box { a: int, b: int }\n  \
+        provides Sized\n    op Size = a\n  \
+        provides Wider\n    op Size = a\n    op More = b\n  \
+        provides Named\n    op Tag = a\n\
+        record wrap[T] { v: T }\n\
+        enum opt_box[T] = one { v: T } | empty\n";
+    let cases = [
+        ("list[Sized]", "list[Wider]", "[x]"),
+        ("wrap[Sized]", "wrap[Wider]", "wrap { v = x }"),
+        ("wrap[Sized?]", "wrap[Wider?]", "wrap { v = x }"),
+        ("wrap[Sized?]", "wrap[Wider]", "wrap { v = x }"),
+        ("list[Sized?]", "list[Wider?]", "[x]"),
+        ("set[wrap[Sized]]", "set[wrap[Wider]]", "{ wrap { v = x } }"),
+        ("map[int, Sized]", "map[int, Wider]", "{ 1: x }"),
+        ("opt_box[Sized]", "opt_box[Wider]", "opt_box.one { v = x }"),
+        ("(int, Sized)", "(int, Wider)", "(1, x)"),
+        ("list[Sized ∪ int]", "list[Wider ∪ int]", "[x]"),
+        ("list[Sized ∪ int]", "list[Wider]", "[x]"),
+        ("list[Sized]", "list[Sized ∩ Named]", "[x]"),
+    ];
+    let mut wrong = Vec::new();
+    for (wide_ty, narrow_ty, make) in cases {
+        for (first, second) in [(wide_ty, narrow_ty), (narrow_ty, wide_ty)] {
+            let text = format!(
+                "{base}\
+                 record named {{ p: {first}, q: {second} }}\n\
+                 fn wide(x: box) → {narrow_ty} = {make}\n\
+                 fn less(x: {narrow_ty}) → {wide_ty} = x\n\
+                 fn into(x: {wide_ty}) → {first} ∪ {second} = x\n\
+                 fn placed(x: {narrow_ty}) → {first} ∪ {second} = x\n\
+                 fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))\n  \
+                   rule s_never must when length(ys) = 40 then ¬ result\n  \
+                   rule s_always must then result\n\
+                 const one: box = box {{ a = 1, b = 2 }}\n\
+                 rule k_always must then into(less(wide(one))) = placed(wide(one))\n\
+                 rule k_never must then into(less(wide(one))) ≠ placed(wide(one))\n"
+            );
+            let found = found(&text);
+            if found != breaking(&["s_never", "k_never"]) {
+                wrong.push(format!("{first} ∪ {second}: {found:?}"));
+            }
+        }
+    }
+    // A sum of two interfaces directly inside a record, in either arm order.
+    for (first, second) in [("Sized", "Wider"), ("Wider", "Sized")] {
+        let text = format!(
+            "{base}\
+             record named {{ p: {first}, q: {second} }}\n\
+             fn wide(x: box) → Wider = x\n\
+             fn less(x: Wider) → Sized = x\n\
+             fn into(x: Sized) → {first} ∪ {second} = x\n\
+             fn placed(x: Wider) → {first} ∪ {second} = x\n\
+             fn same(x: box, ys: list[int]) → bool = \
+               wrap {{ v = into(less(wide(x))) }} = wrap {{ v = placed(wide(x)) }}\n  \
+               rule s_never must when length(ys) = 40 then ¬ result\n  \
+               rule s_always must then result\n"
+        );
+        let found = found(&text);
+        if found != breaking(&["s_never"]) {
+            wrong.push(format!("wrap[{first} ∪ {second}]: {found:?}"));
+        }
+    }
+    // A sum with a third unrelated arm keeps [] at the first arm while merging Wider into Sized.
+    for (first, second, third) in [
+        ("list[Wider]", "list[int]", "list[Sized]"),
+        ("list[Sized]", "list[int]", "list[Wider]"),
+        ("list[int]", "list[Wider]", "list[Sized]"),
+    ] {
+        let text = format!(
+            "{base}\
+             record named {{ a: {first}, b: {second}, c: {third} }}\n\
+             fn wide(x: box) → list[Wider] = [x]\n\
+             fn less(x: list[Wider]) → list[Sized] = x\n\
+             fn into(x: list[Sized]) → {first} ∪ {second} ∪ {third} = x\n\
+             fn placed(x: list[Wider]) → {first} ∪ {second} ∪ {third} = x\n\
+             fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))\n  \
+               rule s_never must when length(ys) = 40 then ¬ result\n  \
+               rule s_always must then result\n"
+        );
+        let found = found(&text);
+        if found != breaking(&["s_never"]) {
+            wrong.push(format!("{first} ∪ {second} ∪ {third}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// `low` is the first arm that fits but for its refinement, and the value given is none.
 #[test]
 fn a_value_is_not_held_at_an_arm_whose_refinement_it_breaks() {
