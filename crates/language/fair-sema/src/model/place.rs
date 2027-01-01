@@ -167,8 +167,8 @@ impl Part {
 pub struct Place {
     root: Root,
     path: Box<[Part]>,
-    /// Whether only the value a call passes there is read, and not what the
-    /// store holds under a file, dir or log it names.
+    /// Whether only the value a call passes there is read, and not what a
+    /// declared value that it names holds.
     value_alone: bool,
 }
 
@@ -556,8 +556,8 @@ enum RootOf {
     Input(usize),
     /// An instance of a machine.
     Instance(Whose),
-    /// A file, a dir or a log of the store, declared by a value line:
-    /// what it holds, which the value only names.
+    /// What a declared value that holds state holds, which the value only
+    /// names.
     Store(ValueId),
 }
 

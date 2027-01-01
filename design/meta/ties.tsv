@@ -6916,7 +6916,6 @@ csmd98wy	z0ys07xq:src/disk.rs	Disk::real	carries	worker	db0630e6.6afc8013
 csmd98wy	z0ys07xq:src/disk.rs	Disk::resolved	carries	worker	db0630e6.10d9d810
 csttfec7	s8an18b8:src/model/start.rs	ObligationRef::given_in	carries	worker
 ct0htkpt	46e774mr:src/words.rs	Render::reference	carries	worker	fb5f1aa4.ff2b2b33
-ct358c3d	4wycjk5d:src/keyed.rs	Keyed::unminted	carries	worker	f2e135d6.a33bd50b
 ct40shr1	46e774mr:src/words.rs	OwnWords	carries	worker	b7974fe4.214093c3
 ct40shr1	46e774mr:src/words.rs	OwnWords::Ref	carries	worker	b7974fe4.bddd0a08
 ct40shr1	46e774mr:src/words.rs	typed_text::words	carries	worker	b7974fe4.5a035f08
@@ -8871,6 +8870,7 @@ g6vts730	tg5w6s9t:src/obligations.rs	ObligationKind::is_test_nameable	carries	wo
 g6wp8djp	z0ys07xq:src/end.rs	<End as fmt::Display>::fmt	carries	worker	608a4dba.c8a5d640
 g6wp8djp	z0ys07xq:src/end.rs	<Printed as fmt::Display>::fmt	carries	worker	608a4dba.a726317b
 g6wp8djp	z0ys07xq:src/end.rs	lines	carries	worker	608a4dba.2effc8f3
+g70340gs	4wycjk5d:src/keyed.rs	Keyed::put_back	carries	worker	f2e135d6.a33bd50b
 g760s3g9	a4v9xr0s:tests/form.rs	read_by_absent_unfed_and_present_map_file_of_variants	tests	worker	a77b0c86.140701a0	corner_case: An input not there, or never handed to the sink, reads as absent.
 g7qnx0zs	3w7e0emq:src/engine.rs	Engine::search	carries	worker	0cd12e23.42874bca
 g808nfxf	s8an18b8:src/model/machine.rs	Build::implied	carries	worker	15da7df3.74fb8dc7

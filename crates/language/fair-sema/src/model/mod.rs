@@ -581,13 +581,11 @@ impl Modelled {
         Some(text.to_string())
     }
 
-    /// Whether `term` directly calls a `reads_held` function on a held-typed argument.
+    /// Whether `term` directly calls a `reads_held` function on a held thing.
     #[must_use]
     pub fn calls_reads_held(&self, term: fair_terms::TermRef<'_>) -> bool {
-        term.calls().any(|call| {
-            call.callee.fn_id().is_some_and(|of| self.reads_held(of))
-                && call.args().any(|arg| self.is_held_ty(arg.ty()))
-        })
+        term.calls()
+            .any(|call| self.model.held.held_read(self, call).is_some())
     }
 
     /// Every name and member of the design's own files that names a

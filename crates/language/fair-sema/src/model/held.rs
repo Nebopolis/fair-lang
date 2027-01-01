@@ -6,6 +6,7 @@ use fair_core_ids::{Layered, NoIds};
 use fair_lang_base::{Diagnosed, Diags};
 use fair_lang_derive::Layers;
 use fair_names::symbols::{FnId, Generic, Group as _, Holder, RecordId, Sym, TypeParamId, ValueId};
+use fair_terms::CallRef;
 use fair_types::kind::{Ty, TyForm, TyId};
 
 use crate::elaborated::HasTerms;
@@ -94,6 +95,20 @@ impl Held {
             .sigs()
             .value(id)
             .is_some_and(|ty| self.is_held_ty(layer, ty))
+    }
+
+    /// The type of the thing whose state `call` reads, none where it reads none: what its
+    /// argument is before it is read at the parameter's type, so a path given to a function
+    /// that also takes a held record is no held thing.
+    pub(crate) fn held_read<L: HasTerms + ?Sized>(
+        &self,
+        layer: &L,
+        call: CallRef<'_>,
+    ) -> Option<TyId> {
+        call.callee.fn_id().filter(|&of| self.reads_held(of))?;
+        call.args()
+            .map(|arg| arg.same_value().ty())
+            .find(|&ty| self.is_held_ty(layer, ty))
     }
 
     /// Declared held values whose type fits a held arm of `ty`.
