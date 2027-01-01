@@ -82,8 +82,9 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "surface")]
 pub(crate) enum SurfaceCode {
-    /// Two arguments of one command written as one option, or two headers
-    /// of one request written under one name.
+    /// Two commands of one program that take the same word, two arguments of
+    /// one command written as one option, or two headers of one request
+    /// written under one name.
     #[codes(code = "clash", severity = Error)]
     Clash,
     /// A field `via cli.group` whose type holds no record.

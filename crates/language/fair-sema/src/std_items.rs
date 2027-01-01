@@ -103,6 +103,8 @@ pub struct WireRoles {
 pub(crate) struct SurfaceRoles {
     pub(crate) program: Option<RecordId>,
     pub(crate) program_options: Option<FieldId>,
+    pub(crate) word: Option<RecordId>,
+    pub(crate) word_name: Option<FieldId>,
     pub(crate) positional: Option<RecordId>,
     pub(crate) group: Option<RecordId>,
     pub(crate) group_prefixed: Option<FieldId>,
@@ -296,6 +298,8 @@ impl Vocab {
             surface: SurfaceRoles {
                 program: ModelRole::cli_program(&model),
                 program_options: ModelRole::cli_program_options(&model),
+                word: ModelRole::cli_word(&model),
+                word_name: ModelRole::cli_word_name(&model),
                 positional: ModelRole::cli_positional(&model),
                 group: ModelRole::cli_group(&model),
                 group_prefixed: ModelRole::cli_group_prefixed(&model),
