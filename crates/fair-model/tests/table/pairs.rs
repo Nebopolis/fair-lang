@@ -45,7 +45,7 @@ struct Nothings {
     nothing: Vec<Nothing>,
 }
 
-/// The errors and warnings of a design, each code with what one of it says.
+/// The findings of a design, each code with what one of it says.
 type Found = BTreeMap<String, String>;
 
 fn found(std: &fair_lang::Std, pair: &Pair, own: &Files) -> (Found, bool) {
@@ -58,14 +58,13 @@ fn found(std: &fair_lang::Std, pair: &Pair, own: &Files) -> (Found, bool) {
     for one in checked.findings() {
         let code = one.key().code.to_string();
         // A design of a test has no table of keys.
-        let is_said = matches!(one.severity(), Severity::Error | Severity::Warning);
-        if !is_said || code == "names.no_row" {
+        if code == "names.no_row" {
             continue;
         }
         has_error |= one.severity() == Severity::Error;
         found
             .entry(code)
-            .or_insert_with(|| Plainly(one.text()).to_string());
+            .or_insert_with(|| format!("{:?}: {}", one.severity(), Plainly(one.text())));
     }
     (found, has_error)
 }
@@ -96,7 +95,8 @@ fn the_checker_tells_the_designs_of_each_pair_apart() {
             .filter(|(code, _)| !right.contains_key(*code))
             .collect();
         let (how, said) = if is_wrong {
-            let is_undecided = right.keys().all(|code| code.ends_with("undecided"));
+            let mut errors = right.iter().filter(|(_, text)| text.starts_with("Error"));
+            let is_undecided = errors.all(|(code, _)| code.ends_with("undecided"));
             let how = if is_undecided {
                 "true-but-undecided"
             } else {

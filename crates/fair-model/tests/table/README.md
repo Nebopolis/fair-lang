@@ -32,6 +32,7 @@ The test reads the parts as it runs, so a change to one needs no build. Each lin
 | `false-but-silent` | nothing, of what is false |
 | `true-but-breaks` | that what is true breaks |
 | `false-but-undecided`, `true-but-undecided` | that it cannot tell |
+| `false-for-another-reason` | that it is false, as no step writes what it reads, where one does |
 | `other-breaks` | that something else is false, which the design does not state wrongly |
 | `refused` | that it is no design to ask |
 
@@ -170,6 +171,7 @@ component worker
 - `beyond` lists the same for steps that a rule of every step asks nothing of where it stands deeper. Under `component` are those of the component's other machines, and under `folder` those of other components. A rule of a state is asked of them wherever it stands.
 - `call` says what `put` does to the place, `(= next value)` where it is left out. `calls` lists the same for the design's other calls, where one leaves what the type of the place may forbid.
 - `sets_at` is where the lines stand that say what the call writes: `call`, or `component` for an op that rules serve, or `folder` for a call of another component, or `record` for an op of the record that holds the place. `under` is then what stands under that record, and `before` is what stands before the place there, such as `self.`.
+- `gives` is what the call writes, where that is not the value alone, such as `pick{forward}.result`. `{set}` and `{becomes}` then say that the place becomes this. With `is_any = true` they say that it becomes any value of the type that `gives` names.
 - `lacks` gives the reason for each hole the design leaves out, and for `occasion` where nothing names the step. A cell that needs it then has no design, for that reason.
 
 | Hole | What fills it | Where nothing does |
@@ -229,7 +231,7 @@ unit pound = 90penny
 - `of` is the part of the grammar or the attribute, and for an attribute the field too: `cost.budget within`.
 - `says` says what is false in the wrong design, and `guide` where the guide says so.
 - `both`, `right` and `wrong` give files by their paths. `both` may be left out.
-- The right design has no error. The wrong one has an error or a warning that the right one has not.
+- The right design has no error. The wrong one has a finding that the right one has not. That is an error or a warning where something is false, and a note where the guide calls it an open question.
 - The two differ in that one part alone, and nothing else in the designs rests on it.
 
 `nothing.toml` lists each part with which a design says nothing that can be false, with the guide's words for it.

@@ -1,9 +1,10 @@
 says = "A transition that calls an effect with no arguments, which writes its parameter."
-guide = "10, Effects: a call with no arguments is made with any"
+guide = "10, Do-lists: an effect written with no parentheses is made with any arguments"
 occasion = "go"
 machine = "turning"
-does = "(and (idle now) (typed next))"
-call = "(typed next)"
+does = "(idle now)"
+call = "true"
+gives = "v"
 design = """
 # fair
 {uses}
@@ -16,7 +17,7 @@ component worker
   var work: job
   {component}
   effect give(v: {type}) writes {path}
-    rule r_set must then {next} := v
+    {set}
     {at call}
   machine turning over {over} on event initial idle{runs}
     idle on go → busy do give

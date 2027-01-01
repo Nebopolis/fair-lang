@@ -3,6 +3,7 @@ guide = "10, Functions: a function with a body is its body where it is called; S
 occasion = "go"
 machine = "turning"
 does = "(and (idle now) (= next value))"
+gives = "pick(true, {value})"
 design = """
 # fair
 {uses}
@@ -14,9 +15,9 @@ record job { state: {states}, other: int{fields} }{where}
 component worker
   var work: job
   {component}
-  fn pick{params} → {type} = {value}
+  fn pick(way: bool, x: {type}) → {type} = (match way | true → x | false → {a})
   effect put{params} writes {path}
-    rule r_set must then {next} := pick{forward}
+    {set}
     {at call}
   machine turning over {over} on event initial idle{runs}
     idle on go → busy do put{args}

@@ -21,7 +21,7 @@ component worker
   effect put{params} writes {path}
     {set}
     {at call}
-  machine turning over {over} on event initial idle{runs}
+  machine turning over work.state on event initial idle
     idle on go → stay
     {at machine}
   machine shining over front.state on flip initial lit

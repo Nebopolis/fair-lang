@@ -73,8 +73,12 @@ impl Said {
     }
 
     /// How it differs from what the statement is, where it does.
-    const fn differs(&self, is_true: bool) -> Option<&'static str> {
+    fn differs(&self, is_true: bool) -> Option<&'static str> {
         match (is_true, self) {
+            // A statement that no step can change is true, since a run starts where it holds.
+            (false, Said::False(said)) if said.ends_with("no step writes what it reads") => {
+                Some("false-for-another-reason")
+            }
             (true, Said::True) | (false, Said::False(_)) => None,
             (true, Said::False(_)) => Some("true-but-breaks"),
             (false, Said::True) => Some("false-but-silent"),

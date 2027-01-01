@@ -22,8 +22,8 @@ component worker
     idle on go → busy do Ops.Put(1)
     {at machine}
   {at component}
-flow worker → helper { Ops.Put }
-component helper
+flow worker → server { Ops.Put }
+component server
   rule r_serve must when Ops.Put then {becomes} ∧ answer := true
 {at folder}
 """

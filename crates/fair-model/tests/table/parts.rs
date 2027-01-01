@@ -152,6 +152,13 @@ pub(crate) struct Step {
     /// What stands before the place where the call reads it, such as `self.`.
     #[serde(default)]
     pub(crate) before: String,
+    /// What the call writes, where it is not the `{value}` alone, such as what another call
+    /// gave.
+    #[serde(default)]
+    pub(crate) gives: Option<String>,
+    /// Whether what it writes is any value of the type that it `gives`.
+    #[serde(default)]
+    pub(crate) is_any: bool,
     /// Why the design has no such hole, for each that it leaves out.
     #[serde(default)]
     pub(crate) lacks: BTreeMap<String, String>,
@@ -356,8 +363,11 @@ impl Parts {
                 let is_filled = after.all(|rest| holes.iter().any(|hole| rest.starts_with(hole)));
                 assert!(is_filled, "the step {name} has {} after {part}", holes[0]);
             }
-            let mut holes = ["set", "becomes", "value"].iter();
-            let is_told = holes.any(|hole| step.has(hole));
+            let has_own = ["set", "becomes"].iter().any(|hole| step.has(hole));
+            let is_told = match &step.gives {
+                Some(gives) => gives.contains("{value}") || step.has("value"),
+                None => has_own,
+            };
             assert_eq!(
                 is_told,
                 step.writes_value(),

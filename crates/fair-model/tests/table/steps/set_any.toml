@@ -1,9 +1,11 @@
-says = "An effect whose rule states that each of two values is right."
+says = "An effect whose rule states that each value of a type is right."
 guide = "10, Stated outcomes: `x' :∈ T` where each value of a plain type `T` is right"
 occasion = "go"
 machine = "turning"
-does = "(and (idle now) (or (= next value) (= next a)))"
-call = "(or (= next value) (= next a))"
+does = "(idle now)"
+call = "true"
+gives = "{type}"
+is_any = true
 design = """
 # fair
 {uses}
@@ -16,7 +18,7 @@ component worker
   var work: job
   {component}
   effect put{params} writes {path}
-    rule r_set must then {next} :∈ { {a}, {value} }
+    {set}
     {at call}
   machine turning over {over} on event initial idle{runs}
     idle on go → busy do put{args}

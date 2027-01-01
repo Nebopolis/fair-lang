@@ -3,7 +3,7 @@ guide = "10, Do-lists: each call runs from the state the last left; Stated outco
 occasion = "go"
 machine = "turning"
 does = "(and (idle now) (= next (put b)))"
-call = "(= next value)"
+call = "(and (= now b) (= next (put b)))"
 calls = ["(= next b)"]
 design = """
 # fair

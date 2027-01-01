@@ -18,7 +18,7 @@ record light { state: lamp }
 component worker
   var work: job
   {component}
-  machine turning over {over} on event initial idle{runs}
+  machine turning over work.state on event initial idle
     idle on go → stay
     {at machine}
   {at component}
@@ -36,6 +36,7 @@ component porch
 folder = ["(= next value)"]
 
 [lacks]
+params = "Its effect takes no parameter."
 over = "The other machine has no instance to pass to the call."
 runs = "The other machine has no instance to pass to the call."
 to = "The other machine writes its own state alone."

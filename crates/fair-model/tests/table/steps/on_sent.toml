@@ -3,7 +3,6 @@ guide = "12, the bullets on `send`; 13: an event variant is brought by a `send`,
 occasion = "go"
 machine = "turning"
 does = "(and (idle now) (= next value))"
-others = ["(= next now)"]
 design = """
 # fair
 {uses}
@@ -32,3 +31,6 @@ component worker
   {at component}
 {at folder}
 """
+
+[beyond]
+folder = ["(= next now)"]

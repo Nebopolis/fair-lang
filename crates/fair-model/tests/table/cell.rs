@@ -107,6 +107,18 @@ struct Sets {
     becomes: String,
 }
 
+impl Sets {
+    /// What fills `hole`.
+    fn of(self, hole: &str) -> Result<String, NoDesign> {
+        match hole {
+            "to" => Ok(self.to),
+            "set" => Ok(self.set),
+            "becomes" => Ok(self.becomes),
+            _ => Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
+        }
+    }
+}
+
 impl Cell<'_> {
     pub(crate) fn name(&self) -> String {
         let (statement, step, place) = (self.statement.0, self.step.0, self.place.0);
@@ -171,8 +183,27 @@ impl Cell<'_> {
         }
     }
 
-    /// What says that the place becomes what `writes` names.
-    fn sets(&self, writes: Writes) -> Result<Sets, NoDesign> {
+    /// What the call itself writes: what the step says that it gives, or the value alone.
+    fn given(&self, writes: Writes) -> Result<String, NoDesign> {
+        let Some(gives) = &self.step.1.gives else {
+            return self.value(writes);
+        };
+        let is_whole = self.step.1.is_any && !self.place.1.sets.is_empty();
+        if is_whole || !self.place.1.stays.is_empty() {
+            let why = "10, Stated outcomes: a rule states the whole of it, and what is given here is one entry";
+            return Err(NoDesign::Cannot(why.to_owned()));
+        }
+        let forward = self.place.1.fills.get("forward");
+        fill(gives, &|hole| match hole {
+            "value" => self.value(writes),
+            "type" => Ok(self.place.1.r#type.clone()),
+            "forward" => Ok(forward.map_or("()", String::as_str).to_owned()),
+            _ => Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
+        })
+    }
+
+    /// What says that the place becomes what `writes` names, which is given as `value`.
+    fn sets(&self, writes: Writes, value: &str) -> Result<Sets, NoDesign> {
         let (place, step) = (self.place.1, self.step.1);
         let stand = step.sets_at;
         let busy = "busy".to_owned();
@@ -189,11 +220,13 @@ impl Cell<'_> {
             // A transition that leaves its machine where it is stays there.
             (Some(call), Writes::Now) => ("stay".to_owned(), call.clone()),
             (None, _) => {
-                let value = self.value(writes)?;
                 let stays = place.stays.get(&stand).filter(|_| writes == Writes::Now);
                 let becomes = match stays.or_else(|| place.sets.get(&stand)) {
-                    Some(sets) => step.before.clone() + &sets.replace("{value}", &value),
-                    None => format!("{} := {value}", self.read(Stand::Call, true)?),
+                    Some(sets) => step.before.clone() + &sets.replace("{value}", value),
+                    None => {
+                        let sign = if step.is_any { ":∈" } else { ":=" };
+                        format!("{} {sign} {value}", self.read(Stand::Call, true)?)
+                    }
                 };
                 (busy, becomes)
             }
@@ -223,12 +256,16 @@ impl Cell<'_> {
         holes.insert("forward", "()".to_owned());
         let is_in_record = step.sets_at == Stand::Record;
         let path = match step.sets_at {
-            Stand::Record | Stand::Folder => self.read(step.sets_at, false)?,
+            Stand::Record => self.read(Stand::Record, false)?,
+            // From the folder, what is under the component is named through it.
+            Stand::Folder if self.read(Stand::Folder, false)?.contains("worker.") => {
+                format!("worker.{}", place.path)
+            }
             _ => place.path.clone(),
         };
         holes.insert("path", path);
         let is_given = place.fills.contains_key("params");
-        if is_given && step.sets_at == Stand::Call && step.has("path") && !step.has("params") {
+        if is_given && !is_in_record && step.has("path") && !step.has("params") {
             return Err(self.lacks("params"));
         }
         match (&place.holder, is_in_record) {
@@ -281,7 +318,7 @@ impl Cell<'_> {
             }
         }
         // The target writes the place, so the design has to have one.
-        if place.by_target.is_some() && step.writes_value() && !step.has("to") {
+        if place.by_target.is_some() && step.call().is_some() && !step.has("to") {
             return Err(self.lacks("to"));
         }
         self.filled(&step.design, &holes, writes)
@@ -308,19 +345,16 @@ impl Cell<'_> {
                 _ => {}
             }
             let (part, writes) = match hole.split_once(' ') {
-                None => (hole, writes),
+                None => {
+                    let given = self.given(writes)?;
+                    return self.sets(writes, &given)?.of(hole);
+                }
                 Some((part, "a")) => (part, Writes::A),
                 Some((part, "b")) => (part, Writes::B),
                 Some((part, "now")) => (part, Writes::Now),
                 Some(_) => return Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
             };
-            let sets = self.sets(writes)?;
-            match part {
-                "to" => Ok(sets.to),
-                "set" => Ok(sets.set),
-                "becomes" => Ok(sets.becomes),
-                _ => Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
-            }
+            self.sets(writes, &self.value(writes)?)?.of(part)
         })
     }
 

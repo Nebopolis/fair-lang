@@ -25,3 +25,7 @@ component worker
   {at component}
 {at folder}
 """
+
+# The machine it refines is one of the folder, and its step writes nothing.
+[beyond]
+folder = ["(= next now)"]
