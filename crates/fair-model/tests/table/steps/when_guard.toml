@@ -1,0 +1,28 @@
+says = "A transition guarded by `when`, where an event it does not take leaves things as they are."
+guide = "11, Transitions take cases; Pairs: `otherwise stay` and each input of a guarded pair that no case takes are stepped with no change"
+occasion = "go"
+machine = "turning"
+does = "(or (and (idle now) (= next value)) (= next now))"
+others = ["(= next now)"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle otherwise stay{runs}
+    via rests { at = { idle } }
+    idle on go when ready → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

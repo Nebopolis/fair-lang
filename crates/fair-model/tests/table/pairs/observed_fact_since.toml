@@ -1,0 +1,28 @@
+of = "observed.fact since"
+says = "`observed.fact`'s `since` version is later than the outside component's assumed version."
+guide = "14, World facts"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+component ext
+  via observed.outside { version = "2.5" }
+fn read_n(x: int) → int
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.observed
+rule r_nonneg must then ∀ x ∈ int · read_n(x) ≥ 0
+  via observed.fact { of = ext, source = "manual", since = "2.4" }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.observed
+rule r_nonneg must then ∀ x ∈ int · read_n(x) ≥ 0
+  via observed.fact { of = ext, source = "manual", since = "2.6" }
+"""

@@ -1,0 +1,21 @@
+of = "MUL: \"×\", a third operand"
+says = "A product of three numbers is not their product."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const x: int = 2 × 3 × 4
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then x = 24
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x = 6
+"""

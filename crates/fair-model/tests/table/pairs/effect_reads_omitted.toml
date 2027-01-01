@@ -1,0 +1,25 @@
+of = "effect: \"reads\""
+says = "An effect reads a place that its `reads` frame leaves out."
+guide = "10, Effects"
+unclear = "10 says that no effect writes what its `writes` omits, and nothing of a place that is read and not in `reads`"
+
+[both]
+"b.fair" = """
+# fair
+var a: int
+var b: int
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect copy reads a writes b
+  rule r_set must then b' := a
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect copy writes b
+  rule r_set must then b' := a
+"""

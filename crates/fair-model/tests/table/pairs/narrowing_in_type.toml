@@ -1,0 +1,21 @@
+of = "narrowing: x ∈ T"
+says = "A record's field is read on a sum after narrowing out that record arm with `∉`."
+guide = "7, Narrowing"
+
+[both]
+"b.fair" = """
+# fair
+record box { v: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn pos(x: box ∪ int) → bool = x ∈ box ∧ x.v > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pos(x: box ∪ int) → bool = x ∉ box ∧ x.v > 0
+"""

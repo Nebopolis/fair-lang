@@ -1,0 +1,15 @@
+of = "NUMBER: exponent (ratio, not int)"
+says = "A number with an exponent is a `ratio` and not an `int`."
+guide = "6, Units"
+
+[right]
+"a.fair" = """
+# fair
+const x: ratio = 1e2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: int = 1e2
+"""

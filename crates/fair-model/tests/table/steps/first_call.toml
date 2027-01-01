@@ -1,0 +1,28 @@
+says = "A transition whose `do` calls `put` first, then an effect that writes another var."
+guide = "10, Do-lists: a call leaves a place it does not write as it found it"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var logged: bool
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect log_it writes logged
+    rule r_log must then logged' := true
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}, log_it
+    {at machine}
+  {at component}
+{at folder}
+"""

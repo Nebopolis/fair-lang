@@ -1,0 +1,30 @@
+of = "core.access unless"
+says = "A flow's `access` sets `unless` weaker than its folder's `access`."
+guide = "8, Attributes"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+var n: int
+via access { scope = own, unless = n > 5 }
+component client
+  via observed.outside
+component server
+interface Api
+  op Ping()
+"""
+
+[right]
+"b.fair" = """
+# fair
+flow client → server { Api.Ping }
+  via access { unless = n > 10 }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+flow client → server { Api.Ping }
+  via access { unless = n > 0 }
+"""

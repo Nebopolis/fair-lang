@@ -1,0 +1,28 @@
+of = "const: {part}, a second"
+says = "The second attribute of a const gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { `const` } }
+record tag { n: int }
+  via attr { on = { `const` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: int = 1
+  via mark
+  via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: int = 1
+  via mark
+  via tag { n = true }
+"""

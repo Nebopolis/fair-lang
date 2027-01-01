@@ -1,0 +1,21 @@
+of = "BINDER: \"the\""
+says = "A `the` binder over written-out values does not equal the claimed element."
+guide = "7, The one member"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2, 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (the x ∈ nums where x = 2) = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (the x ∈ nums where x = 2) = 3
+"""

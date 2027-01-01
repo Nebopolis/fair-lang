@@ -1,0 +1,16 @@
+says = "A var at the top of the folder."
+guide = "11, `exit` as the target: a `var` declares a role an instance plays"
+kept = false
+path = "p"
+
+[fills]
+folder = "var p: {type}"
+
+[read]
+folder = "p{'}"
+component = "p{'}"
+machine = "p{'}"
+call = "p{'}"
+
+[lacks]
+record = "No record holds it."

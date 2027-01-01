@@ -1,0 +1,24 @@
+of = "fn: \"via\" observed.observed (claimed)"
+says = "A rule claims more of what the world gives than the type of the function says."
+guide = "10, Functions: observed is a value the world gives; 10, Rules under a function: a call of one is any value of its result type"
+unclear = "10 says that the world may give any value of the result's type, and 13 that a plain rule of a function with no body is a fact of it, which no check asks"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+fn seen(n: int) → (int where self ≥ 0)
+  via observed.observed
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then ∀ n ∈ int · seen(n) ≥ 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then ∀ n ∈ int · seen(n) ≥ 1
+"""

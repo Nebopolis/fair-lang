@@ -1,0 +1,25 @@
+of = "op: \"writes\" this"
+says = "A provider defines a `writes this` op as a pure value expression instead of a frame."
+guide = "12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op put = x + input
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op put(int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op put(int) → int writes this
+"""

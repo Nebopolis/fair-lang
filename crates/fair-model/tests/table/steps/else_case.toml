@@ -1,0 +1,30 @@
+says = "The case of a transition that takes what no guard does."
+guide = "11, Transitions take cases"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} on event initial idle{runs}
+    idle on go
+      | ready → {to a} do put_a{args}
+      | else → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

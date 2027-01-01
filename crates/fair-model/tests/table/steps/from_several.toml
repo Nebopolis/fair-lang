@@ -1,0 +1,25 @@
+says = "One transition from two states."
+guide = "11, the grammar of `trans`: `QNAME {',' QNAME} 'on' PATTERN`"
+occasion = "go"
+machine = "turning"
+does = "(and (or (idle now) (= now a)) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle, busy on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

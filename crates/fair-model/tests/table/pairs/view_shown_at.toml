@@ -1,0 +1,34 @@
+of = "view.shown at"
+says = "A field carries `via view.shown` naming a view that does not include the field in its `shows`."
+guide = "std.view"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
+
+[both]
+"a.fair" = """
+# fair
+use std.view
+view.view v1 {
+  of = item,
+  at = command { program = "tool", words = ["one"] },
+  shows = [a]
+}
+view.view v2 {
+  of = item,
+  at = command { program = "tool", words = ["two"] },
+  shows = [b]
+}
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+record item { a: int via view.shown { at = { v1 } }, b: int }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+record item { a: int via view.shown { at = { v2 } }, b: int }
+"""

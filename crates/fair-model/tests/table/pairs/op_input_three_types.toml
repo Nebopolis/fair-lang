@@ -1,0 +1,28 @@
+of = "TTAIL: \"[\" TYPE {\",\" TYPE} \"]\", a third type"
+says = "A call gives an op a record of the folder at another third type than its input names."
+guide = "6, Type parameters; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+record triple[A, B, C] { a: A, b: B, c: C }
+record box { n: int }
+  provides Taker
+    op take = n
+const t: triple[int, text, bool] = triple { a = 1, b = "b", c = true }
+const c: int = (box { n = 1 }).take(t)
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Taker
+  op take(triple[int, text, bool]) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Taker
+  op take(triple[int, text, text]) → int
+"""

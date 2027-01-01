@@ -1,0 +1,26 @@
+of = "PATS: a third pattern"
+says = "A case of three patterns takes its value for other inputs than the rule needs."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const x: int = 3
+rule r must then sum_up(1, 2, x) = 6
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn sum_up(a: int, b: int, c: int) → int
+  | 1, 2, 3 → 6
+  | else → a + b
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn sum_up(a: int, b: int, c: int) → int
+  | 1, 2, 4 → 6
+  | else → a + b
+"""

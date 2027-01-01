@@ -1,0 +1,32 @@
+of = "core.latest"
+says = "A receiver's copy rule `◇ (dst.c = v)` lacks a `via latest` flow carrying the record."
+guide = "13, A receiver's copy"
+
+[both]
+"a.fair" = """
+# fair
+enum phase = idle | busy
+enum ev = go
+record item { state: phase }
+component src
+  var v: item
+  machine m over v.state on ev initial idle
+    idle on go → busy do send(v)
+    busy on go → stay
+component dst
+  var c: item
+rule r_copy for src.m must then ◇ (dst.c = v)
+"""
+
+[right]
+"b.fair" = """
+# fair
+flow src → dst { item }
+  via latest
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+flow src → dst { item }
+"""

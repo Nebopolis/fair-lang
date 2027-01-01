@@ -1,0 +1,39 @@
+of = "clock.limit most"
+says = "An op's `clock.limit` is shorter than the blocking effect its server runs when answering the op."
+guide = "13, An op's limit"
+
+[both]
+"a.fair" = """
+# fair
+use std.clock
+use std.observed
+enum phase = idle | done
+record job { state: phase }
+effect slow
+  via clock.blocking
+  via clock.limit { most = 5s }
+component client
+  via observed.outside
+component server
+  machine m over job.state initial idle terminal done
+    idle on Api.Run → done do slow
+flow client → server { Api.Run }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.clock
+interface Api
+  op Run()
+    via clock.limit { most = 10s }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.clock
+interface Api
+  op Run()
+    via clock.limit { most = 2s }
+"""

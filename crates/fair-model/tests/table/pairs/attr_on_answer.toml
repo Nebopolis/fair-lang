@@ -1,0 +1,30 @@
+of = "answer: part"
+says = "An attribute of a provider's definition gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+interface Sized
+  op size() → int
+record tag { n: int }
+  via attr { on = { provided } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides Sized
+    op size = n
+      via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides Sized
+    op size = n
+      via tag { n = true }
+"""

@@ -1,0 +1,34 @@
+of = "load.rate most"
+says = "A flow's `load.rate` sets `most` high enough that concurrent calls exceed the receiver's `load.capacity`."
+guide = "12, Load"
+
+[both]
+"a.fair" = """
+# fair
+use std.clock
+use std.load
+use std.observed
+component client
+  via observed.outside
+component server
+  via load.capacity { most = 5 }
+interface Api
+  op Call()
+    via clock.limit { most = 1s }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.load
+flow client → server { Api.Call }
+  via load.rate { most = 4, per = 1s }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.load
+flow client → server { Api.Call }
+  via load.rate { most = 6, per = 1s }
+"""

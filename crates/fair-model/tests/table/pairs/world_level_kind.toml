@@ -1,0 +1,27 @@
+of = "world.level kind"
+says = "A folder marked `world.level { kind = world }` contains a state machine, which is disallowed at the world level."
+guide = "reference kinds (levels.form); std.world"
+
+[both]
+"b.fair" = """
+# fair
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle terminal busy
+  idle on go → busy
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.world
+via world.level { kind = world.design_level.detail }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.world
+via world.level { kind = world.design_level.world }
+"""

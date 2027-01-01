@@ -1,0 +1,27 @@
+says = "A transition whose FROM state is a const holding a hole."
+guide = "11, A named hole as a state: FROM and the target may name a const of the state enum holding a hole"
+occasion = "go"
+machine = "turning"
+does = "(and (or (idle now) (= now a)) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+const src: phase = ? ∈ { idle, busy } interim idle
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    via rests { at = { idle } }
+    src on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

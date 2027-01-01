@@ -1,0 +1,23 @@
+of = "op: \"reads\" this"
+says = "A pure function calls an op declared `reads this`, which can only be called by a step."
+guide = "10, Ops on values; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+fn call_get(h: I) → int = h.get(1)
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op get(int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op get(int) → int reads this
+"""

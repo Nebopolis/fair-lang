@@ -1,0 +1,32 @@
+of = "view.view shows: unique column names"
+says = "Two path members shown at a command with a layout share the same last field name."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+record person { name: text, title: text }
+record item { keeper: person, owner: person }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"], layout = view.line_layout.table },
+  shows = [keeper.name, owner.title]
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"], layout = view.line_layout.table },
+  shows = [keeper.name, owner.name]
+}
+"""

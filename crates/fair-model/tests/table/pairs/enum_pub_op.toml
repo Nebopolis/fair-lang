@@ -1,0 +1,25 @@
+of = "enum: [\"pub\"] method"
+says = "Another folder calls an enum's op that is not public."
+guide = "4, Folder interfaces; 6, Inherent ops"
+
+[both]
+"b.fair" = """
+# fair
+use sub
+const c: sub.shade = sub.shade.dark
+rule r must then c.is_dark()
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub enum shade = light | dark
+  pub op is_dark(self) → bool = self = dark
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+pub enum shade = light | dark
+  op is_dark(self) → bool = self = dark
+"""

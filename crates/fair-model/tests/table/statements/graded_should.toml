@@ -1,0 +1,7 @@
+says = "A rule of a state graded `should`."
+guide = "13, Grades and 17, Checks: `should` binds alongside `must` and every rule is asked by its check"
+stands = ["folder", "component", "machine"]
+over = "state"
+text = "rule r should then {each}{now} ≠ {b}"
+claim = "(distinct now b)"
+writes = ["a", "b"]

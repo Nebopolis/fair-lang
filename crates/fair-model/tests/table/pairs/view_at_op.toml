@@ -1,0 +1,33 @@
+of = "view.view at (op)"
+says = "A `view.view`'s `at = op` names a record instead of an op."
+guide = "6, References; std.view"
+
+[both]
+"a.fair" = """
+# fair
+record item { title: text }
+interface Api
+  op List() → list[item]
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = `op` { op = Api.List },
+  shows = [title]
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = `op` { op = item },
+  shows = [title]
+}
+"""

@@ -1,0 +1,23 @@
+of = "IMPL: a third operand"
+says = "In `a ⇒ b ⇒ c` both conditions hold and the conclusion does not."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const a: bool = true
+const b: bool = true
+rule r must then a ⇒ b ⇒ c
+"""
+
+[right]
+"a.fair" = """
+# fair
+const c: bool = true
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const c: bool = false
+"""

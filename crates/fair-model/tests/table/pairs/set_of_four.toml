@@ -1,0 +1,21 @@
+of = "PRIM: \"{\" EXPR {\",\" EXPR} \"}\", a fourth member"
+says = "A set written out has another fourth member than the rule needs."
+guide = "7, Sets and intervals"
+
+[both]
+"b.fair" = """
+# fair
+const xs: set[int] = { 1, 2, 3, 4 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then 4 ∈ xs
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then 5 ∈ xs
+"""

@@ -1,0 +1,29 @@
+says = "A transition that calls an effect with no `do`, whose rule names `put` under a `when`."
+guide = "10, Calls a rule names: the effect makes the call where the rule's `when` holds, and writes nothing where it does not"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (and (not by_target) (= next now))))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect outer{params} writes {path}
+    rule r_call must when ready then put{forward}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do outer{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
+

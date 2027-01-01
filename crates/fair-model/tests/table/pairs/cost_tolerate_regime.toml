@@ -1,0 +1,41 @@
+of = "cost.tolerate regime"
+says = "`cost.tolerate` names the wrong field in `regime`, leaving the unbounded regime warning untolerated."
+guide = "10, Regimes and rank"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+enum plan = free | paid
+enum ev = add | upgrade | downgrade
+record card { id: int }
+record account { state: plan, cards: list[card], other: list[card] }
+var acct: account
+effect add_card writes acct.cards
+  rule r_add must then acct.cards' := acct.cards ++ [card { id = 1 }]
+machine plans over acct.state on ev initial free otherwise stay
+  free on add
+    | length(cards) < 3 → free do add_card
+    | else → stay
+  free on upgrade → paid
+  paid on add → paid do add_card
+  paid on downgrade → free
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+fn card_count(a: account) → int = length(a.cards)
+  via cost.budget { within = account }
+  via cost.tolerate { why = "downgraded accounts keep cards", regime = { account.cards } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+fn card_count(a: account) → int = length(a.cards)
+  via cost.budget { within = account }
+  via cost.tolerate { why = "downgraded accounts keep cards", regime = { account.other } }
+"""

@@ -1,0 +1,27 @@
+of = "op: \"writes\" QNAME {\",\" QNAME}, a third name"
+says = "A provider writes a field of the input that the op's `writes` leaves out."
+guide = "12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+record part { a: int, b: int, c: int, d: int }
+record box { n: int }
+  provides Filler
+    op fill writes input.c
+      rule r_fill must then input.c' := n
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Filler
+  op fill(part) writes input.a, input.b, input.c
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Filler
+  op fill(part) writes input.a, input.b, input.d
+"""

@@ -1,0 +1,30 @@
+of = "rule: event pattern bind under \"∨\""
+says = "An event pattern in a rule's `when` binds `@ok` inside a disjunction `∨`."
+guide = "13, Rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go { ok: bool } via observed.observed | stop via observed.observed
+record job { state: phase, x: int }
+var w: job
+effect set_one writes w.x
+  rule r1 must then w.x' := 1
+machine m over w.state on ev initial idle terminal done
+  idle on go { @ok } → done do set_one
+  idle on stop → done do set_one
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for m must when go { @ok } ∧ ok then x' = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r for m must when go { @ok } ∨ stop then x' = 1
+"""

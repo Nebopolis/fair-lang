@@ -1,0 +1,25 @@
+says = "A transition that moves to another state and has no `do`."
+guide = "11, the grammar of `TARGET`: `→ QNAME` with no `do` leaves every other place as it was"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next (ite by_target a now)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at call" = "No effect is called."

@@ -1,0 +1,23 @@
+says = "The text content of a file of the store, read by `store.content`."
+guide = "13, Scope: a rule reads what the store holds through a function of `std.store`; 10, Stated outcomes: what a function reads of a primed place"
+kept = true
+type = "text"
+a = "\"a\""
+b = "\"b\""
+path = "sheet"
+
+[fills]
+uses = "use std.store"
+folder = """
+store.file sheet { path = "/tmp/sheet", holds = text }
+"""
+
+[read]
+folder = "store.content(sheet{'})"
+component = "store.content(sheet{'})"
+machine = "store.content(sheet{'})"
+call = "store.content(sheet{'})"
+
+[lacks]
+record = "No record holds it."
+type = "Its type is `std.store.content`'s result, not a declared place's type."

@@ -1,0 +1,23 @@
+of = "store.file keys"
+says = "A store file with a hole in its `path` omits `keys` while holding `text`."
+guide = "9, Templates"
+
+[both]
+"a.fair" = """
+# fair
+record note_at { name: path }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.store
+store.file note { path = "{name}.md", keys = note_at, holds = text }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.store
+store.file note { path = "{name}.md", holds = text }
+"""

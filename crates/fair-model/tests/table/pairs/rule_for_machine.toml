@@ -1,0 +1,35 @@
+of = "rule: \"for\" QNAME"
+says = "Without `for m1`, a step rule applies to all machines and is broken by `m2`."
+guide = "13, Scope"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record job { state: phase }
+var w1: job
+var w2: job
+var x: int
+effect inc_x writes x
+  rule r_inc must then x' := x + 1
+effect dec_x writes x
+  rule r_dec must then x' := x - 1
+machine m1 over w1.state on ev initial idle terminal done
+  idle on go → done do inc_x
+machine m2 over w2.state on ev initial idle terminal done
+  idle on go → done do dec_x
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for m1 must then x' ≥ x
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x' ≥ x
+"""

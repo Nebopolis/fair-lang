@@ -1,0 +1,25 @@
+says = "A transition whose `do` calls the same effect twice."
+guide = "10, Do-lists: each call in a `do` runs in turn from the state the last left"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}, put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

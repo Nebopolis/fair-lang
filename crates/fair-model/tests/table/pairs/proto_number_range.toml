@@ -1,0 +1,17 @@
+of = "proto.number n"
+says = "`proto.number` gives `n = 0`, outside `1 .. 536_870_911`."
+guide = "6, Refinements; std.proto"
+
+[right]
+"a.fair" = """
+# fair
+use std.proto
+record msg { id: int via proto.number { n = 1 } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.proto
+record msg { id: int via proto.number { n = 0 } }
+"""

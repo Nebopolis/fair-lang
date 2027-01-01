@@ -1,0 +1,7 @@
+says = "A record invariant that constrains the place conditionally by `⇒`."
+guide = "6, Record invariants: a `where` after a record's closing brace holds of every value of it, over its fields read bare"
+stands = ["record"]
+over = "state"
+text = "{now} ≠ {a} ⇒ {now} ≠ {b}"
+claim = "(=> (distinct now a) (distinct now b))"
+writes = ["a", "b"]

@@ -1,0 +1,24 @@
+of = "method: inherent op without self"
+says = "An inherent op called on its type (`box.make`) returns a record with another field value than the rule needs."
+guide = "6, Inherent ops"
+
+[both]
+"b.fair" = """
+# fair
+const v: int = 2
+rule r must then box.make(v).k = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { k: int }
+  op make(n: int) → box = box { k = n }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { k: int }
+  op make(n: int) → box = box { k = n + 1 }
+"""

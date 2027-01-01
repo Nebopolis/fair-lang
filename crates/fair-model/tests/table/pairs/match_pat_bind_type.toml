@@ -1,0 +1,21 @@
+of = "PATTERN: BIND \"∈\" TYPE"
+says = "A typed bind pattern `@b ∈ box` narrows the binding to `box`, while `@b ∈ int` leaves no field `v`."
+guide = "10, Cases over a sum"
+
+[both]
+"b.fair" = """
+# fair
+record box { v: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn read_val(x: box ∪ int) → int = match x | @b ∈ box → b.v | @n ∈ int → n
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn read_val(x: box ∪ int) → int = match x | @b ∈ int → b.v | @n ∈ box → n.v
+"""

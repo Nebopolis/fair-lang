@@ -1,0 +1,29 @@
+of = "op: \"→\" \"|\" VARIANT {\"|\" VARIANT}"
+says = "A step gives a variant that is none of the three an op's result lists."
+guide = "7, Contracts; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+component client
+  via observed.outside
+component server
+  rule r_ok must when Svc.Check ∧ input > 0 then answer := done
+  rule r_bad must when Svc.Check ∧ input ≤ 0 then answer := late
+flow client → server { Svc.Check }
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → | done | refused | late
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → | done | refused | gone
+"""

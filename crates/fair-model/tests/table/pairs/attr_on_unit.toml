@@ -1,0 +1,26 @@
+of = "unit: {part}"
+says = "An attribute stands on a unit, which is none of the kinds of node an attribute may sit on."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { `record`, `const` } }
+record tag { n: int }
+  via attr { on = { `record`, `const` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+unit penny
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+unit penny
+  via mark
+  via tag { n = 1 }
+"""

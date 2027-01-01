@@ -1,0 +1,8 @@
+says = "A rule of a state that compares the place with a const of the design."
+guide = "6, Types and values and 13, Scope: a const holds a value of its type, and a state rule holds after every step"
+stands = ["folder", "component", "machine"]
+over = "state"
+folder = "const bad: {type} = {b}"
+text = "rule r must then {each}{now} ≠ bad"
+claim = "(distinct now b)"
+writes = ["a", "b"]

@@ -1,0 +1,26 @@
+of = "OP_INPUT: \"(\" EXPR {\",\" EXPR} \")\""
+says = "A call gives an op a tuple whose fourth item is not of the type its input has there."
+guide = "6, Collections and tuples; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+record box { n: int }
+  provides Taker
+    op take = input.0 + n
+const c: int = (box { n = 1 }).take((1, "b", true, 4))
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Taker
+  op take((int, text, bool, int)) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Taker
+  op take((int, text, bool, text)) → int
+"""

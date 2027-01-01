@@ -1,0 +1,26 @@
+of = "PATTERN: \"etc\" (list)"
+says = "A list pattern without `etc` matches only a list of that exact length, not longer lists."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const xs: list[int] = [1, 2]
+rule r must then starts_one(xs)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn starts_one(xs: list[int]) → bool
+  | [1, etc] → true
+  | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn starts_one(xs: list[int]) → bool
+  | [1] → true
+  | _ → false
+"""

@@ -1,0 +1,21 @@
+of = "PRIM, TARM: a tuple of four"
+says = "The fourth item of a tuple is not the one the rule needs."
+guide = "6, Collections and tuples"
+
+[both]
+"b.fair" = """
+# fair
+const t: (int, text, bool, int) = (1, "b", true, 4)
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then t.3 = 4
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then t.3 = 1
+"""

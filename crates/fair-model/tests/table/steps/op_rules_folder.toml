@@ -1,0 +1,30 @@
+says = "An op served by a rule at the top of the folder."
+guide = "12, An op is served by its component: rules of no machine on the op, carried to the component by a flow, serve it"
+occasion = "Ops.Put"
+does = "(= next value)"
+sets_at = "folder"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  {at component}
+rule r_serve must when Ops.Put then {becomes} ∧ answer := true
+{at folder}
+"""
+
+[lacks]
+"at machine" = "The design has no machine."
+"at call" = "No effect is called."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."

@@ -1,0 +1,24 @@
+of = "cli.word name"
+says = "Two commands of one `cli.program` take the same `cli.word` name."
+guide = "12, Components, interfaces, ops and flows"
+unclear = "12 calls it a clash where two arguments of one command are one option, and says nothing of two commands of one word"
+
+[right]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd =
+  | list via cli.word { name = "ls" }
+  | show via cli.word { name = "show" }
+  via cli.program { name = "tool" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd =
+  | list via cli.word { name = "ls" }
+  | show via cli.word { name = "ls" }
+  via cli.program { name = "tool" }
+"""

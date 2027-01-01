@@ -1,0 +1,27 @@
+says = "An op that a transition takes."
+guide = "11, An op as an event"
+occasion = "Ops.Put"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} initial idle{runs}
+    idle on Ops.Put → {to} do put{args} gives true
+    {at machine}
+  {at component}
+{at folder}
+"""

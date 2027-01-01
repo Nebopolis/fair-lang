@@ -1,0 +1,22 @@
+of = "BINDER: \"each\" (map builder)"
+says = "A map built with `each k ∈ ks · (k, V)` maps the key to another value than the rule needs."
+guide = "7, Maps"
+
+[both]
+"b.fair" = """
+# fair
+const ks: set[text] = { "a", "b" }
+rule r must then lookup(m, "a") = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+const m: map[text, int] = each k ∈ ks · (k, 1)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const m: map[text, int] = each k ∈ ks · (k, 2)
+"""

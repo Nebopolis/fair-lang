@@ -1,0 +1,18 @@
+says = "A field of the record a machine runs over, with no var naming its instance."
+guide = "11, The header: a machine over a record's field runs over an instance of its own"
+kept = false
+path = "turning.p"
+holder = "turning"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+over = "job.state"
+
+[read]
+folder = "worker.turning.p{'}"
+component = "turning.p{'}"
+machine = "p{'}"
+call = "turning.p{'}"
+record = "p{'}"

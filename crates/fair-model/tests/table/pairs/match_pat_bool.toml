@@ -1,0 +1,22 @@
+of = "PATTERN: \"true\" | \"false\""
+says = "A `match` over `bool` maps `true` and `false` to the wrong value."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const flag: bool = true
+rule r must then to_num(flag) = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn to_num(b: bool) → int = match b | true → 1 | false → 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn to_num(b: bool) → int = match b | true → 0 | false → 1
+"""

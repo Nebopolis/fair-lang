@@ -1,0 +1,27 @@
+of = "deliver.grouping public"
+says = "A folder outside a workspace imports a member omitted from the workspace's `public` set, breaking `d_public_members`."
+guide = "5, Deliverables; std.deliver (d_public_members)"
+
+[both]
+"ws/sub/sub.fair" = """
+# fair
+via deliver.crate { path = "../crates/sub" }
+pub record item { x: int }
+"""
+"app/app.fair" = """
+# fair
+use ws.sub { item }
+record holder { v: item }
+"""
+
+[right]
+"ws/ws.fair" = """
+# fair
+via deliver.workspace { path = "../crates/ws", public = { sub } }
+"""
+
+[wrong]
+"ws/ws.fair" = """
+# fair
+via deliver.workspace { path = "../crates/ws", public = {} }
+"""

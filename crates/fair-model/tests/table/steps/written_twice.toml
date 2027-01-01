@@ -1,0 +1,32 @@
+says = "A transition whose `do` calls an effect that writes `b`, then `put`."
+guide = "10, Do-lists: each call runs from the state the last left; Stated outcomes: what each call leaves meets each type"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next (put b)))"
+call = "(and (= now b) (= next (put b)))"
+calls = ["(= next b)"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_b{params} writes {path}
+    {set b}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do put_b{args}, put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+to = "Two calls write the place, and a target writes its state once."

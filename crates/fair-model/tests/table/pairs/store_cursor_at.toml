@@ -1,0 +1,17 @@
+of = "store.cursor at"
+says = "A `store.cursor` value gives `at = -1`, breaking `where self ≥ 0`."
+guide = "6, Refinements; std.store"
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+const c: store.cursor = store.cursor { at = 0 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+const c: store.cursor = store.cursor { at = -1 }
+"""

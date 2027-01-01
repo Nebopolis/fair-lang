@@ -1,0 +1,20 @@
+of = "proto.reserved numbers"
+says = "A record's `proto.reserved` includes a field number used by one of its fields."
+guide = "std.proto"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
+
+[right]
+"a.fair" = """
+# fair
+use std.proto
+record msg { id: int via proto.number { n = 1 } }
+  via proto.reserved { numbers = { 2 } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.proto
+record msg { id: int via proto.number { n = 1 } }
+  via proto.reserved { numbers = { 1 } }
+"""

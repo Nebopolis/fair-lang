@@ -1,0 +1,23 @@
+of = "core.upto size"
+says = "An `upto` attribute gives a `size` below 1."
+guide = "14, Rules checked to a size"
+
+[both]
+"a.fair" = """
+# fair
+fn id_int(x: int) → int = x
+"""
+
+[right]
+"b.fair" = """
+# fair
+rule r must then ∀ x ∈ int · id_int(x) = x
+  via upto { size = 1 }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+rule r must then ∀ x ∈ int · id_int(x) = x
+  via upto { size = 0 }
+"""

@@ -1,0 +1,23 @@
+of = "fn: rule"
+says = "A function's body breaks a rule indented under the function."
+guide = "10, Rules under a function"
+
+[both]
+"b.fair" = """
+# fair
+type nat = int where self ≥ 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn bump(n: nat) → int = n + 1
+  rule r must then result > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn bump(n: nat) → int = n
+  rule r must then result > 0
+"""

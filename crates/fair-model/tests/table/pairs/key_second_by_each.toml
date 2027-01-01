@@ -1,0 +1,22 @@
+of = "KEY: second \"by\" (in each)"
+says = "A second `by` key breaks ties in the opposite order from what the rule needs."
+guide = "7, A list in order"
+
+[both]
+"b.fair" = """
+# fair
+record item { a: int, b: int, c: int }
+const xs: set[item] = { item { a = 1, b = 1, c = 20 }, item { a = 1, b = 2, c = 10 } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (each x ∈ xs by x.a by x.b · x.b) = [1, 2]
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (each x ∈ xs by x.a by x.c · x.b) = [1, 2]
+"""

@@ -1,0 +1,26 @@
+says = "A field of `work` of a reference type `NAME[slot]`."
+guide = "6, Types and values: references"
+kept = false
+type = "NAME[slot]"
+a = "s1"
+b = "s2"
+path = "work.p"
+holder = "work"
+
+[fills]
+folder = """
+record slot { n: int }
+slot s1 { n = 1 }
+slot s2 { n = 2 }
+slot s3 { n = 3 }
+"""
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

@@ -1,0 +1,25 @@
+of = "effect: \"writes\""
+says = "An effect names a place in `writes` that it leaves alone."
+guide = "10, Effects; 10, The frame is whole"
+unclear = "10 says that no effect writes what its `writes` omits, and nothing of a place it names and no rule writes"
+
+[both]
+"b.fair" = """
+# fair
+var a: int
+var b: int
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect bump writes a
+  rule r_set must then a' := a + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect bump writes a, b
+  rule r_set must then a' := a + 1
+"""

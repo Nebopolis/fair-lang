@@ -1,0 +1,24 @@
+of = "VARIANT: {attr} after \"}\", a second"
+says = "The second attribute of a variant with fields gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { variant } }
+record tag { n: int }
+  via attr { on = { variant } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum shade = light { by: int } via mark via tag { n = 1 } | dark
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum shade = light { by: int } via mark via tag { n = true } | dark
+"""

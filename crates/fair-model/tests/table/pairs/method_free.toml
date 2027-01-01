@@ -1,0 +1,24 @@
+of = "method: \"∈\" FREE"
+says = "An inherent op stated by a set gives any member of it, and a caller needs more than that."
+guide = "6, Inherent ops; 14, Contracts"
+
+[both]
+"b.fair" = """
+# fair
+fn near_of(b: box) → int = b.near(0)
+  rule r must then result ≥ 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  op near(self, low: int) → int ∈ int where self ≥ low
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  op near(self, low: int) → int ∈ int where self ≥ low - 1
+"""

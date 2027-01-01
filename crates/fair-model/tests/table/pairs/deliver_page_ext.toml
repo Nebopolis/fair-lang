@@ -1,0 +1,21 @@
+of = "deliver.page path: extension"
+says = "A `deliver.page` deliverable gives a path that does not end in `.md`."
+guide = "5, Deliverables"
+
+[both]
+"a.fair" = """
+# fair
+record item { x: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+deliver.page guide { path = "../docs/guide.md", covers = { item } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+deliver.page guide { path = "../docs/guide.txt", covers = { item } }
+"""

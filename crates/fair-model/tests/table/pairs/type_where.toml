@@ -1,0 +1,21 @@
+of = "type: \"where\" EXPR"
+says = "A value breaks the `where` refinement of a type alias."
+guide = "6, Refinements"
+
+[both]
+"b.fair" = """
+# fair
+const x: pos = 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+type pos = int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type pos = int where self > 0
+"""

@@ -1,0 +1,31 @@
+says = "An effect whose rule states that each value of a type is right."
+guide = "10, Stated outcomes: `x' :∈ T` where each value of a plain type `T` is right"
+occasion = "go"
+machine = "turning"
+does = "(idle now)"
+call = "true"
+gives = "{type}"
+is_any = true
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+to = "The call writes the place, and not the target."

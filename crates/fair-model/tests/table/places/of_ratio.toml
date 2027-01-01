@@ -1,0 +1,20 @@
+says = "A field of `work` of type `ratio`, with fractional values."
+guide = "6, Types and values: scalars"
+kept = false
+type = "ratio"
+a = "1.5"
+b = "2.5"
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

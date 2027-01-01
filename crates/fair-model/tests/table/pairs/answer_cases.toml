@@ -1,0 +1,34 @@
+of = "answer: CASE {CASE}"
+says = "A provider's definition by the cases of the op's input gives another value than the rule needs."
+guide = "12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+interface Priced
+  op price(shade) → int
+enum shade = light | dark
+const c: shade = dark
+const b: box = box { n = 1 }
+rule r must then b.price(c) = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides Priced
+    op price
+      | light → 1
+      | dark → 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides Priced
+    op price
+      | light → 2
+      | dark → 1
+"""

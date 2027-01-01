@@ -1,0 +1,26 @@
+says = "An effect whose single `then` states two places joined by `∧`."
+guide = "10, Stated outcomes: `:=` may stand as a side of `∧`"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var logged: bool
+  effect put{params} writes {path}, logged
+    rule r_set must then {becomes} ∧ logged' := true
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

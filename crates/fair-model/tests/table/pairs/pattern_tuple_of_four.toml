@@ -1,0 +1,22 @@
+of = "PATTERN: a tuple of four"
+says = "A pattern of four items asks another fourth item than the value has."
+guide = "6, Collections and tuples; 10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const t: (int, int, int, int) = (1, 2, 3, 4)
+rule r must then ends(t)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn ends(x: (int, int, int, int)) → bool = match x | (1, _, _, 4) → true | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn ends(x: (int, int, int, int)) → bool = match x | (1, _, _, 3) → true | _ → false
+"""

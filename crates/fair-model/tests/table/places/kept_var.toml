@@ -1,0 +1,21 @@
+says = "A var carrying `via store.kept`, which a start of the process leaves as it was."
+guide = "13, Scope: a start leaves a var or a field as it was only where it carries `via store.kept`"
+kept = true
+path = "p"
+
+[fills]
+uses = "use std.store"
+folder = """
+store.file sheet { path = "/tmp/sheet", holds = int }
+var p: {type}
+  via store.kept { in = sheet }
+"""
+
+[read]
+folder = "p{'}"
+component = "p{'}"
+machine = "p{'}"
+call = "p{'}"
+
+[lacks]
+record = "No record holds it."

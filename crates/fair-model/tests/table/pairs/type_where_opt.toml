@@ -1,0 +1,21 @@
+of = "TARM: \"(\" EXPR \"where\" EXPR \")\" (in optional)"
+says = "A non-none value breaks the `where` refinement on the inner type of an optional."
+guide = "6, Refinements"
+
+[both]
+"b.fair" = """
+# fair
+const x: maybe = 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+type maybe = int?
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type maybe = (int where self > 0)?
+"""

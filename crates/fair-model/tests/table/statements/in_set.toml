@@ -1,0 +1,7 @@
+says = "A step rule that checks membership of the next value in a written-out set."
+guide = "7, Sets and intervals and 13, Scope: braces hold a set's members written out, and `∈` tests membership"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r must then {next} ∈ { {a}, {now} }"
+claim = "(or (= next a) (= next now))"
+writes = ["a", "b"]

@@ -1,0 +1,33 @@
+of = "store.file read"
+says = "A step reads a file declared with `read = never`."
+guide = "std.store (read_mode)"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+enum phase = idle | busy
+enum ev = go
+record job { state: phase, x: int }
+var w: job
+effect load writes w.x
+  rule r_load must then w.x' := store.read(f)
+machine m over w.state on ev initial idle
+  idle on go → busy do load
+  busy on go → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+store.file f { path = "a.json", holds = int, read = on_demand }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+store.file f { path = "a.json", holds = int, read = never }
+"""

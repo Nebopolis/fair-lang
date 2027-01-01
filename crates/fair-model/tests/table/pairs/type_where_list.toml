@@ -1,0 +1,21 @@
+of = "TARM: \"(\" EXPR \"where\" EXPR \")\" (in list)"
+says = "A list element breaks the `where` refinement on the list's element type."
+guide = "6, Refinements"
+
+[both]
+"b.fair" = """
+# fair
+const xs: nums = [1, 0]
+"""
+
+[right]
+"a.fair" = """
+# fair
+type nums = list[int]
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type nums = list[(int where self > 0)]
+"""

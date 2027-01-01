@@ -1,0 +1,24 @@
+says = "A field of a var, where the call states the whole record."
+guide = "10, Stated outcomes: a rule states what a place holds after the call, and a field of a stated record is stated with it"
+kept = false
+path = "deep"
+holder = "deep"
+
+[fills]
+folder = """
+record box { p: {type}, more: int }{where}
+  {under}
+"""
+component = "var deep: box"
+
+[sets]
+call = "deep' := _ { ...deep, p = {value} }"
+component = "deep' := _ { ...deep, p = {value} }"
+folder = "worker.deep' := _ { ...worker.deep, p = {value} }"
+
+[read]
+folder = "worker.deep.p{'}"
+component = "deep.p{'}"
+machine = "deep.p{'}"
+call = "deep.p{'}"
+record = "p{'}"

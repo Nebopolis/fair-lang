@@ -1,0 +1,7 @@
+says = "A rule of a step with a condition on what the place held, which says that the step changes it."
+guide = "13, Scope and the occasion: a rule with an event in its `when` is asked of each step that takes the event, where the condition beside it holds"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r{for} must when {occasion} ∧ {now} = {b} then {next} ≠ {now}"
+claim = "(=> (= now b) (distinct next now))"
+writes = ["a", "b"]

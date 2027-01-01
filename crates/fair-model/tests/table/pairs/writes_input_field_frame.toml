@@ -1,0 +1,27 @@
+of = "op: \"writes\" input.f vs input"
+says = "A provider's definition writes `input.b`, which is inside `writes input` but outside `writes input.a`."
+guide = "10, The frame is whole; 12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+record box { a: int, b: int }
+record svc { k: int }
+  provides I
+    op bump writes input.b
+      rule r_set must then input.b' := input.b + 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op bump(box) writes input
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op bump(box) writes input.a
+"""

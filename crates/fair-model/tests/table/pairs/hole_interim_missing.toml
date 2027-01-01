@@ -1,0 +1,15 @@
+of = "HOLE: \"interim\" RANGE (required)"
+says = "A hole over a finite set `? ∈ S` omits its required `interim` value."
+guide = "14, Holes"
+
+[right]
+"a.fair" = """
+# fair
+const k: int = ? ∈ { 1, 2 } interim 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const k: int = ? ∈ { 1, 2 }
+"""

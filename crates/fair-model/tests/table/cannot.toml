@@ -1,0 +1,73 @@
+# Parts that no design has together, and why. Each line leaves cells out of
+# the table, so each says in the guide's words what stands against them.
+
+[[cannot]]
+statement = "by_match"
+place = "of_map"
+why = "10, the grammar of `PATTERN`: a pattern is no map"
+
+[[cannot]]
+statement = "by_function_cases"
+place = "of_map"
+why = "10, the grammar of `PATTERN`: a pattern is no map"
+
+[[cannot]]
+statement = "by_match"
+place = "of_set"
+why = "13, the occasion: a pattern `{a, b}` is any of its members, and so no set"
+
+[[cannot]]
+statement = "by_function_cases"
+place = "of_set"
+why = "13, the occasion: a pattern `{a, b}` is any of its members, and so no set"
+
+[[cannot]]
+statement = "by_exists"
+place = "of_path"
+why = "The members of a written set have the type they have alone, which is a text"
+
+[[cannot]]
+statement = "by_forall"
+place = "of_path"
+why = "The members of a written set have the type they have alone, which is a text"
+
+[[cannot]]
+statement = "by_exists"
+place = "dir_entries"
+why = "The members of a written set have the type they have alone, which is a text"
+
+[[cannot]]
+statement = "by_forall"
+place = "dir_entries"
+why = "The members of a written set have the type they have alone, which is a text"
+
+[[cannot]]
+statement = "by_exists"
+place = "of_sum"
+why = "The members of a written set have the type they have alone, and these two have none in common"
+
+[[cannot]]
+statement = "by_forall"
+place = "of_sum"
+why = "The members of a written set have the type they have alone, and these two have none in common"
+
+[[cannot]]
+statement = "by_exists"
+place = "of_reference"
+why = "7, Comparison: a name alone in a written set is the declared value, and no reference to it"
+
+[[cannot]]
+statement = "by_forall"
+place = "of_reference"
+why = "7, Comparison: a name alone in a written set is the declared value, and no reference to it"
+
+[[cannot]]
+step = "machine_of"
+place = "own_instance"
+stands = "folder"
+why = "11, Rules of a machine: only a machine under a component is named through it"
+
+[[cannot]]
+statement = "changes"
+place = "state"
+why = "11, Transitions: the step leaves `idle` alone, so the state is never `b` before it"

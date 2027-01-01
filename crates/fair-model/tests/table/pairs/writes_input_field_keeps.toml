@@ -1,0 +1,35 @@
+of = "op: \"writes\" input.f vs input"
+says = "An op with `writes input` may change `input.b`, whereas `writes input.a` leaves `input.b` unchanged."
+guide = "10, The frame is whole; 12, Rules on an op"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record box { a: int, b: int }
+record svc { k: int }
+  provides I
+    op bump writes input.a
+      rule r_set must then input.a' := input.a + 1
+record state_rec { state: phase, target: box, handle: I }
+var w: state_rec
+machine m over w.state on ev initial idle terminal done
+  idle on go → done do handle.bump(target)
+  rule r must when go then target.b' = target.b
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op bump(box) writes input.a
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op bump(box) writes input
+"""

@@ -1,0 +1,28 @@
+says = "A transition that calls an effect with a `do` and a rule of its own that writes the place beside the call."
+guide = "10, Do-lists: an effect's own rules read, unprimed, the state before its first call and write only what its calls leave alone"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var logged: bool
+  effect log_it writes logged
+    rule r_log must then logged' := true
+  effect put{params} writes {path}, logged do log_it
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

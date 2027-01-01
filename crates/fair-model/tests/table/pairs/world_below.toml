@@ -1,0 +1,17 @@
+of = "world.below"
+says = "An internal open record carrying `etc` omits `via world.below`, triggering `shapes.open_record`."
+guide = "reference kinds (shapes.open_record); std.world"
+
+[right]
+"a.fair" = """
+# fair
+use std.world
+record item { x: int, etc }
+  via world.below
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record item { x: int, etc }
+"""

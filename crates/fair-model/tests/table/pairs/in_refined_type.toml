@@ -1,0 +1,21 @@
+of = "PRIM: \"(\" EXPR \"where\" EXPR \")\""
+says = "A value does not meet the refinement of the type a test names."
+guide = "6, A test for a type"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then x ∈ (int where self > 0)
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: int = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: int = 0
+"""

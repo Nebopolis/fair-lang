@@ -1,0 +1,22 @@
+of = "CASE: \"when\" IMPL"
+says = "A `when` guard on a `match` case fails for the input value, taking the fallback case instead."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const n: int = 5
+rule r must then sign(n) = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn sign(x: int) → int = match x | @k when k > 0 → 1 | _ → 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn sign(x: int) → int = match x | @k when k < 0 → 1 | _ → 0
+"""

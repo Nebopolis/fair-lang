@@ -1,0 +1,33 @@
+of = "TARGET: \"exit\" (external state rule)"
+says = "A state rule that does not read the exiting instance is still asked of what the exit step's call writes."
+guide = "11, `exit` as the target: any other state rule that does not read the instance is asked of what the step's calls write"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase }
+var work: job
+var flag: int
+rule r must then flag ≠ 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect set_flag writes flag
+  rule r_set must then flag' := 1
+machine m over work.state on ev initial idle terminal busy
+  idle on go → exit do set_flag
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect set_flag writes flag
+  rule r_set must then flag' := 2
+machine m over work.state on ev initial idle terminal busy
+  idle on go → exit do set_flag
+"""

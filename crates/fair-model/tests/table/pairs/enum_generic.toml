@@ -1,0 +1,21 @@
+of = "enum: TPARAMS"
+says = "A variant's payload is not of the type its enum is given."
+guide = "6, Type parameters"
+
+[both]
+"b.fair" = """
+# fair
+enum held[T] = gone | here { v: T }
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: held[int] = here { v = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: held[text] = here { v = 1 }
+"""

@@ -1,0 +1,29 @@
+of = "machine: \"terminal\""
+says = "A state marked `terminal` has a transition that leaves it."
+guide = "11, The header"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy | done
+enum ev = go via observed.observed | fin via observed.observed
+record job { state: phase }
+var w: job
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal done otherwise stay
+  idle on go → busy
+  busy on fin → done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal busy, done otherwise stay
+  idle on go → busy
+  busy on fin → done
+"""

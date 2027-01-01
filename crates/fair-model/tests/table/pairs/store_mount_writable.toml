@@ -1,0 +1,31 @@
+of = "store.mount writable"
+says = "A step writes a file under a directory whose `store.mount` has `writable = false`."
+guide = "std.store"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
+
+[both]
+"a.fair" = """
+# fair
+use std.store
+store.dir d { path = "data" }
+store.file f { path = "a.json", under = d, holds = int }
+enum phase = idle | done
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle terminal done
+  idle on go → done do store.write(f)
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.store
+store.mount mnt { dir = d, at = "/mnt/data", writable = true }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.store
+store.mount mnt { dir = d, at = "/mnt/data", writable = false }
+"""

@@ -1,0 +1,17 @@
+says = "A field of the record of a var that a machine runs over."
+guide = "11, The header: the machine's fields and the var's fields are one place"
+kept = false
+path = "work.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

@@ -1,0 +1,23 @@
+of = "subset: \"subset\" NAME \"=\" NAME {\"|\" NAME}"
+says = "A value is a variant that the enum subset leaves out."
+guide = "6, Enums are sums"
+
+[both]
+"b.fair" = """
+# fair
+const p: phase.ended = busy
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum phase = idle | busy | done
+  subset ended = busy | done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum phase = idle | busy | done
+  subset ended = idle | done
+"""

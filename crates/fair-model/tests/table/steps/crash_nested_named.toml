@@ -1,0 +1,31 @@
+says = "A stop of the process between two calls inside an effect's `do`, which some rule of the design names."
+guide = "10, Do-lists; 13, Scope: a `do` list below the case's own has a stop after each of its calls too, at any depth"
+occasion = "process_event.crashed"
+machine = "turning"
+does = "(and (idle now) (idle next) (=> kept (or by_target (= next value) (= next a))))"
+others = ["(and (idle now) (= next (ite by_target value a)))"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  effect outer{params} writes {path} do put{forward}, put_a{forward}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do outer{args}
+    rule r_stop must when process_event.crashed then state' = idle
+    {at machine}
+  {at component}
+{at folder}
+"""
+

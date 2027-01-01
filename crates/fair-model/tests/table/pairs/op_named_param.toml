@@ -1,0 +1,28 @@
+of = "OP_INPUT: named parameter"
+says = "A rule on an op with a named parameter `req` refers to `input` instead of `req`."
+guide = "7, Contracts"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+interface Svc
+  op Ping(req: int) → int
+component client
+  via observed.outside
+flow client → server { Svc.Ping }
+"""
+
+[right]
+"a.fair" = """
+# fair
+component server
+  rule r_srv must when Svc.Ping then answer := req + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component server
+  rule r_srv must when Svc.Ping then answer := input + 1
+"""

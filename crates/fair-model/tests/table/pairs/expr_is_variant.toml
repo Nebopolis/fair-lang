@@ -1,0 +1,22 @@
+of = "CMP: \"is\" PATTERN"
+says = "An `is` test binds a variant's field and checks a value that does not match."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+enum res = ok { v: int } | err
+const c: res = ok { v = 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then c is ok { @v } ∧ v = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then c is ok { @v } ∧ v = 3
+"""

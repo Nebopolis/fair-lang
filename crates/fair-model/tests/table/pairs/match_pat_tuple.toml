@@ -1,0 +1,22 @@
+of = "PATTERN: \"(\" PATTERN \",\" PATTERN \")\""
+says = "A tuple pattern in a `match` does not match the tuple value."
+guide = "6, Collections and tuples; 10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const t: (int, int) = (2, 5)
+rule r must then pick(t) = 5
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn pick(x: (int, int)) → int = match x | (2, @b) → b | _ → 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pick(x: (int, int)) → int = match x | (5, @b) → b | _ → 0
+"""

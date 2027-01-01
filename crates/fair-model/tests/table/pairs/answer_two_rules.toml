@@ -1,0 +1,38 @@
+of = "answer: {rule | part}, a second rule"
+says = "The second rule under a provider's definition states a value that breaks the rule of the step."
+guide = "12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+interface Pair
+  op put(int) writes this
+record job { state: phase, p: two }
+var w: job
+machine m over w.state on ev initial idle terminal busy
+  idle on go → busy do w.p.put(1)
+  rule r must when go then w.p.b' = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+record two { a: int, b: int }
+  provides Pair
+    op put writes a, b
+      rule r_a must then a' := input
+      rule r_b must then b' := input + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record two { a: int, b: int }
+  provides Pair
+    op put writes a, b
+      rule r_a must then a' := input + 1
+      rule r_b must then b' := input
+"""

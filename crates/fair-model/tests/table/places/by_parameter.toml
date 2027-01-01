@@ -1,0 +1,20 @@
+says = "A field of a record var that the call writes through a parameter."
+guide = "10, Effects and The frame is whole: an effect writes a path under a parameter"
+kept = false
+path = "j.p"
+holder = "work"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+params = "(j: job)"
+args = "(work)"
+forward = "(j)"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "j.p{'}"
+record = "p{'}"

@@ -1,0 +1,29 @@
+of = "deliver.covering reach"
+says = "A `public` covering deliverable covers a private node of another folder, breaking `d_public_covers_page`."
+guide = "4, Folder interfaces; 5, Deliverables"
+
+[both]
+"lib/lib.fair" = """
+# fair
+record secret_item { x: int }
+"""
+
+[right]
+"docs/docs.fair" = """
+# fair
+deliver.page guide {
+  path = "../docs/guide.md",
+  reach = internals,
+  covers = { lib.secret_item }
+}
+"""
+
+[wrong]
+"docs/docs.fair" = """
+# fair
+deliver.page guide {
+  path = "../docs/guide.md",
+  reach = public,
+  covers = { lib.secret_item }
+}
+"""

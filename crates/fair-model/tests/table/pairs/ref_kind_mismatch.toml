@@ -1,0 +1,22 @@
+of = "TYPE: KIND[K]"
+says = "A `KIND[`record`]` reference names an enum instead of a record."
+guide = "6, References"
+
+[both]
+"b.fair" = """
+# fair
+record a { n: int }
+enum e = x | y
+"""
+
+[right]
+"a.fair" = """
+# fair
+const k: KIND[`record`] = a
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const k: KIND[`record`] = e
+"""

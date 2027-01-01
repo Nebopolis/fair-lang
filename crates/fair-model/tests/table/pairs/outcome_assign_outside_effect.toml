@@ -1,0 +1,27 @@
+of = "CMP: \":=\" outside effect or op"
+says = "A rule of a machine on an event uses `:=`, which stands only under an effect, a writing definition, or an op rule."
+guide = "10, Stated outcomes"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record job { state: phase, n: int }
+var w: job
+machine m over w.state on ev initial idle terminal done
+  idle on go → done
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for m must when go then n' = n
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r for m must when go then n' := n
+"""

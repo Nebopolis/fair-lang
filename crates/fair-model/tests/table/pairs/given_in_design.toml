@@ -1,0 +1,16 @@
+of = "given: \"given\" NAME"
+says = "A design declaration uses `given`, which is reserved for std modules."
+guide = "19, Std's modules"
+
+[right]
+"a.fair" = """
+# fair
+record box { x: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { x: int }
+  given int
+"""

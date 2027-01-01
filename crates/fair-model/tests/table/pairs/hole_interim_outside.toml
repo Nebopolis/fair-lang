@@ -1,0 +1,15 @@
+of = "HOLE: \"interim\" RANGE (outside)"
+says = "A hole's `interim` value is not among the values the hole may take."
+guide = "14, Holes"
+
+[right]
+"a.fair" = """
+# fair
+const k: int = ? ∈ { 1, 2 } interim 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const k: int = ? ∈ { 1, 2 } interim 3
+"""

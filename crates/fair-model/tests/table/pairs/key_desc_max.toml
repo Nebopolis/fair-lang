@@ -1,0 +1,21 @@
+of = "KEY: \"desc\" (in max)"
+says = "Omitting `desc` in `max ... by` picks the greatest key instead of the least."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+const nums: set[int] = { 1, 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (max x ∈ nums by x desc) = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (max x ∈ nums by x) = 1
+"""

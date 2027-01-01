@@ -1,0 +1,39 @@
+of = "tcase: {part}"
+says = "The second attribute of a transition's case gives a field a value that is not of its type."
+guide = "8, Attributes; 11, Machines"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy | done
+enum ev = go via observed.observed
+record job { state: phase, n: int }
+var w: job
+record mark {}
+  via attr { on = { transition } }
+record tag { n: int }
+  via attr { on = { transition } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal busy, done
+  idle on go
+    | n > 0 → busy
+      via mark
+      via tag { n = 1 }
+    | else → done
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal busy, done
+  idle on go
+    | n > 0 → busy
+      via mark
+      via tag { n = true }
+    | else → done
+"""

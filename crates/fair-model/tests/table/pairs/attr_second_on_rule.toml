@@ -1,0 +1,29 @@
+of = "rule: {part}, a second"
+says = "The second attribute of a rule gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+const x: int = 1
+record mark {}
+  via attr { on = { `rule` } }
+record tag { n: int }
+  via attr { on = { `rule` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then x = 1
+  via mark
+  via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x = 1
+  via mark
+  via tag { n = true }
+"""

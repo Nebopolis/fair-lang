@@ -1,0 +1,24 @@
+says = "The modification time of a file of the store, read by `store.modified`."
+guide = "13, Scope: a rule reads what the store holds through a function of `std.store`; 10, Stated outcomes: what a function reads of a primed place"
+kept = true
+type = "time?"
+a = "t1"
+b = "none"
+path = "sheet"
+
+[fills]
+uses = "use std.store"
+folder = """
+const t1: time ∈ time
+store.file sheet { path = "/tmp/sheet", holds = text }
+"""
+
+[read]
+folder = "store.modified(sheet{'})"
+component = "store.modified(sheet{'})"
+machine = "store.modified(sheet{'})"
+call = "store.modified(sheet{'})"
+
+[lacks]
+record = "No record holds it."
+type = "Its type is `std.store.modified`'s result, not a declared place's type."

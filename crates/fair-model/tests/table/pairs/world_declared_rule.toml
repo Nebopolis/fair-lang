@@ -1,0 +1,24 @@
+of = "value: world.declared(R)"
+says = "A declared value of a record breaks a rule quantified over `world.declared(cfg)`."
+guide = "9, Declared values; 19, Model rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.world
+record cfg { n: int }
+cfg a { n = 1 }
+rule r must then ∀ c ∈ world.declared(cfg) · c.n > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+cfg b { n = 2 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+cfg b { n = 0 }
+"""

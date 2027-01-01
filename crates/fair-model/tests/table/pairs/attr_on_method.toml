@@ -1,0 +1,26 @@
+of = "method: part"
+says = "An attribute of an inherent op gives a field a value that is not of its type."
+guide = "6, Inherent ops; 8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record tag { n: int }
+  via attr { on = { `op` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  op size(self) → int = self.n
+    via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  op size(self) → int = self.n
+    via tag { n = true }
+"""

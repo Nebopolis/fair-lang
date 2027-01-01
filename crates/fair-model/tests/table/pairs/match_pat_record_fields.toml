@@ -1,0 +1,23 @@
+of = "PATTERN: QNAME \"{\" FPAT \"}\""
+says = "A record pattern with field match and pun `@b` does not match the value."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+record pair { a: int, b: int }
+const p: pair = pair { a = 1, b = 5 }
+rule r must then pick(p) = 5
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn pick(x: pair) → int = match x | pair { a = 1, @b } → b | _ → 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pick(x: pair) → int = match x | pair { a = 2, @b } → b | _ → 0
+"""

@@ -1,0 +1,28 @@
+of = "subset: {part}"
+says = "An attribute stands on a subset, which is none of the kinds of node an attribute may sit on."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { `enum`, variant } }
+record tag { n: int }
+  via attr { on = { `enum`, variant } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum shade = light | dark | black
+  subset deep = dark | black
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum shade = light | dark | black
+  subset deep = dark | black
+    via mark
+    via tag { n = 1 }
+"""

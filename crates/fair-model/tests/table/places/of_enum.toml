@@ -1,0 +1,21 @@
+says = "A field of `work` of an enum with no fields."
+guide = "6, Types and values: enums are sums"
+kept = false
+type = "hue"
+a = "hue.red"
+b = "hue.green"
+path = "work.p"
+holder = "work"
+
+[fills]
+folder = "enum hue = red | green | blue"
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

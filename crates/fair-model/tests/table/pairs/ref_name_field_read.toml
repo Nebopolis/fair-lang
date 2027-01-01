@@ -1,0 +1,24 @@
+of = "TYPE: NAME[K] field read"
+says = "Reading a field through a `NAME[a]` reference reads the wrong declared value's field."
+guide = "6, References"
+
+[both]
+"b.fair" = """
+# fair
+record a { n: int }
+a va { n = 1 }
+a vb { n = 2 }
+rule r must then ref_a.n = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+const ref_a: NAME[a] = va
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const ref_a: NAME[a] = vb
+"""

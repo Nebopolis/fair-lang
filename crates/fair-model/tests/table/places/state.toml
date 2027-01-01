@@ -1,0 +1,21 @@
+says = "The state of a machine, which the target of a transition writes."
+guide = "11, The header: `over job.state` names the record's state field"
+kept = false
+type = "phase"
+a = "busy"
+b = "shut"
+path = "work.other"
+by_target = "work.other' := 1"
+
+[fills]
+states = "{type}"
+where = "{where}"
+
+[read]
+folder = "worker.work.state{'}"
+component = "work.state{'}"
+machine = "state{'}"
+record = "state{'}"
+
+[lacks]
+call = "10, Functions and effects: the rules of an effect state nothing of what its `writes` omits."

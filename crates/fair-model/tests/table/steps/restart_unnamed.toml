@@ -1,0 +1,25 @@
+says = "A start of the process that no rule names."
+guide = "13, Scope: a rule that says what an unkept place holds after a start breaks there, also where it is asked across every step"
+does = "(and (idle now) (idle next) (=> kept (= next now)))"
+others = ["(and (idle now) (= next now))"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → stay
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+occasion = "A rule on it would name it."
+"at call" = "No effect is called."

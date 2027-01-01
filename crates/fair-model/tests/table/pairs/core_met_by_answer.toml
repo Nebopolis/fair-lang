@@ -1,0 +1,17 @@
+of = "core.met_by answer"
+says = "`via met_by` gives an `answer` that does not meet the function's contract."
+guide = "14, An answer that meets a contract"
+
+[right]
+"a.fair" = """
+# fair
+fn above(x: int) → int ∈ int where self > x
+  via met_by { answer = x + 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn above(x: int) → int ∈ int where self > x
+  via met_by { answer = x - 1 }
+"""

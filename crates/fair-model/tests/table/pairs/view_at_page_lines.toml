@@ -1,0 +1,34 @@
+of = "view.view at (page)"
+says = "`view.lines` is called on a `view.view` at a `page`, which takes no layout."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+use std.view
+record item { title: text }
+deliver.page guide { path = "../docs/guide.md", covers = { item } }
+fn render(xs: list[item]) → list[text] = view.lines(listed, xs)
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"], layout = view.line_layout.table },
+  shows = [title]
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = page { doc = guide },
+  shows = [title]
+}
+"""

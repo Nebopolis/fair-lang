@@ -1,0 +1,31 @@
+of = "FRAME: \"reads\" QNAMES \"writes\" QNAMES \"undo\" QNAME"
+says = "An inherent op writes a field that its frame of reads and writes only reads."
+guide = "6, Inherent ops; 10, Compensation"
+
+[both]
+"b.fair" = """
+# fair
+var log: int
+effect clear writes log
+  rule r_clear must then log' := 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { a: int, b: int, c: int, d: int, e: int, f: int }
+  op shift(self) reads self.a, self.b, self.c writes self.d, self.e, self.f undo clear
+    rule r_d must then self.d' := self.a
+    rule r_e must then self.e' := self.b
+    rule r_f must then self.f' := self.c
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { a: int, b: int, c: int, d: int, e: int, f: int }
+  op shift(self) reads self.a, self.b, self.f writes self.d, self.e, self.c undo clear
+    rule r_d must then self.d' := self.a
+    rule r_e must then self.e' := self.b
+    rule r_f must then self.f' := self.c
+"""

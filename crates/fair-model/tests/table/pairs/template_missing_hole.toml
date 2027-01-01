@@ -1,0 +1,22 @@
+of = "template: fill omits hole"
+says = "A template fill leaves one of the template's holes empty."
+guide = "9, Templates"
+
+[both]
+"b.fair" = """
+# fair
+record parts { a: text, b: text }
+const tmpl: template[parts] = "{a}/{b}"
+"""
+
+[right]
+"a.fair" = """
+# fair
+const out: text = tmpl { a = "x", b = "y" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const out: text = tmpl { a = "x" }
+"""

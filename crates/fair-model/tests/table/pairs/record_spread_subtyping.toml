@@ -1,0 +1,23 @@
+of = "SLOT: \"...\" TYPE"
+says = "A record that only repeats a base record's fields without spreading it does not stand where the base record is asked."
+guide = "6, Spreads"
+
+[both]
+"b.fair" = """
+# fair
+record base { x: int }
+fn read_base(b: base) → int = b.x
+const c: int = read_base(wide { x = 1, y = 2 })
+"""
+
+[right]
+"a.fair" = """
+# fair
+record wide { ...base, y: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record wide { x: int, y: int }
+"""

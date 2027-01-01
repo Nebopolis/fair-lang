@@ -1,0 +1,27 @@
+of = "provides: answer breaks op rule"
+says = "A provider's definition gives a value that breaks a rule on the interface's op."
+guide = "12, Rules on an op"
+
+[both]
+"b.fair" = """
+# fair
+interface I
+  op pos(int) → int
+rule r_pos must when I.pos then answer > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op pos = abs(input) + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op pos = input
+"""

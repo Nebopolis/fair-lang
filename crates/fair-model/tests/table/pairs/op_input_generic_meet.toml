@@ -1,0 +1,39 @@
+of = "TTAIL: \"[\" TYPE \"]\" {\"∩\" TARM}"
+says = "A call gives an op a value that provides an interface at another type than its input asks."
+guide = "6, Interfaces as types; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+interface Get[T]
+  op get() → T
+interface B
+  op fb() → int
+interface C
+  op fc() → int
+record part { n: int }
+  provides Get[int]
+    op get = n
+  provides B
+    op fb = n
+  provides C
+    op fc = n
+record box { n: int }
+  provides Taker
+    op take = n
+const c: int = (box { n = 1 }).take(part { n = 1 })
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Taker
+  op take(Get[int] ∩ B ∩ C) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Taker
+  op take(Get[text] ∩ B ∩ C) → int
+"""

@@ -1,0 +1,31 @@
+says = "A machine that refines another machine, keeping its transitions."
+guide = "11, Modal transitions: a machine that `refines` another keeps every must transition of it as a must transition"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+machine base over job.state on event initial idle
+  idle on go → {to}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning refines base over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+# The machine it refines is one of the folder, and its step writes nothing.
+[beyond]
+folder = ["(= next now)"]

@@ -1,0 +1,31 @@
+of = "flow: untaken event"
+says = "A flow carries an event that no machine of the receiving component takes."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go
+enum other_ev = unused
+record job { state: phase }
+component src
+  via observed.outside
+component dst
+  var w: job
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done
+"""
+
+[right]
+"a.fair" = """
+# fair
+flow src → dst { ev.go }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+flow src → dst { ev.go, other_ev.unused }
+"""

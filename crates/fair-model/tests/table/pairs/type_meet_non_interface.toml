@@ -1,0 +1,25 @@
+of = "TMEET: TARM \"∩\" TARM"
+says = "An interface meet names a record, which is not an interface."
+guide = "6, Interfaces as types"
+
+[both]
+"b.fair" = """
+# fair
+interface A
+  op fa() → int
+interface B
+  op fb() → int
+record R { n: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+type T = A ∩ B
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type T = A ∩ R
+"""

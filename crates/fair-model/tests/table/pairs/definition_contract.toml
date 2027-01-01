@@ -1,0 +1,30 @@
+of = "answer: contract rules alone"
+says = "A `provides` definition with no body has a contract rule too weak to imply the caller's rule."
+guide = "12, Definitions: a rule under a definition with no body is a contract its callers assume"
+
+[both]
+"b.fair" = """
+# fair
+interface I
+  op get(int) → int
+fn use_get(b: box) → int = b.get(1)
+  rule r must then result > 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides I
+    op get
+      rule r_get must then answer > input
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides I
+    op get
+      rule r_get must then answer ≥ 0
+"""

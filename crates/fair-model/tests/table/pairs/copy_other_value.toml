@@ -1,0 +1,44 @@
+of = "rule: \"◇\" (R.c = v) (other value sent)"
+says = "A transition that changes a var sends another value of its type, so the receiver's copy does not end equal to the var."
+guide = "13, A receiver's copy: `◇ (R.c = v)` says the var c of the component R ends equal to the var v"
+unclear = "13 says that the two end equal, and then that this holds where each case that changes the var sends a value of its type"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record snap { x: int }
+record job { state: phase }
+component dst
+  var c: snap
+flow src → dst { snap }
+  via latest
+"""
+
+[right]
+"a.fair" = """
+# fair
+component src
+  var w: job
+  var v: snap
+  effect update writes v.x
+    rule r_u must then v.x' := 1
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done do update, send(v)
+  rule r must then ◇ (dst.c = v)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component src
+  var w: job
+  var v: snap
+  effect update writes v.x
+    rule r_u must then v.x' := 1
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done do update, send(snap { x = 7 })
+  rule r must then ◇ (dst.c = v)
+"""

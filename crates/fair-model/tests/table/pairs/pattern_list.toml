@@ -1,0 +1,26 @@
+of = "PATTERN: \"[\" PATTERN {\",\" PATTERN} \"]\""
+says = "A list pattern does not match the list value in order."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const xs: list[int] = [1, 2]
+rule r must then is_pair_list(xs)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn is_pair_list(x: list[int]) → bool
+  | [1, 2] → true
+  | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn is_pair_list(x: list[int]) → bool
+  | [2, 1] → true
+  | _ → false
+"""

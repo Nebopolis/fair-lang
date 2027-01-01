@@ -1,0 +1,30 @@
+says = "An op of the record itself, which writes a field and which no step calls."
+guide = "14, Steps no machine takes; 6, Inherent ops"
+does = "(= next value)"
+sets_at = "record"
+before = "self."
+under = """
+op put_it(self) writes {path}
+  {set}
+  {at call}
+"""
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+occasion = "No event and no op takes it."
+"at machine" = "The design has no machine."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."

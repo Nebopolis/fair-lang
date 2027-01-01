@@ -1,0 +1,25 @@
+of = "fn: recursion"
+says = "A recursive function calls itself without making any parameter less."
+guide = "10, Recursion"
+
+[both]
+"b.fair" = """
+# fair
+type nat = int where self ≥ 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn down(n: nat) → int
+  | 0 → 0
+  | _ → down(n - 1)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn down(n: nat) → int
+  | 0 → 0
+  | _ → down(n)
+"""

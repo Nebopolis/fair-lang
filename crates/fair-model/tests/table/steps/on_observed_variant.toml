@@ -1,0 +1,26 @@
+says = "A transition on an event variant marked `via observed.observed`."
+guide = "12, Components, interfaces, ops and flows: a variant that carries `via observed` is the world's to raise"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+use std.observed
+{uses}
+enum phase = idle | busy | shut
+enum event = go via observed.observed | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

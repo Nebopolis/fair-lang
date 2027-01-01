@@ -1,0 +1,21 @@
+of = "TPARAMS: \"=\" TYPE"
+says = "A bare generic record takes its type parameter's default, which mismatches the field value."
+guide = "6, A type parameter's default"
+
+[both]
+"b.fair" = """
+# fair
+const b: box = box { v = 1 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box[T = int] { v: T }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box[T = text] { v: T }
+"""

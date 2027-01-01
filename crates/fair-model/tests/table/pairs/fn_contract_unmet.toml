@@ -1,0 +1,15 @@
+of = "fn: \"∈\" FREE"
+says = "No value meets the function's contract `∈ S where P`."
+guide = "14, Contracts"
+
+[right]
+"a.fair" = """
+# fair
+fn pick(n: int) → int ∈ int where self > 0 ∧ self < 10
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pick(n: int) → int ∈ int where self > 0 ∧ self < 0
+"""

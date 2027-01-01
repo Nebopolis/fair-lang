@@ -1,0 +1,33 @@
+of = "cost.uses rows"
+says = "`cost.uses` reads the account's union of transactions for each card, causing a quadratic blowup."
+guide = "10, Reads"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+record tx { amount: int }
+record card { account: account, txs: list[tx] }
+record account {
+  cards: list[card],
+  txs: list[tx] via cost.union { over = account.cards, of = card.txs }
+}
+fn card_spends(a: account) → set[int] = each c ∈ a.cards · spend(c)
+  via cost.budget { within = account }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn spend(c: card) → int = count t ∈ c.txs · t.amount > 0
+  via cost.uses { rows = c.txs }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn spend(c: card) → int = count t ∈ c.txs · t.amount > 0
+  via cost.uses { rows = c.account.txs }
+"""

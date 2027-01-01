@@ -1,0 +1,33 @@
+of = "TMEET: op call on I ∩ J"
+says = "Calling a writing op on a value of `A ∩ B` writes a value that breaks a state rule by its contract."
+guide = "6, Interfaces as types; 12, Rules on an op"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record box { x: int }
+interface A
+  op Put(box) writes input.x
+interface B
+  op Ping() → int
+record state_rec { state: phase, target: box, handle: A ∩ B }
+var w: state_rec
+machine m over w.state on ev initial idle terminal busy
+  idle on go → busy do handle.Put(target)
+rule r must then w.target.x ≠ 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_put must when A.Put then input.x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_put must when A.Put then input.x' := 2
+"""

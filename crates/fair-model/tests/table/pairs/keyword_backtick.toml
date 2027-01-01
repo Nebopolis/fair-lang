@@ -1,0 +1,15 @@
+of = "NAME: backtick-quoted keyword"
+says = "A keyword is used bare as a variable name instead of quoted between backticks."
+guide = "2, Projects, folders, files and lines"
+
+[right]
+"a.fair" = """
+# fair
+var `count`: int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+var count: int
+"""

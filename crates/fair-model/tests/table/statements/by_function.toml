@@ -1,0 +1,8 @@
+says = "A rule of a state that reads a parameterless function reading the place."
+guide = "10, Functions and 13, Scope: a function with a body and no parameter reads the place, and a state rule holds after every step"
+stands = ["folder", "component", "machine"]
+over = "state"
+beside = "fn ok = {each}{now} ≠ {b}"
+text = "rule r must then ok"
+claim = "(distinct now b)"
+writes = ["a", "b"]

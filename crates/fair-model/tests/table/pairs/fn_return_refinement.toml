@@ -1,0 +1,21 @@
+of = "fn: \"→\" TYPE \"=\" VALUE"
+says = "A function's body gives a value that breaks its return type's refinement."
+guide = "6, Refinements; 14, Nothing shows itself"
+
+[both]
+"b.fair" = """
+# fair
+type nat = int where self ≥ 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn bump(n: nat) → (int where self > 0) = n + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn bump(n: nat) → (int where self > 0) = n
+"""

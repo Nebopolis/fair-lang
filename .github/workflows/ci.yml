@@ -120,6 +120,10 @@ jobs:
   z3-lean:
     needs: tested
     if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [questions, table]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -137,6 +141,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/z3.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$Z3/bin" >> "$GITHUB_PATH"
       - name: Install Lean
+        if: matrix.test == 'questions'
         env:
           ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
           ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
@@ -147,10 +152,14 @@ jobs:
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build the Lean model
+        if: matrix.test == 'questions'
         working-directory: lean
         run: lake build
+      # `questions` also asks the Lean model. `table` asks Z3 alone.
       - name: Hold the checker against Z3 and the Lean model
-        run: cargo test --workspace --test questions -- --ignored
+        env:
+          TEST: ${{ matrix.test }}
+        run: cargo test --workspace --test "$TEST" -- --ignored
 
   # Each job asks its part of the goals. The number of parts is the number of jobs, so a job more or less leaves no goal out.
   design:

@@ -1,0 +1,21 @@
+says = "A field of `work` of a generic record instantiated at `int`."
+guide = "6, Types and values: type parameters"
+kept = false
+type = "box[int]"
+a = "box { v = 1 }"
+b = "box { v = 2 }"
+path = "work.p"
+holder = "work"
+
+[fills]
+folder = "record box[T] { v: T }"
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+
+[read]
+folder = "worker.work.p{'}"
+component = "work.p{'}"
+machine = "p{'}"
+call = "work.p{'}"
+record = "p{'}"

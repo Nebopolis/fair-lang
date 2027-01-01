@@ -1,0 +1,8 @@
+says = "The type of the place, named by an alias that holds the condition."
+guide = "6, Refinements: a name for a type with a condition asks that condition of each value"
+stands = ["type"]
+over = "state"
+folder = "type few = {type} where self ≠ {b}"
+text = "few"
+claim = "(distinct now b)"
+writes = ["a", "b"]

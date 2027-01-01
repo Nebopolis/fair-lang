@@ -1,0 +1,19 @@
+says = "What a file of the store holds, read as its type."
+guide = "13, Scope: a rule reads what the store holds only through a function of `std.store` that gives it"
+kept = true
+path = "sheet"
+
+[fills]
+uses = "use std.store"
+folder = """
+store.file sheet { path = "/tmp/sheet", holds = {type} }
+"""
+
+[read]
+folder = "store.read(sheet{'})"
+component = "store.read(sheet{'})"
+machine = "store.read(sheet{'})"
+call = "store.read(sheet{'})"
+
+[lacks]
+record = "No record holds it."

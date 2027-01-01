@@ -1,0 +1,36 @@
+of = "store.frame writes"
+says = "A component's step writes a store file that its `store.frame` omits."
+guide = "14, Cases; 19, Cases (frames.writes)"
+
+[both]
+"a.fair" = """
+# fair
+use std.store
+store.file f1 { path = "a.json", holds = int }
+store.file f2 { path = "b.json", holds = int }
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.store
+component worker
+  via store.frame { writes = { f1 } }
+  machine m over job.state on ev initial idle
+    idle on go → busy do store.write(f1)
+    busy on go → stay
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.store
+component worker
+  via store.frame { writes = { f2 } }
+  machine m over job.state on ev initial idle
+    idle on go → busy do store.write(f1)
+    busy on go → stay
+"""

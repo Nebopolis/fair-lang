@@ -1,0 +1,21 @@
+of = "record: \"opaque\""
+says = "A non-opaque `pub record` has a field whose type is private, while a `pub opaque record` allows private fields to name private types."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+record priv { n: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+pub opaque record box { x: priv }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+pub record box { x: priv }
+"""

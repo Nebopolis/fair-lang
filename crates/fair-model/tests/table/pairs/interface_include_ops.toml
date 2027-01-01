@@ -1,0 +1,26 @@
+of = "interface: \"...\" TARM"
+says = "A function calls an op of an included interface on a value of an interface that does not include it."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+interface Base
+  op base_op(int) → int
+fn use_wide(w: Wide) → int = w.base_op(1)
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Wide
+  ...Base
+  op wide_op(int) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Wide
+  op wide_op(int) → int
+"""

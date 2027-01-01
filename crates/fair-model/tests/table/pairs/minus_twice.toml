@@ -1,0 +1,21 @@
+of = "ADD: a third operand"
+says = "A difference of three numbers takes the second and the third from the first."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const x: int = 10 - 3 - 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then x = 5
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x = 9
+"""

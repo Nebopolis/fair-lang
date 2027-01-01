@@ -1,0 +1,29 @@
+of = "op: \"→\" TYPE \"|\" VARIANT"
+says = "An op lists a result variant (`| refused`) that the serving component never gives."
+guide = "12, Components, interfaces, ops and flows"
+unclear = "7 says that an answer is a value of one of the arms, and not that each arm is given"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+component client
+  via observed.outside
+component server
+  rule r_srv must when Svc.Check then answer := (input > 0)
+flow client → server { Svc.Check }
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → bool
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → bool | refused
+"""

@@ -1,0 +1,27 @@
+of = "observed.observed by"
+says = "`observed.observed` sets both `by` and `of` when `of` already names its source."
+guide = "14, Cases (world__an_observed_value_whose_of_names_its_source_drops_by); reference kinds (world.by)"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+component ext
+  via observed.outside
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.observed
+fn read_val → int
+  via observed.observed { of = ext }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.observed
+fn read_val → int
+  via observed.observed { by = system, of = ext }
+"""

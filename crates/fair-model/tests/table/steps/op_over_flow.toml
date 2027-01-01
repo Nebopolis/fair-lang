@@ -1,0 +1,35 @@
+says = "A transition that calls an op carried by a flow to a second component whose rules write the place."
+guide = "12, An op is served by its component; 13, Scope"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+others = ["(= next value)"]
+sets_at = "folder"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+    {at machine}
+  {at component}
+flow worker → server { Ops.Put }
+component server
+  rule r_serve must when Ops.Put then {becomes} ∧ answer := true
+{at folder}
+"""
+
+[lacks]
+"at call" = "No effect is called."
+to = "The op in the second component writes the place, not the transition's target."
+over = "The rule in the second component cannot name a per-instance machine's member."
+runs = "The rule in the second component cannot name a per-instance machine's member."

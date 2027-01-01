@@ -1,0 +1,24 @@
+of = "FIELD: {attr} after \"=\", a second"
+says = "The second attribute of a field with a default gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { field } }
+record tag { n: int }
+  via attr { on = { field } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { x: int = 1 via mark via tag { n = 1 } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { x: int = 1 via mark via tag { n = true } }
+"""

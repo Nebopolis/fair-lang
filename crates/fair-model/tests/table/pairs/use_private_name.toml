@@ -1,0 +1,22 @@
+of = "use: private name in braces"
+says = "A `use` line imports a name that the other folder does not mark `pub`."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+use sub { n }
+rule r must then n = 1
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub const n: int = 1
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+const n: int = 1
+"""

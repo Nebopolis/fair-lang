@@ -1,0 +1,25 @@
+of = "GRADE: \"may\" (outcome)"
+says = "A `may` rule under an effect states an outcome that breaks a `must` rule of the effect."
+guide = "10, Stated outcomes; 13, Grades"
+
+[both]
+"b.fair" = """
+# fair
+var n: int
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect grow writes n
+  rule r_grows must then n' > n
+  rule r_one may then n' := n + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect grow writes n
+  rule r_grows must then n' > n
+  rule r_one may then n' := n - 1
+"""

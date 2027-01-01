@@ -1,0 +1,21 @@
+of = "FIELD: \"=\" VALUE"
+says = "A record value omits a field with a default, and the rule needs another default value."
+guide = "6, Defaults; 6, Refinements"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then item { a = 1 }.b = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+record item { a: int, b: int = 2 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record item { a: int, b: int = 3 }
+"""

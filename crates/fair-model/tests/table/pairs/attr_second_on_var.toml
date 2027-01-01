@@ -1,0 +1,28 @@
+of = "var: {part}, a second"
+says = "The second attribute of a var gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { `var` } }
+record tag { n: int }
+  via attr { on = { `var` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+var x: int
+  via mark
+  via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+var x: int
+  via mark
+  via tag { n = true }
+"""

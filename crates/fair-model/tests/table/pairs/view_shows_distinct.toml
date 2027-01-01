@@ -1,0 +1,31 @@
+of = "view.view shows"
+says = "A `view.view` lists the same member twice in `shows`, breaking `v_shows_each_once`."
+guide = "12, Components, interfaces, ops and flows; std.view (v_shows_each_once)"
+
+[both]
+"a.fair" = """
+# fair
+record item { name: text, num: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"] },
+  shows = [name, num]
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"] },
+  shows = [name, name]
+}
+"""
