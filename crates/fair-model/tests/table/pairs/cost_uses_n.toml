@@ -1,0 +1,27 @@
+of = "cost.uses n"
+says = "`cost.uses` reads a parameter's count of rows, breaking a plain budget."
+guide = "10, Reads"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+fn run_query(k: int) → int = db_rows(k)
+  via cost.budget
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn db_rows(k: int) → int = k + 1
+  via cost.uses { n = 10 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn db_rows(k: int) → int = k + 1
+  via cost.uses { n = k }
+"""

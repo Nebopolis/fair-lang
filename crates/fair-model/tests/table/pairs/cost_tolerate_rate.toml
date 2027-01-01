@@ -1,0 +1,38 @@
+of = "cost.tolerate rate"
+says = "`cost.tolerate` names the wrong field in `rate`, leaving the quota rate error untolerated."
+guide = "10, Quotas, time limits and cancellation"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+component svc
+cost.quota q {
+  of = svc,
+  scope = "per key",
+  shared = "every caller",
+  source = "service docs"
+}
+record card { id: int }
+record account { cards: list[card], other: list[card] }
+fn rpc(x: int) → int ∈ int
+  via cost.call { to = svc, quota = q }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+fn notify(a: account) → set[int] = each c ∈ a.cards · rpc(c.id)
+  via cost.budget { within = account, calls_within = account }
+  via cost.tolerate { why = "small account", rate = { account.cards } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+fn notify(a: account) → set[int] = each c ∈ a.cards · rpc(c.id)
+  via cost.budget { within = account, calls_within = account }
+  via cost.tolerate { why = "small account", rate = { account.other } }
+"""

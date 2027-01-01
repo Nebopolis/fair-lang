@@ -1,0 +1,30 @@
+of = "cost.call to"
+says = "A helper called in a loop targets another service instead of the handler's own service, breaking the constant calls budget."
+guide = "10, Calls"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+component svc_a
+component svc_b
+fn handler(xs: list[int]) → set[int] = each x ∈ xs · helper(x)
+  via cost.call { to = svc_a }
+  via cost.budget { all = true }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn helper(x: int) → int = x + 1
+  via cost.call { to = svc_a }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn helper(x: int) → int = x + 1
+  via cost.call { to = svc_b }
+"""

@@ -1,0 +1,19 @@
+of = "cost.budget all"
+says = "A command reads an unowned list parameter with `all = false`."
+guide = "10, Budgets"
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn total(xs: list[int]) → int = length(xs)
+  via cost.budget { all = true }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn total(xs: list[int]) → int = length(xs)
+  via cost.budget { all = false }
+"""

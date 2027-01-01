@@ -1,0 +1,19 @@
+of = "cost.uses n: non-negative"
+says = "`cost.uses` gives a negative `n`, breaking `where 0 ≤ n`."
+guide = "10, Reads"
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn db_rows(k: int) → int = k + 1
+  via cost.uses { n = 0 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn db_rows(k: int) → int = k + 1
+  via cost.uses { n = -1 }
+"""

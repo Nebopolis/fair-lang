@@ -1,0 +1,29 @@
+of = "cost.tolerate over_budget"
+says = "`cost.tolerate` names the wrong field in `over_budget`, leaving the over-budget read untolerated."
+guide = "10, Cost findings"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+record card { id: int }
+record account { cards: list[card], other: list[card] }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+fn card_count(a: account) → int = length(a.cards)
+  via cost.budget
+  via cost.tolerate { why = "small account", over_budget = { account.cards } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+fn card_count(a: account) → int = length(a.cards)
+  via cost.budget
+  via cost.tolerate { why = "small account", over_budget = { account.other } }
+"""
