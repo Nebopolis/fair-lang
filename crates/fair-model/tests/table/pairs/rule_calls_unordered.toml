@@ -1,0 +1,26 @@
+of = "rule: unordered conflicting calls"
+says = "Two calls joined by `∧` in a rule's `then` write the same place without a `do` to order them."
+guide = "10, Calls with no order: a step that can make two unordered calls writing one place is a `steps.breaks` finding asking for a `do`"
+
+[both]
+"b.fair" = """
+# fair
+var x: int
+effect set_one writes x
+  rule r_one must then x' := 1
+effect set_two writes x
+  rule r_two must then x' := 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect outer writes x do set_one, set_two
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect outer writes x
+  rule r_both must then set_one() ∧ set_two()
+"""

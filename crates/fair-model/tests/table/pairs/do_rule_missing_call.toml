@@ -1,0 +1,28 @@
+of = "effect: DO with rule naming call"
+says = "A rule under an effect with a `do` names a call that the `do` list omits."
+guide = "10, Calls a rule names: under an effect with a `do`, a call the list makes nowhere is a `types.calls` error"
+
+[both]
+"b.fair" = """
+# fair
+var x: int
+var logged: bool
+effect mark writes x
+  rule r_m must then x' := 1
+effect log_it writes logged
+  rule r_l must then logged' := true
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect outer writes x, logged do mark, log_it
+  rule r_names must then mark()
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect outer writes logged do log_it
+  rule r_names must then mark()
+"""

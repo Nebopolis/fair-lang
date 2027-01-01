@@ -1,0 +1,34 @@
+of = "interface: writing op of included interface"
+says = "Calling a writing op of an included interface on a value of the wider interface writes a value that breaks a state rule by its contract."
+guide = "12, Components, interfaces, ops and flows; Rules on an op"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record box { x: int }
+interface Base
+  op Put(box) writes input.x
+interface Wide
+  ...Base
+  op Ping() → int
+record state_rec { state: phase, target: box, handle: Wide }
+var w: state_rec
+machine m over w.state on ev initial idle terminal busy
+  idle on go → busy do handle.Put(target)
+rule r must then w.target.x ≠ 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_put must when Base.Put then input.x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_put must when Base.Put then input.x' := 2
+"""

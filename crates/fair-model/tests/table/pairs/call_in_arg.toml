@@ -1,0 +1,34 @@
+of = "DO: call in argument"
+says = "An op call written inside an argument of a `do` call still needs a flow to carry it."
+guide = "10, Do-lists: a call written in an argument is read there, not made, though the flows check still asks a flow to carry it"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+interface Ops
+  op Put(int) → bool
+record job { state: phase }
+component peer
+  rule r_serve must when Ops.Put then answer := true
+component worker
+  var w: job
+  var logged: bool
+  effect note(b: bool) writes logged
+    rule r_n must then logged' := b
+  machine m over w.state on ev initial idle terminal busy
+    idle on go → busy do note(Ops.Put(1))
+"""
+
+[right]
+"a.fair" = """
+# fair
+flow worker → peer { Ops.Put }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""

@@ -1,0 +1,28 @@
+of = "enum: method"
+says = "An inherent op on an enum returns the wrong value for a variant."
+guide = "6, Inherent ops: a `record`, `enum`, or opaque `type` may declare inherent operations"
+
+[both]
+"b.fair" = """
+# fair
+const f: flag = flag.yes
+rule r must then f.is_yes() = true
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum flag = yes | no
+  op is_yes(self) → bool
+    | yes → true
+    | no → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum flag = yes | no
+  op is_yes(self) → bool
+    | yes → false
+    | no → true
+"""

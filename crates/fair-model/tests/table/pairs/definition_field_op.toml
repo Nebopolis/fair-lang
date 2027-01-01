@@ -1,0 +1,38 @@
+of = "answer: do calling field op"
+says = "A `provides` definition's `do` calls an op of a field with a value that breaks a state rule."
+guide = "12, Definitions: a frame's `do` calls its provider's ops through `this` or a field"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+interface Puts
+  op Put(int) writes this
+record inner { x: int }
+  provides Puts
+    op Put writes x
+      rule r_set must then x' := input
+record job { state: phase, wrap: outer }
+var w: job
+machine m over w.state on ev initial idle terminal busy
+  idle on go → busy do w.wrap.Put(1)
+rule r must then w.wrap.box.x ≠ 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+record outer { box: inner }
+  provides Puts
+    op Put writes box.x do box.Put(input)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record outer { box: inner }
+  provides Puts
+    op Put writes box.x do box.Put(2)
+"""
