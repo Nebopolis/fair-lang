@@ -523,6 +523,9 @@ pub trait Graded<'m>: Copy {
 pub trait Stepping<'m>: Clone {
     /// The step the handle is asked across.
     fn step(&self) -> StepRef<'m>;
+
+    /// The folder of the goal asked across the step.
+    fn module(&self) -> Declared<'m, kind::Module>;
 }
 
 /// A rule a step is asked to keep, whose session asks whether the step
@@ -584,17 +587,29 @@ impl<'m, K: Clone> Stepping<'m> for StepRule<'m, K> {
     fn step(&self) -> StepRef<'m> {
         self.step
     }
+
+    fn module(&self) -> Declared<'m, kind::Module> {
+        Declared::<kind::Rule>::of(self.step.machine.model, self.rule.symbol()).module()
+    }
 }
 
 impl<'m> Stepping<'m> for Refinement<'m> {
     fn step(&self) -> StepRef<'m> {
         Refinement::step(self)
     }
+
+    fn module(&self) -> Declared<'m, kind::Module> {
+        Refinement::step(self).machine().declared().module()
+    }
 }
 
 impl<'m> Stepping<'m> for StepRef<'m> {
     fn step(&self) -> StepRef<'m> {
         *self
+    }
+
+    fn module(&self) -> Declared<'m, kind::Module> {
+        self.machine().declared().module()
     }
 }
 

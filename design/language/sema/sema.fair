@@ -143,11 +143,15 @@ fn modelled_on(elaborated: Elaborated, ground: StageGround) → Modelled = Model
 pub fn over_std(elaborated: Elaborated) → StdModel = StdModel {
   model = modelled_on(elaborated, StageGround {})
 }
+  rule keeps_bodies must then result.modelled().bodies() = elaborated.bodies
+    via holds_by { rules = { footprints_on.the_grounds_stay, machines_on.the_grounds_stay } }
 
 pub fn `over`(elaborated: Elaborated, std: StdModel) → Modelled = modelled_on(
   elaborated,
   StageGround { footprints = std.model.footprints, machines = std.model.machines }
 )
+  rule keeps_bodies must then result.bodies() = elaborated.bodies
+    via holds_by { rules = { footprints_on.the_grounds_stay, machines_on.the_grounds_stay } }
   rule std_reads_as_it_reads_itself must then (
     ∀ `of` ∈ sets.keys(std.model.footprints) · result.footprint(`of`) = std.model.footprint(`of`)
   )

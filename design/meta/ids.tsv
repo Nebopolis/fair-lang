@@ -2905,6 +2905,7 @@ aekgfyjf	section	language/lang_base		numbers	a2facb69
 aeqeqjwv	case	language/base	64ct1896		90ddda2e
 aet2eww5	rule	language/sema	jqqpjm8j	what_may_rule_out_a_run_is_given_before_a_step_too	7455ed68
 aeybc1dd	fn	language/terms		sides_when	30322292
+af3rvdcj	rule	language/sema	r4fffmx7	keeps_bodies	761ad490
 af5fgq1n	rule	foundation/form		r_a_torn_input_alone_is_an_unexpected_end	de57dcc6
 af5qxrw2	section	language/edits		the_row_a_node_takes	a2facb69
 af610q9x	case	language/prove	46sjcrpe		9dbddb4a
@@ -3488,7 +3489,7 @@ ckd0ftg5	transition	foundation/os	24jzeeag		0ae4624a
 ckjx0naf	enum	language/types		Joined	c860e4aa
 ckq9x544	rule	foundation/os	2e860xs6	r_a_run_its_stop_killed_ends_by_its_stop	2276eb9c
 cm281b95	op	language/base	19r216kc	reports	612e7232
-cm4rkk60	fn	language/elab		design	a90b565d
+cm4rkk60	fn	language/elab		design	607dd074
 cm7cen58	section	language/base		what_goes_in_a_table_of_words	a2facb69
 cm8bpk99	enum	language/sema		AttrType	d9e6cdc8
 cmadkx42	rule	language/deliverables		r_an_ephemeral_page_is_uncoded_and_an_ephemeral_folder_is_not	db58f89d
@@ -5629,7 +5630,7 @@ m9ff2zfk	enum	language/deliverables		KindsFault	afab880f
 m9r95sgg	provision	language/base	tc81438j		1ef73a03
 m9tpf0vw	record	language/derive		Bound	b249ffe2
 m9xyjvz1	case	language/base	ggtq2npn		2f868dfa
-m9ydwjsq	fn	language/elab		std	0efcf3eb
+m9ydwjsq	fn	language/elab		std	37e6e2f8
 m9yt28st	op	language/syntax	j13tyf0d	span	38e1a1cd
 ma03vx2h	rule	language/check	2839x7k0	a_clean_check_leaves_no_goal_unshown	4c67e782
 ma65xke2	op	language/base	x0qzda95	same	ad5f61ab
@@ -6698,6 +6699,7 @@ r1c1e7ew	case	language/solve	k2gzanph		2ffb1bfe
 r1erqax5	section	language/check		ledger_keys	a2facb69
 r1fys2fq	case	language/value	kwth0291		d3076f36
 r1smp41t	type	language/interp		Asked	d3e07f56
+r23fn92e	rule	language/sema	c3xg7xm3	keeps_bodies	34eaf823
 r25dkrd7	rule	language/solve	0j9d2gw0	a_law_evaluates_true_whatever_the_model	ec4418fb
 r26t89gb	fn	language/syntax		is_stray	de1cb8b0
 r28abnyf	fn	language/sema		read_of	9514b496

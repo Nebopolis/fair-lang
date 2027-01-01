@@ -326,3 +326,48 @@ fn a_rule_graded_may_promises_nothing_wherever_it_stands() {
         assert_ne!(found("may"), Vec::<String>::new(), "{row}");
     }
 }
+
+#[test]
+fn a_plain_rule_about_an_observed_function_is_asked_and_not_assumed() {
+    let head = format!("{BANK}fn seen(n: int) → (int where self ≥ 0)\n  via observed.observed\n");
+    // Entailed by the observed function's type.
+    assert_eq!(
+        codes(&format!(
+            "{head}rule r_ok must then ∀ n ∈ int · seen(n) ≥ 0\n"
+        )),
+        Vec::<String>::new()
+    );
+    // Claims more than the type without `via observed.fact`: breaks and is not assumed.
+    assert_eq!(
+        codes(&format!(
+            "{head}rule r_bad must then ∀ n ∈ int · seen(n) ≥ 1\n\
+             fn read_it(n: int) → int = seen(n)\n  rule r_use must then result ≥ 1\n"
+        )),
+        ["steps.breaks", "steps.breaks"]
+    );
+    // Backed by `via observed.fact`: holds and may be used.
+    assert_eq!(
+        codes(&format!(
+            "{head}rule r_fact must then ∀ n ∈ int · seen(n) ≥ 1\n{FACT}\
+             fn read_it(n: int) → int = seen(n)\n  rule r_use must then result ≥ 1\n"
+        )),
+        Vec::<String>::new()
+    );
+    // A conjunct over an observed function beside an unbuilt function is still asked and not assumed.
+    assert_eq!(
+        codes(&format!(
+            "{head}fn build_me(n: int) → int\n\
+             rule r_both must then (∀ n ∈ int · build_me(n) > 0) ∧ (∀ n ∈ int · seen(n) ≥ 1)\n\
+             fn use_both(n: int) → int = build_me(n) + seen(n)\n  rule r_use must then seen(n) ≥ 1\n"
+        )),
+        ["steps.breaks", "steps.breaks"]
+    );
+    // When the observed conjunct follows from the type, the combined rule holds.
+    assert_eq!(
+        codes(&format!(
+            "{head}fn build_me(n: int) → int\n\
+             rule r_both must then (∀ n ∈ int · build_me(n) > 0) ∧ (∀ n ∈ int · seen(n) ≥ 0)\n"
+        )),
+        Vec::<String>::new()
+    );
+}

@@ -311,6 +311,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 rules
             }
         };
+        held.retain(|&id| self.sees_rule(id));
         held.sort_by_key(|a| symbols.path(a.symbol()));
         held.dedup();
         self.pending_held = held.iter().map(|id| HeldRule::new(*id)).collect();

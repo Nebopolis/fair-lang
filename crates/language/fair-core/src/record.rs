@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use fair_base::{Digest, Plainly, Word as _};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
-use fair_interp::interp::session::{Bodies, Interpreting, OverDesign, Trusted};
+use fair_interp::interp::session::{Asker, Bodies, Interpreting, OverDesign, Trusted};
 use fair_interp::interp::theory::Theory as _;
 use fair_names::symbols::{Callable, Group as _};
 use fair_prove::{Asks, Followed, ForInputs, Part, Posed, Reach, Stated};
@@ -243,8 +243,9 @@ impl<'m> Recorder<'m> {
     pub fn calls(&mut self, of: Callable, calls: &[(Vec<EvalValue>, EvalValue)]) {
         let within = self.within;
         let mut domain = Writer::over(within);
+        let asker = Asker::of(within.model(), of.symbol());
         let mut s: Interpreting<'m, Writer<'m>, OverDesign> =
-            Interpreting::over(within, Trusted::All);
+            Interpreting::over(within, asker, Trusted::All);
         let mut claim = domain.truth_of(true);
         for (args, gives) in calls {
             let one = s.call_gives(of, args, gives, &mut domain);
@@ -292,7 +293,7 @@ impl<'m> Recorder<'m> {
         give: impl FnOnce(&mut Interpreting<'m, Writer<'m>, OverDesign>, &mut Writer<'m>),
     ) {
         let mut domain = Writer::over(self.within);
-        let mut s = Interpreting::over(self.within, Trusted::All);
+        let mut s = Interpreting::over(self.within, Asker::Everything, Trusted::All);
         give(&mut s, &mut domain);
         let claim = domain.truth_of(true);
         self.known(about.to_owned(), form, domain, claim);

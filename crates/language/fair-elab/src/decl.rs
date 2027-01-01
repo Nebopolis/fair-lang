@@ -1695,9 +1695,12 @@ impl<'a> Elab<'_, 'a> {
             Some(ty) => vec![ty],
             None => self.types.args_of(of),
         };
+        let prev_visible = self.draft.visible_names;
+        self.draft.visible_names = self.types.tables().0.names().is_holds_by_mark(of);
         let given = self.scoped(names, Vec::new(), |elab| {
             elab.given(job.at, (of, &args), items, on)
         });
+        self.draft.visible_names = prev_visible;
         if !args.is_empty() {
             self.draft.attr_args.push((of, args));
         }

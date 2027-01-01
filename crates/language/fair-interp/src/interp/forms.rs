@@ -178,6 +178,14 @@ impl SkolemPlan<'_> {
     pub fn binds(&self) -> bool {
         !self.vars.is_empty()
     }
+
+    /// Whether this part reads an observed function and calls no unbuilt open
+    /// function, so it is a claim asked like any other rather than stated.
+    #[must_use]
+    pub fn is_observed_claim(&self, model: &Modelled) -> bool {
+        let terms = || self.guards.iter().copied().chain([self.body]);
+        !model.calls_unbuilt_open(terms()) && model.reads_observed(terms())
+    }
 }
 
 /// An equation of a stated law that defines what no body gives: what a call
