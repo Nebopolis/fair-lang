@@ -7,6 +7,10 @@ edition.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Which part of the grammar reads each piece of a text, for tests that change a text part by part.
+fixture = []
+
 [dependencies]
 # Spans, names, exact numbers and the error a bad token holds.
 fair-base = { path = "../../foundation/fair-base" }

@@ -6,3 +6,4 @@ mod elab;
 mod read;
 mod standard;
 mod terms;
+mod whole;

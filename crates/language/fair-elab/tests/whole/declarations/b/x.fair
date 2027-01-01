@@ -1,0 +1,13 @@
+# fair
+pub const shared: set[int] = { 1, 2 }
+pub enum Kept = some | few
+pub component outer
+pub record lone { n: int }
+pub record other { n: int }
+pub var loose: int
+pub type alias = int
+pub unit loop
+pub fn told = true
+pub interface Told
+pub effect telling writes loose
+pub rule r_told must then loose ≥ 0

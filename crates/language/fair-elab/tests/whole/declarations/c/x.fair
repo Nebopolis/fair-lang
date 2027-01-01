@@ -1,0 +1,3 @@
+# fair
+pub record lonely { n: int }
+pub record lonelier { n: int }

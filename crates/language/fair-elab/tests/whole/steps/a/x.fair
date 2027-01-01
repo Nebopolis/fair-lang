@@ -1,0 +1,174 @@
+# fair
+use sheets
+record mark { n: int = 0 }
+  via attr {
+    on = {
+      `effect`,
+      `machine`,
+      `rule`,
+      `interface`,
+      `op`,
+      `component`,
+      `flow`,
+      `var`,
+      transition,
+      provision,
+      provided
+    },
+    repeatable = true
+  }
+enum phase = idle | busy | shut | done
+  subset ended = shut | done
+  subset begun = busy
+enum event = go { n: int } | halt | tick | again | push { one: int, two: int }
+record job { state: phase, n: int, other: int }
+record nest { inner: job }
+interface Ops
+  op Ask(int) → int
+  op Stop() → bool
+record seen { at: int, into: NAME[job] }
+var n: int
+var m: int
+var spare: int
+
+interface Box[T, U = T]
+  ...Lid
+  op Put(one: seen, other: seen) → bool | full { at: int } | late { most: int } reads this writes this, one.into
+  op Get() → stream int
+  op Ask(one: int, two: stream text, three: Big ∩ Lid ∩ Box[int], four: int?) → int
+  op Say(list[int]) → text
+  op Tell(x: (int, text), y: int ∪ text) → | yes | no { why: text } | never
+    via mark { n = 1 }
+    via mark { n = 2 }
+  via mark { n = 1 }
+  via mark { n = 2 }
+interface Big
+  op Fill(stream int) → bool
+interface Lid
+  op Shut(phase.ended) → bool
+  op Open((int where self > 1)) → bool
+  op Lift((int, text)) → bool
+  op Drop(int?) → bool
+  op Turn(int ∪ text ∪ bool) → bool
+  op Turn_two(int ∪ text) → bool
+  op Four((int, text, bool, int)) → bool
+  op Three((int, text, bool)) → bool
+  op Some((int where self > 1)?) → bool
+  op Either((int, text) ∪ int ∪ bool) → bool
+  op Map(map[text, int]) → bool
+  op Opted(int? ∪ text ∪ bool) → bool
+  op Nested(sheets.several[int]?) → bool
+  op Two_args(sheets.both[int, text]) → bool
+  op Two_opted(sheets.both[int, text]?) → bool
+  op Of_folder(sheets.sheet) → bool
+  op Met(sheets.Wide ∩ Big ∩ Lid ∩ Low ∪ int ∪ text) → bool
+  op Low_met(Big ∩ Lid ∩ Low ∩ Lower ∪ int ∪ text ∪ bool) → bool
+  op Just_met(Big ∩ Lid) → bool
+  op Of_subset(phase.ended?) → bool
+  op Of_begun(phase.begun?) → bool
+  op Of_other_subset(sheets.tone.warm) → bool
+  op Of_cold_subset(sheets.tone.cold) → bool
+  op Four_arms(int ∪ text ∪ bool ∪ duration) → bool
+  op No_input() → bool
+  op Twice((sheets.several)[int]?) → bool
+interface Low
+  op Dig(int) → bool
+interface Lower
+  op Delve(int) → bool
+
+effect bump(size: int, more: int) reads m, spare writes n undo drop_back do add(size), add(more)
+  rule r_bump must then n' := n + size
+  rule r_bump_most must then n' ≤ n + size
+  via mark { n = 1 }
+  via mark { n = 2 }
+effect drop_back writes n, spare
+record drawer { held: int, kept: int, lid: bool }
+  op fill(self, more: int, less: int) reads self, n writes self.held, self.kept undo drop_back do add(more)
+  op look(self) → int reads self.held writes n
+  op shut(self) writes self.lid, self.kept
+    rule r_shut must then self.lid'
+  provides Low
+    op Dig
+      | 1 → true
+      | _ → false
+  provides Lower
+    op Delve reads this writes this do add(1)
+effect add(size: int) writes n
+  rule r_add must then n' = n + size
+effect twice writes n do add(1), unwind
+effect pick writes n
+  rule r_pick must then n' :∈ int
+
+component person
+  fn is_grown(size: int) → bool = size > 1
+  pub fn is_small(size: int) → bool = size < 1
+  var unread: int
+  fn is_over(one: phase.ended, two: phase.begun) → bool = true
+  fn is_listed(some: (sheets.several)[int]?) → bool = true
+  effect grow writes n do bump(1, 2)
+var saved: job
+var first_saved: job
+machine coarse over saved.state on event initial idle terminal done
+  idle on go → busy
+  busy on halt → done
+  done on tick, again → stay
+  idle on halt → stay
+machine finer of person refines coarse over first_saved.state on event initial idle terminal done
+  idle on go → busy
+var other_saved: job
+var other_first: job
+machine coarse_two over other_saved.state on event initial busy terminal done
+  busy on go → done
+machine finer_two of person refines coarse_two over other_first.state on event initial busy terminal done
+  busy on go → done
+component worker
+  var work: job
+    via mark { n = 1 }
+  machine turning over work.state on event initial idle terminal done, shut otherwise refuse, stay
+    idle on go { @n } when n > 2 → busy do add(n), add(1)
+      via mark { n = 1 }
+    should busy, idle on halt → shut
+    may busy on tick
+      | work.n > 1 → done do add(2)
+      | work.n > 0 → stay
+      | else → refuse
+    busy on again
+      | or → done
+        via mark { n = 1 }
+      | or → exit
+      | or → busy
+        via mark { n = 1 }
+        via mark { n = 2 }
+    rule r_turn must when go then n' ≥ n
+    rule r_turn_more must then true
+    rule r_push must when push { @one, two = 3 } then n' ≥ n
+    rule r_push_both must when push { @one, @two } then n' ≥ one
+    via mark { n = 1 }
+    via mark { n = 2 }
+  rule r_nested for turning must then ¬ (□ ◇ (work.n ≥ 0)) ∨ ¬ □ (work.n ≥ 0) ∨ ¬ ◇ (work.n ≥ 1) ∨ ¬ once (work.n ≥ 1)
+  rule r_first for turning must then (work.n ≥ 0) before (work.n ≥ 1)
+  rule r_later for turning must when work.state = busy then ◇ (work.state = done)
+  rule r_always for turning must when work.state = busy then □ (work.n ≥ 0)
+  rule r_was for turning must when work.state = done then once (work.state = idle)
+  rule r_until for turning must then (work.n ≥ 0) until (work.n ≥ 1)
+  rule r_within for turning must then ◇≤ 5s · work.state = done
+  via mark { n = 1 }
+  via mark { n = 2 }
+component server
+  var shelf: job
+  var tasks: list[job]
+  var other_tasks: list[job]
+  var deep: nest
+  effect mend writes deep.inner.n
+  machine serving over shelf.state initial idle terminal done
+    idle on Ops.Ask → busy gives input + 1
+    busy on Ops.Ask → stay do add(input) gives input
+    busy on Ops.Stop → done
+  machine each_one over job.state on event initial idle terminal done for task ∈ tasks
+    idle on go → done
+component asker
+  machine each_other over job.state on event initial idle terminal done for task ∈ server.other_tasks
+    idle on go → done
+flow asker → worker { go, halt, etc }
+  via mark { n = 1 }
+  via mark { n = 2 }

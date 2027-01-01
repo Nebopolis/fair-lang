@@ -227,6 +227,7 @@ Then change what stands around the code:
 
 - **Grammar.** `crates/language/fair-syntax/GRAMMAR.txt` is generated, and a test compares it with the grammar that reads. In `crates/language`, run `cargo run -p fair-syntax --example file -- --grammar fair-syntax/GRAMMAR.txt`.
 - **Reference.** Describe the operator in `crates/language/fair-lang/LANGUAGE.md`, and copy that file to `plugin/skills/fair-compact/LANGUAGE.md`. CI fails when the two differ.
+- **Every form.** The designs in `crates/language/fair-elab/tests/whole/` write each part of the grammar. Add a line with your operator, or any other form you add to the grammar. The test `elaboration_leaves_out_nothing_that_a_design_says` names each part that no design there writes, and each that elaboration does not read.
 - **Tests.** Add it to `crates/language/fair-syntax/src/tests/terms.rs`, to the tests in `crates/language/fair-check/src/tests/`, and to the random claims in `crates/fair-model/tests/questions/random.rs`, which `small.rs` beside it evaluates. `crates/language/fair-lang/tests/all/std_names.rs` lists the signs that the reference may use.
 - **Design.** Search `design/language` for `subset_of` and `is_subset`. The token, the core term, the computed value and its law each have a line there.
 

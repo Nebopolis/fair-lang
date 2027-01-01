@@ -12,6 +12,8 @@ use crate::handle::{InStore, Tree};
 use crate::lex::{self, Lexed};
 use crate::refusal::Error;
 use crate::rules::Firsts;
+#[cfg(feature = "fixture")]
+use crate::rules::parts::{GrammarParts, PieceRead};
 use crate::shape::Entry;
 use crate::store::{NodeRef, Slot, Store};
 use crate::token::{COMMENT, Tok};
@@ -120,6 +122,22 @@ impl Language {
         let file =
             format!("{mark} lines\nfile = \"{mark} {PRAGMA}\" [\" \" VERSION] NL {{{top} NL}}\n");
         format!("{file}{}{}", self.0.grammar(), lex::reference())
+    }
+
+    /// Each part of the grammar that a text may have or not, in the
+    /// grammar's words.
+    #[cfg(feature = "fixture")]
+    #[must_use]
+    pub fn grammar_parts(&self) -> Vec<String> {
+        GrammarParts::of(self.0.grammar()).said()
+    }
+
+    /// Each piece of `text`, a design file, with the part of the grammar
+    /// that reads it. None where a line does not read.
+    #[cfg(feature = "fixture")]
+    #[must_use]
+    pub fn pieces_read(&self, file: FileId, text: &str) -> Option<Vec<PieceRead>> {
+        GrammarParts::of(self.0.grammar()).read(file, text)
     }
 
     /// Reads `text` as the design file `file`. Every line has its place

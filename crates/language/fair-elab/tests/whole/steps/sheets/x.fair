@@ -1,0 +1,10 @@
+# fair
+pub record sheet { n: int }
+pub record sheet_two { n: int }
+pub enum tone = high | low
+  subset warm = high
+  subset cold = low
+pub type several[T] = list[T]
+pub record both[T, U] { first: T, second: U }
+pub interface Wide
+  op Widen(int) → bool

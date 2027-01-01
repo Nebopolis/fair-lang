@@ -355,6 +355,54 @@ impl HasTerms for Elaborated {
     }
 }
 
+#[cfg(feature = "fixture")]
+impl Modelled {
+    /// All that elaboration gives of the design's own files, as text: each
+    /// declaration, what it holds and states, each body and each flow line.
+    /// It says no place in a file, and nothing that is kept by such a place.
+    #[must_use]
+    pub fn elaborated_shown(&self) -> String {
+        let signed = self.signed();
+        let names = signed.names();
+        unplaced(&format!(
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+            names.symbols(),
+            names.scopes(),
+            names.layouts(),
+            signed.types(),
+            signed.shapes(),
+            signed.sigs(),
+            self.bodies(),
+            self.flow_lines(),
+        ))
+    }
+}
+
+/// `text`, which `Debug` wrote, without the places in a file it says and the
+/// tables that are kept by such a place.
+#[cfg(feature = "fixture")]
+fn unplaced(text: &str) -> String {
+    const PLACED: [&str; 3] = ["NodeId {", "Span {", "SettledLayer {"];
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = PLACED.iter().filter_map(|placed| rest.find(placed)).min() {
+        let (before, placed) = rest.split_at(at);
+        out.push_str(before);
+        let mut open = 0_usize;
+        let end = placed.char_indices().find_map(|(nth, mark)| {
+            match mark {
+                '{' => open = open.saturating_add(1),
+                '}' => open = open.saturating_sub(1),
+                _ => return None,
+            }
+            (open == 0).then_some(nth.saturating_add(1))
+        });
+        rest = end.and_then(|end| placed.get(end..)).unwrap_or_default();
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Collects elaborated bodies and call edges for one layer, owning the
 /// [`SignedFiles`] layer below and its stage ground.
 #[derive(Debug)]
