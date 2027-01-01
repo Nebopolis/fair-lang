@@ -2832,32 +2832,6 @@ pub fn first_by(
     best.map_or(Value::None, |(_, member)| member)
 }
 
-/// Whether `candidate` is one of the members least or greatest by its keys
-/// in turn, each key ordered by `keys`, or `none` where there is no member
-/// and `optional` holds.
-#[must_use]
-pub fn is_extremum_by(
-    candidate: &Value,
-    members: &[(Value, Vec<Value>)],
-    keys: &[KeyOrder],
-    order: ExtremeOrder,
-    optional: bool,
-) -> bool {
-    if members.is_empty() {
-        return optional && matches!(candidate, Value::None);
-    }
-    let Some((_, best)) = members.iter().find(|(member, _)| member == candidate) else {
-        return false;
-    };
-    members.iter().all(|(_, other)| {
-        let cmp = by_keys(best, other, keys);
-        match order {
-            ExtremeOrder::Greatest => !cmp.is_lt(),
-            ExtremeOrder::Least => !cmp.is_gt(),
-        }
-    })
-}
-
 /// The list of the members by their keys in turn, each key ordered by `keys`.
 /// Each member comes with the value of each of its keys, and two with the same
 /// keys stay in the order they come in.
