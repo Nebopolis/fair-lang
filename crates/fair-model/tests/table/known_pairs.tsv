@@ -1,6 +1,4 @@
 # Pairs of which the checker does not say what the guide says: how, and the pair.
 false-but-silent	cross_folder_pub_rule
 false-but-silent	store_file_same_path
-guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
-guide-unclear	op_variant_never_given

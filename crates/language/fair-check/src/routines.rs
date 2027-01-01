@@ -7,10 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codes::OpenCode;
 use fair_names::cycle::said;
 use fair_names::symbols::{Group as _, OpId, Routine};
-use fair_sema::model::declared::{Declared, ReadFinding, kind};
+use fair_sema::model::declared::{Any, Declared, ReadFinding, kind};
+use fair_sema::model::lone::Lone;
 use fair_sema::model::recursion::{Leads, LeadsTo, Recurring};
 use fair_sema::term::ArgRelation;
 use fair_types::codes::TypesCode;
+use fair_types::kind::{TyForm, TyId, kinds::ArmOf};
 
 use crate::check::Report;
 use crate::ends::{self, Held};
@@ -18,6 +20,7 @@ use crate::finding::Found;
 use crate::layer::Cx;
 use crate::within::Subject;
 use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
+use fair_syntax::NodeRef;
 
 /// What the routines check finds, each design name by its path.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -322,6 +325,19 @@ pub(crate) enum Silent {
     },
     /// An interface that declares or includes no ops.
     Interface { interface: NodePath },
+    /// A place an effect, inherent op or writing definition lists in `writes`
+    /// that no rule states and no call it makes writes.
+    Write {
+        of: CitedText<Cited>,
+        place: CitedText<Cited>,
+    },
+    /// An arm of an op's result that no serving component gives.
+    Result { op: NodePath, arm: CitedText<Cited> },
+    /// A step serving an op with a result that states no answer.
+    Answer {
+        step: CitedText<Cited>,
+        op: NodePath,
+    },
 }
 
 impl Found for Silent {
@@ -346,6 +362,18 @@ fair_base::words!(Silent: fair_deliver::FindingCites {
     Silent::Interface { interface } => [
         cite(interface),
         " declares no ops and includes no interface, so only its name says what it asks: declare its ops",
+    ],
+    Silent::Write { of, place } => [
+        then(of),
+        " lists ", then(place), " in `writes`, and no rule states what it leaves there: state it or drop the place",
+    ],
+    Silent::Result { op, arm } => [
+        cite(op),
+        " lists ", then(arm), " in its result, and no serving component gives it: give it or drop the arm",
+    ],
+    Silent::Answer { step, op } => [
+        then(step),
+        " serves ", cite(op), ", which lists a result, and states no answer: state what it gives",
     ],
 });
 
@@ -457,6 +485,212 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         };
         let interface = interface.path();
         out.say((node, Subject::WHOLE), &Silent::Interface { interface });
+    }
+    silent_writes(cx, observed_mark, below_mark, out);
+    silent_results(cx, observed_mark, below_mark, out);
+}
+
+/// Each place an effect, framed inherent op or writing definition lists in
+/// `writes` that no rule states and no call it makes writes.
+fn silent_writes(
+    cx: &Cx<'_>,
+    observed_mark: Option<Declared<'_, kind::Record>>,
+    below_mark: Declared<'_, kind::Record>,
+    out: &mut Report<'_, '_>,
+) {
+    for doer in cx.declared::<kind::DoerDecl>() {
+        let Some(node) = doer.at() else {
+            continue;
+        };
+        let skip = doer.carries(below_mark)
+            || observed_mark.is_some_and(|mark| doer.carries(mark))
+            || doer
+                .any()
+                .as_kind::<kind::Answer>()
+                .is_some_and(|ans| ans.op().is_some_and(|op| op.carries(below_mark)));
+        if skip {
+            continue;
+        }
+        let missing = doer.unstated_writes();
+        if missing.is_empty() {
+            continue;
+        }
+        let of = Declared::<kind::RoutineDecl>::from(doer).said();
+        for (at, place) in missing {
+            out.say(
+                (node, Subject::node(at)),
+                &Silent::Write {
+                    of: of.clone(),
+                    place: place.said(),
+                },
+            );
+        }
+    }
+}
+
+/// Records answer types from a rule-served step's rules, or reports `Silent::Answer`
+/// when none mentions `answer`. Returns `false` if arm coverage cannot be decided.
+fn record_rule_answers<'m>(
+    rules: impl Iterator<Item = Declared<'m, kind::Rule>>,
+    step: (NodeRef, CitedText<Cited>),
+    op: Declared<'m, kind::Op>,
+    given: &mut Vec<TyId>,
+    out: &mut Report<'_, '_>,
+) -> bool {
+    let mut tys = Vec::new();
+    for rule in rules {
+        let Some(one) = rule.stated_answers() else {
+            return false;
+        };
+        tys.extend(one);
+    }
+    if tys.is_empty() {
+        out.say(
+            (step.0, Subject::WHOLE),
+            &Silent::Answer {
+                step: step.1,
+                op: op.path(),
+            },
+        );
+        return false;
+    }
+    given.extend(tys);
+    true
+}
+
+/// Each step serving an op with a result that states no answer, and each arm
+/// of an op's result that no serving step gives.
+fn silent_results(
+    cx: &Cx<'_>,
+    observed_mark: Option<Declared<'_, kind::Record>>,
+    below_mark: Declared<'_, kind::Record>,
+    out: &mut Report<'_, '_>,
+) {
+    let signed = cx.signed();
+    let (sigs, types) = (signed.sigs(), signed.types());
+    let mut lone_by_op: BTreeMap<OpId, Vec<Lone<'_>>> = BTreeMap::new();
+    for lone in cx.model().lone_steps().filter(Lone::is_served_op) {
+        if let Some(op) = lone.op() {
+            lone_by_op.entry(op).or_default().push(lone);
+        }
+    }
+    let outside_ops: BTreeSet<OpId> = cx
+        .lines()
+        .filter(|line| line.to().is_outside())
+        .flat_map(|line| {
+            line.items()
+                .filter_map(|i| Some(i.any().as_kind::<kind::Op>()?.id()))
+        })
+        .collect();
+
+    for op in cx.declared::<kind::Op>() {
+        let (Some(node), Ok(sig)) = (op.at(), sigs.of(op.id())) else {
+            continue;
+        };
+        let Some(result) = sig.result.filter(|r| !sig.made() && !r.is_stream()) else {
+            continue;
+        };
+        if op.carries(below_mark)
+            || observed_mark.is_some_and(|m| op.carries(m))
+            || outside_ops.contains(&op.id())
+        {
+            continue;
+        }
+        let takers: Vec<_> = op.takers().collect();
+        let lones = lone_by_op.get(&op.id()).map_or(&[][..], Vec::as_slice);
+        if (takers.is_empty() && lones.is_empty())
+            || takers.iter().any(|s| {
+                s.machine()
+                    .declared()
+                    .home()
+                    .is_some_and(|c| c.is_outside())
+            })
+            || lones.iter().any(Lone::is_outside)
+        {
+            continue;
+        }
+        let arms = types.ty(result.ty).arms_of();
+        let inline_arms: Vec<TyId> = arms
+            .iter()
+            .filter(|arm| matches!(types.kind(arm.unrefined().id()), TyForm::Arm(_)))
+            .map(|arm| arm.id())
+            .collect();
+        let (mut open, mut given) = (false, Vec::new());
+        for step in takers {
+            if step.failure().is_some() {
+                open = true;
+            } else if let Some(tys) = step.answer_tys() {
+                given.extend(tys);
+            } else if step.refuses() {
+                match inline_arms.as_slice() {
+                    [only] => given.push(*only),
+                    _ => open = true,
+                }
+            } else if step.serves_op() {
+                let rules = step.serves().chain(step.allows());
+                open |= !record_rule_answers(rules, (step.at(), step.said()), op, &mut given, out);
+            } else {
+                open = true;
+                out.say(
+                    (step.at(), Subject::WHOLE),
+                    &Silent::Answer {
+                        step: step.said(),
+                        op: op.path(),
+                    },
+                );
+            }
+        }
+        for &lone in lones {
+            let rules = lone
+                .says()
+                .iter()
+                .chain(lone.allows())
+                .map(|&r| cx.handle::<kind::Rule>(r));
+            open |= !record_rule_answers(rules, (lone.at(), lone.said()), op, &mut given, out);
+        }
+        if open || arms.len() < 2 || arms.iter().any(|arm| arm.rests_on().is_some()) {
+            continue;
+        }
+        report_uncovered_arms(cx, op, node, result.ty, &given, out);
+    }
+}
+
+/// Reports `Silent::Result` for each arm of `op`'s result that no given type covers.
+fn report_uncovered_arms(
+    cx: &Cx<'_>,
+    op: Declared<'_, kind::Op>,
+    node: NodeRef,
+    result_ty: TyId,
+    given: &[TyId],
+    out: &mut Report<'_, '_>,
+) {
+    let signed = cx.signed();
+    let (types, symbols) = (signed.types(), signed.names().symbols());
+    let given_arms: Vec<TyId> = given
+        .iter()
+        .flat_map(|&ty| types.ty(ty).arms_of())
+        .map(fair_types::kind::Ty::id)
+        .collect();
+    for res_arm in types.ty(result_ty).arms_of() {
+        let hit = given_arms
+            .iter()
+            .any(|&g| signed.share_a_value(g, res_arm.id()) || signed.fits(g, res_arm.id()));
+        if hit {
+            continue;
+        }
+        let subject = match types.kind(res_arm.unrefined().id()) {
+            TyForm::Arm(ArmOf(v)) => Subject::declared(cx.handle::<kind::Variant>(*v)),
+            _ => res_arm.head_syms().first().map_or(Subject::WHOLE, |&sym| {
+                Subject::declared(cx.handle::<Any>(sym))
+            }),
+        };
+        out.say(
+            (node, subject),
+            &Silent::Result {
+                op: op.path(),
+                arm: types.said(res_arm.id(), symbols),
+            },
+        );
     }
 }
 

@@ -1,6 +1,6 @@
 of = "world.journey"
 says = "A `world.journey` declares a `to` target that has no directed flow or step path from `from`."
-guide = "reference kinds (journeys.broken); std.world"
+guide = "12, Levels, parts and journeys; std.world"
 
 [both]
 "a.fair" = """

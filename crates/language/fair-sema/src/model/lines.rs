@@ -1,7 +1,6 @@
 //! Attributes as written, flow lines and sends as their owner answers
 //! them, each a handle borrowed from the model.
 
-use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use fair_base::{Cited, CitedText};
@@ -535,81 +534,10 @@ impl<'m> LineRef<'m> {
         ops.filter(move |op| model.flows().line_carries(line, FlowItem::Op(op.id())))
     }
 
-    /// The flows to its sender whose items bring the calls this flow's fan-out multiplies:
-    /// each flow to its sender carrying an item that starts a step of its sender reaching a
-    /// call or send over this flow, or every flow to its sender when no step of its sender
-    /// makes one or a step's body holds errors.
+    /// Whether this flow line carries `etc`.
     #[must_use]
-    pub fn feeds(&self) -> Vec<LineRef<'m>> {
-        let sender = self.from();
-        let all: Vec<LineRef<'m>> = sender.flows_in().collect();
-        if all.is_empty() {
-            return all;
-        }
-        let sender_home = Home::Component(sender.id());
-        let mut steps = Vec::new();
-        let mut reaches_out = BTreeSet::new();
-        let mut intra = Vec::new();
-        for machine in sender.machines() {
-            let Some(Ok(model)) = machine.model() else {
-                return all;
-            };
-            for step in model.steps() {
-                let Ok(crossings) = step.all_crossings() else {
-                    return all;
-                };
-                let key = (machine.id(), step.id);
-                let mut internal_takers = Vec::new();
-                for (crossing, _) in crossings {
-                    for arrival in crossing.arrivals() {
-                        if arrival.landing.line == Some(self.id) {
-                            reaches_out.insert(key);
-                        }
-                        if arrival.landing.to == sender_home {
-                            internal_takers.extend(arrival.landing.takers.iter().copied());
-                        }
-                    }
-                }
-                if !internal_takers.is_empty() {
-                    intra.push((key, internal_takers));
-                }
-                steps.push((key, step));
-            }
-        }
-        if reaches_out.is_empty() {
-            return all;
-        }
-        loop {
-            let before = reaches_out.len();
-            for (key, takers) in &intra {
-                if takers.iter().any(|taker| reaches_out.contains(taker)) {
-                    reaches_out.insert(*key);
-                }
-            }
-            if reaches_out.len() == before {
-                break;
-            }
-        }
-        let mut items = BTreeSet::new();
-        for (key, step) in steps {
-            if !reaches_out.contains(&key) {
-                continue;
-            }
-            for event in step.step.events() {
-                items.insert(match event {
-                    Event::Op(op) => FlowItem::Op(op),
-                    Event::Variant(var) => FlowItem::Event(var),
-                });
-            }
-        }
-        let flows = self.model.flows();
-        all.into_iter()
-            .filter(|in_line| {
-                items
-                    .iter()
-                    .any(|&item| flows.line_carries(in_line.line(), item))
-            })
-            .collect()
+    pub(crate) fn carries_more(&self) -> bool {
+        matches!(self.line().extent, crate::flow::Extent::More)
     }
 
     /// Whether it may carry `item`.
@@ -982,7 +910,7 @@ impl<'m> Declared<'m, kind::Component> {
 
     /// Whether it is the outside.
     #[must_use]
-    pub(crate) fn is_outside(&self) -> bool {
+    pub fn is_outside(&self) -> bool {
         let row = self.model.flows().component(self.id());
         row.is_some_and(|row| row.side.is_outside())
     }

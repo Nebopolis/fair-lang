@@ -33,7 +33,7 @@ The arrows show the order of the work, and not which crate uses which. A few wor
 - A *question* is what a prover is asked about a goal: a claim, with everything that may be assumed. One goal can need several.
 - *Std* is the standard library, the `.fair` texts in `crates/language/fair-std/std/`. It goes through the same steps once, before any design, and does not load when it has a fault.
 
-The core language defines high-level concepts, and std provides each concrete mechanism. Rust gives no meaning to a concrete mechanism that std names: lifespans are the first example, where the core reads `std.core.lifespan` and `std.process` defines processes with it. What a mechanism means is said in std's `.fair`, Rust in std's own package may compute it, and a design takes std as correct, so a wrong answer of std's Rust is a bug in std. Cost, load, the command line, web interfaces, views and waits still get their meaning from Rust (ML-7981).
+The core language defines high-level concepts, and std provides each concrete mechanism. Rust gives no meaning to a concrete mechanism that std names: lifespans are the first example, where the core reads `std.core.lifespan` and `std.process` defines processes with it. What a mechanism means is said in std's `.fair`, Rust in std's own package may compute it, and a design takes std as correct, so a wrong answer of std's Rust is a bug in std. Cost, the command line, web interfaces, views and waits still get their meaning from Rust (ML-7981).
 
 A fault in a design never stops the check. A line that does not parse keeps its place in the tree and holds its error, and the lines around it still parse. `fair_elab::design` puts later faults in the model, and the check reports them as findings.
 
@@ -237,13 +237,13 @@ To see how an operator is recorded, run `fair questions DIR` on a small design t
 
 ### A finding code
 
-`journeys.broken` reports a *journey*, a declared route through the system, that no path of flows and steps completes. A finding code touches five places:
+`deliver.path` reports a deliverable whose path is invalid, so it is left out. A finding code touches five places:
 
-1. The code is a variant of `JourneysCode` in `crates/language/fair-check/src/codes.rs`. Its attribute gives the word and the severity, and its doc comment is the text that `fair reference kinds` prints.
+1. The code is a variant of `DeliverCode` in `crates/language/fair-check/src/codes.rs`. Its attribute gives the word and the severity, and its doc comment is the text that `fair reference kinds` prints.
 2. `KINDS` in the same file lists the enum. `crates/language/fair-lang/src/language.rs` gathers the kinds of every crate, and does not compile when two codes have the same spelling.
-3. The check is `crates/language/fair-check/src/journeys.rs`. `BrokenJourney` says which code it has and what sentence it prints, and `check` puts it in the `Report`.
+3. The check is `crates/language/fair-check/src/deliver.rs`. `Undelivered` says which code it has and what sentence it prints, and `Deliver::check` puts it in the `Report`.
 4. `run` in `crates/language/fair-check/src/suite.rs` calls the check. It passes each check a `Report` to add findings to. A check that needs proofs gets an `Asked` instead, and adds goals to it.
-5. The test is `journeys_check_reachability` in `crates/language/fair-lang/tests/all/world_levels.rs`.
+5. The tests live in `crates/language/fair-check/src/tests/`.
 
 Parsing, names, types, elaboration and the model declare codes of their own. Look in `src/code.rs` of `fair-syntax`, and in `src/codes.rs` of `fair-names`, `fair-types`, `fair-elab` and `fair-sema`.
 

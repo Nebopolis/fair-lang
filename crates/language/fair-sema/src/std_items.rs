@@ -237,10 +237,6 @@ pub struct Vocab {
     pub(crate) outside: Option<RecordId>,
     /// The optional mark of a world fact (`std.observed.fact`).
     pub(crate) fact: Option<RecordId>,
-    /// The optional mark of a component refining a higher-level component (`std.world.part_of`).
-    pub(crate) component_refines: Option<RecordId>,
-    /// The optional target component field of `std.world.part_of`.
-    pub(crate) refines_of: Option<FieldId>,
     /// The four `std.core` marks of functions that say what ends a wait, indexed by [`WaitMark`].
     pub(crate) waits: [RecordId; 4],
     /// The optional mark of a var or a field that a start of its lifespan
@@ -371,8 +367,6 @@ impl Vocab {
             observed: ModelRole::observed(&model),
             outside: ModelRole::outside(&model),
             fact: ModelRole::fact(&model),
-            component_refines: ModelRole::component_refines(&model),
-            refines_of: ModelRole::refines_of(&model),
             waits: [
                 ModelRole::ends_within(&model),
                 ModelRole::comes_within(&model),
@@ -485,15 +479,6 @@ impl Vocab {
     #[must_use]
     pub const fn log_kept(&self) -> Option<FieldId> {
         self.log_kept
-    }
-
-    /// The `std.world.part_of` record and its `of` field, where the library marks them.
-    #[must_use]
-    pub const fn component_refines(&self) -> Option<(RecordId, FieldId)> {
-        match (self.component_refines, self.refines_of) {
-            (Some(record), Some(field)) => Some((record, field)),
-            _ => None,
-        }
     }
 
     /// The function `mark` marks a law, where it is a function's sound

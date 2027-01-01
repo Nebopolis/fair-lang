@@ -1,57 +1,16 @@
 //! The declarations of std's library the checks know by what each is for,
 //! each marked `given <word>` in its module's text.
 
-use fair_lang_derive::{OwnEnum, Role};
-use fair_names::language::{LibraryEnum, OwnEnum as _};
+use fair_lang_derive::Role;
 use fair_names::marks::{Role as _, Words};
 use fair_names::standard::StdError;
 use fair_sema::model::Modelled;
-
-/// The declared abstraction level of a design folder (`std.world.design_level`).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, OwnEnum)]
-pub(crate) enum DesignLevel {
-    /// External world contract (`world`).
-    World,
-    /// Architectural overview (`overview`).
-    Overview,
-    /// Full detail level (`detail`, default when omitted).
-    Detail,
-}
-
-impl LibraryEnum for DesignLevel {}
 
 /// The declarations of std's library the checks read, found by their marks
 /// when a caller takes std up for checking.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 #[role(field, find)]
 pub(crate) enum CheckRole {
-    /// The mark of a flow that carries at most a number of items in a span.
-    #[role(record)]
-    Rate,
-    /// The most items a flow's rate allows in its span.
-    RateMost,
-    /// The span of a flow's rate.
-    RatePer,
-    /// The mark of a flow its sender makes calls over for each item that arrives.
-    #[role(record)]
-    FanOut,
-    /// The most calls a sender makes over the flow for each item that arrives.
-    FanOutCalls,
-    /// The mark of a flow whose calls are made again when they time out.
-    #[role(record)]
-    Retries,
-    /// The most times a call over the flow is made again.
-    RetriesMost,
-    /// The mark of a flow whose calls go out several times at once.
-    #[role(record)]
-    Hedged,
-    /// How many times a call over the flow goes out at once.
-    HedgedCopies,
-    /// The mark of a component that holds a number of calls at once.
-    #[role(record)]
-    Capacity,
-    /// The most calls a component holds at once.
-    CapacityMost,
     /// The mark of a function, an op, an interface or a folder whose calls
     /// read at most what its ceiling allows.
     #[role(record)]
@@ -106,21 +65,9 @@ pub(crate) enum CheckRole {
     TolerateUnfinished,
     /// The factors whose calls that go on after the caller leaves it accepts.
     TolerateOutlives,
-    /// The folder abstraction level attribute (`std.world.level`).
-    #[role(record)]
-    DesignLevelAttr,
-    /// The level kind field on `std.world.level`.
-    LevelKind,
     /// Marks a node defined at a lower design level (`std.world.below`).
     #[role(record)]
     BelowAttr,
-    /// An end-to-end journey record (`std.world.journey`).
-    #[role(record)]
-    JourneyRecord,
-    /// The starting op or event of a `std.world.journey`.
-    JourneyFrom,
-    /// The destination op, event, or record of a `std.world.journey`.
-    JourneyTo,
 }
 
 /// Checks that `model` declares every std role the checks read.
@@ -135,9 +82,5 @@ pub fn declared(model: &Modelled) -> Result<(), StdError> {
 /// The words of the checks' own vocabulary and the cost domain's, for the load's mark check.
 #[must_use]
 pub const fn words() -> &'static [Words] {
-    &[
-        CheckRole::WORDS,
-        DesignLevel::WORDS,
-        fair_interp::growth::WORDS,
-    ]
+    &[CheckRole::WORDS, fair_interp::growth::WORDS]
 }
