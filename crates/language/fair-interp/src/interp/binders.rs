@@ -2457,7 +2457,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if value.whole().is_some() && !how.changes_value() && !ambiguous_num_sum {
             return Ok(value.retyped(to));
         }
-        match how {
+        let (declared, store_at) = (value.declared, value.store_at);
+        let preserve = !how.changes_value();
+        let made = match how {
             Coercion::Same(_) | Coercion::WrittenTextAsPath(_) => self.read_at(value, to),
             Coercion::IntToRatio(_) => self.fitted_to(value, to, w),
             Coercion::Provides(by) => self.provided_value(value, by, (from, to), w),
@@ -2500,7 +2502,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             Coercion::Named(_) => self.name_read(value, (from, to), at, w),
             Coercion::Variant(_) => self.coerced_variant(value, (from, to), w),
+        };
+        if !preserve {
+            return made;
         }
+        made.map(|mut out| {
+            if out.declared.is_none() {
+                out.declared = declared;
+            }
+            if out.store_at.is_none() {
+                out.store_at = store_at;
+            }
+            out
+        })
     }
 
     /// `value`, a record or an enum's value of the type `from`, made again
@@ -2557,7 +2571,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// `value` fitted to the type `to`, as the types let its own be read.
-    fn read_into(
+    pub(super) fn read_into(
         &mut self,
         value: Meant<'m, W>,
         to: TyId,
@@ -4021,6 +4035,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.equal_meaning(a, b, at, w)?.into_truth(w)
     }
 
+    /// Whether `a` and `b`, two declared values that hold state, are one: each is the thing
+    /// that its line declares, whatever its fields say. None for any other values.
+    pub(super) fn one_held_thing(&self, a: &Meant<'m, W>, b: &Meant<'m, W>) -> Option<bool> {
+        let (a_decl, b_decl) = (a.declared?, b.declared?);
+        let holds = |of: &Meant<'m, W>| self.model.is_held_ty(self.resolved(of.ty));
+        (holds(a) && holds(b)).then_some(a_decl == b_decl)
+    }
+
     fn equal_meaning(
         &mut self,
         a: Meant<'m, W>,
@@ -4030,6 +4052,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let (left, right) = (self.resolved(a.ty), self.resolved(b.ty));
         let truth_ty = self.truth_ty()?;
+        if let Some(is_one) = self.one_held_thing(&a, &b) {
+            return Ok(known_of(Value::Truth(is_one), truth_ty));
+        }
         self.folded_truth(
             [a, b],
             truth_ty,

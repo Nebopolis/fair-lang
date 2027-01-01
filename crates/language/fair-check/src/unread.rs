@@ -2,26 +2,15 @@
 //! that read one: the check did not look at what it says.
 
 use fair_base::{Cited, CitedText, DeclaredCode};
-use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::ModelNoValue;
 
-use crate::codes::{DeliverCode, StepsCode, WaitsCode};
+use crate::codes::{DeliverCode, WaitsCode};
 use crate::finding::Found;
-
-/// `field` of what `on` carries, as a finding names it.
-pub(crate) fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> CitedText<Cited> {
-    CitedText::new()
-        .text("`")
-        .text(field.name().as_str())
-        .text("` of ")
-        .cite(on.path())
-}
 
 /// The check that did not look, whose kind says the finding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Looking {
     Deliver,
-    Steps,
     Waits,
 }
 
@@ -53,7 +42,6 @@ impl Found for Unread {
     fn code(&self) -> &'static DeclaredCode {
         match self.looking {
             Looking::Deliver => DeliverCode::Undecided.declared(),
-            Looking::Steps => StepsCode::Undecided.declared(),
             Looking::Waits => WaitsCode::Undecided.declared(),
         }
     }

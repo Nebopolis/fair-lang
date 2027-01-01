@@ -2749,6 +2749,17 @@ impl Interim {
     /// a hole.
     pub fn shown(self) -> Result<Partial, NoValue> {
         match self {
+            PartialOf::Whole(ValueOf::Record(fields)) => {
+                match ValueOf::Record(fields.clone()).leave() {
+                    Ok(whole) => Ok(PartialOf::Whole(whole)),
+                    Err(NoValue::Holed(_)) => {
+                        Ok(PartialOf::Record(fields.try_map(|one| {
+                            Ok::<_, NoValue>(PartialOf::Whole(one).shown())
+                        })?))
+                    }
+                    Err(why) => Err(why),
+                }
+            }
             PartialOf::Whole(value) => Ok(PartialOf::Whole(value.leave()?)),
             PartialOf::Record(fields) => {
                 Ok(PartialOf::Record(fields.try_map(|one| {

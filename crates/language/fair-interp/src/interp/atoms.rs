@@ -7,9 +7,10 @@
 use fair_syntax::NodeRef;
 
 use crate::moment::Moment;
+use fair_names::symbols::{Group as _, ValueId};
 use fair_sema::model::machine::Frame;
-use fair_sema::model::place::{Place, ReachesAll, Root};
-use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
+use fair_sema::model::place::{Part, Place, ReachesAll};
+use fair_terms::{LocalRef, PlaceRef, PlaceRoot, TermRef};
 use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
 use fair_value::Interim;
@@ -58,15 +59,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // A place is one value of its own type, whatever type a reader of it asks.
         let ty = self.place_ty(atom).unwrap_or(ty);
-        if let Some(store) = self.store_before_atom(atom, ty, at, w) {
-            return store;
-        }
         let mut opened: Option<(ReachesAll, Moment)> = None;
         if let Some((root, moment)) = atom.held_at()
             && !moment.is_before()
             && self.plan().is_some()
         {
-            let place = Place::at(root, &atom.fields);
+            let place = Place::at(root, &atom.parts);
             let before = self.moment_before(moment);
             let made = self.made_where(moment);
             let is_made = made.as_ref().map(|made| w.answered_truth(made));
@@ -88,8 +86,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let was = self.atom(&atom.at(before), ty, at, w)?;
                         let mut fields = Vec::with_capacity(each.len());
                         for field in each {
-                            let part = atom.with(field);
-                            let kept = Place::at(root, &part.fields);
+                            let part = atom.with_field(field);
+                            let kept = Place::at(root, &part.parts);
                             let value = match self.does_to(moment, &kept) {
                                 Frame::Kept => self.carried_field(was.clone(), field, ty, w)?,
                                 Frame::Written | Frame::Open(_) => {
@@ -147,28 +145,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Meant::answer(value, self.resolved(ty), w)
     }
 
-    /// A store file, dir or log before the step is its declared value, so a
-    /// step that keeps it leaves `x'` equal to unprimed `x`.
-    fn store_before_atom(
-        &mut self,
-        atom: &Atom,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Option<Meaning<'m, W>> {
-        let (root, moment) = atom.held_at().filter(|_| atom.fields.is_empty())?;
-        let of = moment.is_before().then(|| self.model.store_of(root))??;
-        Some(self.declared_value(of.id(), ty, at, w))
-    }
-
     /// The type of the place `atom` stands for, where the design states
-    /// it: its root's, through the record each field is read of.
+    /// it: its root's, through each field or `reads_held` part.
     pub(super) fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
         let (root, _) = atom.held_at()?;
         let mut ty = root.ty(self.model.signed().sigs(), self.instance_ty())?;
-        for field in &atom.fields {
-            self.shape(ty).ok()?.fields()?;
-            ty = self.field_ty(*field, ty).ok()?;
+        for part in &atom.parts {
+            match part {
+                Part::Field(field) => {
+                    self.shape(ty).ok()?.fields()?;
+                    ty = self.field_ty(*field, ty).ok()?;
+                }
+                Part::Read(fn_id) => {
+                    ty = self.model.reads_held_result(*fn_id, ty)?;
+                }
+            }
         }
         Some(ty)
     }
@@ -191,7 +182,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Ok(meant) = Meant::answer(value, ty, w) else {
             return;
         };
-        if let Some((parent, field)) = atom.parent()
+        if let Some((parent, part)) = atom.parent()
+            && let Some(field) = part.field()
             && let Some((whole, whole_ty)) = self.found_atom(&parent)
             && let Ok(whole) = Meant::answer(whole, whole_ty, w)
         {
@@ -203,7 +195,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let below: Vec<_> = (self.layers().rev())
             .flat_map(|layer| layer.atoms.iter())
             .filter_map(|(one, part, part_ty)| {
-                let (parent, field) = one.parent()?;
+                let (parent, step) = one.parent()?;
+                let field = step.field()?;
                 (parent == *atom).then(|| (field, part.clone(), *part_ty))
             })
             .collect();
@@ -290,7 +283,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<W::Value, Why> {
         let written = atom.held_at().filter(|_| self.is_left(atom));
         let is_settled = written.is_some_and(|(root, moment)| {
-            let place = Place::at(root, &atom.fields);
+            let place = Place::at(root, &atom.parts);
             let is_replaced = moment == Moment::After
                 && self.plan().is_some_and(|plan| {
                     plan.replaces
@@ -333,7 +326,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// not any value of its type.
     pub(super) fn is_left(&self, atom: &Atom) -> bool {
         let is_set = |(root, moment)| {
-            let place = Place::at(root, &atom.fields);
+            let place = Place::at(root, &atom.parts);
             self.plan().is_some_and(|plan| plan.sets(moment, &place))
         };
         atom.is_written() && !atom.held_at().is_some_and(is_set)
@@ -448,7 +441,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (now, _) = self.moments();
         let ended = match self.stands(declared) {
             Ok(LocalBound::Value(value)) => return Ok(value),
-            Ok(LocalBound::Place(atom)) => return self.atom(&atom.at(now), ty, at, w),
+            Ok(LocalBound::Place(atom)) => {
+                if atom.parts.is_empty()
+                    && let Some((root, _)) = atom.held_at()
+                {
+                    if let Some(id) = root.store() {
+                        return self
+                            .declared_value(id, ty, at, w)
+                            .map(|meant| meant.at_store(root, now));
+                    }
+                    if self.model.is_held_ty(ty) {
+                        return self
+                            .atom(&atom.at(Moment::Before), ty, at, w)
+                            .map(|meant| meant.at_store(root, now));
+                    }
+                }
+                return self.atom(&atom.at(now), ty, at, w);
+            }
             Ok(LocalBound::Provided(atom, from, by)) => {
                 return self.provided_at(&atom.at(now), (from, ty), &by, at, w);
             }
@@ -505,21 +514,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let root = match path.root {
-            PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), moment)),
+            PlaceRoot::Held(held) => Atom::of(AtomOf::Held(self.model.root(held), moment)),
             PlaceRoot::Local(local) => match self.stands(local) {
                 Ok(LocalBound::Place(atom)) => atom.at(moment),
                 Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => return None,
                 Err(_) => self.held_atom(local, moment)?,
             },
         };
-        if !path.fields.is_empty()
-            && root
-                .held_at()
-                .is_some_and(|(r, _)| self.model.store_of(r).is_some())
-        {
-            return None;
-        }
-        Some(root.under(&path.fields))
+        Some(root.under_fields(&path.fields))
+    }
+
+    /// The atom of the place an argument term `arg` names at `moment`, including
+    /// declared held values (canonicalized).
+    pub(super) fn arg_place_at(&self, arg: TermRef<'m>, moment: Moment) -> Option<Atom> {
+        arg.place()
+            .and_then(|path| self.place_at(&path, moment))
+            .or_else(|| {
+                let id = arg.refers().and_then(ValueId::of)?;
+                self.model
+                    .is_held_value(id)
+                    .then(|| Atom::of(AtomOf::Held(self.model.root(id), moment)))
+            })
     }
 
     /// What the place `atom` holds, a value of the provider type `from`, as

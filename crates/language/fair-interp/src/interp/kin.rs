@@ -922,9 +922,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if had == asked {
             return Ok(value.retyped(to));
         }
+        let (declared, store_at) = (value.declared, value.store_at);
         let value = value.retyped(had);
         // What tells that it is one has read what a type parameter is.
-        let read = match self.kin(had, by.part(asked))? {
+        let mut read = match self.kin(had, by.part(asked))? {
             Kin::Each => self.fitted_to(value, asked, w)?,
             Kin::Provides(by) => self.provided_value(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
@@ -1015,6 +1016,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.record_made(asked, fields, w)?
             }
         };
+        read.declared = read.declared.or(declared);
+        read.store_at = read.store_at.or(store_at);
         Ok(read.retyped(to))
     }
 

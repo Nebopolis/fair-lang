@@ -183,7 +183,13 @@ pub(super) fn every_rule(model: &Modelled) -> Vec<Everywhere> {
         };
         let of = parts.machine();
         let doer = of.map_or_else(Place::doer, |of| Place::instance(model, of));
-        let reads = kept_reads(model, &model.model().effects, viewed, &doer);
+        let reads = kept_reads(
+            model,
+            &model.model().held,
+            &model.model().effects,
+            viewed,
+            &doer,
+        );
         // One that reads no place is a law over consts/functions, asked once by `unheld_rules`
         // or `start_rules`.
         if reads.places().is_some_and(BTreeSet::is_empty) {
@@ -303,10 +309,10 @@ fn fields_of(
     let fields: Vec<FieldId> = fields.collect();
     within.push(ty);
     for field in fields {
-        if let Some(of_field) = field_ty(model, ty, &[field]) {
+        if let Some(of_field) = field_ty(model, ty, &[super::place::Part::Field(field)]) {
             fields_of(
                 model,
-                (&place.under(&[field]), of_field),
+                (&place.under_fields(&[field]), of_field),
                 member,
                 within,
                 every,
