@@ -1527,7 +1527,7 @@ pub(crate) struct RulesUnder {
     by_machine: BTreeMap<MachineId, Vec<RuleId>>,
 }
 
-impl Declared<'_, kind::Effect> {
+impl<'m> Declared<'m, kind::Effect> {
     /// Whether its body states a frame: what it reads, writes or does.
     #[must_use]
     pub fn frames(&self) -> bool {
@@ -1542,6 +1542,174 @@ impl Declared<'_, kind::Effect> {
     pub fn gives(&self) -> Option<bool> {
         let sig = self.model.signed().sigs().of(self.id()).ok()?;
         Some(sig.result.is_some())
+    }
+
+    /// Checks what this effect reads before the step against its declared
+    /// `reads` (and `writes`) list. Empty where it declares no `reads`, has
+    /// neither rules nor a `do` list, or its body fails to open.
+    #[must_use]
+    pub fn frame_reads(&self) -> Vec<ReadFinding<'m>> {
+        let (Some(home), Ok(Some(opened))) = (self.at(), self.open()) else {
+            return Vec::new();
+        };
+        let doer_decl = Declared::<kind::DoerDecl>::from(*self);
+        let rules: Vec<_> = doer_decl.rules().collect();
+        let lists_calls = !opened.parts.does.is_empty();
+        if opened.parts.reads.is_empty() || (!lists_calls && rules.is_empty()) {
+            return Vec::new();
+        }
+        let (model, doer, now) = (self.model, Place::doer(), self.model.vocab().now);
+        let mut allowed = doer_decl
+            .callee()
+            .declared_writes()
+            .map_or(Reach::NOTHING, |w| w.raw().clone());
+        let mut listed = Vec::new();
+        for term in opened.reads() {
+            match super::effects::named_place(term, &doer) {
+                Some(place) => {
+                    allowed.add(place.clone());
+                    listed.push((place, term.at()));
+                }
+                None => _ = allowed.everything(super::place::ReachesAll::not_a_place(term.at())),
+            }
+        }
+        let mut state = ReadsCheck {
+            model,
+            allowed,
+            now,
+            actual: Reach::NOTHING,
+            findings: Vec::new(),
+        };
+        state.check_does(self.sym(), home, &doer, &opened);
+        state.check_rules(&rules, lists_calls, &doer);
+        if let Some(read_places) = state.actual.places() {
+            for (place, at) in listed {
+                let is_read = read_places
+                    .iter()
+                    .any(|read| !read.root().is_var(now) && place.meets(read));
+                if !is_read {
+                    state.findings.push(ReadFinding::Unused {
+                        effect: home,
+                        at,
+                        place: PlaceAt::new(model, place),
+                    });
+                }
+            }
+        }
+        state.findings
+    }
+}
+
+struct ReadsCheck<'m> {
+    model: &'m Modelled,
+    allowed: Reach,
+    now: fair_names::symbols::VarId,
+    actual: Reach,
+    findings: Vec<ReadFinding<'m>>,
+}
+
+impl<'m> ReadsCheck<'m> {
+    fn carry(&self, site: &super::effects::Site) -> Reach {
+        let reach = self
+            .model
+            .named_reads(site.callee())
+            .unwrap_or_else(|| self.model.footprint(site.callee()).reads());
+        site.carry(reach, false)
+    }
+
+    fn record(&mut self, reach: Reach, make: impl Fn(PlaceAt<'m>) -> ReadFinding<'m>) {
+        for place in reach.places().into_iter().flatten() {
+            if !place.root().given_by_call()
+                && !place.root().is_var(self.now)
+                && self.allowed.frame(place).kept()
+            {
+                self.findings
+                    .push(make(PlaceAt::new(self.model, place.clone())));
+            }
+        }
+        self.actual.join(reach);
+    }
+
+    fn check_does(
+        &mut self,
+        owner: Sym,
+        home: NodeRef,
+        doer: &Place,
+        opened: &Opened<'m, EffectParts>,
+    ) {
+        for entry in &opened.parts.does {
+            let Some(term) = entry.call() else {
+                self.actual
+                    .everything(super::place::ReachesAll::unwind(owner));
+                continue;
+            };
+            let Some(call) = opened.terms.term(term).as_call() else {
+                self.actual
+                    .everything(super::place::ReachesAll::failed(owner));
+                continue;
+            };
+            let (mut arg_reads, arg_sites, call_site) =
+                super::effects::named_call(self.model, (owner, doer), call);
+            for site in &arg_sites {
+                arg_reads.join(self.carry(site));
+            }
+            let (callee, at) = (CalleeRef::of(self.model, call.callee), call.term.at());
+            self.record(arg_reads, |place| ReadFinding::Argument {
+                line: home,
+                at,
+                callee,
+                place,
+            });
+            if let Some(site) = call_site {
+                self.record(self.carry(&site), |place| ReadFinding::Call {
+                    line: home,
+                    at: site.at(),
+                    callee,
+                    place,
+                });
+            }
+        }
+    }
+
+    fn check_rules(&mut self, rules: &[Declared<'m, kind::Rule>], lists_calls: bool, doer: &Place) {
+        let signed = self.model.signed();
+        for rule in rules {
+            let Some(rule_node) = rule.at() else { continue };
+            let Some(sound) = rule.sound() else {
+                self.actual
+                    .everything(super::place::ReachesAll::failed(rule.sym()));
+                continue;
+            };
+            let terms: Vec<_> = sound.when().into_iter().chain([sound.then()]).collect();
+            let made_nodes: BTreeSet<NodeRef> = if lists_calls {
+                BTreeSet::new()
+            } else {
+                terms
+                    .iter()
+                    .flat_map(|t| t.step_effects(signed).0)
+                    .map(|c| c.term.at())
+                    .collect()
+            };
+            let (mut rule_reads, sites) =
+                super::effects::named_terms(self.model, (rule.sym(), doer), terms);
+            for site in sites {
+                if !site.callee().makes_step() {
+                    rule_reads.join(self.carry(&site));
+                } else if !lists_calls && made_nodes.contains(&site.at()) {
+                    let callee = CalleeRef::of(self.model, site.callee());
+                    self.record(self.carry(&site), |place| ReadFinding::Call {
+                        line: rule_node,
+                        at: site.at(),
+                        callee,
+                        place,
+                    });
+                }
+            }
+            self.record(rule_reads, |place| ReadFinding::Rule {
+                rule: rule_node,
+                place,
+            });
+        }
     }
 }
 
@@ -2008,6 +2176,49 @@ impl PartialEq for CalleeRef<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self.model, other.model) && self.callee == other.callee
     }
+}
+
+/// One mismatch between an effect's `reads` list and what it reads before the step.
+#[derive(Clone, Debug)]
+pub enum ReadFinding<'m> {
+    /// A rule under the effect reads a place omitted by `reads` and `writes`.
+    Rule {
+        /// The rule's node.
+        rule: NodeRef,
+        /// The omitted place, bound to its model.
+        place: PlaceAt<'m>,
+    },
+    /// An argument of a call reads a place omitted by `reads` and `writes`.
+    Argument {
+        /// The effect's or rule's node.
+        line: NodeRef,
+        /// The node of the call.
+        at: NodeRef,
+        /// What is called.
+        callee: CalleeRef<'m>,
+        /// The omitted place, bound to its model.
+        place: PlaceAt<'m>,
+    },
+    /// A call the effect makes reads a place omitted by `reads` and `writes`.
+    Call {
+        /// The effect's or rule's node.
+        line: NodeRef,
+        /// The node of the call.
+        at: NodeRef,
+        /// What is called.
+        callee: CalleeRef<'m>,
+        /// The omitted place, bound to its model.
+        place: PlaceAt<'m>,
+    },
+    /// A place listed in `reads` that the effect does not read before the step.
+    Unused {
+        /// The effect's node.
+        effect: NodeRef,
+        /// The node of the listed place in `reads`.
+        at: NodeRef,
+        /// The unused place, bound to its model.
+        place: PlaceAt<'m>,
+    },
 }
 
 /// What a doer's `do` list and rules write against its `writes` frame,
