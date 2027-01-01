@@ -1919,3 +1919,48 @@ fn a_step_calling_an_op_over_a_flow_assumes_the_servers_serving_rules() {
         "expected steps.breaks for guarded p' := 2"
     );
 }
+
+#[test]
+fn a_write_refinement_is_checked_in_its_step_with_call_results_and_arguments() {
+    let from_result = |val: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type few = int where self ≠ 2\n\
+             var p: few\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               effect pick → int\n    \
+                 rule r_pick must then result := {val}\n  \
+               effect put writes p do pick()\n    \
+                 rule r_set must then p' := pick().result\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do put\n"
+        )
+    };
+    assert_eq!(error_codes(&from_result("1")), Vec::<String>::new());
+    assert_eq!(error_codes(&from_result("2")), ["steps.breaks"]);
+
+    let via_param = |when_true: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type few = int where self ≠ 2\n\
+             var p: few\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               var flag: bool\n  \
+               effect pick → int writes flag\n    \
+                 rule r_flip must then flag' := (¬flag)\n    \
+                 rule r_res must then result := (match flag | true → {when_true} | false → 1)\n  \
+               effect put_v(v: int) writes p\n    \
+                 rule r_set must then p' := v\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do pick, pick, put_v(pick().result)\n"
+        )
+    };
+    assert_eq!(error_codes(&via_param("1")), Vec::<String>::new());
+    assert_eq!(error_codes(&via_param("2")), ["steps.breaks"]);
+}

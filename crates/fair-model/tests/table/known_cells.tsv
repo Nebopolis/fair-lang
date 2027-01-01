@@ -2157,8 +2157,6 @@ true-but-breaks	var	other_machine	iff	machine	a
 true-but-breaks	var	other_machine	in_set	machine	b
 true-but-breaks	var	other_machine	keeps	machine	b
 true-but-breaks	var	other_machine	keeps_if	machine	b
-true-but-breaks	var	result_twice	alias	type	a
-true-but-breaks	var	result_twice	type	type	a
 true-but-breaks	whole_by_parameter	op_rules_refuse	state	folder,component	a
 true-but-undecided	by_parameter	rule_calls_if	state	folder,component,machine	a
 true-but-undecided	by_parameter	rule_calls_implies	state	folder,component,machine	a
@@ -2701,8 +2699,6 @@ true-but-undecided	var	rule_calls_implies	keeps_if	folder,component,machine	now
 true-but-undecided	var	rule_calls_implies	state	folder,component,machine	a
 true-but-undecided	var	rule_calls_implies	state_implied	folder,component,machine	a
 true-but-undecided	var	rule_calls_implies	state_when	folder,component,machine	a
-true-but-undecided	var	set_from_result	alias	type	a
-true-but-undecided	var	set_from_result	type	type	a
 true-but-undecided	var	set_implied	by_const	folder,component,machine	a
 true-but-undecided	var	set_implied	by_contract	folder,component,machine	a
 true-but-undecided	var	set_implied	by_exists	folder,component,machine	a

@@ -901,7 +901,7 @@ impl<'a> Elab<'_, 'a> {
         };
         let places = is_of_call.then(|| stated.outcomes());
         self.draft.outcomes.clone_from(&places);
-        let then = self.scoped(names, facts.clone(), |elab| elab.check(stated, truth));
+        let then = self.scoped(names, facts, |elab| elab.check(stated, truth));
         self.draft.outcomes = None;
         if head.grade().breaks().is_none() && self.cause(&[then]).is_none() {
             let states_outcome = self.draft.build.has_outcomes()
@@ -921,7 +921,6 @@ impl<'a> Elab<'_, 'a> {
                 ));
             }
         }
-        self.writes(then, &facts);
         RuleParts {
             rule,
             stands,

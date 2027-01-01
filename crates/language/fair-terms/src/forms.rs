@@ -1122,8 +1122,6 @@ pub enum Arose {
     Field(FieldId),
     /// Every value of this record or variant built.
     Built(FieldOwner),
-    /// The value a place holds after a step.
-    Write,
     /// A place in this declaration that is none of the others.
     Within(Sym),
 }
@@ -1155,7 +1153,6 @@ impl Arose {
             Arose::Built(of) => CitedText::new()
                 .text("every ")
                 .cite(symbols.path(of.symbol())),
-            Arose::Write => CitedText::new().text("the place the step writes"),
             Arose::Within(of) => CitedText::new().text("a place in ").cite(symbols.path(*of)),
         }
     }
