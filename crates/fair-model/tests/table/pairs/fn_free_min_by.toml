@@ -1,0 +1,24 @@
+of = "FREE: \"min\" RANGED KEY"
+says = "A function with `∈ min x ∈ xs by x.k` leaves ties free, so a caller cannot assume one tied element is chosen."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+record item { k: int, v: int }
+fn pick → item? ∈ min x ∈ xs by x.k
+fn is_first(want: item) → bool = pick = want
+  rule r must then want = item { k = 1, v = 10 } ⇒ result
+"""
+
+[right]
+"a.fair" = """
+# fair
+const xs: set[item] = { item { k = 1, v = 10 }, item { k = 2, v = 20 } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const xs: set[item] = { item { k = 1, v = 10 }, item { k = 1, v = 20 } }
+"""

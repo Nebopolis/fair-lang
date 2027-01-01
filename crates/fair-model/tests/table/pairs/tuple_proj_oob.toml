@@ -1,0 +1,21 @@
+of = "POST: tuple projection out of bounds"
+says = "A tuple projection index is past the tuple's length."
+guide = "6, Collections and tuples"
+
+[both]
+"b.fair" = """
+# fair
+const t: (int, int) = (1, 2)
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then t.1 = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then t.2 = 2
+"""

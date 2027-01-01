@@ -1,0 +1,21 @@
+of = "value: QNAME NAME ITEMS"
+says = "A declared value gives a field a value of the wrong type."
+guide = "9, Declared values"
+
+[both]
+"b.fair" = """
+# fair
+record cfg { n: int, ok: bool = true }
+"""
+
+[right]
+"a.fair" = """
+# fair
+cfg good { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+cfg good { n = "bad" }
+"""

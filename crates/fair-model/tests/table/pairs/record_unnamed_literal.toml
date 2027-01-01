@@ -1,0 +1,21 @@
+of = "PRIM: \"_\" ITEMS"
+says = "An unnamed record literal `_ { ... }` gives a field a value of the wrong type for the asked record."
+guide = "6, Types and values; 6, Spreads in a value"
+
+[both]
+"b.fair" = """
+# fair
+record box { a: int, b: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+const c: box = _ { a = 1, b = 2 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const c: box = _ { a = 1, b = "no" }
+"""

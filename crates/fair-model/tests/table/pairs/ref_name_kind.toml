@@ -1,0 +1,24 @@
+of = "TYPE: NAME[K]"
+says = "A `NAME[a]` reference names a declared value of another record `b`."
+guide = "6, References"
+
+[both]
+"b.fair" = """
+# fair
+record a { n: int }
+record b { n: int }
+a va { n = 1 }
+b vb { n = 1 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+const r: NAME[a] = va
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const r: NAME[a] = vb
+"""
