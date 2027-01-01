@@ -1,0 +1,15 @@
+of = "deliver.deliverable path"
+says = "A deliverable declares an absolute path, which is disallowed."
+guide = "5, Deliverables"
+
+[right]
+"a.fair" = """
+# fair
+via deliver.crate { path = "../crates/app" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+via deliver.crate { path = "/abs/app" }
+"""

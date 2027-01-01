@@ -1,0 +1,33 @@
+of = "http.header name"
+says = "Two `http.header` fields of one request clash under the same case-insensitive header name."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Get(req) → text
+    via http.route { method = http.method.get, path = "/items" }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.http
+record req {
+  a: text via http.header { name = "X-Token" },
+  b: text via http.header { name = "X-Other" }
+}
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.http
+record req {
+  a: text via http.header { name = "X-Token" },
+  b: text via http.header { name = "x-token" }
+}
+"""

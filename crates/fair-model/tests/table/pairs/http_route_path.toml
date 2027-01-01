@@ -1,0 +1,29 @@
+of = "http.route path"
+says = "An `http.route` path has a hole that no field of its op's input fills."
+guide = "9, Templates; 12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+record req { id: text }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Post(req) → text
+    via http.route { method = http.method.post, path = "/items/{id}" }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Post(req) → text
+    via http.route { method = http.method.post, path = "/items/{missing}" }
+"""

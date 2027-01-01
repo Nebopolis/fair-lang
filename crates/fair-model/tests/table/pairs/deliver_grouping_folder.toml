@@ -1,0 +1,15 @@
+of = "deliver.grouping: folder only"
+says = "A grouping deliverable is declared as a named value instead of on its folder, breaking `d_whole_folders_workspace`."
+guide = "5, Deliverables"
+
+[right]
+"a.fair" = """
+# fair
+via deliver.workspace { path = "../crates/ws" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+deliver.workspace ws { path = "../crates/ws" }
+"""

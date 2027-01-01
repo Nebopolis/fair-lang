@@ -1,0 +1,31 @@
+of = "cli.group prefixed"
+says = "Two grouped fields of the same record omit `prefixed = true`, so both flatten to `--host`."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+record side { host: text }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cli
+enum cmd = link {
+  from: side via cli.group { prefixed = true },
+  to: side via cli.group { prefixed = true }
+}
+  via cli.program { name = "tool" }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cli
+enum cmd = link {
+  from: side via cli.group { prefixed = false },
+  to: side via cli.group { prefixed = false }
+}
+  via cli.program { name = "tool" }
+"""

@@ -1,0 +1,25 @@
+of = "cli.env name"
+says = "Two arguments of one command read the same environment variable name."
+guide = "12, Components, interfaces, ops and flows"
+
+[right]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = run {
+  a: text via cli.env { name = "TOK_A" },
+  b: text via cli.env { name = "TOK_B" }
+}
+  via cli.program { name = "tool" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = run {
+  a: text via cli.env { name = "TOK_A" },
+  b: text via cli.env { name = "TOK_A" }
+}
+  via cli.program { name = "tool" }
+"""

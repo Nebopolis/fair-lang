@@ -1,0 +1,29 @@
+of = "http.route method"
+says = "An op with a body field uses the bodiless `get` method instead of `post`."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+record req { name: text }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Send(req) → text
+    via http.route { method = http.method.post, path = "/items" }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Send(req) → text
+    via http.route { method = http.method.get, path = "/items" }
+"""

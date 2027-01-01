@@ -1,0 +1,21 @@
+of = "cli.exit code"
+says = "`cli.exit` gives `code = 256`, outside `0 .. 255`."
+guide = "6, Refinements; std.cli"
+
+[right]
+"a.fair" = """
+# fair
+use std.cli
+enum status =
+  | ok via cli.`exit` { code = 0 }
+  | fail via cli.`exit` { code = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cli
+enum status =
+  | ok via cli.`exit` { code = 0 }
+  | fail via cli.`exit` { code = 256 }
+"""

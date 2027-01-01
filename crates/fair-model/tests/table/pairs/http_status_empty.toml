@@ -1,0 +1,23 @@
+of = "http.status code: bodiless status"
+says = "A result variant carries a field at HTTP status 204, which has no body."
+guide = "12, Components, interfaces, ops and flows"
+
+[right]
+"a.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Run() → | ok { msg: text } via http.status { code = 200 }
+    via http.route { method = http.method.post, path = "/run" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Run() → | ok { msg: text } via http.status { code = 204 }
+    via http.route { method = http.method.post, path = "/run" }
+"""

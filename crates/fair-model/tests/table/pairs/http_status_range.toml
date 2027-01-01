@@ -1,0 +1,23 @@
+of = "http.status code: range"
+says = "`http.status` gives `code = 99`, outside `100 .. 599`."
+guide = "6, Refinements; std.http"
+
+[right]
+"a.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Run() → | ok via http.status { code = 200 }
+    via http.route { method = http.method.post, path = "/run" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Run() → | ok via http.status { code = 99 }
+    via http.route { method = http.method.post, path = "/run" }
+"""
