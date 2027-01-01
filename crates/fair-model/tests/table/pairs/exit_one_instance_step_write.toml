@@ -1,0 +1,33 @@
+of = "TARGET: \"exit\" (one-instance unnamed step rule with exit write)"
+says = "On a machine with one instance that has both exit and non-exit steps, an unnamed step rule reading a field written by the exit step's call is not left out silently."
+guide = "11, `exit` as the target; 13, Scope: a step rule is not silently dropped when an exit step writes what it reads primed"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed | fin via observed.observed
+record job { state: phase, p: int }
+var work: job
+effect set_p writes work.p
+  rule r_set must then work.p' := 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle terminal busy
+  idle on go → busy do set_p
+  idle on fin → busy do set_p
+  rule r must then p' = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over work.state on ev initial idle terminal busy
+  idle on go → busy do set_p
+  idle on fin → exit do set_p
+  rule r must then p' = 1
+"""

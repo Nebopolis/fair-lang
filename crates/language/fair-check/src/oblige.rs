@@ -314,4 +314,26 @@ impl<'m> Asked<'_, 'm> {
     pub(crate) fn contract<H>(&mut self, _: Ruled<H>, about: About) {
         self.push(about, None, Err(Skip::CONTRACT));
     }
+
+    /// Records that the rule `ruled` cannot be asked across `step`, for `why`.
+    pub(crate) fn cannot_ask_step<H>(
+        &mut self,
+        _: Ruled<H>,
+        about: About,
+        step: StepRef<'m>,
+        why: Skip,
+    ) {
+        self.push(about, Some(step), Err(why));
+    }
+
+    /// Records that the rule `ruled` names lifespan event(s) that no lifespan in
+    /// the design gives a step to.
+    pub(crate) fn no_lifespan<H>(
+        &mut self,
+        _: Ruled<H>,
+        about: About,
+        named: Vec<fair_base::NodePath>,
+    ) {
+        self.push(about, None, Err(Skip::no_lifespan(named)));
+    }
 }

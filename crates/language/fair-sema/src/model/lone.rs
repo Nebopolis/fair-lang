@@ -17,12 +17,12 @@ use super::Modelled;
 use super::declared::{Any, Declared, kind};
 use super::effects::Site;
 use super::every::{
-    AskedRefinement, AskedRule, Everywhere, Holding, Keeps, Unmachined, asks_written, before_rules,
-    every_place, every_rule, keep_every,
+    AskedRefinement, AskedRule, Everywhere, Holding, Keeps, StepAsk, Unmachined, asks_written,
+    before_rules, every_place, every_rule, keep_every, lone_rule_ask,
 };
 use super::flow::{HasFlows as _, Served, served_by};
 use super::handles::{MachineRef, WrittenRefinement, asked_at, field_ty};
-use super::machine::{Event, Home, Within, is_near, primed, said_by};
+use super::machine::{Event, Home, Within, primed, said_by};
 use super::place::{Place, PlaceAt, Reach};
 use super::rests::GoalOf;
 use crate::flow::FlowItem;
@@ -626,7 +626,6 @@ impl<'m> Building<'m> {
     /// asked to keep and those given before it.
     fn holds(&self, step: &mut LoneStep, reads: Reach, near: (Option<ComponentId>, Sym)) {
         let clock = self.model.clock();
-        let symbols = self.model.signed().names().symbols();
         let mut written = step.writes.clone();
         let each = (step.member)
             .and_then(|of| self.model.machine(of)?.ok()?.collection().cloned())
@@ -637,18 +636,12 @@ impl<'m> Building<'m> {
         let mut read = reads;
         read.join(written.clone());
         for held in &self.everywhere {
-            // One of many instances is what the collection says it is.
-            let is_of = |(_, each): &(MachineId, Place)| written.touches(|one| one.meets(each));
-            let is_written = held.reads.meets(&written) || held.many.as_ref().is_some_and(is_of);
-            let is_timed = held.reads.meets(&clock);
-            let is_of_all =
-                held.is_of_any_step && !is_timed && symbols.component_of(held.rule).is_none();
-            let is_asked_near =
-                || (is_timed || held.is_of_any_step) && is_near(self.model, held.rule, near);
-            if !is_written && !is_of_all && !is_asked_near() {
-                continue;
+            match lone_rule_ask(self.model, held, &written, &clock, near) {
+                StepAsk::Asked => {
+                    keep_every(held, step.member, each.as_ref(), &mut step.keeps, &mut read);
+                }
+                StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => {}
             }
-            keep_every(held, step.member, each.as_ref(), &mut step.keeps, &mut read);
         }
         step.before = before_rules(&self.everywhere, &step.keeps, &mut read);
     }

@@ -1,0 +1,29 @@
+of = "core.lifespan (subset of lifespan events)"
+says = "A rule whose `when` names a subset containing a lifespan end event is still asked at the lifespan's end."
+guide = "13, Lifespans: a rule whose occasion names the end or cut event is always asked there"
+
+[both]
+"b.fair" = """
+# fair
+enum life_ev = ended | crashed
+  subset any_end = ended | crashed
+record my_life {}
+  via attr { on = { `component`, folder } }
+  via lifespan { ends = life_ev.ended, cuts = life_ev.crashed }
+component host
+  via my_life
+  var x: int
+  rule r must when life_ev.any_end then x' = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_start must when life_ev.ended then host.x' := 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_start must when life_ev.ended then host.x' := 2
+"""

@@ -22,6 +22,7 @@ enum Skip =
   | untaken { named: (list[Node] where self ≠ []) }
   | no_step
   | of_exits
+  | exits_step
   | `may`
   | assumed
   subset owes_nothing = contract | of_call | `may` | assumed

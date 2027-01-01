@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{FieldId, Group as _, MachineId, OpId, RuleId, VarId};
+use fair_names::symbols::{ComponentId, FieldId, Group as _, MachineId, OpId, RuleId, Sym, VarId};
 use fair_syntax::NodeRef;
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
@@ -14,10 +14,58 @@ use fair_types::kind::TyId;
 use super::Modelled;
 use super::declared::{Declared, kind};
 use super::handles::{MachineRef, WrittenRefinement, asked_of_each, field_ty};
-use super::machine::{HeldWhen, Within, kept_reads, stood};
+use super::machine::{HeldWhen, Within, is_near, kept_reads, stood};
 use super::place::{Place, Reach, Root};
 use super::rests::GoalOf;
 use crate::route::held_when;
+
+/// Whether a rule is asked at a step, why it is asked elsewhere or kept by scope,
+/// or why it cannot be asked across the step (which the checker reports as an error).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[must_use = "every step decision must handle Asked, Elsewhere, and Cannot"]
+pub enum StepAsk {
+    /// The step asks this rule.
+    Asked,
+    /// Not asked at this step, for an explicit reason (kept by scope or asked elsewhere).
+    Elsewhere(NotHere),
+    /// The rule speaks of this step, but cannot be asked across it (an error).
+    Cannot(CannotAsk),
+}
+
+/// Valid reasons a rule is not asked at a particular step.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotHere {
+    /// `otherwise refuse` takes no step.
+    NoStep,
+    /// The step rests on an error (already reported) and the rule is beside the machine.
+    StepOnError,
+    /// State rule whose read places are not written by this step (guide section 13, Scope).
+    Unwritten,
+    /// State rule asked of two instances via `member_rules`.
+    AskedOfMembers,
+    /// State rule of an exiting one-instance machine (or reading only that exiting instance).
+    InstanceExited,
+    /// Step or event rule whose occasion does not match this step's completed events.
+    OtherOccasion,
+    /// Rule is outside this step's scope (e.g. another machine, component, or lifespan).
+    OutOfScope,
+    /// Lifespan end or cut: rule reads only places reset by the lifespan (speaks of one life).
+    OneLife,
+    /// Lifespan end or cut: start-outcome rule (`:=` / `:∈`), asked via `CanTake`.
+    StartOutcome,
+    /// Graded `may`, asked via `CanTake` where it states an outcome, else requires nothing.
+    Allowed,
+    /// Rule reads no place (law over consts/functions), asked once by `unheld_rules` or `start_rules`.
+    NoPlace,
+}
+
+/// Why a rule that speaks of a step cannot be asked across it (reported as an error).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CannotAsk {
+    /// A step rule reads an exiting instance primed across an exit step, which leaves no
+    /// instance to read after the step.
+    ExitsInstance,
+}
 
 /// A step that no machine takes: a lone step or a lifespan end step.
 pub trait Unmachined<'m>: Copy {
@@ -132,21 +180,27 @@ pub(super) fn every_rule(model: &Modelled) -> Vec<Everywhere> {
     for (rule, viewed) in model.bodies().every::<RuleId>() {
         let parts = &viewed.parts().parts;
         let route = model.bodies().route(viewed);
-        let is_allowed = route.asked().is_err_and(|not| not.allowed());
-        let is_named = parts.names_steps() || parts.ops().next().is_some();
-        let is_held = stood(parts.stands(), |_| true, || true, false);
-        if !is_held || is_allowed || is_named || viewed.opened().is_err() {
-            continue;
+        let (decision, over) = classify_every_rule(parts, &route, viewed.opened().is_ok());
+        match decision {
+            StepAsk::Asked => {}
+            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => continue,
         }
-        let Some(over) = (route.held_depth()).and_then(|depth| held_when(depth, None)) else {
+        let Some(over) = over else {
             continue;
         };
         let of = parts.machine();
         let doer = of.map_or_else(Place::doer, |of| Place::instance(model, of));
         let reads = kept_reads(model, &model.model().effects, viewed, &doer);
-        // One that reads no place is a law, which no step can break.
-        if reads.places().is_some_and(BTreeSet::is_empty) {
-            continue;
+        // One that reads no place is a law over consts/functions, asked once by `unheld_rules`
+        // or `start_rules`.
+        let ask = if reads.places().is_some_and(BTreeSet::is_empty) {
+            StepAsk::Elsewhere(NotHere::NoPlace)
+        } else {
+            StepAsk::Asked
+        };
+        match ask {
+            StepAsk::Asked => {}
+            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => continue,
         }
         let reads_one = reads.touches(|read| read.meets(&doer));
         let many = of.filter(|_| reads_one).and_then(|of| {
@@ -163,6 +217,54 @@ pub(super) fn every_rule(model: &Modelled) -> Vec<Everywhere> {
         });
     }
     every
+}
+
+fn classify_every_rule(
+    parts: &crate::form::RuleParts,
+    route: &crate::route::Route<'_>,
+    is_sound: bool,
+) -> (StepAsk, Option<HeldWhen>) {
+    if !is_sound {
+        return (StepAsk::Elsewhere(NotHere::StepOnError), None);
+    }
+    if route.asked().is_err_and(|not| not.allowed()) {
+        return (StepAsk::Elsewhere(NotHere::Allowed), None);
+    }
+    if parts.names_steps() || parts.ops().next().is_some() {
+        return (StepAsk::Elsewhere(NotHere::OtherOccasion), None);
+    }
+    if !stood(parts.stands(), |_| true, || true, false) {
+        return (StepAsk::Elsewhere(NotHere::OutOfScope), None);
+    }
+    let Some(over) = route.held_depth().and_then(|depth| held_when(depth, None)) else {
+        return (StepAsk::Elsewhere(NotHere::OutOfScope), None);
+    };
+    (StepAsk::Asked, Some(over))
+}
+
+/// Whether a design-wide rule `held` is asked across a lone step writing `written`
+/// and standing at `near`.
+pub(super) fn lone_rule_ask(
+    model: &Modelled,
+    held: &Everywhere,
+    written: &Reach,
+    clock: &Reach,
+    near: (Option<ComponentId>, Sym),
+) -> StepAsk {
+    let symbols = model.signed().names().symbols();
+    // One of many instances is what the collection says it is.
+    let is_of = |(_, each): &(MachineId, Place)| written.touches(|one| one.meets(each));
+    let is_written = held.reads.meets(written) || held.many.as_ref().is_some_and(is_of);
+    let is_timed = held.reads.meets(clock);
+    let is_of_all = held.is_of_any_step && !is_timed && symbols.component_of(held.rule).is_none();
+    let is_asked_near = (is_timed || held.is_of_any_step) && is_near(model, held.rule, near);
+    if is_written || is_of_all || is_asked_near {
+        StepAsk::Asked
+    } else if held.is_state {
+        StepAsk::Elsewhere(NotHere::Unwritten)
+    } else {
+        StepAsk::Elsewhere(NotHere::OutOfScope)
+    }
 }
 
 /// Each place of the design that holds a value: each var and each instance

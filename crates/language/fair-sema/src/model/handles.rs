@@ -28,6 +28,7 @@ use fair_types::asks::{Ask, PartStep, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
 use super::effects::{CallReach, CallSite, Site, StopsIn};
+use super::every::{CannotAsk, NotHere, StepAsk};
 use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
@@ -549,6 +550,15 @@ pub struct StepRule<'m, K> {
 
 /// A rule a machine is held to, across one of its steps.
 pub type HeldRule<'m> = StepRule<'m, MachineHeld>;
+
+/// Outcome of deciding whether a machine step asks a held rule.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StepRuleAsk<'m> {
+    /// The step asks this rule.
+    Asked(HeldRule<'m>),
+    /// The rule speaks of this step, but cannot be asked across it (an error).
+    Cannot(HeldRule<'m>, CannotAsk),
+}
 
 /// A rule over the collection a machine runs an instance for each member
 /// of, asked of two instances across one step of one of them.
@@ -2128,10 +2138,21 @@ impl<'m> StepRef<'m> {
 
     /// Each rule of its machine asked across it, in the machine's order.
     pub fn held_rules(&self) -> impl Iterator<Item = HeldRule<'m>> + use<'m> {
+        self.step_rules().filter_map(|one| match one {
+            StepRuleAsk::Asked(held) => Some(held),
+            StepRuleAsk::Cannot(..) => None,
+        })
+    }
+
+    /// Each rule of its machine that this step either asks or cannot ask (an error),
+    /// in the machine's order.
+    pub fn step_rules(&self) -> impl Iterator<Item = StepRuleAsk<'m>> + use<'m> {
         let step = *self;
-        (step.machine.rules())
-            .filter(move |rule| step.asks(*rule))
-            .map(move |rule| StepRule::new(step, rule.id()))
+        (step.machine.of.rules.iter()).filter_map(move |held| match step.ask_of(held) {
+            StepAsk::Asked => Some(StepRuleAsk::Asked(StepRule::new(step, held.rule))),
+            StepAsk::Cannot(why) => Some(StepRuleAsk::Cannot(StepRule::new(step, held.rule), why)),
+            StepAsk::Elsewhere(_) => None,
+        })
     }
 
     /// Each rule of its machine asked of two instances across it, in the
@@ -2160,66 +2181,85 @@ impl<'m> StepRef<'m> {
         (self.machine.of.rules.iter()).any(|held| {
             held.rule == id
                 && held.over.is_state()
-                && self.leaves_held(held)
                 && held.reads.meets(&each)
                 && !held.reads.meets(&written)
         })
     }
 
-    /// Whether the rule `held` says something of what it leaves: nothing of an
-    /// instance that exits, except a step rule of a machine that runs many
-    /// where the step's calls write what it reads. A machine with one
-    /// instance is over then, with its state rules, and one with many has others.
-    fn leaves_held(&self, held: &super::machine::MachineRule) -> bool {
-        if !self.exits() {
-            return true;
-        }
-        let mine = self.machine.doer();
-        let reads_it = held.reads_after.touches(|place| place.meets(&mine));
-        if held.of != Some(self.machine.of.machine) {
-            return !reads_it;
-        }
-        let has_others = self.machine.of.each.is_some();
-        if reads_it {
-            has_others
-                && (self.asked_of_any(held.rule).is_some()
-                    || !held.over.is_state() && held.reads.meets(&self.step.writes))
-        } else {
-            has_others || !held.over.is_state()
-        }
-    }
-
-    /// Whether `rule`, which its machine is held to, is asked across it.
-    #[must_use]
-    pub(crate) fn asks(&self, rule: Declared<'_, kind::Rule>) -> bool {
-        let id = rule.id();
-        let Some(held) = self.machine.of.rules.iter().find(|held| held.rule == id) else {
-            return false;
-        };
+    /// Whether `held` is asked across this step, asked elsewhere or kept by scope,
+    /// or cannot be asked across this step.
+    pub(crate) fn ask_of(&self, held: &super::machine::MachineRule) -> StepAsk {
         // An op that `otherwise refuse` answers takes no step.
         if self.refuses() && self.step.by == StepBy::Otherwise {
-            return false;
+            return StepAsk::Elsewhere(NotHere::NoStep);
         }
         // The error of a step is told. A rule beside its machine that names no place, or that
         // is of each step whatever it writes, does not rest on it.
         let is_own = held.of == Some(self.machine.of.machine);
         let is_of_any = held.reads.places().is_none() || !held.over.is_state();
         if self.rests_on_error() && !is_own && is_of_any {
-            return false;
+            return StepAsk::Elsewhere(NotHere::StepOnError);
         }
-        let many = self.runs_many(held);
-        let asked = if let Some(across) = held.over.across() {
-            across.takes(self.step.completes())
-        } else {
-            let changes = many.is_some_and(|of| self.moves_any(held, of));
-            let is_written = if self.exits() {
-                held.reads.meets(&self.step.writes)
-            } else {
-                held.reads.meets(&self.written())
-            };
-            is_written || changes && !self.asks_of_members(rule)
+        let mine = self.machine.doer();
+        // A rule whose reads reach every place (e.g. calling an unbodied function) is not
+        // treated as reading only the exiting instance, since it may read what the step writes.
+        let reads_mine_after = held
+            .reads_after
+            .places()
+            .is_some_and(|places| places.iter().any(|place| place.meets(&mine)));
+        let has_others = self.machine.of.each.is_some();
+
+        match &held.over {
+            HeldWhen::Across(across) => {
+                if !across.takes(self.step.completes()) {
+                    return StepAsk::Elsewhere(NotHere::OtherOccasion);
+                }
+                if !self.exits() || !reads_mine_after {
+                    return StepAsk::Asked;
+                }
+                if has_others && is_own && held.reads.meets(&self.step.writes) {
+                    StepAsk::Asked
+                } else if !across.is_every() || held.reads_after.meets(&self.step.writes) {
+                    StepAsk::Cannot(CannotAsk::ExitsInstance)
+                } else {
+                    StepAsk::Elsewhere(NotHere::InstanceExited)
+                }
+            }
+            HeldWhen::State => {
+                let many = self.runs_many(held);
+                let changes = many.is_some_and(|of| self.moves_any(held, of));
+                let is_written = if self.exits() {
+                    held.reads.meets(&self.step.writes)
+                } else {
+                    held.reads.meets(&self.written())
+                };
+                if !is_written && !changes {
+                    return StepAsk::Elsewhere(NotHere::Unwritten);
+                }
+                let rule = Declared::of(self.machine.model, held.rule.symbol());
+                if !is_written && self.asks_of_members(rule) {
+                    return StepAsk::Elsewhere(NotHere::AskedOfMembers);
+                }
+                if !self.exits() || has_others {
+                    return StepAsk::Asked;
+                }
+                if is_own || reads_mine_after {
+                    StepAsk::Elsewhere(NotHere::InstanceExited)
+                } else {
+                    StepAsk::Asked
+                }
+            }
+        }
+    }
+
+    /// Whether `rule`, which its machine is held to, is asked across this step,
+    /// kept by scope / asked elsewhere, or cannot be asked.
+    pub fn rule_ask(&self, rule: Declared<'_, kind::Rule>) -> StepAsk {
+        let id = rule.id();
+        let Some(held) = self.machine.of.rules.iter().find(|held| held.rule == id) else {
+            return StepAsk::Elsewhere(NotHere::OutOfScope);
         };
-        asked && self.leaves_held(held)
+        self.ask_of(held)
     }
 
     /// The machine the rule `held`, which its machine is held to, stands under,
