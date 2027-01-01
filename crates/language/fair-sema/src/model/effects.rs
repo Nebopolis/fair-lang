@@ -499,6 +499,7 @@ impl Effects {
     /// through its callee's signature.
     fn settle(&self, drafted: Drafted) -> (Reach, Reach) {
         let (mut reads, mut writes) = (drafted.reads, drafted.writes);
+        reads.join(drafted.after);
         for site in &drafted.sites {
             let callee = self.signature(site.callee);
             reads.join(site.carry(&callee.reads, false));
@@ -527,11 +528,11 @@ impl Effects {
         }
         let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, layer.signed().sigs()));
         let mut drafts: Vec<(Callee, Drafted)> = callees
-            .map(|callee| (callee, Drafted::of(layer, callee)))
+            .map(|callee| (callee, Drafted::of(layer, callee).finish(true)))
             .collect();
         for (callee, drafted) in &mut drafts {
             if let Some(stated) = Drafted::stated(layer, applied, *callee, rules.get(callee)) {
-                *drafted = stated;
+                *drafted = stated.finish(true);
             }
         }
         let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
@@ -625,6 +626,11 @@ impl Site {
         self.callee
     }
 
+    /// Where the call is written.
+    pub(crate) const fn at(&self) -> NodeRef {
+        self.at
+    }
+
     /// The call, made where the parameters of the body it is written in
     /// are the arguments of `outer`: each argument's place as the outer
     /// call's caller names it.
@@ -709,6 +715,7 @@ pub struct Touches {
 #[derive(Debug)]
 struct Drafted {
     reads: Reach,
+    after: Reach,
     writes: Reach,
     declared_writes: Reach,
     sites: Vec<Site>,
@@ -721,11 +728,21 @@ impl Drafted {
         let declared_writes = writes.clone();
         Drafted {
             reads,
+            after: Reach::NOTHING,
             writes,
             declared_writes,
             sites: Vec::new(),
             does: Vec::new(),
         }
+    }
+
+    /// Joins primed (after-step) reads into `reads` when `with_after` is true.
+    fn finish(mut self, with_after: bool) -> Drafted {
+        if with_after {
+            self.reads.join(self.after);
+            self.after = Reach::NOTHING;
+        }
+        self
     }
 
     /// What a framed doer (`effect` or framed inherent `op`) reads, writes, and calls.
@@ -945,7 +962,44 @@ pub(crate) fn said<L: HasTerms + ?Sized, P: ?Sized>(
     for term in terms {
         walker.value(opened.terms.term(term));
     }
+    let out = walker.out.finish(true);
+    (out.reads, out.sites)
+}
+
+/// The place `term` names before the step: a var, instance or parameter path,
+/// or a declared store value.
+pub(crate) fn named_place(term: TermRef<'_>, doer: &Place) -> Option<Place> {
+    term.place()
+        .and_then(|path| Place::of(&path, doer))
+        .or_else(|| term.refers().and_then(ValueId::of).map(Place::of_store))
+}
+
+/// The places `terms` read before the step, and the calls they make or read.
+pub(crate) fn named_terms<'t, L: HasTerms + ?Sized>(
+    layer: &L,
+    (owner, doer): (Sym, &Place),
+    terms: impl IntoIterator<Item = TermRef<'t>>,
+) -> (Reach, Vec<Site>) {
+    let mut walker = Walker::new(layer, owner, doer);
+    walker.reading = Reading::Named;
+    for term in terms {
+        walker.value(term);
+    }
     (walker.out.reads, walker.out.sites)
+}
+
+/// What a call's non-place arguments read before the step, any calls inside
+/// those arguments, and the call's own site.
+pub(crate) fn named_call<L: HasTerms + ?Sized>(
+    layer: &L,
+    (owner, doer): (Sym, &Place),
+    call: CallRef<'_>,
+) -> (Reach, Vec<Site>, Option<Site>) {
+    let mut walker = Walker::new(layer, owner, doer);
+    walker.reading = Reading::Named;
+    walker.call(call);
+    let site = walker.out.sites.pop();
+    (walker.out.reads, walker.out.sites, site)
 }
 
 /// The places that a call of `callee`, of which `rules` say what it does,
@@ -963,8 +1017,10 @@ pub(crate) fn named<L: HasTerms + ?Sized>(
     if matches!(callee, Callee::Made(StepMade::Op(_))) {
         return (Reach::NOTHING, Vec::new());
     }
+    let mut has_body = false;
     if callee.makes_step() || reading == Reading::Said {
         for viewed in rules.filter_map(|rule| layer.bodies().view(rule)) {
+            has_body = true;
             let parts = &viewed.parts().parts;
             for term in parts.when.into_iter().chain([parts.then]) {
                 walker.value(viewed.built().term(term));
@@ -972,12 +1028,47 @@ pub(crate) fn named<L: HasTerms + ?Sized>(
         }
     }
     if callee.makes_step() {
-        if let Some(Ok(Some(opened))) = callee.doer().map(|doer| layer.bodies().open(doer)) {
-            for term in opened.parts.does.iter().filter_map(Does::call) {
-                walker.value(opened.terms.term(term));
+        let mut written_params = Vec::new();
+        match callee.doer().map(|doer| layer.bodies().open(doer)) {
+            Some(Ok(Some(opened))) => {
+                for entry in &opened.parts.does {
+                    has_body = true;
+                    match entry.call() {
+                        Some(term) => walker.value(opened.terms.term(term)),
+                        None => walker.may_read_all(ReachesAll::unwind(symbol)),
+                    }
+                }
+                if !has_body {
+                    for term in opened.reads() {
+                        match walker.named(term) {
+                            Some(place) => _ = walker.out.reads.add(place),
+                            None => walker.may_read_all(ReachesAll::not_a_place(term.at())),
+                        }
+                    }
+                    written_params.extend(
+                        opened
+                            .writes()
+                            .filter_map(|term| walker.named(term)?.root().passed()),
+                    );
+                }
+            }
+            Some(Err(_)) => walker.may_read_all(ReachesAll::failed(symbol)),
+            Some(Ok(None)) | None => {}
+        }
+        if !has_body && !matches!(callee, Callee::Made(StepMade::Provided(_))) {
+            for passed in callee.passes(layer.signed().sigs()).unwrap_or_default() {
+                let listed = walker
+                    .out
+                    .reads
+                    .places()
+                    .is_some_and(|set| set.iter().any(|p| p.root().passed() == Some(passed)));
+                if !written_params.contains(&passed) && !listed {
+                    walker.out.reads.add(Place::passed(passed).by_value());
+                }
             }
         }
-        return (walker.out.reads, walker.out.sites);
+        let out = walker.out.finish(reading == Reading::Said);
+        return (out.reads, out.sites);
     }
     match callee.callable().map(|of| layer.bodies().open(of)) {
         Some(Ok(Some(body))) => walker.value(body.root()),
@@ -996,7 +1087,8 @@ pub(crate) fn named<L: HasTerms + ?Sized>(
             }
         }
     }
-    (walker.out.reads, walker.out.sites)
+    let out = walker.out.finish(reading == Reading::Said);
+    (out.reads, out.sites)
 }
 
 /// Each of the parameters `params`, read whole.
@@ -1075,10 +1167,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
     /// The place `term` names: a place it reads, or what the store's
     /// value it is holds.
     fn named(&self, term: TermRef<'_>) -> Option<Place> {
-        if let Some(path) = term.place() {
-            return Place::of(&path, &self.doer);
-        }
-        term.refers().and_then(ValueId::of).map(Place::of_store)
+        named_place(term, &self.doer)
     }
 
     /// Reads what an effect's line names and the calls of its `do` list.
@@ -1194,7 +1283,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         // `f'` is what the store holds under `f` after the step.
         for place in &reads.after {
             if let Some(place) = Place::of(place, &self.doer) {
-                self.out.reads.add(place);
+                self.out.after.add(place);
             }
         }
         for call in reads.calls {

@@ -1,0 +1,25 @@
+of = "effect: \"reads\""
+says = "An effect calls another effect that reads a place omitted from the caller's `reads` list."
+guide = "10, The frame is whole: where an effect states a `reads` list, every place the calls it makes read is covered by its `reads` or its `writes`"
+
+[both]
+"b.fair" = """
+# fair
+var a: int
+var b: int
+var c: int
+effect inner writes b
+  rule r_inner must then b' := a + c
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect outer reads a, c writes b do inner
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect outer reads a writes b do inner
+"""

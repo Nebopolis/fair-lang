@@ -1,7 +1,6 @@
 of = "effect: \"reads\""
 says = "An effect names a place in `reads` that it does not read."
-guide = "10, Effects"
-unclear = "10 says that no effect writes what its `writes` omits, and nothing of a place in `reads` that is not read"
+guide = "10, The frame is whole: each place in an effect's `reads` list is read"
 
 [both]
 "b.fair" = """
