@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::applied::Applied;
 use super::effects::{CallReach, Effects};
 use super::flow;
+use super::held::Held;
 use super::instance_of::Whose;
 use super::place::{Place, Reach, ReachesAll, Root};
 use crate::flow::FlowItem;
@@ -366,7 +367,7 @@ impl MachineModels {
     pub(crate) fn of<L: HasTerms + ?Sized>(
         files: &Files,
         layer: &L,
-        (attrs, effects): (&Applied, &Effects),
+        (attrs, held, effects): (&Applied, &Held, &Effects),
         base: &StageGround,
     ) -> MachineModels {
         let bodies = layer.bodies();
@@ -389,6 +390,7 @@ impl MachineModels {
             let cx = Build {
                 files,
                 layer,
+                held,
                 effects,
                 machine,
                 at,
@@ -555,8 +557,12 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 let terms = said_by(&parts.parts);
                 let instance = Place::instance(self.layer, self.machine);
                 let mine = (viewed.built().owner(), &instance);
-                let reads = self.effects.reads(self.layer, *viewed, mine, &terms);
-                let mut writes = self.effects.writes(self.layer, *viewed, mine, &terms);
+                let reads = self
+                    .effects
+                    .reads(self.layer, self.held, *viewed, mine, &terms);
+                let mut writes = self
+                    .effects
+                    .writes(self.layer, self.held, *viewed, mine, &terms);
                 writes.join(primed(*viewed, mine.1, &terms));
                 (reads, writes)
             };
@@ -633,18 +639,19 @@ pub(super) fn said_by(rule: &RuleParts) -> Vec<TermId> {
 /// asked to keep it.
 pub(super) fn kept_reads<L: HasTerms + ?Sized>(
     layer: &L,
+    held: &Held,
     effects: &Effects,
     rule: Viewed<'_, KeptRule>,
     doer: &Place,
 ) -> Reach {
     let parts = &rule.parts().parts;
     let terms = said_by(parts);
-    let reads = effects.reads(layer, rule, (rule.built().owner(), doer), &terms);
+    let reads = effects.reads(layer, held, rule, (rule.built().owner(), doer), &terms);
     // One that turns on no place but by what a function with no body may give is asked by
     // itself, of whatever that gives.
     if reads.places().is_none() && !parts.names_steps() {
         let said = terms.iter().map(|term| rule.built().term(*term));
-        if effects.name_no_place(layer, said.collect()) {
+        if effects.name_no_place(layer, held, said.collect()) {
             return Reach::NOTHING;
         }
     }
@@ -674,13 +681,14 @@ pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[Term
 pub(super) fn runs_for_each(layer: &(impl HasTerms + ?Sized), machine: MachineId) -> Option<Place> {
     let sig = layer.signed().sigs().of(machine).ok()?;
     let (place, fields) = sig.each.as_ref()?;
-    Some(Place::at(Root::of(*place), fields))
+    Some(Place::at_fields(Root::of(*place), fields))
 }
 
 /// What one machine's model is built from.
 struct Build<'a, L: ?Sized> {
     files: &'a Files,
     layer: &'a L,
+    held: &'a Held,
     effects: &'a Effects,
     machine: MachineId,
     /// The machine's line.
@@ -708,7 +716,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let root = line
             .root
             .map_or_else(|| Root::instance(Whose::of_machine(self.machine)), Root::of);
-        let state = Place::at(root, &line.fields);
+        let state = Place::at_fields(root, &line.fields);
         let sort = FiniteSort::of(files, layer, line.ty, at)?;
         let events = events.clone()?;
         let mut steps = Arena::new();
@@ -780,7 +788,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let rule = parts.parts.rule;
             let doer =
                 (parts.parts.machine()).map_or_else(Place::doer, |of| Place::instance(layer, of));
-            let reads = kept_reads(layer, self.effects, *viewed, &doer);
+            let reads = kept_reads(layer, self.held, self.effects, *viewed, &doer);
             let events: Vec<Event> = (parts.parts.on.iter())
                 .flat_map(|taken| taken.occasion.events(|of| subset_events(layer, model, of)))
                 .collect();
@@ -938,7 +946,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         for (nth, case) in parts.cases.iter().enumerate() {
             let holds: Vec<TermId> = parts.when.into_iter().chain(case.guard).collect();
             let mine = (owner, &instance);
-            let calls = self.effects.calls(layer, viewed, mine, &case.does);
+            let calls = self
+                .effects
+                .calls(layer, self.held, viewed, mine, &case.does);
             let to = case.to.clone();
             let tested: Vec<TermId> = holds
                 .iter()
@@ -946,7 +956,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 .chain(case.answer.as_ref())
                 .copied()
                 .collect();
-            let tested = self.effects.reads(layer, viewed, mine, &tested);
+            let tested = self.effects.reads(layer, self.held, viewed, mine, &tested);
             let (reads, writes) = reach(&tested, &calls);
             for on in &parts.on {
                 // The events a transition that holds an error takes are read as written.

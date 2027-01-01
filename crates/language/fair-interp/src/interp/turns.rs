@@ -4,11 +4,10 @@
 //! alone says one, so the calls of the `do` list of a call so named are made
 //! one after another, and the state each leaves is a moment of its own.
 
-use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{Doer, Group as _, ValueId};
 use fair_sema::model::effects::Touch;
 use fair_sema::model::machine::Frame;
-use fair_sema::model::place::{Place, PlaceAt, Reach, Root};
+use fair_sema::model::place::{Place, PlaceAt, Reach};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Passed};
@@ -159,11 +158,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         .as_ref()
                         .ok()?
                         .declared
-                        .and_then(ValueId::of)?;
-                    Some(Atom::of(AtomOf::Held(
-                        Root::of(StatePlace::Store(id)),
-                        moments.0,
-                    )))
+                        .and_then(ValueId::of)
+                        .filter(|id| self.model.is_held_value(*id))?;
+                    Some(Atom::of(AtomOf::Held(self.model.root(id), moments.0)))
                 })
             })
             .collect();
@@ -188,6 +185,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             writes,
             touches,
             by_do: false,
+            excludes: self.excluded_sites.clone(),
         }
     }
 
@@ -360,6 +358,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         other: &NamedCall<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
+        if one.excludes.contains(&other.made.site) || other.excludes.contains(&one.made.site) {
+            return Ok(w.truth_of(false));
+        }
         let made = both(one.holds.clone(), &other.holds, w);
         if one.made.callee != other.made.callee || is_known(&made, false, w) {
             return Ok(made);

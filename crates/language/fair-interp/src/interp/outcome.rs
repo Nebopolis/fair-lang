@@ -9,11 +9,11 @@
 
 use std::rc::Rc;
 
+use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{AnswerId, Callable, FieldId, Generic, OpId, RuleId};
 use fair_sema::model::effects::Site as EffectSite;
 use fair_sema::model::lone::ServedCall;
-use fair_sema::model::place::{Place, Reach as PlaceReach, Root};
-use fair_sema::std_items::GivenFn;
+use fair_sema::model::place::{Part as PlacePart, Place, Reach as PlaceReach, Root};
 use fair_syntax::NodeRef;
 use fair_terms::{
     Becomes, Binder, Binding, Callee, Form, Logic, Operation, PlaceRoot, ReadBy, StepMade, TermRef,
@@ -25,7 +25,6 @@ use fair_value::{EvalValue, Interim, Value};
 use crate::moment::Moment;
 
 use super::atom::{Atom, AtomOf};
-use super::calls::CallTarget;
 use super::case::Case;
 use super::forms::known_of;
 use super::handles::{Given, GivenOf, Why};
@@ -86,6 +85,17 @@ pub(super) enum Typing {
     /// Those that a later call of the step writes again: what the step leaves in any other
     /// is asked of the step.
     WrittenAgain,
+}
+
+/// A place that something which ends at a moment states or leaves open.
+pub(super) struct StatedPlace<T> {
+    /// The place, after that moment.
+    atom: Atom,
+    /// The parts of it that the same call states in some state, so that it leaves none of
+    /// them open.
+    but: Vec<Place>,
+    /// Where it is stated or left open.
+    there: T,
 }
 
 /// What the outcome of a call is read from beside its rules.
@@ -206,9 +216,9 @@ impl Stands {
             Stands::Same
         } else if one.root != asked.root {
             Stands::Apart
-        } else if asked.fields.starts_with(&one.fields) {
+        } else if asked.parts.starts_with(&one.parts) {
             Stands::Whole
-        } else if one.fields.starts_with(&asked.fields) {
+        } else if one.parts.starts_with(&asked.parts) {
             Stands::Part
         } else {
             Stands::Apart
@@ -438,11 +448,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Becomes::Value(_) => true,
                 Becomes::Any(of_ty) => self.model.signed().asks(self.resolved(of_ty)).is_empty(),
             };
-            let states = valid_any
-                && (self.left_at(left).is_some()
-                    || self.reads_left(left).is_some_and(|(_, args)| {
-                        args.iter().any(|arg| self.left_at(*arg).is_some())
-                    }));
+            let states = valid_any && self.left_at(left).is_some();
             if states {
                 return None;
             }
@@ -515,20 +521,40 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(())
     }
 
-    /// The whole of what `t`, a primed place, is a part of, with its type.
+    /// The whole of what `t`, a primed place or a single-argument `reads_held`
+    /// call on a primed held thing, is a part of, with its type.
     fn whole_left(&mut self, t: TermRef<'m>) -> Option<(Atom, TyId)> {
+        if let Form::Call(Callee::Fn(of), _, args) = t.form()
+            && self.model.reads_held(of)
+            && args.len() == 1
+        {
+            let (root, next) = self.primed_held_at(args[0])?;
+            let atom = Atom::of(AtomOf::Held(root, next)).with(PlacePart::Read(of));
+            let ty = self
+                .place_ty(&atom)
+                .unwrap_or_else(|| self.resolved(t.ty()));
+            return Some((atom, ty));
+        }
         let Form::Primed(place) = t.form() else {
             return None;
         };
         let next = self.moments().1?;
         match place.root {
+            PlaceRoot::Held(StatePlace::Store(_)) => None,
             PlaceRoot::Held(held) => {
-                let atom = Atom::of(AtomOf::Held(Root::of(held), next));
+                let atom = Atom::of(AtomOf::Held(self.model.root(held), next));
                 let ty = self.place_ty(&atom)?;
                 Some((atom, ty))
             }
             PlaceRoot::Local(local) => {
-                Some((self.local_left(local, next)?, self.resolved(local.ty())))
+                if self.model.is_held_ty(local.ty()) {
+                    return None;
+                }
+                let atom = self.local_left(local, next)?;
+                if atom.held_at().is_some_and(|(r, _)| r.store().is_some()) {
+                    return None;
+                }
+                Some((atom, self.resolved(local.ty())))
             }
         }
     }
@@ -872,7 +898,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut places = Vec::with_capacity(args.len());
         let mut values = Vec::with_capacity(args.len());
         for arg in args {
-            places.push(arg.place().and_then(|path| self.place_at(&path, now)));
+            places.push(self.arg_place_at(*arg, now));
             let value = self.meant(*arg, w);
             if value.is_err() && self.is_circle() {
                 return Ok(None);
@@ -1061,9 +1087,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some((whole, whole_ty)) = whole {
             let whole_ty = self.place_ty(&whole).unwrap_or(whole_ty);
             if let Some(mut value) = self.told_of(&whole, whole_ty, at, w)? {
-                for field in &atom.fields[whole.fields.len()..] {
+                for part in &atom.parts[whole.parts.len()..] {
+                    let Some(field) = part.field() else {
+                        return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+                    };
                     let holder = value.ty;
-                    value = self.read_field(value, *field, holder, w)?;
+                    value = self.read_field(value, field, holder, w)?;
                 }
                 return Ok((Some(self.value(value, w)?), true));
             }
@@ -1130,30 +1159,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let Some((left, becomes)) = part.term.outcome() else {
                     return Ok(None);
                 };
-                if let Some((of, args)) = s.reads_left(left) {
-                    let mut is_read = false;
-                    for arg in &args {
-                        let Some(arg_left) = s.left_at(*arg) else {
-                            continue;
-                        };
-                        match Stands::of(&arg_left, atom) {
-                            Stands::Same => is_read = true,
-                            Stands::Whole => said.whole = Some((arg_left, as_written(*arg).ty())),
-                            Stands::Part => said.is_in_parts = true,
-                            Stands::Apart => {}
-                        }
-                    }
-                    if is_read {
-                        let gives = s.left_reads((left, of, &args), becomes, (atom, ty), w);
-                        if let Some(gives) = s.unless_circle(gives)? {
-                            said.reads.push((Some(of), part.there.clone(), gives));
-                        }
-                    }
-                } else if let Some(of) = s.left_at(left) {
+                if let Some(of) = s.left_at(left) {
                     match becomes {
                         Becomes::Value(value) => match Stands::of(&of, atom) {
                             Stands::Same | Stands::Whole => {
-                                let path = &atom.fields[of.fields.len()..];
+                                let path = &atom.parts[of.parts.len()..];
                                 let val = s.stated_part(value, path, (ty, at), w);
                                 if let Some(val) = s.unless_circle(val)? {
                                     said.is_typed &= path.is_empty() && s.is_typed(value, ty);
@@ -1273,7 +1283,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut made = Vec::with_capacity(fields.len());
         for field in fields {
             let part_ty = self.field_ty(field, ty)?;
-            made.push((field, self.atom(&atom.with(field), part_ty, at, w)?));
+            made.push((field, self.atom(&atom.with_field(field), part_ty, at, w)?));
         }
         let whole = self.record_made(ty, made, w)?;
         Ok((Some(self.value(whole, w)?), true))
@@ -1284,14 +1294,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn stated_part(
         &mut self,
         of: TermRef<'m>,
-        path: &[FieldId],
+        path: &[fair_sema::model::place::Part],
         (ty, at): (TyId, NodeRef),
         w: &mut W,
     ) -> Result<W::Value, Why> {
         let mut value = self.meant(of, w)?;
-        for field in path {
+        for part in path {
+            let field = part
+                .field()
+                .ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
             let holder = value.ty;
-            value = self.read_field(value, *field, holder, w)?;
+            value = self.read_field(value, field, holder, w)?;
         }
         let value = self.narrowed(value, ty, at, w)?;
         self.value(value, w)
@@ -1310,63 +1323,53 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.in_type(&left, of_ty, subject.at(), w)?.into_truth(w)
     }
 
-    /// The function that the run gives the values of and that `t` calls, as one that says
-    /// what a file holds is, with what the call takes.
-    fn reads_left(&self, t: TermRef<'m>) -> Option<(Callable, Vec<TermRef<'m>>)> {
-        let Form::Call(Callee::Fn(of), _, args) = as_written(t).form() else {
+    /// The primed held root and moment `t` names, when `t` primes a held thing.
+    fn primed_held_at(&self, t: TermRef<'m>) -> Option<(Root, Moment)> {
+        let Form::Primed(place) = as_written(t).form() else {
             return None;
         };
-        let given = self.model.vocab().given_fn(of);
-        matches!(given, Some(GivenFn::Arguments)).then(|| (Callable::Fn(of), args.to_vec()))
-    }
-
-    /// That `of`, called by `t` on `args`, gives what `becomes` says, where `atom`, one of
-    /// those, is any value of the type `ty`.
-    fn left_reads(
-        &mut self,
-        (t, of, args): (TermRef<'m>, Callable, &[TermRef<'m>]),
-        becomes: Becomes<'m>,
-        (atom, ty): (&Atom, TyId),
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let left = self.fresh(atom, ty, t.at(), w)?;
-        let mut passed = Vec::with_capacity(args.len());
-        for arg in args {
-            let value = if self.left_at(*arg).as_ref() == Some(atom) {
-                let left = Meant::answer(left.clone(), self.resolved(ty), w)?;
-                self.read_at(left, arg.ty())?
-            } else {
-                self.meant(*arg, w)?
-            };
-            passed.push((*arg, value));
+        if !place.fields.is_empty() {
+            return None;
         }
-        let gives = self.call_at(t, (CallTarget::Callable(of), of), &passed, w)?;
-        match becomes {
-            Becomes::Value(of) => {
-                let is = self.meant(of, w)?;
-                self.equal(gives, is, t.at(), w)
+        let next = self.moments().1?;
+        match place.root {
+            PlaceRoot::Held(StatePlace::Store(id)) => Some((self.model.root(id), next)),
+            PlaceRoot::Local(local) => {
+                let atom = self.local_left(local, next)?;
+                let (root, moment) = atom.held_at()?;
+                (atom.parts.is_empty()
+                    && (root.store().is_some() || self.model.is_held_ty(local.ty())))
+                .then_some((root, moment))
             }
-            Becomes::Any(of_ty) => self.in_type(&gives, of_ty, t.at(), w)?.into_truth(w),
+            PlaceRoot::Held(_) => None,
         }
     }
 
-    /// What stands for `t` where that is a primed place or what the call of its rule gives.
+    /// What stands for `t` where that is a primed place, a single-argument
+    /// `reads_held` call on a primed held thing, or what the call of its rule gives.
     fn left_at(&self, t: TermRef<'m>) -> Option<Atom> {
         match as_written(t).form() {
+            Form::Call(Callee::Fn(of), _, args) if self.model.reads_held(of) && args.len() == 1 => {
+                let (root, next) = self.primed_held_at(args[0])?;
+                Some(Atom::of(AtomOf::Held(root, next)).with(PlacePart::Read(of)))
+            }
             Form::Op(Operation::Field(field, base)) => {
                 // What may be of another type, or none, has no field that is a place.
                 let holder = self.resolved(as_written(base).ty());
                 let types = self.model.signed().types();
                 types.ty(holder).laid_out_by()?;
-                Some(self.left_at(base)?.with(field))
+                Some(self.left_at(base)?.with_field(field))
             }
             Form::Primed(place) => {
+                if self.primed_held_at(t).is_some() {
+                    return None;
+                }
                 let next = self.moments().1?;
                 let root = match place.root {
-                    PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), next)),
+                    PlaceRoot::Held(held) => Atom::of(AtomOf::Held(self.model.root(held), next)),
                     PlaceRoot::Local(local) => self.local_left(local, next)?,
                 };
-                Some(root.under(&place.fields))
+                Some(root.under_fields(&place.fields))
             }
             Form::Local(local) => match self.stands(local) {
                 Ok(LocalBound::Place(atom)) if atom.root.is_given() => Some(atom),
@@ -1427,11 +1430,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             })
         };
         self.left_at(left).is_some_and(is_of_place)
-            || self.reads_left(left).is_some_and(|(_, args)| {
-                args.into_iter()
-                    .filter_map(|arg| self.left_at(arg))
-                    .any(is_of_place)
-            })
     }
 
     /// Each thing that `rule`, a rule of a call the step makes, says the value of where it
@@ -1554,12 +1552,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// collection replacement, or an open write) at its moment.
     pub(super) fn note_stated_place(&mut self, atom: Atom, there: W::Truth) {
         if atom.held_at().is_some() {
-            self.stated_places.push((atom, there));
+            let but = Vec::new();
+            self.stated_places.push(StatedPlace { atom, but, there });
         }
     }
 
     /// Notes places written at `to` that `ever_stated` states in no state, with `there`
-    /// (the truth that the writer is made).
+    /// (the truth that the writer is made). Each is left open but for the parts of it that
+    /// `ever_stated` states.
     pub(super) fn note_open_writes(
         &mut self,
         to: Moment,
@@ -1573,8 +1573,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         for place in places {
             if !ever_stated.touches(|s| s.holds(place)) {
-                self.stated_places
-                    .push((Atom::held(place, to), there.clone()));
+                let stated = ever_stated.places().into_iter().flatten();
+                self.stated_places.push(StatedPlace {
+                    atom: Atom::held(place, to),
+                    but: stated.filter(|s| place.holds(s)).cloned().collect(),
+                    there: there.clone(),
+                });
             }
         }
     }
@@ -1688,33 +1692,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         if valid {
             let direct = self.left_at(left);
-            let atoms: Vec<Atom> = direct
-                .iter()
-                .cloned()
-                .chain(
-                    self.reads_left(left)
-                        .into_iter()
-                        .flat_map(|(_, args)| args.into_iter().filter_map(|arg| self.left_at(arg))),
-                )
-                .filter(|atom| atom.held_at().is_some())
-                .collect();
-            if !atoms.is_empty() {
+            if let Some(atom) = direct.as_ref().filter(|atom| atom.held_at().is_some()) {
                 if self.inside() {
-                    for atom in atoms {
-                        if let Some((root, moment)) = atom.held_at() {
-                            self.no_stay.insert((moment, root));
-                        }
+                    if let Some((root, moment)) = atom.held_at() {
+                        self.no_stay.insert((moment, root));
                     }
                 } else {
                     let there = self.reached_here(w);
-                    self.stated_places
-                        .extend(atoms.into_iter().map(|a| (a, there.clone())));
+                    self.note_stated_place(atom.clone(), there);
                 }
             } else if direct.is_none()
                 && !matches!(
                     as_written(left).form(),
-                    Form::Call(Callee::Fn(of), ..)
-                        if !matches!(self.model.vocab().given_fn(of), Some(GivenFn::Arguments))
+                    Form::Call(Callee::Fn(of), ..) if !self.model.reads_held(of)
                 )
                 && let Some(to) = self.moments().1
             {
@@ -1722,7 +1712,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 for desc in left.descendants() {
                     if let Form::Primed(place) = desc.form() {
                         let root = match place.root {
-                            PlaceRoot::Held(held) => Some(Root::of(held)),
+                            PlaceRoot::Held(held) => Some(self.model.root(held)),
                             PlaceRoot::Local(local) => self
                                 .local_left(local, to)
                                 .and_then(|a| a.held_at())
@@ -1772,10 +1762,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(depth) = self.in_may else {
             return Ok(());
         };
-        let mut places: Vec<Option<Atom>> = args
-            .iter()
-            .map(|a| a.place().and_then(|p| self.place_at(&p, now)))
-            .collect();
+        let mut places: Vec<Option<Atom>> =
+            args.iter().map(|a| self.arg_place_at(*a, now)).collect();
         if depth >= MAX_NAMED_DEPTH {
             let ever = self.carried_stated(callee, t.at(), &places);
             self.note_unsettled(next, &ever);
@@ -1839,7 +1827,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let in_places = self
             .stated_places
             .iter()
-            .any(|(one, _)| Stands::of(one, atom) == Stands::Part);
+            .any(|one| Stands::of(&one.atom, atom) == Stands::Part);
         let in_ever = self
             .moment_stated
             .get(&to)
@@ -1865,7 +1853,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             return Ok(None);
         }
-        let place = Place::at(root, &atom.fields);
+        let place = Place::at(root, &atom.parts);
         if !self
             .moment_stated
             .get(&to)
@@ -1874,12 +1862,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(None);
         }
         let mut matched = Vec::new();
-        for (one, there) in &self.stated_places {
-            if matches!(Stands::of(one, atom), Stands::Same | Stands::Whole) {
-                if is_known(there, true, w) {
+        for one in &self.stated_places {
+            if matches!(Stands::of(&one.atom, atom), Stands::Same | Stands::Whole)
+                && !one.but.iter().any(|but| but.holds(&place))
+            {
+                if is_known(&one.there, true, w) {
                     return Ok(None);
                 }
-                matched.push(there.clone());
+                matched.push(one.there.clone());
             }
         }
         let stated = truths::any(matched, w);
@@ -1929,12 +1919,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 {
                     continue;
                 }
-                let place = Place::at(root, &atom.fields);
+                let place = Place::at(root, &atom.parts);
                 if self.has_stated_part(&atom, &place) {
                     if let Ok(fields) = self.fields_of(ty) {
                         for field in fields {
                             if let Ok(field_ty) = self.field_ty(field, ty) {
-                                let _ = self.atom(&atom.with(field), field_ty, at, w);
+                                let _ = self.atom(&atom.with_field(field), field_ty, at, w);
                             }
                         }
                     }
@@ -2110,7 +2100,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         .fields_of(ty)
                         .map_err(|_| Why::UnsettledContract(first_rule, atom.clone()))?;
                     for field in fields {
-                        work.push((atom.with(field), s.field_ty(field, ty)?));
+                        work.push((atom.with_field(field), s.field_ty(field, ty)?));
                     }
                     continue;
                 }
@@ -2146,7 +2136,7 @@ fn op_written_places<'m, W: World<'m>>(
                 sig.inputs.get(i).map(|p| p.value.ty),
             ),
         };
-        let atom = Atom::held(&Place::passed(passed), Moment::After).under(fields);
+        let atom = Atom::held(&Place::passed(passed), Moment::After).under_fields(fields);
         let Some(mut ty) = root_ty.map(|t| s.resolved(t)) else {
             return Err(Why::UnsettledContract(first_rule, atom));
         };

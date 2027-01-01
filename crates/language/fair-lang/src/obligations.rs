@@ -1653,7 +1653,7 @@ fn put_stated<'b>(out: &mut Set<'b>, stated: Option<(DerivedObligation, Option<T
 /// The field of the state record that holds the state of `machine`, where a record does.
 fn phase_field(machine: Declared<'_, kind::Machine>) -> Option<String> {
     let m = machine.model().and_then(Result::ok)?;
-    let state_at = m.state().path().last().copied();
+    let state_at = m.state().path().last().and_then(|part| part.field());
     (m.state_record()?.members())
         .filter_map(Declared::as_kind::<kind::Field>)
         .find(|field| Some(field.id()) == state_at)

@@ -20,7 +20,7 @@ use crate::model::declared::kind;
 use crate::term::Viewed;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    ConstId, FieldId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, VariantId,
+    ConstId, FnId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, VariantId,
 };
 use fair_terms::{CallRef, Callee, Passed, TermId, TermRef, Terms, Viewed as ViewedTerms};
 use fair_types::StateSet;
@@ -35,7 +35,7 @@ use super::machine::{
     Event, Guard, GuardOf, HeldWhen, Home, MachineModel, NamedStep, Naming, StateNth, Step, StepBy,
     StepId, StepTake, TakerId, clock, stood,
 };
-use super::place::{Place, Reach, ReachAt, ReachesAll, Root};
+use super::place::{Part, Place, Reach, ReachAt, ReachesAll, Root};
 use super::reach::{Times, WaitSets};
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
@@ -1899,12 +1899,12 @@ impl<'m> StepRef<'m> {
         };
         let instance = self.machine.doer();
         let ours = (self.machine.of.machine.symbol(), &instance);
-        let effects = &model.model().effects;
+        let (effects, held) = (&model.model().effects, &model.model().held);
         let mut ended = 0usize;
         let mut found = None;
         'calls: for (nth, call) in self.step.calls.iter().enumerate() {
             let had = ended;
-            for stop in effects.stops(model, body, ours, call) {
+            for stop in effects.stops(model, held, body, ours, call) {
                 ended = had + usize::try_from(stop.ended).unwrap_or(usize::MAX);
                 if ended == stops {
                     let ended_top = if stop.within.is_empty() { nth + 1 } else { nth };
@@ -2664,28 +2664,55 @@ impl Modelled {
     }
 }
 
-/// The type of the part `path` names of a value of `ty`, through the
-/// record each field is read of.
-pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
-    for field in path {
-        let record = layer.signed().types().ty(ty).laid_out_by()?;
-        let laid = LaidOut::found(layer.signed().names().layouts(), record)?
-            .as_ref()
-            .ok()?;
-        ty = *layer.signed().sigs().of(laid.member(*field)?.member).ok()?;
+/// The type of the part `path` names of a value of `ty`, through each field
+/// or `reads_held` function.
+pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[Part]) -> Option<TyId> {
+    for part in path {
+        match *part {
+            Part::Field(field) => {
+                let record = layer.signed().types().ty(ty).laid_out_by()?;
+                let laid = LaidOut::found(layer.signed().names().layouts(), record)?
+                    .as_ref()
+                    .ok()?;
+                ty = *layer.signed().sigs().of(laid.member(field)?.member).ok()?;
+            }
+            Part::Read(fn_id) => {
+                ty = layer.reads_held_result(fn_id, ty)?;
+            }
+        }
     }
     Some(ty)
 }
 
+/// One step on the way from a root to a refined part: a `reads_held` read or a type step.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(super) enum AskedStep {
+    Read(FnId),
+    Step(PartStep),
+}
+
+impl AskedStep {
+    pub(super) const fn of_part(part: Part) -> Self {
+        match part {
+            Part::Field(field) => Self::Step(PartStep::Field(field)),
+            Part::Read(fn_id) => Self::Read(fn_id),
+        }
+    }
+}
+
 /// The part of a state that a refinement is asked of: its root, the whole way
 /// from there to it, and the refinement.
-pub(super) type AskedAt = (Root, Vec<PartStep>, RefineId);
+pub(super) type AskedAt = (Root, Vec<AskedStep>, RefineId);
 
 /// Where `ask` is asked, of the place `place` whose type asks it. The type of
 /// a place that holds that one asks the same there.
 pub(super) fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
-    let way = place.path().iter().copied().map(PartStep::Field);
-    let way = way.chain(ask.path.iter().copied());
+    let way = place
+        .path()
+        .iter()
+        .copied()
+        .map(AskedStep::of_part)
+        .chain(ask.path.iter().copied().map(AskedStep::Step));
     (place.root(), way.collect(), ask.refine)
 }
 
@@ -2734,15 +2761,29 @@ pub(super) fn asked(
     let path = written.path();
     let mut found = Vec::new();
     for depth in (0..=path.len()).rev() {
+        if depth < path.len() && path[depth].read().is_some() {
+            continue;
+        }
         let place = Place::at(written.root(), &path[..depth]);
         let Some(ty) = place_ty(&place) else {
             continue;
         };
         for ask in layer.signed().asks(ty) {
-            if depth < path.len() && !place.under(&ask.fields_read()).holds(written) {
+            if depth < path.len() && !place.under_fields(&ask.fields_read()).holds(written) {
                 continue;
             }
             found.push((place.clone(), ty, ask));
+        }
+        if depth == path.len() && layer.is_held_ty(ty) {
+            for fn_id in layer.model().held.reads_held_for(layer, ty) {
+                let read_place = place.under(&[Part::Read(fn_id)]);
+                let Some(read_ty) = place_ty(&read_place) else {
+                    continue;
+                };
+                for ask in layer.signed().asks(read_ty) {
+                    found.push((read_place.clone(), read_ty, ask));
+                }
+            }
         }
     }
     found

@@ -60,13 +60,12 @@ const UNSEEN: [&str; 13] = [
 /// that a step changes.
 const WHICH_ONE: [&str; 2] = ["store.path_of", "store.write"];
 
-/// What reads something that a step changes of a file, dir or log, and is
+/// What reads something that a step changes of a file or dir, and is
 /// read as if no step could change it (ML-7917).
-const READ_AS_FIXED: [&str; 8] = [
+const READ_AS_FIXED: [&str; 7] = [
     "store.content",
     "store.entries",
     "store.kind",
-    "store.logged",
     "store.modified",
     "store.read",
     "store.size",

@@ -84,3 +84,4 @@ fn kinds(x: int ∪ text ∪ bool) → int
   | true → 3
   | false → 4
 fn none_first(x: int?) → int = match x | none → 0 | @n → n
+fn called_two(a: text, b: text) → text = joined(a, b)

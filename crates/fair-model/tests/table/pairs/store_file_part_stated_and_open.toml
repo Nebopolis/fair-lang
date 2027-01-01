@@ -1,0 +1,38 @@
+of = "store.file: one part stated and another left open at the same moment"
+says = "Where one call states `store.content` and another that ends at the same moment writes the file without stating `store.size`, `store.size` is left open even when another branch states `store.size`."
+guide = "10, Stated outcomes"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+use std.process
+use std.store
+via process.runs
+enum phase = idle | done
+enum ev = go via observed.observed
+store.file sheet { path = "/tmp/sheet", holds = text }
+var at: phase
+var flag: bool
+effect touch writes sheet
+effect put writes sheet
+  rule r_content must then store.content(sheet') := "a"
+  rule r_size must when flag then store.size(sheet') := 1
+  rule r_open must when ¬ flag then touch
+machine m over at on ev initial idle terminal done
+  idle on go → done do put
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+rule r for m must when go ∧ ¬ flag then store.content(sheet') = "a"
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+rule r for m must when go ∧ ¬ flag then store.size(sheet') = store.size(sheet)
+"""

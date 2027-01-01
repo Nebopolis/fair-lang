@@ -327,9 +327,9 @@ rule r_open_in must then (
 }
 
 #[test]
-fn carried_to_carried_back_and_held_in() {
+fn carried_to_carried_back() {
     let text = "\
-use std.model { carried_back, carried_to, held_in }
+use std.model { carried_back, carried_to }
 record tok { raw: text }
 record req { t: tok }
 record resp { out: tok }
@@ -339,9 +339,7 @@ component a
 component b
 flow a → b { Api.Call }
 rule r_flow must then (
-  tok ∈ held_in(tok)
-  ∧ (∀ f ∈ fields(tok) · f ∈ held_in(tok))
-  ∧ (∀ fl ∈ KIND[`flow`] · tok ∈ carried_to(fl) ∧ tok ∈ carried_back(fl) ∧ (∀ f ∈ fields(req) · f ∈ carried_to(fl)) ∧ (∀ f ∈ fields(resp) · f ∈ carried_back(fl)))
+  (∀ fl ∈ KIND[`flow`] · tok ∈ carried_to(fl) ∧ tok ∈ carried_back(fl) ∧ (∀ f ∈ fields(req) · f ∈ carried_to(fl)) ∧ (∀ f ∈ fields(resp) · f ∈ carried_back(fl)))
 )
 ";
     assert_eq!(model_findings(text), Vec::new());

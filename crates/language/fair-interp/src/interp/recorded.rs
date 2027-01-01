@@ -208,7 +208,11 @@ fn field_of(machine: MachineRef<'_>, name: &str) -> Option<Place> {
     let field = each.find(|one| one.name().as_str() == name)?;
     let field = FieldId::of(field.id())?;
     let (_, holder) = machine.state().path().split_last()?;
-    let path: Vec<FieldId> = holder.iter().copied().chain([field]).collect();
+    let path: Vec<fair_sema::model::place::Part> = holder
+        .iter()
+        .copied()
+        .chain([fair_sema::model::place::Part::Field(field)])
+        .collect();
     Some(Place::at(machine.state().root(), &path))
 }
 

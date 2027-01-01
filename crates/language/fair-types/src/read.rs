@@ -1064,6 +1064,47 @@ impl<'a, S> Reader<'a, S> {
         }
     }
 
+    /// Whether `expr` looks syntactically like a type in `ctx`.
+    pub(crate) fn looks_type(&self, expr: Node<'_, Expr>, ctx: Ctx) -> bool {
+        self.looks_of(expr, ctx) == Looks::Type
+    }
+
+    /// If `expr` is written as a union `left ∪ right`, returns its two sides.
+    pub(crate) fn union_parts(expr: Node<'_, Expr>) -> Option<(Node<'_, Expr>, Node<'_, Expr>)> {
+        struct UnionParts;
+        impl<'p> TypeFold<'p> for UnionParts {
+            type Out = Option<(Node<'p, Expr>, Node<'p, Expr>)>;
+            fn type_path(&mut self, _: Node<'p, Expr>) -> Self::Out {
+                None
+            }
+            fn type_none(&mut self) -> Self::Out {
+                None
+            }
+            fn type_applied(&mut self, _: Node<'p, Expr>, _: Each<'p, Expr>) -> Self::Out {
+                None
+            }
+            fn type_optional(&mut self, _: Node<'p, Expr>) -> Self::Out {
+                None
+            }
+            fn type_tuple(&mut self, _: Each<'p, Expr>) -> Self::Out {
+                None
+            }
+            fn type_refined(&mut self, _: Node<'p, Expr>, _: Node<'p, Expr>) -> Self::Out {
+                None
+            }
+            fn type_union(&mut self, left: Node<'p, Expr>, right: Node<'p, Expr>) -> Self::Out {
+                Some((left, right))
+            }
+            fn type_meet(&mut self, _: Node<'p, Expr>, _: Node<'p, Expr>) -> Self::Out {
+                None
+            }
+            fn untyped(&mut self, _: Node<'p, Expr>) -> Self::Out {
+                None
+            }
+        }
+        expr.as_type(&mut UnionParts)
+    }
+
     /// The record a bare path written as a set of values names, where it
     /// takes type arguments the path does not give, so the set holds its
     /// values of every argument; the path's names are settled as a type's.

@@ -9,7 +9,7 @@ use fair_base::{Cited, CitedText};
 
 use crate::eval::{Evaluator, Locals, Met, Vocabulary};
 use crate::moment::Moment;
-use fair_names::symbols::{Group as _, RuleId, Sym, ValueId};
+use fair_names::symbols::{RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
 use fair_sema::model::every::{AskedRefinement, AskedRule, Unmachined};
@@ -1350,72 +1350,15 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
         }
     }
 
-    /// The value the model gives the atom `atom`, where the session read
-    /// it: for a store's file, dir or log, the record its value line
-    /// declares where the session evaluated it.
+    /// The value the model gives the atom `atom`, where the session read it.
     fn atom_value(&mut self, atom: &Atom) -> Option<EvalValue> {
-        if let Some(of) = atom
-            .held_at()
-            .and_then(|(root, _)| self.session.model.store_of(root))
-            && let Some(line) = self.declared(of.id().symbol())
-        {
-            let mut cur = &line;
-            let mut found = true;
-            for &field in &atom.fields {
-                if let Some(next) = cur.field(field) {
-                    cur = next;
-                } else {
-                    found = false;
-                    break;
-                }
-            }
-            if found {
-                return Some(cur.clone());
-            }
-        }
         let value = self.session.memo.fresh.get(atom)?;
         self.model.value(value)
     }
 
-    /// The record the declared value `of` declares, where the goal read it
-    /// or its declared line evaluates directly.
-    fn declared(&mut self, of: Sym) -> Option<EvalValue> {
-        let value_id = ValueId::of(of)?;
-        if let Some(meant) = self.session.memo.declared.get(&value_id) {
-            return self.meant(meant);
-        }
-        let body = self
-            .session
-            .model
-            .bodies()
-            .open(fair_sema::form::Valued::Line(value_id))
-            .ok()??;
-        crate::eval::Eval::over(self.session.within)
-            .value(body.root())
-            .ok()
-            .map(ModelValue::into_raw)
-    }
-
-    /// Whether `meant` is `arg` under the model: for a store's file, dir
-    /// or log, its declared record where the session evaluated it. None
-    /// where the model gives the term no value.
+    /// Whether `meant` is `arg` under the model. None where the model gives
+    /// the term no value.
     fn is_value(&mut self, meant: &Meant<'m, W>, arg: &EvalValue) -> Option<bool> {
-        if let Repr::Value(value)
-        | Repr::Made(value, _)
-        | Repr::Listed(value, _)
-        | Repr::Placed(value, _) = &meant.held
-        {
-            let model = self.session.model;
-            let atoms = self.session.layers().flat_map(|layer| layer.atoms.iter());
-            let stored = atoms
-                .filter(|(atom, one, _)| one == value && atom.fields.is_empty())
-                .find_map(|(atom, ..)| model.store_of(atom.held_at()?.0));
-            if let Some(of) = stored
-                && let Some(line) = self.declared(of.id().symbol())
-            {
-                return Some(line == *arg);
-            }
-        }
         Some(self.meant(meant)? == *arg)
     }
 

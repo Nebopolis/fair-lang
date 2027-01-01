@@ -10,18 +10,17 @@ use fair_syntax::NodeRef;
 
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
-use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym,
+    AnswerId, Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym, ValueId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
-use fair_sema::model::place::Root;
+use fair_sema::model::place::{Part, Root};
 use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::{CoreNative, HistoryFn, ModelFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
-use fair_types::kind::TyId;
+use fair_types::kind::{Ty, TyId};
 use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
@@ -723,7 +722,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             _ if last == EvalValue::None => last,
             HistoryFn::Last => last,
             HistoryFn::Since => {
-                let now = Root::of(StatePlace::Var(self.model.vocab().now()));
+                let now = self.model.root(self.model.vocab().now());
                 let time = now.ty(self.model.signed().sigs(), None)?;
                 let now = Atom::of(AtomOf::Held(now, moment));
                 let now = self.atom(&now, time, t.at(), w).ok()?;
@@ -1067,6 +1066,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let ty = self.resolved(t.ty());
         let values = self.call_values(args, w)?;
         let callee = ReadBy::from(of);
+        if let Callable::Fn(fn_id) = of
+            && model.reads_held(fn_id)
+            && args.len() == 1
+            && let Some(applied) = self.call_reads_held(t, fn_id, args, &values, w)?
+        {
+            return Ok((applied.clone(), applied));
+        }
         let callable = match model.bodies().open(of) {
             Ok(callable) => callable,
             Err(why) => return Err(Why::Error(why.clone())),
@@ -1710,6 +1716,158 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.truth_or_failed(same, w)
     }
 
+    /// Evaluates a single-argument `reads_held` function on a held thing as the
+    /// atom `Part::Read(fn_id)` under its held root, branching over declared held
+    /// values for a symbolic held argument, or returning `None` for a bare `path`.
+    fn call_reads_held(
+        &mut self,
+        t: TermRef<'m>,
+        fn_id: FnId,
+        args: &Passed<'m, W>,
+        values: &[W::Value],
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let now = self.moments().0;
+        let (_, arg) = &args[0];
+        let known_root = arg.store_at.or_else(|| {
+            let id = arg
+                .declared
+                .and_then(ValueId::of)
+                .filter(|&id| self.model.is_held_value(id))?;
+            Some((self.model.root(id), now))
+        });
+        if let Some((root, moment)) = known_root {
+            return self
+                .call_reads_held_at(t, fn_id, (root, moment), args, w)
+                .map(Some);
+        }
+        let own_ty = self.resolved(arg.placed().map_or(arg.ty, |inner| inner.ty));
+        let things = self.held_things_at(own_ty);
+        if things.is_empty() {
+            return Ok(None);
+        }
+        let (ty, at, truth_ty) = (self.resolved(t.ty()), t.at(), self.truth_ty()?);
+        let mut cases = Vec::with_capacity(things.len() + 1);
+        for (id, decl_ty) in things {
+            let decl = self.declared_value(id, decl_ty, at, w)?;
+            let decl = self.read_into(decl, arg.ty, at, w)?;
+            let eq = Meant::answer_truth(self.equal(arg.clone(), decl, at, w)?, truth_ty, w)?;
+            let root = self.model.root(id);
+            cases.push(self.case_of(
+                eq,
+                |s, w| s.call_reads_held_at(t, fn_id, (root, now), args, w),
+                w,
+            )?);
+        }
+        let otherwise = super::forms::known_of(Value::Truth(true), truth_ty);
+        cases.push(self.case_of(
+            otherwise,
+            |s, w| s.call_reads_held_fallback(t, fn_id, args, values, w),
+            w,
+        )?);
+        let mut iter = cases.into_iter();
+        self.first_holding(ty, true, |_, _| iter.next().map(Ok), w)
+            .map(Some)
+    }
+
+    /// Each declared thing that a value of `ty` may be, with its type: those of the very type
+    /// of an arm, since a file that holds another type is no value of it.
+    fn held_things_at(&self, ty: TyId) -> Vec<(ValueId, TyId)> {
+        let signed = self.model.signed();
+        let arms: Vec<TyId> = (signed.types().ty(ty).arms_of().into_iter())
+            .map(Ty::id)
+            .collect();
+        (self.model.held_things_of(ty))
+            .filter_map(|id| Some((id, signed.sigs().value(id)?)))
+            .filter(|(_, of)| arms.contains(of))
+            .collect()
+    }
+
+    fn call_reads_held_fallback(
+        &mut self,
+        t: TermRef<'m>,
+        fn_id: FnId,
+        args: &Passed<'m, W>,
+        values: &[W::Value],
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let of = Callable::Fn(fn_id);
+        let callable = self
+            .model
+            .bodies()
+            .open(of)
+            .map_err(|why| Why::Error(why.clone()))?;
+        if let Some(callable) = callable
+            && let Some(limits) = undecided_limits(callable.root())
+        {
+            let bound = bound_to(&callable.params(), args, w);
+            return self.call_contract((t, of, args), values, callable.root(), bound, limits, w);
+        }
+        self.contract_applied(t, ReadBy::Fn(fn_id), args, values, w)
+    }
+
+    /// Evaluates a single-argument `reads_held` function at known `(root, moment)`
+    /// as `Atom::Held(root, moment).with(Part::Read(fn_id))`.
+    fn call_reads_held_at(
+        &mut self,
+        t: TermRef<'m>,
+        fn_id: FnId,
+        (root, moment): (Root, crate::moment::Moment),
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let atom = Atom::of(AtomOf::Held(root, moment)).with(Part::Read(fn_id));
+        let was_cached = self.has_atom(&atom);
+        let applied = self.atom(&atom, t.ty(), t.at(), w)?;
+        if !was_cached
+            && let of = Callable::Fn(fn_id)
+            && !self.gives_contract(ReadBy::Fn(fn_id))
+            && !self.reads_by_law(of, w)
+            && let Some(callable) = self
+                .model
+                .bodies()
+                .open(of)
+                .map_err(|why| Why::Error(why.clone()))?
+            && let Some(limits) = undecided_limits(callable.root())
+        {
+            let mut bound_args = args.clone();
+            bound_args[0].1 = bound_args[0].1.clone().at_store(root, moment);
+            let bound = bound_to(&callable.params(), &bound_args, w);
+            self.assume_contract_limits(
+                (t, of, &bound_args),
+                &applied,
+                callable.root(),
+                bound,
+                limits,
+                w,
+            );
+        }
+        Ok(applied)
+    }
+
+    /// Assumes the undecided contract bounds `limits` on `applied`.
+    fn assume_contract_limits(
+        &mut self,
+        (t, of, args): (TermRef<'m>, Callable, &Passed<'m, W>),
+        applied: &Meant<'m, W>,
+        root: TermRef<'m>,
+        bound: BoundLocals<'m, W>,
+        limits: UndecidedBounds<'m>,
+        w: &mut W,
+    ) {
+        let callee = ReadBy::from(of);
+        let generic = Generic::from(of);
+        let said = self.is_stated_of(generic, t).and_then(|()| {
+            self.call_frame((generic, t), Some(callee), bound, |s| {
+                let said = s.bounded(root.at(), (applied.clone(), t.ty()), limits, w);
+                let said: Result<Vec<W::Truth>, Why> = said.into_iter().collect();
+                said.map(|said| truths::all(said, w))
+            })
+        });
+        let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
+        self.assume_of_call((callee, t, args), said, given, w);
+    }
+
     /// A call of a function or a definition whose body states only what
     /// its value is among and what holds of it: an application, with that
     /// assumed.
@@ -1727,16 +1885,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if self.gives_contract(callee) || self.reads_by_law(of, w) {
             return Ok(applied);
         }
-        let of = Generic::from(of);
-        let said = self.is_stated_of(of, t).and_then(|()| {
-            self.call_frame((of, t), Some(callee), bound, |s| {
-                let said = s.bounded(root.at(), (applied.clone(), t.ty()), limits, w);
-                let said: Result<Vec<W::Truth>, Why> = said.into_iter().collect();
-                said.map(|said| truths::all(said, w))
-            })
-        });
-        let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
-        self.assume_of_call((callee, t, args), said, given, w);
+        self.assume_contract_limits((t, of, args), &applied, root, bound, limits, w);
         Ok(applied)
     }
 
@@ -2110,10 +2259,33 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Err(why) => Fold::Refused(Why::from(why)),
             };
         }
-        let Some(known) = fold::all_known(args.iter().map(|(_, arg)| arg)) else {
-            return Fold::Unfolded;
+        let native_known: Option<Vec<Value>> = if let CallTarget::Callable(Callable::Fn(of)) =
+            target
+            && matches!(model.vocab().given_fn(of), Some(GivenFn::Native { .. }))
+        {
+            args.iter()
+                .map(|(_, arg)| {
+                    arg.whole()
+                        .filter(|v| (*v).clone().leave().is_ok())
+                        .cloned()
+                        .or_else(|| {
+                            arg.declared
+                                .map(|sym| Value::Node(fair_names::symbols::Holder::Decl(sym)))
+                        })
+                        .or_else(|| arg.whole().cloned())
+                })
+                .collect()
+        } else {
+            None
         };
-        let known: Vec<Value> = known.into_iter().cloned().collect();
+        let known: Vec<Value> = if let Some(known) = native_known {
+            known
+        } else {
+            let Some(known) = fold::all_known(args.iter().map(|(_, arg)| arg)) else {
+                return Fold::Unfolded;
+            };
+            known.into_iter().cloned().collect()
+        };
         let ty = self.resolved(t.ty());
         let meaning = match target {
             CallTarget::Computed(op) => self.computed_known(op, &known, ty, t.at()),
@@ -2466,7 +2638,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let args: Vec<Interim> = known.iter().cloned().map(Interim::from).collect();
                 return Some(self.model_call((of, read), &args, (ty, at), w));
             }
-            GivenFn::Model(_) | GivenFn::Arguments | GivenFn::History(_) => return None,
+            GivenFn::Model(_) | GivenFn::History(_) => return None,
         };
         Some(evaluated_meaning(value, ty))
     }
@@ -2540,7 +2712,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     if let (now, Some(next)) = self.moments() {
                         let places: Vec<Option<Atom>> = args
                             .iter()
-                            .map(|arg| self.place_at(&arg.place()?, now))
+                            .map(|arg| self.arg_place_at(*arg, now))
                             .collect();
                         let ever = self.carried_stated(callee, at, &places);
                         self.note_unsettled(next, &ever);
@@ -2607,7 +2779,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut made_args: Vec<Meaning<'m, W>> = written.iter().cloned().map(Ok).collect();
         let mut places: Vec<Option<Atom>> = args
             .iter()
-            .map(|arg| self.place_at(&arg.place()?, now))
+            .map(|arg| self.arg_place_at(*arg, now))
             .collect();
         for (one, ty) in self.omitted_args((callee, &site, at), &at_types, made_args.len(), w)? {
             made_args.push(one.value);

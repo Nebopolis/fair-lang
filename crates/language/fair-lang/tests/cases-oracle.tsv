@@ -76,6 +76,7 @@ kind	stated-outcome	Right in the new core: the rules of a call state what it lea
 kind	lifespan	Right in the new core: lifespans live on components and folders (`via lifespan`, such as `std.process.runs`), `process_event` lives in `std.process` rather than `std.language`, and a step in no lifespan that writes what outlives memory is a `steps.no_lifespan` error (LANGUAGE.md section 13, Lifespans). Legacy cases that write store files without a lifespan or name `process_event` without importing `std.process` report those errors.
 kind	reads-exact	Right in the new core: an effect that states a `reads` list names each place it reads before the step and no other (LANGUAGE.md section 10, The frame is whole). Here `print_usage` lists `inv` in `reads` and does not read it.
 kind	may-outcome	Right in the new core: a `may` rule that states no outcome is `types.form` (LANGUAGE.md section 13, Grades). The old core let it pass without asking anything.
+kind	removed-log	Right in the new core: `std.store.log`, `std.store.keeping`, `std.store.append`, `std.store.logged` and `secrets.logged` were removed from std and the core. Legacy cases declaring `store.log` report `names.unresolved` instead.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -253,6 +254,8 @@ reading__a_rename_that_could_be_either_of_two_rows_is_a_finding_and_no_row_goes_
 reading__a_rename_that_could_be_either_of_two_rows_is_a_finding_and_no_row_goes__02	+	note[names.stale_row]	1	stale-row
 reading__a_rename_that_could_be_either_of_two_rows_is_a_finding_and_no_row_goes__02	-	error[names.row_ambiguous]	1	baseline
 reading__a_rename_that_could_be_either_of_two_rows_is_a_finding_and_no_row_goes__02	-	warning[names.stale_row]	1	baseline
+reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__01	+	error[model.undecided]	2	unasked
+reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__01	+	error[names.unresolved]	1	removed-log
 reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__01	+	error[types.template]	1	path-keys
 reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	-	error[names.no_row]	2	converted-lines
 reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	-	error[parse.line_form]	1	baseline
@@ -279,6 +282,7 @@ reading__an_attribute_narrows_what_reaches_it_and_a_conflict_names_both_sources_
 reading__an_attribute_narrows_what_reaches_it_and_a_conflict_names_both_sources__01	+	error[attrs.undecided]	2	unasked
 reading__an_attribute_narrows_what_reaches_it_and_a_conflict_names_both_sources__01	-	error[names.no_row]	1	converted-lines
 reading__an_attribute_narrows_what_reaches_it_and_a_conflict_names_both_sources__01	-	error[types.attr_conflict]	2	baseline
+reading__an_entry_names_only_what_its_folder_exports__01	+	error[model.undecided]	1	unasked
 reading__an_entry_names_only_what_its_folder_exports__01	+	error[names.private]	1	baseline
 reading__an_entry_names_only_what_its_folder_exports__01	-	error[names.private]	2	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[names.unresolved]	1	baseline
@@ -621,9 +625,11 @@ rules__a_wrapper_keeps_its_callees_contract__01	+	error[types.refinement]	1	cont
 rules__a_wrapper_keeps_its_callees_contract__01	+	note[open.silent]	1	silent
 rules__a_wrapper_keeps_its_callees_contract__01	+	error[types.undecided]	1	unasked
 rules__a_wrapper_keeps_its_callees_contract__01	-	warning[types.refinement]	1	baseline
+rules__a_write_a_transition_calls_directly_changes_the_content__01	+	error[model.undecided]	1	unasked
 rules__a_write_a_transition_calls_directly_changes_the_content__01	+	error[names.ambiguous]	1	bare-variant
 rules__a_write_a_transition_calls_directly_changes_the_content__01	+	note[flows.unbrought]	1	baseline
-rules__a_write_a_transition_calls_directly_changes_the_content__01	+	error[steps.undecided]	1	unasked
+rules__a_write_a_transition_calls_directly_changes_the_content__01	+	error[steps.undecided]	2	unasked
+rules__a_write_sets_the_content_a_rule_states__01	+	error[model.undecided]	1	unasked
 rules__a_write_sets_the_content_a_rule_states__01	+	error[names.ambiguous]	1	bare-variant
 rules__a_write_sets_the_content_a_rule_states__01	+	note[flows.unbrought]	1	baseline
 rules__a_write_sets_the_content_a_rule_states__01	+	error[steps.undecided]	2	unasked
@@ -754,12 +760,17 @@ stdlib__a_callers_headers_are_a_record_its_flow_to_a_service_carries__01	+	error
 stdlib__a_commands_arguments_are_its_fields_written_as_options_by_place_or_as_a_group__01	+	error[names.no_row]	10	new-case
 stdlib__a_decimal_length_claim_breaks_at_ten__01	+	error[steps.breaks]	1	new-case
 stdlib__a_doc_covers_nodes_that_exist_and_at_least_one__01	+	error[model.undecided]	1	unasked
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[model.undecided]	2	unasked
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.ambiguous]	2	baseline
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.no_row]	4	converted-lines
-stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[types.mismatch]	1	baseline
+stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[names.unresolved]	2	removed-log
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[steps.undecided]	1	unasked
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	-	error[names.no_row]	4	converted-lines
 stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	-	error[types.mismatch]	1	baseline
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[names.unresolved]	1	removed-log
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.logged]	1	removed-log
+stdlib__a_store_file_of_records_names_an_elements_fields_in_its_path__01	+	error[model.undecided]	1	unasked
+stdlib__a_store_path_s_holes_are_the_fields_of_its_keys__01	+	error[model.undecided]	3	unasked
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	+	error[names.unresolved]	1	baseline
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	error[flows.end]	1	baseline
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	warning[flows.unraised]	1	baseline
@@ -1106,13 +1117,10 @@ rules__a_write_sets_the_content_a_rule_states__01	+	error[steps.no_lifespan]	1	l
 stdlib__a_frame_names_the_store_files_it_writes__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[steps.no_lifespan]	1	lifespan
 world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit__01	+	error[steps.no_lifespan]	1	lifespan
-reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	+	error[model.undecided]	1	unasked
-stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file__01	+	error[model.undecided]	1	unasked
 stdlib__a_frame_names_the_store_files_it_writes__01	+	error[model.breaks]	1	std-model-rules
 stdlib__a_frame_names_the_store_files_it_writes__01	-	error[frames.writes]	1	std-model-rules
-stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[model.breaks]	2	std-model-rules
+stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	+	error[model.breaks]	1	std-model-rules
 stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.leak]	1	std-model-rules
-stdlib__a_secret_a_flow_carries_out_of_the_component_it_stays_in_is_a_finding__01	-	error[secrets.logged]	1	std-model-rules
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	+	error[model.breaks]	2	std-model-rules
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	-	error[frames.writes]	1	std-model-rules
 world__a_component_s_own_effects_are_held_to_its_frame_and_responsiveness__01	-	error[waits.blocks]	2	std-model-rules

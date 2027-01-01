@@ -76,9 +76,6 @@ pub enum ModelFn {
     /// Records and fields answered back along a flow.
     #[role(optional)]
     CarriedBack,
-    /// Records and fields held at any depth in a declaration.
-    #[role(optional)]
-    HeldIn,
     /// Laid-out fields of a record or variant, in written order.
     #[role(optional)]
     FieldsOf,
@@ -186,9 +183,19 @@ pub enum ModelRole {
     /// The moment of the step being taken.
     #[role(var)]
     Now,
-    /// A function of the library whose value the run gives of its arguments.
-    #[role(fn, many, optional)]
-    Run,
+    /// The mark of a record whose declared values hold mutable state that stays
+    /// as it was after any process (lifespan) ends.
+    #[role(record, optional)]
+    Held,
+    /// The mark of a function that reads what a held argument holds.
+    #[role(record, optional)]
+    ReadsHeld,
+    /// The mark of a rule that gives advice text when broken.
+    #[role(record, optional)]
+    RuleAdvice,
+    /// The advice text field of `rule_advice`.
+    #[role(field, optional)]
+    RuleAdviceSay,
     /// The mark of a function whose value states which collections a function or op reads through.
     #[role(record)]
     ReadsThrough,
@@ -217,12 +224,6 @@ pub enum ModelRole {
     /// it was.
     #[role(record, optional)]
     Kept,
-    /// A log of the store.
-    #[role(record, optional)]
-    Log,
-    /// Whether a log of the store is kept in memory or on disk.
-    #[role(field, optional)]
-    LogKept,
     /// The node an edge of a graph leads from.
     #[role(field, optional)]
     EdgeFrom,
