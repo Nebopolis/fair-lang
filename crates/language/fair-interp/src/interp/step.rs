@@ -115,7 +115,7 @@ impl<'m, W: Theory<'m>> Argued<'m, W> {
 /// target call reads a step-wide call predicate.
 struct LaterCall<'m, W: World<'m>> {
     callee: Callee,
-    rules: &'m [RuleId],
+    rules: Vec<RuleId>,
     argued: Vec<Argued<'m, W>>,
     arg_types: Vec<TyId>,
     site: Site,
@@ -746,7 +746,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 site: call.site.clone(),
             });
             if let Ok(rules) = self.build_call_rules(
-                ((call.callee, &call.site), call.rules),
+                ((call.callee, &call.site), &call.rules),
                 (&call.argued, &call.types),
                 call.moments,
                 w,
@@ -1025,12 +1025,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             site: site.clone(),
         });
         let named = self.named_len();
-        for rule in made.rules {
+        for rule in &made.rules {
             let holds = opened_rule(self.model, *rule).and_then(|contract| {
-                let (mut head, mut bound) =
-                    self.callee_frame_of(&site, &contract.params(), &argued_ok, (from, to))?;
-                head.types.clone_from(&types);
-                bind_result(contract, &site, &mut bound);
+                let (head, bound) = self.call_rule_frame(
+                    callee,
+                    contract,
+                    (&site, &argued_ok, &types),
+                    (from, to),
+                )?;
                 calls.push(Called {
                     rule: *rule,
                     given: given(rule),
@@ -1212,7 +1214,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if my_idx > k {
             later.push(LaterCall {
                 callee,
-                rules: made.rules,
+                rules: made.rules.clone(),
                 argued: argued_ok.to_vec(),
                 arg_types: arg_types.to_vec(),
                 site: site.clone(),
@@ -1235,7 +1237,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let callee = made.call.callee;
         let footprint = self.model.footprint(callee);
         let (given, moments) = ((argued, types), (from, to));
-        let must = self.rules_under((site, made.rules), given, moments)?;
+        let must = self.rules_under((site, &made.rules), given, moments)?;
         let may = self.rules_under((site, footprint.allows()), given, moments)?;
         let step = footprint.step();
         let outcome = Outcome {
@@ -1421,6 +1423,42 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if definition.is_none() {
             self.left_typed((callee, op), (argued, types), (from, to), at, parts, w);
         }
+    }
+
+    /// A frame of a rule `contract` of a call `callee` at `site`, from `now`
+    /// to `to`: either a rule serving an op called over a flow, or a rule of
+    /// an effect or definition.
+    pub(super) fn call_rule_frame(
+        &self,
+        callee: Callee,
+        contract: Contract<'m>,
+        (site, argued, types): (&Site, &[Argued<'m, W>], &TypesAre<'m, W>),
+        (now, to): (Moment, Moment),
+    ) -> Result<(Opening<'m, W>, BoundLocals<'m, W>), Why> {
+        let (mut head, bound) = if matches!(callee, Callee::Made(StepMade::Op(_))) {
+            let head = self.head().over(Opens::Callee, (now, Some(to)));
+            let rests = (self.rests_here(true), self.reaches);
+            let head = head.of_call(site.clone()).resting(rests);
+            let ans = contract.answering();
+            let mut bound: BoundLocals<'m, W> = Vec::new();
+            for (local, one) in ans.inputs.into_iter().zip(argued) {
+                let stands = one.bound()?;
+                if let Some(local) = local {
+                    bound.push((local, stands));
+                }
+            }
+            if let Some(answer) = ans.answer {
+                bound.push((answer, LocalBound::Place(site.result())));
+            }
+            (head, bound)
+        } else {
+            let (head, mut bound) =
+                self.callee_frame_of(site, &contract.params(), argued, (now, to))?;
+            bind_result(contract, site, &mut bound);
+            (head, bound)
+        };
+        head.types.clone_from(types);
+        Ok((head, bound))
     }
 
     /// A frame of the rule `contract` of the op the call `site` makes on a

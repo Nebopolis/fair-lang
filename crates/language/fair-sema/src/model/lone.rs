@@ -25,6 +25,7 @@ use super::handles::{MachineRef, WrittenRefinement, asked_at, field_ty};
 use super::machine::{Event, Home, Within, is_near, primed, said_by};
 use super::place::{Place, PlaceAt, Reach};
 use super::rests::GoalOf;
+use crate::elaborated::HasTerms;
 use crate::form::BodyKey;
 use crate::form::stands::RuleStands;
 
@@ -208,6 +209,15 @@ impl<'m> Lone<'m> {
         self.of.home
     }
 
+    /// The component this step belongs to, if any.
+    #[must_use]
+    pub fn component(&self) -> Option<ComponentId> {
+        self.of
+            .home
+            .and_then(Home::component)
+            .or_else(|| self.model.signed().names().symbols().component_of(self.declared().id()))
+    }
+
     /// The places it writes.
     #[must_use]
     pub const fn writes(&self) -> &'m Reach {
@@ -328,6 +338,53 @@ impl Modelled {
             model: self,
             of: each.get(index)?,
         })
+    }
+
+    /// The rules and writes of the component that serves `op` by rules alone
+    /// (not by a machine's transition), where a flow from `from` carries `op`
+    /// to one such component.
+    #[must_use]
+    pub fn served_op_rules(
+        &self,
+        from: Option<ComponentId>,
+        op: OpId,
+    ) -> Option<(Vec<RuleId>, Reach)> {
+        let mut dests: BTreeSet<ComponentId> = BTreeSet::new();
+        for (_, flow) in self.flow_lines().iter() {
+            if from.is_none_or(|caller| flow.from == caller)
+                && flow.may_carry(crate::flow::FlowItem::Op(op))
+            {
+                dests.insert(flow.to);
+            }
+        }
+        let mut dests = dests.into_iter();
+        let server = dests.next()?;
+        if dests.next().is_some() {
+            return None;
+        }
+        let home = Home::Component(server);
+        if let Some(lone) = self.lone_steps().find(|lone| {
+            matches!(lone.of.of, LoneOf::Served(one) if one == op) && lone.of.home == Some(home)
+        }) {
+            return Some((lone.of.says.clone(), lone.of.writes.clone()));
+        }
+        let symbols = self.signed().names().symbols();
+        for machine in symbols.ids().filter_map(MachineId::of) {
+            if super::flow::home(self, machine) != home {
+                continue;
+            }
+            let Some(Ok(model)) = self.machine(machine) else {
+                continue;
+            };
+            if let Some(step) = model
+                .steps()
+                .find(|step| step.serves_op() && step.event_op() == Some(op))
+            {
+                let rules = step.serves().map(|rule| rule.id()).collect();
+                return Some((rules, step.writes().raw().clone()));
+            }
+        }
+        None
     }
 
     /// The call of the definition `answer`, given any values its types admit;

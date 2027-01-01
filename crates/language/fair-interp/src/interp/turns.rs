@@ -22,7 +22,7 @@ use super::handles::{AtTypes, GivenOf, Why};
 use super::machine::opened_rule;
 use super::readback::Clash;
 use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
-use super::step::{Argued, Called, Parts, bind_result};
+use super::step::{Argued, Called, Parts};
 use super::theory::{Theory, World};
 use super::truths::{self, both, is_known, then};
 
@@ -152,10 +152,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .collect();
         let call = (made.callee, made.site.at);
         let doer = &self.head().instance.place;
-        let (writes, mut touches) = self.model.call_reach(call, doer, &given);
-        // An op a flow carries reads the state of the component that takes it.
-        if matches!(made.callee, Callee::Made(StepMade::Op(_))) {
+        let (mut writes, mut touches) = self.model.call_reach(call, doer, &given);
+        // An op a flow carries reads the state of the component that takes it,
+        // and writes what its serving rules write.
+        if let Callee::Made(StepMade::Op(op)) = made.callee {
             touches.reads.clear();
+            let caller = self.plan().and_then(|plan| plan.caller_component(self.model));
+            if let Some((_, served_writes)) = self.model.served_op_rules(caller, op) {
+                writes.join(served_writes);
+            }
         }
         NamedCall {
             made,
@@ -389,17 +394,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let site = &one.made.site;
         let mut said: Parts<'m, W> = Vec::new();
         let mut rules: Vec<Called<'m, W>> = Vec::new();
-        for rule in layer.footprint(callee).rules() {
+        let served_rules = if let Callee::Made(StepMade::Op(op)) = callee {
+            let caller = self.plan().and_then(|plan| plan.caller_component(self.model));
+            layer
+                .served_op_rules(caller, op)
+                .map(|(rules, _)| rules)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let callee_rules = layer.footprint(callee).rules();
+        for &rule in callee_rules.iter().chain(&served_rules) {
             let there = truths::Reach::Opening(one.holds.clone());
             let holds = self.reached_by(there, w, |s, w| {
-                let contract = opened_rule(s.model, *rule)?;
-                let (mut head, mut bound) =
-                    s.callee_frame_of(site, &contract.params(), &argued, moments)?;
-                head.types.clone_from(&one.types);
-                bind_result(contract, site, &mut bound);
+                let contract = opened_rule(s.model, rule)?;
+                let (head, bound) =
+                    s.call_rule_frame(callee, contract, (site, &argued, &one.types), moments)?;
                 rules.push(Called {
-                    rule: *rule,
-                    given: GivenOf::Rule(*rule, Some(site.at)),
+                    rule,
+                    given: GivenOf::Rule(rule, Some(site.at)),
                     run: head.run.clone(),
                     types: one.types.clone(),
                     bound: bound.clone(),
@@ -407,11 +420,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     gave_of: OfCall::first(),
                 });
                 if is_known(&one.holds, true, w) {
-                    s.find_left((*rule, contract), (&head, &bound), w);
+                    s.find_left((rule, contract), (&head, &bound), w);
                 }
                 s.rule_in(contract, (head, bound), w)
             });
-            said.push((GivenOf::Rule(*rule, Some(site.at)), holds));
+            said.push((GivenOf::Rule(rule, Some(site.at)), holds));
         }
         self.answered(
             (callee, None, site),

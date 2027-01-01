@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use crate::moment::Moment;
-use fair_names::symbols::{Group as _, RuleId, Sym};
+use fair_names::symbols::{ComponentId, Group as _, RuleId, Sym};
 use fair_sema::model::effects::Site;
 use fair_sema::model::handles::{MachineRef, StepRef};
 use fair_sema::model::lifespan::{CutStep, EndStep};
@@ -15,7 +15,7 @@ use fair_sema::model::lone::Lone;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, Reach, ReachesAll};
 use fair_sema::model::{EffectCalls, Modelled};
-use fair_terms::{CallRef, Callee};
+use fair_terms::{CallRef, Callee, StepMade};
 
 /// A step a goal is asked across: its calls in the order made, and what
 /// each stretch between two moments writes. Moment 0 is before the step,
@@ -56,8 +56,8 @@ pub(super) enum Planned<'m> {
 pub(super) struct Made<'m> {
     /// The call term in its body.
     pub(super) call: CallRef<'m>,
-    /// The rules of the effect called.
-    pub(super) rules: &'m [RuleId],
+    /// The rules of the effect or rule-served op called.
+    pub(super) rules: Vec<RuleId>,
     /// The moment it is made at and the moment it leaves.
     pub(super) from: usize,
     pub(super) to: usize,
@@ -242,6 +242,18 @@ impl<'m> StepPlan<'m> {
         }
     }
 
+    /// The component whose step this plan is of, if any.
+    pub(super) fn caller_component(&self, layer: &'m Modelled) -> Option<ComponentId> {
+        let symbols = layer.signed().names().symbols();
+        match self.of {
+            Planned::Step(step) => symbols.component_of(step.machine().declared().sym()),
+            Planned::Lone(lone) => lone.component(),
+            Planned::End(end) => end
+                .cut_machine()
+                .and_then(|m| symbols.component_of(m.declared().sym())),
+        }
+    }
+
     /// The step of a machine it is the plan of, none where no machine takes it.
     pub(super) const fn step(&self) -> Option<StepRef<'m>> {
         match self.of {
@@ -320,7 +332,19 @@ impl<'m> StepPlan<'m> {
         let mut nested = Vec::new();
         let doer = callee.doer();
         let inner = doer.map_or(EffectCalls::None, |doer| layer.effect_calls(doer));
-        let all = site.carry(signature.writes(), true);
+        let (all, rules) = if let Callee::Made(StepMade::Op(op)) = callee
+            && let Some((served_rules, served_writes)) =
+                layer.served_op_rules(self.caller_component(layer), op)
+        {
+            (served_writes, served_rules)
+        } else {
+            let all = site.carry(signature.writes(), true);
+            let rules = match doer {
+                Some(_) => signature.rules().to_vec(),
+                None => Vec::new(),
+            };
+            (all, rules)
+        };
         match inner {
             // Effects that call each other are an error of their own.
             EffectCalls::Calls(_) if within.contains(&callee) => {
@@ -339,7 +363,7 @@ impl<'m> StepPlan<'m> {
                 if self.is_stopped() {
                     return Some(Made {
                         call,
-                        rules: &[],
+                        rules: Vec::new(),
                         from,
                         to: self.stretches.len(),
                         nested,
@@ -352,10 +376,6 @@ impl<'m> StepPlan<'m> {
             EffectCalls::Open(why) => self.open(why),
             EffectCalls::None => self.stretches.push(Stretch::Writes(all)),
         }
-        let rules = match doer {
-            Some(_) => signature.rules(),
-            None => &[],
-        };
         Some(Made {
             call,
             rules,

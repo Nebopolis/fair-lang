@@ -1914,3 +1914,39 @@ fn an_effect_called_without_arguments_takes_any_value_of_its_parameter_type() {
         assert_eq!(holds, Vec::<String>::new(), "{step_call}: {holds:?}");
     }
 }
+
+#[test]
+fn a_step_calling_an_op_over_a_flow_assumes_the_servers_serving_rules() {
+    let base = |val: &str, rule: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             interface Ops\n  \
+               op Put(int) → bool\n\
+             component worker\n  \
+               var work: job\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do Ops.Put(1)\n\
+             component server\n  \
+               rule r_serve must when Ops.Put then p' := {val} ∧ answer := true\n\
+             flow worker → server {{ Ops.Put }}\n\
+             {rule}\n"
+        )
+    };
+    let on_event = "rule r must when go then p' = 1";
+    assert_eq!(error_codes(&base("1", on_event)), Vec::<String>::new());
+    assert!(
+        error_codes(&base("2", on_event)).contains(&"steps.breaks".to_owned()),
+        "expected steps.breaks for p' := 2"
+    );
+    let changes = "rule r must when p' ≠ p then p' = 1";
+    assert_eq!(error_codes(&base("1", changes)), Vec::<String>::new());
+    let guarded = "rule r must when go ∧ p = 0 then p' ≠ 2";
+    assert_eq!(error_codes(&base("1", guarded)), Vec::<String>::new());
+    assert!(
+        error_codes(&base("2", guarded)).contains(&"steps.breaks".to_owned()),
+        "expected steps.breaks for guarded p' := 2"
+    );
+}

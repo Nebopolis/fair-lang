@@ -294,7 +294,6 @@ false-but-silent	file_written	transition	state_when	folder,component,machine	b
 false-but-silent	file_written	when_cases	state	folder,component,machine	b
 false-but-silent	file_written	when_guard	state	folder,component,machine	b
 false-but-silent	file_written	written_twice	state	folder,component,machine	b
-false-but-silent	var	op_over_flow	event_if	folder,component,machine	b
 false-but-undecided	by_parameter	set_any	state	folder,component,machine	a
 false-but-undecided	by_parameter	set_may	state	folder,component,machine	a
 false-but-undecided	component_var	set_any	state	folder,component,machine	a
@@ -2082,9 +2081,6 @@ true-but-breaks	of_sum	op_rules_refuse	state	folder,component	a
 true-but-breaks	of_text	op_rules_refuse	state	folder,component	a
 true-but-breaks	of_tuple	op_rules_refuse	state	folder,component	a
 true-but-breaks	of_variant	op_rules_refuse	state	folder,component	a
-true-but-breaks	var	op_over_flow	changes	folder,component,machine	a
-true-but-breaks	var	op_over_flow	event	folder,component,machine	a
-true-but-breaks	var	op_over_flow	never	folder,component,machine	a
 true-but-breaks	var	op_rules_refuse	by_const	folder,component	a
 true-but-breaks	var	op_rules_refuse	by_contract	folder,component	a
 true-but-breaks	var	op_rules_refuse	by_exists	folder,component	a
