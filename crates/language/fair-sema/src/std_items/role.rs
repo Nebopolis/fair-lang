@@ -31,8 +31,6 @@ pub enum ModelFn {
     AttrOf,
     /// The name of a member as the wire spells it.
     NameOf,
-    /// The lines a view's layout writes of a list of values.
-    ViewLines,
     /// Nodes of a kind inside a declaration.
     #[role(optional)]
     Inside,
@@ -223,24 +221,6 @@ pub enum ModelRole {
     /// The node an edge of a graph leads to.
     #[role(field, optional)]
     EdgeTo,
-    /// The mark of a view.
-    #[role(record)]
-    View,
-    /// The surface a view is at.
-    #[role(field)]
-    ViewAt,
-    /// The members a view shows.
-    #[role(field)]
-    ViewShows,
-    /// How a command writes the elements of its answer as lines.
-    #[role(field)]
-    ViewLayout,
-    /// The type a view shows the values of.
-    #[role(field)]
-    ViewOf,
-    /// The function that spells a variant as a view's line writes it.
-    #[role(fn, optional)]
-    ViewVariantWord,
 }
 
 /// The core's functions std's natives compute, each by its word.

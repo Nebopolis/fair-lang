@@ -798,7 +798,6 @@ stdlib__a_template_takes_parameters_composes_and_applies__01	+	error[steps.undec
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[steps.breaks]	1	baseline
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[types.mismatch]	1	baseline
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[types.template]	1	baseline
-stdlib__a_view_at_a_command_lays_out_its_lines_as_a_table_or_as_fields__01	+	error[model.undecided]	1	unasked
 stdlib__a_view_at_an_op_that_names_nothing_has_its_names_error_and_its_rules_unasked__01	+	error[model.undecided]	1	unasked
 stdlib__a_view_shows_the_fields_and_functions_of_the_record_it_is_of__01	+	error[model.undecided]	1	unasked
 stdlib__an_attribute_reads_as_a_value_and_names_a_parameter__01	+	error[types.mismatch]	1	baseline

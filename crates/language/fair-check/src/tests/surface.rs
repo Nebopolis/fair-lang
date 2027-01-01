@@ -163,3 +163,40 @@ interface Api
         "expected model.undecided for open http.header: {hdr:?}"
     );
 }
+
+#[test]
+fn view_rules_catch_repeated_member_and_unordered_page() {
+    let repeated = codes(
+        "\
+use std.view
+record item { title: text, words: int }
+view.view listed {
+  of = item,
+  at = command { program = \"tool\", words = [\"list\"] },
+  shows = [title, title]
+}
+",
+    );
+    assert_eq!(repeated.len(), 1, "{repeated:?}");
+    assert_eq!(repeated[0].0, "model.breaks");
+    assert!(repeated[0].1.contains("v_shows_each_once"), "{repeated:?}");
+
+    let unordered = codes(
+        "\
+use std.view
+record item { title: text, words: int }
+view.view listed {
+  of = item,
+  at = command { program = \"tool\", words = [\"list\"] },
+  shows = [title, words],
+  page = 20
+}
+",
+    );
+    assert_eq!(unordered.len(), 1, "{unordered:?}");
+    assert_eq!(unordered[0].0, "model.breaks");
+    assert!(
+        unordered[0].1.contains("v_paged_is_ordered"),
+        "{unordered:?}"
+    );
+}

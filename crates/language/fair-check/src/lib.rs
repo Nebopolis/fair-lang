@@ -43,7 +43,6 @@ mod skipped;
 mod steps;
 mod suite;
 mod unread;
-mod views;
 mod within;
 
 #[cfg(test)]

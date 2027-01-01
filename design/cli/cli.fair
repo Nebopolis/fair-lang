@@ -41,7 +41,6 @@ pub enum Command =
   | map { dir: path = "design" via positional, unproved: bool = false }
   | blind { dir: path via positional, out: path via positional }
   | poke { at: DirThenPart = [] via positional }
-  | view { view: text via positional, output: text via positional, dir: path = "design" }
   | reference { topic: text? = none via positional }
   | costs { at: DirThenPart = [] via positional, json: bool = false }
   | show { node: text via positional, dir: path = "design" }
@@ -117,7 +116,6 @@ enum Seen =
   | formatted { is_check: bool, is_refused: bool, changed: set[path], doubts: list[Finding] }
   | answer { answer: ReadAnswer }
   | audited { audit: DesignAudit }
-  | misfits { lines: list[text] }
   | poked { changes: int }
   | trace { report: TraceReport }
   | witnesses { made: list[CoveringTraces] }
@@ -137,7 +135,6 @@ fn part_of(c: Command, seen: Seen) → Part = (
   )
   | Seen.answer { answer = @told } → part_where(told.unfound = [])
   | Seen.audited { @audit } → part_where(audit.failed_rules = [])
-  | Seen.misfits { @lines } → part_where(lines = [])
   | Seen.poked { changes = 0 } → Part.nothing_there
   | Seen.trace { @report } → trace_part(report, asks_coverage(c))
   | Seen.witnesses { @made } → part_where(∀ traces ∈ made · traces.untaken = [])

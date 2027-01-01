@@ -15,7 +15,6 @@ use fair_names::symbols::{EffectId, FieldId, FnId, Group as _, RecordId, VarId};
 use fair_terms::Op;
 
 use crate::form::AttrParts;
-use crate::model::view::LineLayout;
 use crate::term::{Viewed, Viewing};
 
 pub mod role;
@@ -85,7 +84,6 @@ pub const CORE_WORDS: &[Words] = &[
     ModelRole::WORDS,
     InterpRole::WORDS,
     CoreNative::WORDS,
-    LineLayout::WORDS,
     Keeping::WORDS,
     DeliveryMode::WORDS,
 ];
@@ -135,18 +133,6 @@ pub struct WireRoles {
     pub name: RecordId,
     /// That spelling.
     pub text: FieldId,
-}
-
-/// The record of a view, the fields that state its layout, and the function
-/// that spells a variant as its lines write it.
-#[derive(Clone, Copy, Debug, Diagnosed)]
-pub(crate) struct ViewRoles {
-    pub(crate) record: RecordId,
-    pub(crate) of: FieldId,
-    pub(crate) at: FieldId,
-    pub(crate) shows: FieldId,
-    pub(crate) layout: FieldId,
-    pub(crate) variant_word: Option<FnId>,
 }
 
 /// The declarations of std the checker reads by their roles, found once
@@ -225,8 +211,6 @@ pub struct Vocab {
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
     edge_to: Option<FieldId>,
-    /// The record of a view and the fields that state its layout.
-    pub(crate) view: ViewRoles,
     /// The functions of std the checker computes, by their marks.
     pub(crate) ops: Given<Op>,
     /// The functions the checker gives and how.
@@ -322,14 +306,6 @@ impl Vocab {
             keeping,
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
-            view: ViewRoles {
-                record: ModelRole::view(&model),
-                of: ModelRole::view_of(&model),
-                at: ModelRole::view_at(&model),
-                shows: ModelRole::view_shows(&model),
-                layout: ModelRole::view_layout(&model),
-                variant_word: ModelRole::view_variant_word(&model),
-            },
             ops,
             gives,
         })

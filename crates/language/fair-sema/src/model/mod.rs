@@ -26,7 +26,6 @@ pub mod start;
 pub mod steps;
 pub mod told;
 pub mod value;
-pub mod view;
 mod whole;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -3,12 +3,12 @@ use std.view
 record parcel { code: text, grams: int }
 view.view parcels {
   of = parcel,
-  at = command { program = "post", words = ["list"], layout = view.line_layout.table },
+  at = command { program = "post", words = ["list"] },
   shows = { code, grams }
 }
 view.view heaviest {
   of = parcel,
-  at = command { program = "post", words = ["heavy"], layout = view.line_layout.table },
+  at = command { program = "post", words = ["heavy"] },
   shows = [code, grams],
   by = [grams]
 }

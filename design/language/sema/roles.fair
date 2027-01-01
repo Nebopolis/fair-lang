@@ -28,8 +28,7 @@ pub enum ModelRole =
   | blocking
   | kept
   | graph_edge
-  | views
-  subset required = now | sends | the_one | attr | step_of | delivers | wire | law | unique | upto | holds_by | met_by | rests | views
+  subset required = now | sends | the_one | attr | step_of | delivers | wire | law | unique | upto | holds_by | met_by | rests
 
 pub record Vocab { found: map[ModelRole, Sym], gives: map[FnId, GivenFn] } where (
   ∀ role ∈ ModelRole.required · role ∈ sets.keys(found)
