@@ -1641,7 +1641,7 @@
 5qry9naw	op	language/types	t5bgsv1s	asks	c2ff4394
 5qva220c	rule	language/core_ids		a_settle_answers_its_node	bb165422
 5qxsn7v4	record	language/deliverables		LeftOut	78711d9d
-5r2tava4	enum	language/check		Seen	b2b4fb22
+5r2tava4	enum	language/check		Seen	08b97779
 5rjj6krm	record	language/syntax		SectionHead	420d5b70
 5rk4xjmz	op	language/syntax	3gz7kye6	edit	bfc8fc6f
 5rsy9ghc	fn	language/check		is_kept	8c5efea4
@@ -4678,7 +4678,7 @@ gc0tf7be	rule	language/syntax	z269v3cj	is_the_text_of_the_tree_read_from_it	fdbd
 gc2kb9r1	transition	foundation/os	2e860xs6		3ac9fc3a
 gcdkzpzc	case	language/sema	31sv5c0p		18d38b24
 gcpjgx54	op	language/syntax	9pywg07h	rename	75361ea0
-gctd0knt	fn	language/check		found_of	077bb105
+gctd0knt	fn	language/check		found_of	824592eb
 gcvymztf	rule	language/elab		r_machines_over_two_types_give_no_instance	1e93cc21
 gcxasv13	rule	language/compare	vy4ztmv6	steps_of_more_work_are_no_fewer	bfd1853f
 gd13bqrz	fn	language/names		declared_member	14e11cfa
