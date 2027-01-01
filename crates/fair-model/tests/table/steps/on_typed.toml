@@ -1,0 +1,30 @@
+says = "A transition whose event pattern binds a narrowed sum arm with `@x ∈ T`."
+guide = "10, Cases over a sum: `@name ∈ T` tests the type and binds the narrowed value; 11, the grammar of `trans`"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go { v: int ∪ bool } | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} on event initial idle{runs}
+    idle on go { v = @ok ∈ bool }
+      | ok → {to} do put{args}
+      | else → {to a} do put_a{args}
+    idle on go { v = ∈ int } → {to a} do put_a{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

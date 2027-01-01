@@ -1,0 +1,30 @@
+says = "One name bound across several event patterns of a single transition."
+guide = "11, Transitions take cases: a name that several events of one transition bind is one name there"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+others = ["(and (idle now) (or (= next value) (= next a)))"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go { ok: bool } | tick { ok: bool }
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} on event initial idle{runs}
+    idle on go { @ok }, tick { @ok }
+      | ok → {to} do put{args}
+      | else → {to a} do put_a{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
