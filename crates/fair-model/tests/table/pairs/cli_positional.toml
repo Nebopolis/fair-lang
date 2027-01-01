@@ -1,0 +1,19 @@
+of = "cli.positional"
+says = "A `via cli.positional` argument follows an optional positional argument."
+guide = "12, Components, interfaces, ops and flows"
+
+[right]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = copy { src: text? via cli.positional, dst: text }
+  via cli.program { name = "tool" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = copy { src: text? via cli.positional, dst: text via cli.positional }
+  via cli.program { name = "tool" }
+"""

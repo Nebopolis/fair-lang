@@ -1,0 +1,28 @@
+of = "observed.observed of"
+says = "`observed.observed`'s `of` names an internal component instead of an outside component."
+guide = "14, World facts"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+component ext
+  via observed.outside
+component internal
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.observed
+fn read_val → int
+  via observed.observed { of = ext }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.observed
+fn read_val → int
+  via observed.observed { of = internal }
+"""

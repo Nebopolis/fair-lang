@@ -1,0 +1,26 @@
+of = "store.file under"
+says = "A store file's `under` names a different dir, so `store.path_of` disagrees with the path the rule requires."
+guide = "19, Cases (stdlib__a_file_under_a_dir_has_its_dirs_path_and_lies_under_no_file)"
+
+[both]
+"a.fair" = """
+# fair
+use std.store
+store.dir d1 { path = "var" }
+store.dir d2 { path = "tmp" }
+rule r must then store.path_of(f) = "var/a.json"
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.store
+store.file f { path = "a.json", under = d1, holds = int }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.store
+store.file f { path = "a.json", under = d2, holds = int }
+"""

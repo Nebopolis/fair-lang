@@ -1,0 +1,17 @@
+of = "markdown.piece level"
+says = "A `markdown.piece` gives `level = 7`, outside `0 .. 6`."
+guide = "6, Refinements; std.markdown"
+
+[right]
+"a.fair" = """
+# fair
+use std.markdown
+const p: markdown.piece = markdown.piece { level = 6, heading = "h", text = "t" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.markdown
+const p: markdown.piece = markdown.piece { level = 7, heading = "h", text = "t" }
+"""

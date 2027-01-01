@@ -1,0 +1,26 @@
+of = "core.holds_by rules: non-empty"
+says = "`via holds_by` gives an empty `rules` set."
+guide = "14, The rules that show a goal"
+
+[both]
+"a.fair" = """
+# fair
+fn inc(x: int) → int = x + 1
+  rule r_must must then result > x
+"""
+
+[right]
+"b.fair" = """
+# fair
+fn inc2(x: int) → int = inc(inc(x))
+  rule r_grows must then result > x
+    via holds_by { rules = { inc.r_must } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+fn inc2(x: int) → int = inc(inc(x))
+  rule r_grows must then result > x
+    via holds_by { rules = {} }
+"""

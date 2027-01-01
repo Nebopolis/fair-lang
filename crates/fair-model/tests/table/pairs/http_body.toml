@@ -1,0 +1,26 @@
+of = "http.body"
+says = "A field marked `via http.body` stands beside another field of the same request body."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/v1" }
+  op Send(req) → text
+    via http.route { method = http.method.post, path = "/items" }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record req { payload: text, extra: text }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.http
+record req { payload: text via http.body, extra: text }
+"""

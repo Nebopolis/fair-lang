@@ -1,0 +1,25 @@
+of = "attr: inheritance narrows"
+says = "A child sets a field of an attribute to a value that widens what the folder above gives."
+guide = "8, Attributes"
+
+[both]
+"a.fair" = """
+# fair
+record tag { allowed: set[int] }
+  via attr { on = { `record`, folder } }
+via tag { allowed = { 1, 2 } }
+"""
+
+[right]
+"b.fair" = """
+# fair
+record item { x: int }
+  via tag { allowed = { 1 } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+record item { x: int }
+  via tag { allowed = { 1, 3 } }
+"""

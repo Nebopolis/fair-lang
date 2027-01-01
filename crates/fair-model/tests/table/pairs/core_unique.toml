@@ -1,0 +1,21 @@
+of = "core.unique"
+says = "Two elements of a list share the value of a field marked `via unique`."
+guide = "6, Unique fields"
+
+[both]
+"b.fair" = """
+# fair
+const xs: list[row] = [row { id = 1, label = "a" }, row { id = 1, label = "b" }]
+"""
+
+[right]
+"a.fair" = """
+# fair
+record row { id: int, label: text }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record row { id: int via unique, label: text }
+"""

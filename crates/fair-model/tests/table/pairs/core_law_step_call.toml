@@ -1,0 +1,23 @@
+of = "core.law: no step call"
+says = "A function marked `via law` calls an op that a step makes."
+guide = "19, Laws"
+
+[both]
+"a.fair" = """
+# fair
+interface Box
+  op Read() → int reads this
+"""
+
+[right]
+"b.fair" = """
+# fair
+fn reads_box(b: Box) = b.Read()
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+fn reads_box(b: Box) = b.Read()
+  via law
+"""

@@ -1,0 +1,15 @@
+of = "deliver.check: name"
+says = "A `deliver.check` is named `design`, which collides with the design check's name."
+guide = "5, Deliverables"
+
+[right]
+"a.fair" = """
+# fair
+deliver.check gate { program = "sh" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+deliver.check design { program = "sh" }
+"""

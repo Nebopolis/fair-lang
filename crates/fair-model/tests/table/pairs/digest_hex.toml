@@ -1,0 +1,17 @@
+of = "digest.hex letters"
+says = "A `digest.hex` value contains letters outside `0123456789abcdef`."
+guide = "std.digest"
+
+[right]
+"a.fair" = """
+# fair
+use std.digest
+const h: digest.hex = digest.hex { letters = "01ab" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.digest
+const h: digest.hex = digest.hex { letters = "xyz" }
+"""

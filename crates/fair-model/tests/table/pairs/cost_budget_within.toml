@@ -1,0 +1,28 @@
+of = "cost.budget within"
+says = "A command reads `card.txs` as well as `account.cards`, past a budget `within = account.cards`."
+guide = "10, Budgets"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+record tx { amount: int }
+record card { txs: list[tx] }
+record account { cards: list[card] }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+fn counts(a: account) → set[int] = each c ∈ a.cards · length(c.txs)
+  via cost.budget { within = account }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+fn counts(a: account) → set[int] = each c ∈ a.cards · length(c.txs)
+  via cost.budget { within = account.cards }
+"""

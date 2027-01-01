@@ -1,0 +1,19 @@
+of = "cli.group"
+says = "`via cli.group` marks a scalar field instead of a record field."
+guide = "12, Components, interfaces, ops and flows"
+
+[right]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = run { port: int }
+  via cli.program { name = "tool" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = run { port: int via cli.group }
+  via cli.program { name = "tool" }
+"""

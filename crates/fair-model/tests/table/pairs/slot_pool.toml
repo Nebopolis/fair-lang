@@ -1,0 +1,17 @@
+of = "slot.pool"
+says = "A `slot.pool` value has `held > most`, breaking `where 0 ≤ held ∧ held ≤ most`."
+guide = "6, Record invariants; std.slot"
+
+[right]
+"a.fair" = """
+# fair
+use std.slot
+const p: slot.pool = slot.pool { held = 2, most = 3 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.slot
+const p: slot.pool = slot.pool { held = 4, most = 3 }
+"""

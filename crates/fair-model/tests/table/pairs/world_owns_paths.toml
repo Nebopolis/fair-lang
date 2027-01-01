@@ -1,0 +1,31 @@
+of = "world.owns paths"
+says = "An outside component's `world.owns` claims a path that a project component touches, causing `world.clobbers`."
+guide = "reference kinds (world.clobbers); std.world"
+
+[both]
+"a.fair" = """
+# fair
+use std.world
+component worker
+  via world.touches { paths = { "/etc/hosts" } }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.observed
+use std.world
+component ext
+  via observed.outside
+  via world.owns { paths = { "/etc/other" } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.observed
+use std.world
+component ext
+  via observed.outside
+  via world.owns { paths = { "/etc/hosts" } }
+"""

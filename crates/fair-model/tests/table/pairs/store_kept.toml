@@ -1,0 +1,31 @@
+of = "store.kept"
+says = "A var without `via store.kept` is not preserved across a process restart, breaking the restart rule."
+guide = "13, Scope"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+store.file state_file { path = "state.json", holds = int }
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle
+  idle on go → busy
+  busy on go → stay
+rule r_kept for m must when process_event.restarted then n' = n
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+var n: int
+  via store.kept { in = state_file }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+var n: int
+"""

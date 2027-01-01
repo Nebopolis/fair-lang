@@ -1,0 +1,29 @@
+of = "world.part_of of"
+says = "A component marked `via world.part_of` omits an external incoming flow of the component it refines."
+guide = "reference kinds (refinement.uncovered_ingress); std.world"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+component ext
+  via observed.outside
+component whole
+interface Api
+  op Go()
+flow ext → whole { Api.Go }
+"""
+
+[right]
+"b.fair" = """
+# fair
+component part
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.world
+component part
+  via world.part_of { of = whole }
+"""

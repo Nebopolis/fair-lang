@@ -1,0 +1,37 @@
+of = "core.step_of on"
+says = "`via step_of` names an event that leaves the machine in `idle`, breaking the caller's rule that the step moves `w` to `busy`."
+guide = "19, Effects that are a machine's step"
+
+[both]
+"a.fair" = """
+# fair
+enum phase = idle | busy
+enum ev = go | hold
+record job { state: phase }
+machine inner over job.state on ev initial idle
+  idle on go → busy
+  idle on hold → stay
+  busy on go, hold → stay
+enum outer_state = s0 | s1
+enum outer_ev = run
+record driver { state: outer_state }
+var w: job
+machine outer over driver.state on outer_ev initial s0
+  s0 on run → s1 do step(w)
+  s1 on run → stay
+  rule r_moves must when run ∧ w.state = idle then w.state' = busy
+"""
+
+[right]
+"b.fair" = """
+# fair
+effect step(j: job) writes j.state
+  via step_of { machine = inner, on = ev.go }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+effect step(j: job) writes j.state
+  via step_of { machine = inner, on = ev.hold }
+"""

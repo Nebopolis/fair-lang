@@ -1,0 +1,24 @@
+of = "attr: on"
+says = "An attribute sits on a kind of node its `on` set does not list."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record item { x: int }
+  via tag
+"""
+
+[right]
+"a.fair" = """
+# fair
+record tag {}
+  via attr { on = { `record` } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record tag {}
+  via attr { on = { `enum` } }
+"""

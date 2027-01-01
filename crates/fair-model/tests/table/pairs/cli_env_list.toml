@@ -1,0 +1,19 @@
+of = "cli.env: collection field"
+says = "`via cli.env` marks a `list` field, which one environment variable cannot split into elements."
+guide = "12, Components, interfaces, ops and flows"
+
+[right]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = run { tags: list[text] }
+  via cli.program { name = "tool" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cli
+enum cmd = run { tags: list[text] via cli.env { name = "TAGS" } }
+  via cli.program { name = "tool" }
+"""

@@ -1,0 +1,15 @@
+of = "deliver.check program"
+says = "A `deliver.check` gives an empty `program`, breaking `where self ≠ \"\"`."
+guide = "6, Refinements; std.deliver"
+
+[right]
+"a.fair" = """
+# fair
+deliver.check gate { program = "sh" }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+deliver.check gate { program = "" }
+"""

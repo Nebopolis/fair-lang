@@ -1,0 +1,16 @@
+of = "core.law"
+says = "A function marked `via law` states a formula that does not hold for every input."
+guide = "19, Laws"
+
+[right]
+"a.fair" = """
+# fair
+fn positive(x: int) = x > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn positive(x: int) = x > 0
+  via law
+"""

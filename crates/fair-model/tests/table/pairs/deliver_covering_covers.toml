@@ -1,0 +1,21 @@
+of = "deliver.covering covers"
+says = "A named covering deliverable gives an empty `covers` set, breaking `d_covers_named_page`."
+guide = "5, Deliverables"
+
+[both]
+"a.fair" = """
+# fair
+record item { x: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+deliver.page guide { path = "../docs/guide.md", covers = { item } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+deliver.page guide { path = "../docs/guide.md", covers = {} }
+"""

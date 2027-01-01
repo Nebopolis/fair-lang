@@ -1,0 +1,29 @@
+of = "cost.tolerate blowup"
+says = "`cost.tolerate` names the wrong field in `blowup`, leaving the quadratic blowup untolerated."
+guide = "10, Cost findings"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+record card { id: int }
+record account { cards: list[card], other: list[card] }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+fn pairs_count(a: account) → set[int] = each c ∈ a.cards · length(a.cards)
+  via cost.budget { within = account }
+  via cost.tolerate { why = "small account", blowup = { account.cards } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+fn pairs_count(a: account) → set[int] = each c ∈ a.cards · length(a.cards)
+  via cost.budget { within = account }
+  via cost.tolerate { why = "small account", blowup = { account.other } }
+"""

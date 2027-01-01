@@ -1,0 +1,23 @@
+of = "core.wire case"
+says = "`via wire` sets a case whose spelling disagrees with the text a rule requires of `name_of`."
+guide = "19, Attribute types"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then name_of(color.dark_red) = "darkRed"
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum color = dark_red | light_blue
+  via wire { case = camel }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum color = dark_red | light_blue
+  via wire { case = kebab }
+"""

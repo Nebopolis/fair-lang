@@ -1,0 +1,36 @@
+of = "load.retries most"
+says = "A flow's `load.retries` multiplies its calls past the receiver's `load.capacity`."
+guide = "12, Load"
+
+[both]
+"a.fair" = """
+# fair
+use std.clock
+use std.load
+use std.observed
+component client
+  via observed.outside
+component server
+  via load.capacity { most = 5 }
+interface Api
+  op Call()
+    via clock.limit { most = 1s }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.load
+flow client → server { Api.Call }
+  via load.rate { most = 2, per = 1s }
+  via load.retries { most = 1 }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.load
+flow client → server { Api.Call }
+  via load.rate { most = 2, per = 1s }
+  via load.retries { most = 2 }
+"""

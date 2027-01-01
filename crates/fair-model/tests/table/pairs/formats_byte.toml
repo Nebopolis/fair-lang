@@ -1,0 +1,17 @@
+of = "formats.byte"
+says = "A `formats.byte` const gives `256`, outside `0 .. 255`."
+guide = "6, Refinements; std.formats"
+
+[right]
+"a.fair" = """
+# fair
+use std.formats
+const b: formats.byte = 255
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.formats
+const b: formats.byte = 256
+"""

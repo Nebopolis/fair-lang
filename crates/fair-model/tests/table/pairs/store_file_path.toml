@@ -1,0 +1,17 @@
+of = "store.file path"
+says = "A store file that holds `text` with no `keys` uses a template hole in its `path`."
+guide = "9, Templates"
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+store.file note { path = "note.md", holds = text }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+store.file note { path = "{name}.md", holds = text }
+"""

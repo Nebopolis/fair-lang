@@ -1,0 +1,33 @@
+of = "cost.runs body"
+says = "`cost.runs` names a function that reads `account.cards`, breaking the op's plain budget."
+guide = "10, Cost"
+
+[both]
+"a.fair" = """
+# fair
+use std.cost
+record card { id: int }
+record account { cards: list[card], limit: int }
+fn fast(a: account) → int = a.limit + 1
+fn slow(a: account) → int = length(a.cards)
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+interface Api
+  op Check(account) → int
+    via cost.budget
+    via cost.runs { body = fast }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+interface Api
+  op Check(account) → int
+    via cost.budget
+    via cost.runs { body = slow }
+"""

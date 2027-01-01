@@ -1,0 +1,30 @@
+of = "clock.timer after"
+says = "A timeout event's `clock.timer` fires after the bounded-progress deadline."
+guide = "13, Bounded progress"
+
+[both]
+"b.fair" = """
+# fair
+enum phase = idle | waiting | done
+record job { state: phase }
+machine m over job.state on ev initial idle terminal done
+  idle on start → waiting
+  idle on timeout → stay
+  waiting on start → stay
+  waiting on timeout → done
+rule r_fast for m must when state = idle ∧ start then ◇≤ 5s · state = done
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.clock
+enum ev = start | timeout via clock.timer { after = 3s }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.clock
+enum ev = start | timeout via clock.timer { after = 10s }
+"""

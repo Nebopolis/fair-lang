@@ -1,0 +1,27 @@
+of = "cli.program options"
+says = "A program's `options` record declares a `via cli.positional` field."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+use std.cli
+record good_opts { verbose: bool }
+record bad_opts { target: text via cli.positional }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cli
+enum cmd = run
+  via cli.program { name = "tool", options = good_opts }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cli
+enum cmd = run
+  via cli.program { name = "tool", options = bad_opts }
+"""

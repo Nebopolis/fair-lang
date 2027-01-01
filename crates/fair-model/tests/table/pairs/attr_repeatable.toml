@@ -1,0 +1,25 @@
+of = "attr: repeatable"
+says = "An attribute is written twice on one node where its type is not repeatable."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record item { x: int }
+  via tag { n = 1 }
+  via tag { n = 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record tag { n: int }
+  via attr { on = { `record` }, repeatable = true }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record tag { n: int }
+  via attr { on = { `record` }, repeatable = false }
+"""

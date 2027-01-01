@@ -1,0 +1,30 @@
+of = "http.service"
+says = "An interface carries `http.headers` without `via http.service`, so no request carries those headers."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+record hdrs { auth: text }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.service { base = "/api" }
+  via http.headers { from = hdrs }
+  op Ping() → text
+    via http.route { method = http.method.get, path = "/ping" }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.http
+interface Api
+  via http.headers { from = hdrs }
+  op Ping() → text
+    via http.route { method = http.method.get, path = "/ping" }
+"""
