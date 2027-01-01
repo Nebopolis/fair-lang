@@ -1,0 +1,25 @@
+of = "cost.budget (same collection twice through a call)"
+says = "A loop over `a.cards` calls a helper that also reads `a.cards`, repeating `account.cards` in one walk."
+guide = "10, Walks"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+record card { id: int }
+record account { cards: list[card], other: list[card] }
+fn scan(a: account) → set[int] = each c ∈ a.cards · helper(a, c)
+  via cost.budget { all = true }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn helper(a: account, c: card) → int = sum p ∈ a.other where p.id = c.id · p.id
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn helper(a: account, c: card) → int = sum p ∈ a.cards where p.id = c.id · p.id
+"""

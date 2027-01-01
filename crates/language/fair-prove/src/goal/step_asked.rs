@@ -3,7 +3,7 @@
 use fair_base::{Cited, CitedText};
 use fair_sema::model::handles::{Graded as _, StepRef, Stepping as _};
 
-use super::{Instances, Keeps, KeepsLimit, StillMeets};
+use super::{Instances, Keeps, StillMeets};
 
 /// What is asked across one step of a machine, each holding the handle
 /// its session opens from.
@@ -16,8 +16,6 @@ pub(crate) enum StepGoal<'m> {
     Instances(Instances<'m>),
     /// A place it writes meets a refinement after it.
     StillMeets(StillMeets<'m>),
-    /// A limit a guard states holds after it.
-    KeepsLimit(KeepsLimit<'m>),
 }
 
 impl<'m> StepGoal<'m> {
@@ -27,12 +25,11 @@ impl<'m> StepGoal<'m> {
             StepGoal::Keeps(asked) => asked.held.step(),
             StepGoal::Instances(asked) => asked.member.step(),
             StepGoal::StillMeets(asked) => asked.refinement.step(),
-            StepGoal::KeepsLimit(asked) => asked.step,
         }
     }
 
     /// What it asks, in words an undecided finding names it by: the rule
-    /// kept, the refinement met or the limit, and the step of its machine.
+    /// kept or the refinement met, and the step of its machine.
     pub(crate) fn asked(&self) -> CitedText<Cited> {
         let step = self.step();
         let of = CitedText::<Cited>::new();
@@ -54,7 +51,6 @@ impl<'m> StepGoal<'m> {
                 .text(" leaves a place it writes within the refinement ")
                 .cite(asked.refinement.stated_by().path())
                 .text(" states"),
-            StepGoal::KeepsLimit(_) => of.then(&step.said_of_machine()).text(" keeps the limit"),
         }
     }
 
@@ -85,10 +81,6 @@ impl<'m> StepGoal<'m> {
                     .cite(stated.path())
                     .text(" states")
             }
-            StepGoal::KeepsLimit(_) => of
-                .then(&step.said_of_machine())
-                .text(" breaks the limit")
-                .then(shown),
         }
     }
 }

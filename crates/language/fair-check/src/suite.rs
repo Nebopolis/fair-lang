@@ -6,14 +6,13 @@ use fair_types::codes::TypesCode;
 
 use crate::check::Report;
 use crate::codes::{AttrsCode, CompositionCode, ModelCode, StepsCode};
-use crate::cost::CommandCost;
 use crate::deliver::Deliver;
 use crate::finding::Findings;
 use crate::layer::Cx;
 use crate::oblige::{About, Asked, GoalDraft, Meets};
 use crate::within::Subject;
 use crate::{
-    attrs, compose, cost, flows, functions, journeys, levels, machines, model, owed, refinement,
+    attrs, compose, flows, functions, journeys, levels, machines, model, owed, refinement,
     routines, shapes, steps, surface, views,
 };
 
@@ -36,14 +35,13 @@ fn refinements<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
 /// into `findings`, each asking check's goals into `draft`. `design` is
 /// the deliverables check over the kinds and the deliverables a design
 /// declares, none for std's own text, which has no design to decide the
-/// rules over the model of or deliverables to check. What each command
-/// `via cost.budget` reads.
+/// rules over the model of or deliverables to check.
 pub(crate) fn run<'m>(
     cx: &Cx<'m>,
     design: Option<Deliver<'_>>,
     findings: &mut Findings<'m>,
     draft: &mut GoalDraft<'m>,
-) -> Vec<CommandCost> {
+) {
     let mut report = Report::into(findings);
     refinements(cx, &mut Asked::new::<TypesCode>(draft));
     machines::check(cx, &mut report);
@@ -59,7 +57,6 @@ pub(crate) fn run<'m>(
     steps::ask(cx, &mut Asked::new::<StepsCode>(draft));
     compose::member_rules(cx, &mut Asked::new::<CompositionCode>(draft));
     Asked::new::<StepsCode>(draft).rest(cx);
-    let costs = cost::check(cx, &mut report);
     levels::check(cx, &mut report);
     refinement::check(cx, &mut report);
     journeys::check(cx, &mut report);
@@ -73,5 +70,4 @@ pub(crate) fn run<'m>(
     if let Some(deliver) = design {
         deliver.check(&mut report);
     }
-    costs
 }

@@ -12,7 +12,6 @@
 | | [`fair profile`](#ask-why) | Prints which goals took the most work |
 | | [`fair audit`](#ask-why) | Counts the rules that are proved, not shown, about what calls do, assumed and failed |
 | | [`fair open`](#ask-why) | Lists what the design leaves open |
-| | [`fair costs`](#ask-why) | Lists the functions that have a cost budget, costliest first |
 | | [`fair untyped`](#ask-why) | Counts the expressions that have no type |
 | Work with a program | [`fair write-traces`](#fair-write-traces-dir-out) | Writes example runs of the state machines |
 | | [`fair view`](#fair-view-view-output) | Compares the output of a program with a layout the design declares |
@@ -57,7 +56,7 @@ cd ~/fair-scratch
 
 `show`, `refs`, `render`, `interface`, `grants`, `explain`, `profile` and `view` take the folder as `--dir DIR`. Every other command that reads a design takes `DIR` as its first word.
 
-`check`, `poke`, `walk`, `costs` and `shape` take a second word, the scope. It picks one part of the design: a folder, a section or a node.
+`check`, `poke`, `walk` and `shape` take a second word, the scope. It picks one part of the design: a folder, a section or a node.
 
 - One word alone is always `DIR`. To give a scope, write both words: `fair check design limits`.
 - Join the steps of a scope with dots, as in `search.shown`, not with slashes.
@@ -169,7 +168,6 @@ If the design has a table `meta/ties.tsv`, which links nodes to code, a new key 
 | `profile [FILTER]` | `--dir design`, `--top 20`, `--all`, `--undecided`, `--min-ms 0`, `--work-limit`, `--timeline-limit` | The goals that took the most work |
 | `audit [DIR]` | none | Counts of rules and machines, and the names of the rules that are not proved |
 | `open [DIR]` | none | Each hole, debt and question, the most used first. It prints nothing when nothing is open |
-| `costs [DIR] [SCOPE]` | `--json` | Each function with a `cost.budget`, and the product that costs it most |
 | `untyped [DIR]` | `--list` | How many expressions have no type, by finding code. `--list` prints each one |
 
 A hole is a value the design leaves undecided, written `?`. A debt is a rule that a test, a person or a proof outside `fair` must still show. The two limits have the same defaults as in `check`.
@@ -374,7 +372,7 @@ A finding that ends in `so no run starts` shows no values. No state in which its
 | 1 | It found something wrong, or it answered without a file that does not parse |
 | 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
 
-Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `write-traces`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `write-traces` also exits 2 for any other error of the design that `fair` finds without a proof, and `same` when it cannot tell which key a node has.
+Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped` and `shape` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `write-traces`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `write-traces` also exits 2 for any other error of the design that `fair` finds without a proof, and `same` when it cannot tell which key a node has.
 
 `check --traces` can exit 0 without a full answer, so read its output. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 

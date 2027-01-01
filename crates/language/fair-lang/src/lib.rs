@@ -33,8 +33,6 @@ mod blind;
 mod checked;
 /// Sound semantic comparison of two designs' findings.
 mod compare;
-/// What the cost check reads of each budgeted command, and the listing of them.
-mod costs;
 /// The values a design declares of a record, each read once.
 mod declares;
 /// The deliverables a design declares, read over the kinds.
@@ -110,7 +108,6 @@ pub use ask::{
     View,
 };
 pub use blind::{BlindName, Blinded};
-pub use costs::{CostEntry, Costs, WeighedCost};
 pub use region::Region;
 pub use topics::{Topic, TopicWord};
 

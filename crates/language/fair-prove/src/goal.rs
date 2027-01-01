@@ -5,7 +5,6 @@
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::session::{Condition, SkolemPlan, Trusted};
 use fair_interp::interp::trial::Trial;
-use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 use fair_sema::model::Modelled;
@@ -675,18 +674,6 @@ impl<'m> CanTake<'m> {
     }
 }
 
-/// A limit a guard of a machine states, across one step of a machine:
-/// after it, where it and the limits assumed held before it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct KeepsLimit<'m> {
-    /// The limit.
-    pub limit: Limit<'m>,
-    /// The step, of any machine.
-    pub step: StepRef<'m>,
-    /// The other limits held before the step.
-    pub assumed: Vec<Limit<'m>>,
-}
-
 /// Each form asked of one machine's reach or of one of its steps, asked as
 /// a goal by its case of the reach's or the step's goal.
 macro_rules! of_machine {
@@ -713,6 +700,5 @@ of_machine! {
     Leaves(Leaves<'m>);
     Keeps(Keeps<'m>),
     Instances(Instances<'m>),
-    StillMeets(StillMeets<'m>),
-    KeepsLimit(KeepsLimit<'m>)
+    StillMeets(StillMeets<'m>)
 }

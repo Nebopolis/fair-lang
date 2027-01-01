@@ -18,7 +18,6 @@ pub fn purpose_of(c: Command) → Purpose
   | profile { etc } → Purpose.ask_why
   | audit { etc } → Purpose.ask_why
   | open { etc } → Purpose.ask_why
-  | costs { etc } → Purpose.ask_why
   | untyped { etc } → Purpose.ask_why
   | write_traces { etc } → Purpose.work_with_a_program
   | view { etc } → Purpose.work_with_a_program

@@ -505,11 +505,6 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                 let claim = s.still_meets(&mut w);
                 question((Part::Goal, Asks::Kept), (s, w), claim)
             }
-            StepGoal::KeepsLimit(asked) => {
-                let mut s = Interpreting::across(self.within, asked.step, Trusted::All)?;
-                let claim = s.keeps_limit(&asked.limit, &asked.assumed, &mut w);
-                question(WHOLE, (s, w), claim)
-            }
         })
     }
 

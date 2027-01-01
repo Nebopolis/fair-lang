@@ -84,7 +84,7 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 | `fair-terms` | The small set of core terms | The types of its parts |
 | `fair-elab` | Each expression is typed once and lowered to core terms | The names and types that the crates before it settled |
 | `fair-sema` | The model of a design: machines, flows, attributes, and what each step reads and writes | The core terms of `fair-elab` |
-| `fair-interp` | One meaning for each form of core term, over any *domain*: plain values, costs or solver formulas | The model |
+| `fair-interp` | One meaning for each form of core term, over any *domain*: plain values, walks or solver formulas | The model |
 | `fair-extra` | `.fair` texts about Claude Code, Anthropic, Linux and systemd, versioned apart from std | The facts it states of those products |
 | `fair-std` | The texts of std and the functions that std computes in Rust | `fair-elab` to read them |
 | `fair-deliver` | What a project ships, read from the `deliver` records of a design | The kinds that a caller declares |
@@ -193,7 +193,6 @@ You load `Std` once and share it between designs. A `Design` is a cheap handle o
 | `delivered` | The model, with the *deliverables* resolved: what the project says it ships |
 | `uses` | Every name that the design's files write |
 | `found` | The findings and the ledger of the check |
-| `costs` | What each command reads, where the design limits its cost |
 
 An edited design is a new `Design`, so nothing that is kept ever has to be cleared.
 
@@ -214,7 +213,7 @@ The operator `⊆` says that one set lies within another. First ask whether you 
 | Core term | `crates/language/fair-terms/src/forms.rs` | `Operation::Subset`. `handles.rs`, `anti_theatre.rs` and `shown.rs` beside it match on it |
 | Typing | `crates/language/fair-elab/src/ops.rs` and `lower.rs` | The check that both sides are sets, and `lower_subset`, which makes the term |
 | Meaning | `crates/language/fair-interp/src/interp/forms.rs` | `subset_of`, which gives the term its one meaning through the trait `Theory` in `theory.rs`. `compared.rs` and `precondition.rs` match on the term too |
-| Domains | `crates/language/fair-interp/src/eval/domain.rs`, `crates/language/fair-interp/src/cost.rs` and `crates/language/fair-prove/src/lower/solving.rs` | `Theory::subset` for values, for costs and for the solver. Values use `ValueOf::subset` in `crates/language/fair-value/src/lib.rs` |
+| Domains | `crates/language/fair-interp/src/eval/domain.rs`, `crates/language/fair-interp/src/cost.rs` and `crates/language/fair-prove/src/lower/solving.rs` | `Theory::subset` for values, for walks and for the solver. Values use `ValueOf::subset` in `crates/language/fair-value/src/lib.rs` |
 | Recorded question | `crates/language/fair-core/src/write.rs` | `Theory::subset`, which writes the word `subset` |
 | SMT-LIB | `crates/fair-model/tests/questions/smt.rs` | The word `subset` as a script for Z3 |
 | Comparison, Lean | `crates/language/fair-compare/src/read.rs`, and `Syntax.lean`, `Decode.lean` and `Prim.lean` in `lean/FairCore/` | The word `subset`, with its meaning for each reader |

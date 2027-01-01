@@ -6,8 +6,6 @@ use language.base { NonNeg, Severity }
 section rulebook_what_the_checks_read
 
 enum Seen =
-  | command { command: text, reading: Reading, covering: set[Tolerance] }
-  | tolerance { tolerance: Tolerance, covered: set[Reading], all_weighed: bool }
   | recursion { calls: set[RecursiveCall] }
   | refined { refined: Refined }
   | transition { events: list[Taken] }
@@ -42,7 +40,7 @@ fn owes_an_interim(hole: Hole) → bool = (
   | _ → false
 )
 
-enum Looking = deliver | cost | levels | refinement | journeys
+enum Looking = deliver | levels | refinement | journeys
 record Journey { from: Item, to: Item, hops: set[graph.edge[Item]] }
 fn arrives(journey: Journey) → bool = journey.to ∈ graph.reach(journey.hops, { journey.from })
 
@@ -59,11 +57,6 @@ fn warns(when_found: bool, spelled: text) → set[SaidCode] = (
 
 fn found_of(seen: Seen) → set[SaidCode] = (
   match seen
-  | Seen.command { @reading, @covering, etc } → cost_found(reading, covering)
-  | Seen.tolerance { @tolerance, @covered, @all_weighed } → errs(
-    all_weighed ∧ is_stale(tolerance, covered),
-    "cost.undecided"
-  )
   | Seen.recursion { @calls } → errs(¬ recursion_ends(calls), "types.recursion")
   | Seen.refined { @refined } → (
     each gap ∈ refinement_gaps(refined) · ("refinement." ++ name_of(gap), Severity.error)
@@ -122,7 +115,6 @@ const plain_errors: set[text] = {
   "shapes.degenerate_fn",
   "shapes.bool_table",
   "shapes.prose_comment",
-  "cost.unknown",
   "deliver.place",
   "deliver.path",
   "deliver.check"
@@ -152,17 +144,6 @@ fn send_found(sent: Sent) → set[SaidCode] = (
     | false → { ("flows.unowned", Severity.warning) }
   )
 )
-
-fn cost_found(reading: Reading, covering: set[Tolerance]) → set[SaidCode] = (
-  match costliest(reading)
-  | none → {}
-  | @breach → (
-    match grade_severity(grade_of(reading, covering))
-    | none → {}
-    | @severity → { ("cost." ++ name_of(breach), severity) }
-  )
-)
-  rule a_tolerated_cost_is_still_said must then result = {} ⇔ costliest(reading) = none
 
 section rulebook_kinds
 

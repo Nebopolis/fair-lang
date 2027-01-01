@@ -30,7 +30,7 @@ use crate::uses::Uses;
 use crate::{
     Checked, DesignChange, DesignFiles, DesignParts, DesignText, Error, Finding, FindingCites,
     FixedValue, Formatted, Ledger, Modelled, NodeLabel, NodeName, OpenItem, Part, Sheet, Shown,
-    Std, costs, found, views,
+    Std, found, views,
 };
 
 /// One literal value stated by a `const` node.
@@ -108,9 +108,6 @@ pub(crate) struct DesignRead {
     uses: OnceLock<Uses>,
     /// The check as the facade's values, with what its ledger says.
     found: OnceLock<(Unjoined, Ledger)>,
-    /// What the cost check reads of each command `via cost.budget`,
-    /// computed without running the full design check and proof ledger.
-    costs: OnceLock<Vec<costs::Placed>>,
     /// What the std the design reads lacks of what the readers read, which
     /// the load of std rules out, shown as a finding.
     fault: OnceLock<StdError>,
@@ -247,7 +244,6 @@ impl Design {
             delivered: OnceLock::new(),
             uses: OnceLock::new(),
             found: OnceLock::new(),
-            costs: OnceLock::new(),
             fault: OnceLock::new(),
             marks: OnceLock::new(),
             hole_marks: OnceLock::new(),
@@ -923,22 +919,6 @@ impl Design {
         }
     }
 
-    /// What the cost check reads of each command `via cost.budget`.
-    pub(crate) fn costed(&self) -> &[costs::Placed] {
-        self.read
-            .costs
-            .get_or_init(|| match fair_check::costs(self) {
-                Ok(costed) => costed
-                    .iter()
-                    .filter_map(|cost| costs::placed(self, cost))
-                    .collect(),
-                Err(why) => {
-                    let _ = self.read.fault.set(why);
-                    Vec::new()
-                }
-            })
-    }
-
     /// The check and its ledger as the facade's values, made once with default limits.
     fn found(&self) -> &(Unjoined, Ledger) {
         (self.read.found).get_or_init(|| match (self.std().kept(), Asking::of(self)) {
@@ -1013,18 +993,11 @@ impl Design {
     /// The check `core` of this design and its ledger as the facade's values.
     fn found_of(&self, core: Result<ModelCheck<'_, Design>, StdError>) -> (Unjoined, Ledger) {
         let (findings, mut open, rows) = match core {
-            Ok(core) => {
-                let _ = self.read.costs.get_or_init(|| {
-                    (core.costs().iter())
-                        .filter_map(|cost| costs::placed(self, cost))
-                        .collect()
-                });
-                (
-                    core.findings().map(|one| found::finding(&one)).collect(),
-                    core.open().map(|item| found::open(&item)).collect(),
-                    core.rows().map(|row| found::row(&row)).collect(),
-                )
-            }
+            Ok(core) => (
+                core.findings().map(|one| found::finding(&one)).collect(),
+                core.open().map(|item| found::open(&item)).collect(),
+                core.rows().map(|row| found::row(&row)).collect(),
+            ),
             Err(why) => {
                 let _ = self.read.fault.set(why);
                 (Vec::new(), Vec::new(), Vec::new())

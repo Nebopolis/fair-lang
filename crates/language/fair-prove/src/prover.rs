@@ -209,9 +209,9 @@ impl<'a> ByEval<'a> {
     }
 }
 
-fn collect_uncomputed<'a>(
-    undecided: Box<[ModelUndecided<'a>]>,
-) -> Result<Box<[crate::verdict::Uncomputed<'a>]>, NoTerm<'a>> {
+fn collect_uncomputed(
+    undecided: Box<[ModelUndecided<'_>]>,
+) -> Result<Box<[crate::verdict::Uncomputed<'_>]>, NoTerm<'_>> {
     let mut out = Vec::new();
     for one in undecided {
         match crate::verdict::Uncomputed::of_bindings(
@@ -227,9 +227,9 @@ fn collect_uncomputed<'a>(
     Ok(out.into())
 }
 
-fn undecided_no_term<'a>(undecided: Box<[ModelUndecided<'a>]>) -> NoTerm<'a> {
+fn undecided_no_term(undecided: Box<[ModelUndecided<'_>]>) -> NoTerm<'_> {
     let mut items = Vec::new();
-    let mut err: Option<NoTerm<'a>> = None;
+    let mut err = None;
     for one in undecided {
         match crate::verdict::Uncomputed::of_bindings(
             one.why,
@@ -1250,10 +1250,6 @@ impl<'a> BySolver<'_, 'a> {
             StepGoal::StillMeets(asked) => {
                 let mut s = Interpreting::across(within, asked.refinement.clone(), self.trusted)?;
                 lower::across::still_meets(w, &mut s)
-            }
-            StepGoal::KeepsLimit(asked) => {
-                let mut s = Interpreting::across(within, asked.step, self.trusted)?;
-                lower::across::keeps_limit(w, &mut s, asked)
             }
         })
     }
@@ -2521,11 +2517,6 @@ impl<'a> Prover<'a> {
     }
 
     fn decide_inner(&self, goal: Goal<'a>) -> Result<Decided<'a>, Reported> {
-        if goal.unwritten() {
-            crate::profile::set_tactic("unwritten");
-            let kept = Verdict::Concluded(Concluded::Holds(Evidence::Unwritten));
-            return Ok(Decided::of(goal, kept));
-        }
         if let Some(why) = goal.failure() {
             return Err(why.clone());
         }

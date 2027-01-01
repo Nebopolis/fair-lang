@@ -31,3 +31,7 @@ fn takes_of(s: KIND[transition ∪ `rule`]) → set[KIND[`op` ∪ variant]]
   given takes_of
 fn sends_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `op` ∪ provided]) → set[KIND[variant ∪ `record`]]
   given sends_of
+fn walks_of(n: KIND[`fn` ∪ `op` ∪ provided]) → set[list[NAME]]
+  given walks_of
+fn elements_of(f: KIND[field]) → set[KIND[`record`]]
+  given elements_of

@@ -64,7 +64,6 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     RefinementCode::DECLARED,
     JourneysCode::DECLARED,
     WaitsCode::DECLARED,
-    CostCode::DECLARED,
     DeliverCode::DECLARED,
     ShapesCode::DECLARED,
     SurfaceCode::DECLARED,
@@ -342,50 +341,6 @@ pub(crate) enum WaitsCode {
     /// A call of an op that its server may answer after the op's limit.
     #[codes(code = "late", severity = Error)]
     Late,
-}
-
-/// The codes of the `cost` kind, std.cost's: in every state the design
-/// allows, a budgeted command reads no factor twice in one product, and no
-/// product past its budget's ceiling, and makes its calls to other
-/// services the same way.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "cost")]
-pub(crate) enum CostCode {
-    /// A command that reads, or makes calls in, a product with a factor
-    /// to a power of 2 or more: an error, and expected where it is tolerated.
-    #[codes(code = "blowup", graded)]
-    Blowup,
-    /// A command that reads, or makes calls in, a product with a factor
-    /// past its budget's ceiling: an error, and expected where it is tolerated.
-    #[codes(code = "over_budget", graded)]
-    OverBudget,
-    /// A command whose calls on a quota grow with a factor: an error, and
-    /// expected where it is tolerated.
-    #[codes(code = "rate", graded)]
-    Rate,
-    /// A command under a time limit whose calls grow with a factor, so it
-    /// cannot finish for a large input: an error, and expected where it is
-    /// tolerated.
-    #[codes(code = "unfinished", graded)]
-    Unfinished,
-    /// A command within its budget whose cost in some state rests on a
-    /// limit a transition breaks, many times what the state's guard
-    /// implies: a warning, and expected where it is tolerated.
-    #[codes(code = "regime", graded)]
-    Regime,
-    /// A command whose calls grow with a factor and go on after its
-    /// caller stops waiting: a warning, and expected where it is tolerated.
-    #[codes(code = "outlives", graded)]
-    Outlives,
-    /// A command that has no body and no `cost.uses` or `cost.runs`, or calls
-    /// a function or op whose reads are not known.
-    #[codes(code = "unknown", severity = Error)]
-    Unknown,
-    /// A command whose body or budget has no meaning the check reads, a
-    /// field whose union joins nothing, or a tolerance that names a field
-    /// whose factor makes no breach of its kind it covers, or names none.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
 }
 
 /// The codes of the `deliver` kind: what the language reads of the

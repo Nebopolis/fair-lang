@@ -20,7 +20,6 @@ const READERS: &[&[&str]] = &[
     &["audit", "@"],
     // This crate's manifest stands for a command's output.
     &["view", "v", "Cargo.toml", "--dir", "@"],
-    &["costs", "@"],
     &["show", "m", "--dir", "@"],
     &["refs", "m", "--dir", "@"],
     &["interface", "--dir", "@"],

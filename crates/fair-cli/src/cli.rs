@@ -260,17 +260,6 @@ pub(crate) enum Command {
         /// Optional reference topic.
         topic: Option<fair_lang::TopicWord>,
     },
-    /// List commands weighed by `cost.budget`, costliest first.
-    Costs {
-        /// The design folder.
-        #[arg(default_value = "design")]
-        dir: PathBuf,
-        /// Optional region (folder or node) to filter budgeted commands.
-        region: Option<String>,
-        /// Print costs as JSON.
-        #[arg(long)]
-        json: bool,
-    },
     /// Show a node as written, with its attributes in effect.
     Show {
         /// The node name, qualified path, or key.

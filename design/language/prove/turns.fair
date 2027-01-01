@@ -347,16 +347,10 @@ fn kept_by_runs(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
 type settled = Verdict where self is holds ∨ self is breaks
 
 fn decided(prover: Prover, goal: Goal) → Result[Decided, DesignError] = (
-  match (goal.unwritten, goal.rests_on, marked(goal, prover.limits.work_budget))
-  | (true, _, _) → Result.ok {
-    value = Decided {
-      goal,
-      verdict = Verdict.holds { evidence = Evidence { kind = EvidenceKind.unwritten } }
-    }
-  }
-  | (_, @error, _) when error ≠ none → Result.err { error }
-  | (_, _, @verdict) when verdict ≠ none → Result.ok { value = Decided { goal, verdict } }
-  | (_, _, _) → (
+  match (goal.rests_on, marked(goal, prover.limits.work_budget))
+  | (@error, _) when error ≠ none → Result.err { error }
+  | (_, @verdict) when verdict ≠ none → Result.ok { value = Decided { goal, verdict } }
+  | (_, _) → (
     match in_turn(prover, goal)
     | Result.err { @error } → Result.err { error }
     | Result.ok { @value } → Result.ok {

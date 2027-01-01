@@ -18,9 +18,7 @@ section check_what_is_checked
 pub opaque record Delivered {
   seen: set[(Node, Seen)],
   owed: list[Owed],
-  machines: set[MachineOwes],
-  proposed_limits: set[Limit],
-  steps: set[StepOfMachine]
+  machines: set[MachineOwes]
 } where ∀ one ∈ machines · is_owed_whole(one, owed)
 pub type Node
 pub type Decl
@@ -81,8 +79,7 @@ pub opaque record ShownRow { row: Row }
 pub opaque record ModelCheck {
   found: map[Key, Finding],
   left_open: map[Key, ShownOpen],
-  ledger: list[Row],
-  pub costs: list[CommandCost]
+  ledger: list[Row]
 }
   pub op findings(self) → set[ShownFinding] = shown_of(self.found)
   pub op open(self) → set[ShownOpen] = sets.set_of(sets.values(self.left_open))
@@ -197,12 +194,6 @@ pub fn check_part(
     via holds_by {
       rules = { drafted.says_all_that_was_seen_wrong, checked.keeps_what_the_draft_found }
     }
-
-pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
-  match drafted(design.delivered())
-  | Result.err { @error } → Result.err { error }
-  | Result.ok { value = @draft } → Result.ok { value = draft.costs }
-)
 
 pub opaque record ModelFindings { found: map[Key, Finding] }
   pub op iter(self) → set[ShownFinding] = shown_of(self.found)

@@ -1,0 +1,38 @@
+of = "cost.budget (match arms are separate walks)"
+says = "Two arms of a `match` each reading `a.cards` make separate walks, while nesting a second read inside a loop over `a.cards` repeats it in one walk."
+guide = "10, Walks"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+enum mode = fast | slow
+record card { id: int }
+record account { cards: list[card] }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn run(a: account, m: mode) → int = (
+  match m
+  | mode.fast → (sum c ∈ a.cards · c.id)
+  | mode.slow → (sum c ∈ a.cards · c.id)
+)
+  via cost.budget { within = account }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn run(a: account, m: mode) → set[int] = (
+  each c ∈ a.cards · (
+    match m
+    | mode.fast → (sum d ∈ a.cards · d.id)
+    | mode.slow → c.id
+  )
+)
+  via cost.budget { within = account }
+"""

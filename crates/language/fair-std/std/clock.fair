@@ -11,9 +11,6 @@ record responsive {}
 record limit { most: duration given limit_most }
   given limit
   via attr { on = { `op`, `effect`, `fn`, `flow`, folder } }
-record cancel { stops: bool given cancel_stops }
-  given cancel
-  via attr { on = { `fn`, `op`, folder } }
 fn passed(deadline: time?) = deadline = none ∨ deadline ≤ now
 fn live(`until`: time?) = `until` = none ∨ now < `until`
 fn elapsed(last: time?, d: duration) = last = none ∨ last + d ≤ now

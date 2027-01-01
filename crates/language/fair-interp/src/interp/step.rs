@@ -10,7 +10,6 @@ use std::rc::Rc;
 use fair_lang_base::Rational;
 use fair_syntax::NodeRef;
 
-use crate::limit::Limit;
 use crate::moment::Moment;
 use fair_names::symbols::{AnswerId, Callable, Doer, Group as _, OpId, RuleId};
 use fair_sema::model::Modelled;
@@ -2061,29 +2060,6 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
     }
 }
 
-impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, StepRef<'m>>> {
-    /// That the step keeps `limit` where it and each of `assumed` held
-    /// before it. A limit that does not read is not assumed.
-    pub fn keeps_limit(&mut self, limit: &Limit<'m>, assumed: &[Limit<'m>], w: &mut W) -> W::Truth {
-        let was_recording = self.recording;
-        self.recording = false;
-        self.ensure_taking(w);
-        for held in assumed.iter().chain([limit]) {
-            if let Ok(before) = self.limit_at(held, Moment::Before, w) {
-                let given = Given::new(GivenOf::Step, None, self.model);
-                self.assume(Ok(before), given, w);
-            }
-        }
-        self.recording = was_recording;
-        let asked = self.limit_at(limit, Moment::After, w);
-        self.recording = false;
-        self.assume_replaced_if_read(w);
-        self.give_stays(w);
-        self.recording = was_recording;
-        self.truth_or_failed(asked, w)
-    }
-}
-
 impl<'m, W: World<'m>> Session<'m, W> {
     /// That the rule `contract` holds, between `moments`, of any one of the many
     /// instances of the machine `of` there is once the step, which takes `op`, is
@@ -2122,11 +2098,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(then(is, &asked, w))
     }
 
-    /// That `limit` holds before any step, none where it does not read.
-    pub(crate) fn limit_held(&mut self, limit: &Limit<'m>, w: &mut W) -> Option<W::Truth> {
-        self.limit_at(limit, Moment::Before, w).ok()
-    }
-
     /// What the machine's state holds at `moment`.
     fn state_meant(
         &mut self,
@@ -2150,40 +2121,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             any.push(both(is, &leaves, w));
         }
         Ok(truths::any(any, w))
-    }
-
-    /// That `limit` holds at `moment`, its guard's names read of its
-    /// machine's instance: where each of its conditions holds, and its
-    /// machine is in a state its step leaves where it holds only there, its
-    /// count is at most its most.
-    fn limit_at(&mut self, limit: &Limit<'m>, moment: Moment, w: &mut W) -> Truthful<'m, W> {
-        let Some((term, op, [left, right])) = limit.bound() else {
-            return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-        };
-        let machine = limit.step().machine().declared().id();
-        let head = Opening {
-            instance: self.model.machine_instance(machine).into(),
-            ..self.head().over(Opens::Goal, (moment, None))
-        };
-        self.framed(head, Vec::new(), |session| {
-            let mut when = Vec::new();
-            if limit.left() {
-                when.push(session.state_left(limit.step(), moment, w)?);
-            }
-            for condition in limit.when() {
-                when.push(session.truth_term(*condition, w)?);
-            }
-            let when = truths::all(when, w);
-            let reach = truths::Reach::Opening(when.clone());
-            let bound = session.reached_by(reach, w, |s, w| {
-                if limit.inclusive() {
-                    s.ordered_past(op, left, right, w)
-                } else {
-                    s.ordered(term, op, left, right, w)?.into_truth(w)
-                }
-            })?;
-            Ok(then(when, &bound, w))
-        })
     }
 }
 

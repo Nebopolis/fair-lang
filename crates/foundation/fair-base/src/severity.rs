@@ -15,8 +15,7 @@ pub enum Severity {
     Warning,
     /// Information.
     Note,
-    /// A finding the design states it gives, by an `expect` line or a
-    /// tolerance such as `cost.tolerate`.
+    /// A finding the design states it gives, by an `expect` line.
     Expected,
     /// What nothing checks, as its finding's words say why: what the tool
     /// could not check or decide, what the design names no check of, or

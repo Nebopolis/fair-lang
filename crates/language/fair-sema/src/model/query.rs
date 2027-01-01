@@ -552,6 +552,31 @@ impl Modelled {
         Ok(walk.found)
     }
 
+    /// Records held directly as members of a collection field (`list`, `set`, or `map`),
+    /// or empty for a non-collection field.
+    ///
+    /// # Errors
+    /// `node` is not a field, or its signature failed to elaborate.
+    pub fn elements_of(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
+        let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
+        let field = FieldId::of(sym).ok_or(QueryErr::Invalid)?;
+        let ty = *self.signed().sigs().of(field)?;
+        let types = self.signed().types();
+        let records = match types.kind(types.unrefined(ty)) {
+            TyForm::Listed(f) => types.records_reached(f.of),
+            TyForm::Map(f) => {
+                let mut all = types.records_reached(f.key);
+                all.extend(types.records_reached(f.value));
+                all
+            }
+            _ => return Ok(BTreeSet::new()),
+        };
+        Ok(records
+            .into_iter()
+            .map(|r| Holder::Decl(r.symbol()))
+            .collect())
+    }
+
     /// Every item (op, event variant, or record) that flow `node` may carry, expanding `etc`.
     ///
     /// # Errors

@@ -11,7 +11,7 @@ The examples go from the smallest to the largest. Each one works on its own, so 
 | [refund](#refund-a-value-that-cannot-be-wrong) | A value that cannot be wrong | `fair check` |
 | [door](#door-a-state-machine-and-its-traces) | A state machine and the traces a program writes | `fair check --traces` |
 | [login](#login-an-answer-within-a-time) | An answer within a time | `fair check` |
-| [statement](#statement-a-read-that-stays-small) | A read that stays small | `fair check` and `fair costs` |
+| [statement](#statement-a-read-that-stays-small) | A read that stays small | `fair check` |
 | [notes](#notes-what-is-open-and-who-may-call-what) | What is still open, who may call what, and what a command prints | `fair check` and `fair view` |
 | [todo](#todo-a-whole-small-project) | A whole small project | `fair check` |
 
@@ -271,56 +271,33 @@ use std.cost
 
 pub record account {
   cards: list[card],
-  purchases: list[purchase] via cost.union { over = account.cards, of = card.purchases }
+  purchases: list[purchase]
 }
 pub record card { account: account, purchases: list[purchase] }
 pub record purchase { card: card, amount: int }
-  via cost.table { keys = { card } }
+  via cost.table
 
 fn spent_on(c: card) → int = sum p ∈ c.account.purchases where p.card = c · p.amount
 pub fn spent_by_card(a: account) → list[int] = each c ∈ a.cards · spent_on(c)
   via cost.budget { within = account.purchases }
 ```
 
-- `cost.union` says that the purchases of an account are the purchases of all its cards.
-- `cost.table` says that purchases are rows of a table, and that you can look them up by `card`.
+- `cost.table` marks `purchase` as a stored table.
 - `sum p ∈ ... where ... · p.amount` adds up `p.amount` for the purchases that pass the `where` filter. `each` makes a list with one value for each card.
 - `cost.budget` sets the most that `spent_by_card` may read: the purchases of one account.
 
-`fair costs` lists each function that has a budget, and calls it a command:
+Run `fair check` in `statement`:
 
 ```console
 $ cd statement
 $ fair check design
-summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
-$ fair costs design
-rank grade       factors   ~10^  command at: worst product
-   1 in_budget       2      -  spent_by_card statement.fair:13: `account.cards` × `card.purchases`
-```
-
-The last column is the most that the function reads: the cards of an account, times the purchases of one card. `factors` counts the collections in that product. `~10^` is an order of magnitude, and it is `-` because this design states no sizes.
-
-Now drop the filter on the card in line 12 of `design/statement.fair`:
-
-```diff
--fn spent_on(c: card) → int = sum p ∈ c.account.purchases where p.card = c · p.amount
-+fn spent_on(c: card) → int = sum p ∈ c.account.purchases · p.amount
-```
-
-```console
-$ fair check design
-error[cost.blowup] statement.fair:14 spent_by_card: spent_by_card reads account.cards more than once in one product: account.cards^2 × card.purchases
+error[model.breaks] statement.fair:13 spent_by_card: breaks std.cost.within_budget for function = spent_by_card, walk = [account.cards, account.purchases], collection = account.cards
 summary: 1 errors, 0 warnings, 0 notes in 1 .fair files
-$ fair costs design
-rank grade       factors   ~10^  command at: worst product
-   1 blowup       3      -  spent_by_card statement.fair:13: `account.cards`^2 × `card.purchases`
 ```
 
-The finding points at the line of the budget, and `fair costs` points at the function above it. `account.cards^2` is the part to look for. The function goes through the cards, and for each card it now reads the purchases of every card. An account with 10 times the cards costs 100 times the reads.
+The walk `[account.cards, account.purchases]` shows the nested loops. For each card in `account.cards`, `spent_on` reads every purchase in `account.purchases`, and the budget allows only `account.purchases`.
 
-The totals are wrong too, but no rule in this design says so. The cost alone shows the mistake. Put the filter back, and each card reads only its own rows again.
-
-`fair costs` exits with code 0 even when it lists a `blowup`. Use `fair check` when a script must fail.
+To stay within the budget, change line 12 of `design/statement.fair` so `spent_on` reads `c.purchases` and widen the budget to `within = account`, then run `fair check design` again.
 
 ## Notes: what is open and who may call what
 

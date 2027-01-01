@@ -2722,6 +2722,33 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         Ok(self.value(meant, w).ok())
     }
 
+    /// Evaluates a `via reads_through` function `of` on `target` in the current domain.
+    ///
+    /// # Errors
+    /// Why calling `of` has no meaning.
+    pub(crate) fn call_reads_through(
+        &mut self,
+        of: fair_names::symbols::FnId,
+        target: fair_names::symbols::Holder,
+        w: &mut W,
+    ) -> Result<Option<W::Value>, NoValue> {
+        let goal = (self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)));
+        let at = self
+            .model
+            .signed()
+            .names()
+            .symbols()
+            .node(of.symbol())
+            .ok_or(NoValue::Model(of.symbol()))?;
+        let arg = Interim::from(EvalValue::Node(target));
+        let meant = self.framed(goal, Vec::new(), |session| {
+            session.call_known(Callable::Fn(of), &[arg], at, w)
+        });
+        self.clear_goal();
+        let meant = meant.map_err(Why::no_value)?;
+        Ok(self.value(meant, w).ok())
+    }
+
     /// That `child` implies `parent` in every state they read.
     pub fn narrows(&mut self, child: TermRef<'m>, parent: TermRef<'m>, w: &mut W) -> W::Truth {
         let holds = self.implies(Some(child), parent, w);

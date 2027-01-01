@@ -27,6 +27,9 @@ pub(crate) use blocking::{Blocker, Loosely, SolverTrace, TimelineTrace, Unmet};
 pub use ruling::{BlockerKind, Decision, EvidenceKind, Ruling};
 pub(crate) use worded::Phrase;
 
+/// Active bindings for a model rule finding.
+pub type ModelBindings<'m> = Box<[(Name, ModelValue<'m>)]>;
+
 /// What the prover decided of one goal, with the goal: it is concluded as
 /// held or broken, it is not decided, or the checker faulted. Equal by the
 /// goal and the verdict.
@@ -365,12 +368,7 @@ impl<'m> Decided<'m> {
     /// For an `OverModel` or `OverDeclared` goal, every undecided assignment
     /// paired with its model and a single-item undecided verdict.
     #[must_use]
-    pub fn undecided_items(
-        &self,
-    ) -> Option<(
-        &'m Modelled,
-        Vec<(Box<[(Name, ModelValue<'m>)]>, Decided<'m>)>,
-    )> {
+    pub fn undecided_items(&self) -> Option<(&'m Modelled, Vec<(ModelBindings<'m>, Decided<'m>)>)> {
         let model = match &self.goal.0 {
             GoalForms::OverModel(asked) => asked.rule.owner(),
             GoalForms::OverDeclared(asked) => asked.at.rule().owner(),
@@ -441,7 +439,6 @@ impl<'m> Evidence<'m> {
             Evidence::Proved { .. } => EvidenceKind::Proved,
             Evidence::Satisfied => EvidenceKind::Satisfied,
             Evidence::Unstated => EvidenceKind::Unstated,
-            Evidence::Unwritten => EvidenceKind::Unwritten,
             Evidence::Runs => EvidenceKind::Runs,
             Evidence::Stated {
                 fits: Fits::Undecided(_),
@@ -466,7 +463,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -481,7 +477,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -497,7 +492,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
@@ -512,7 +506,6 @@ impl<'m> Evidence<'m> {
             | Evidence::Vacuous { .. }
             | Evidence::Satisfied
             | Evidence::Unstated
-            | Evidence::Unwritten
             | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => &[],
@@ -1079,8 +1072,6 @@ pub(crate) enum Evidence<'m> {
     Satisfied,
     /// It asks nothing: the calls of the step state no rule.
     Unstated,
-    /// The step changes nothing it reads.
-    Unwritten,
     /// It breaks in no state a run comes to, and every such state was gone on
     /// from.
     Runs,

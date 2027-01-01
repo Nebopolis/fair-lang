@@ -152,7 +152,7 @@ deliver.page examples_page {
   coverage = selective,
   diagrams = `none`,
   about = (
-    "For somebody who learns from worked examples. One section an example, smallest first, in the order of docs.lessons.Example: the designs in examples/refund, examples/door, examples/login, examples/statement, examples/notes and examples/todo. Each section says in one sentence what it teaches, shows the design, runs it, makes one change that breaks it, shows what fair prints then and says how to read it. For statement the change is to drop the filter on the card, and fair costs shows the difference. The todo section links to examples/todo/README.md for the walkthrough and does not repeat it."
+    "For somebody who learns from worked examples. One section an example, smallest first, in the order of docs.lessons.Example: the designs in examples/refund, examples/door, examples/login, examples/statement, examples/notes and examples/todo. Each section says in one sentence what it teaches, shows the design, runs it, makes one change that breaks it, shows what fair prints then and says how to read it. For statement, fair check shows the walk [account.cards, account.purchases] breaking the budget. The todo section links to examples/todo/README.md for the walkthrough and does not repeat it."
     ++ how_pages_are_written
   ),
   covers = { docs.lessons }

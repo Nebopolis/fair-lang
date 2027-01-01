@@ -291,10 +291,7 @@ impl<'m> Row<'m> {
     fn render_undecided_items(
         &self,
         model: &'m fair_sema::model::Modelled,
-        items: Vec<(
-            Box<[(fair_base::Name, fair_sema::model::value::ModelValue<'m>)]>,
-            Decided<'m>,
-        )>,
+        items: Vec<(fair_prove::ModelBindings<'m>, Decided<'m>)>,
         findings: &mut Findings<'m>,
     ) {
         for (bindings, one) in items {

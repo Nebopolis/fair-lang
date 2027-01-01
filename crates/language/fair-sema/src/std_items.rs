@@ -218,6 +218,8 @@ pub struct Vocab {
     pub(crate) met_by: RecordId,
     /// That answer.
     pub(crate) met_by_answer: FieldId,
+    /// The mark of a library function stating which collections a function or op reads through.
+    pub(crate) reads_through: RecordId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional mark of a component that is the outside.
@@ -365,6 +367,7 @@ impl Vocab {
             holds_by_rules: InterpRole::holds_by_rules(&interp),
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
+            reads_through: ModelRole::reads_through(&model),
             observed: ModelRole::observed(&model),
             outside: ModelRole::outside(&model),
             fact: ModelRole::fact(&model),
@@ -406,6 +409,12 @@ impl Vocab {
     #[must_use]
     pub const fn wire(&self) -> WireRoles {
         self.wire
+    }
+
+    /// The mark of a library function stating which collections a function or op reads through.
+    #[must_use]
+    pub const fn reads_through(&self) -> RecordId {
+        self.reads_through
     }
 
     /// Whether `callee` is std's `send` effect.

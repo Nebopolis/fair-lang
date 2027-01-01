@@ -8,7 +8,6 @@ use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::eval::Eval;
-use crate::growth::Factor;
 use crate::moment::Moment;
 use fair_names::symbols::{
     AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, ProvisionId, RecordId,
@@ -117,6 +116,11 @@ impl<'m> ArmAt<'m> {
     /// Whether it is an optional's absent arm.
     pub(crate) const fn is_absent(self) -> bool {
         matches!(self.of, ArmOf::Absent)
+    }
+
+    /// Whether it is a tuple arm.
+    pub(crate) const fn is_tuple(self) -> bool {
+        matches!(self.of, ArmOf::Tuple(_))
     }
 
     /// Whether `value` is of this arm, for reading a model back.
@@ -328,6 +332,17 @@ impl<'m> DeclaredData<'m> {
     /// The declaration of the arms `arms`, each with its count of parts.
     pub(super) const fn new(arms: Vec<(ArmAt<'m>, usize)>) -> DeclaredData<'m> {
         DeclaredData { arms }
+    }
+
+    /// The record or enum symbol this data declaration is of, where it is one.
+    pub(crate) fn declared_sym(&self) -> Option<Sym> {
+        let (first, _) = self.arms.first()?;
+        let symbols = first.model.signed().names().symbols();
+        match first.of {
+            ArmOf::Record(of) => Some(of.symbol()),
+            ArmOf::Variant(of) => symbols.enum_of(of).map(fair_names::symbols::Group::symbol),
+            ArmOf::Absent | ArmOf::Held | ArmOf::Arm(..) | ArmOf::Tuple(_) => None,
+        }
     }
 
     /// Its name where it is written as data: its declaration's path, or the
@@ -613,16 +628,16 @@ impl<'m> Entity<'m> {
         &self.atom
     }
 
-    /// The collection it is, where its value is one: the last field it is
-    /// read through, else the local or const it is.
-    pub(crate) fn sized(&self) -> Factor {
+    /// The declaration this value comes from, where it is one: the last field it is
+    /// read through, else the local, parameter, or const it is.
+    pub(crate) fn origin(&self) -> Option<Sym> {
         if let Some(field) = self.atom.fields.last() {
-            return Factor::field(*field);
+            return Some(field.symbol());
         }
         match self.atom.root {
-            AtomOf::Local(sym) => Factor::input(sym),
-            AtomOf::CallArg(_, fair_terms::Passed::Param(param)) => Factor::input(param.symbol()),
-            AtomOf::Const(id) => Factor::input(id.symbol()),
+            AtomOf::Local(sym) => Some(sym),
+            AtomOf::CallArg(_, fair_terms::Passed::Param(param)) => Some(param.symbol()),
+            AtomOf::Const(id) => Some(id.symbol()),
             AtomOf::Held(..)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
@@ -633,7 +648,7 @@ impl<'m> Entity<'m> {
             | AtomOf::Result(_)
             | AtomOf::Answer(_)
             | AtomOf::Taken
-            | AtomOf::Rank(..) => Factor::UNNAMED,
+            | AtomOf::Rank(..) => None,
         }
     }
 
@@ -813,6 +828,14 @@ impl<'m> Given<'m> {
                 .map(|id| self.model.handle(id)),
             _ => None,
         }
+    }
+
+    /// Whether this given comes from a type refinement or contract rather than a rule.
+    pub(crate) const fn is_refinement(&self) -> bool {
+        matches!(
+            self.of,
+            GivenOf::Asks(..) | GivenOf::Contract(..) | GivenOf::Typed | GivenOf::Bound
+        )
     }
 
     /// Whether the goal is stated to rest on it: a rule given in place of the body of

@@ -57,7 +57,11 @@ pub struct Interpreted {
     said: Mutex<SaidOfTypes>,
     /// The refinements of each such type, each after those its condition rests on.
     in_turn: Mutex<HashMap<TyId, Arc<[Ask]>>>,
+    /// Walks computed for each callable/op so far, keyed by symbol.
+    walks: Mutex<CachedWalks>,
 }
+
+type CachedWalks = HashMap<Sym, Result<BTreeSet<Vec<Sym>>, NoValue>>;
 
 /// What a type says of a value of it, with the parts where that stops.
 pub(super) type SaidUpTo = (Said, Vec<Again>);
@@ -148,6 +152,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
         })
     }
 
@@ -166,6 +171,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
         }
     }
 
@@ -185,7 +191,23 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            walks: Mutex::default(),
         }
+    }
+
+    /// Walks of `sym` computed once in this interpretation.
+    pub(crate) fn walks_cached(
+        &self,
+        sym: Sym,
+        compute: impl FnOnce() -> Result<BTreeSet<Vec<Sym>>, NoValue>,
+    ) -> Result<BTreeSet<Vec<Sym>>, NoValue> {
+        let kept = || (self.walks.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = kept().get(&sym) {
+            return found.clone();
+        }
+        let result = compute();
+        kept().insert(sym, result.clone());
+        result
     }
 
     /// A few values of `ty` that meet all it asks of one, made once: none where
@@ -273,6 +295,7 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             samples: Mutex::default(),
+            walks: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
         }
