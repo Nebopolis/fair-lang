@@ -106,8 +106,7 @@ mod wherein;
 
 pub(crate) use ask::StdModule;
 pub use ask::{
-    DuplicateStoreFile, Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped,
-    View,
+    Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped, View,
 };
 pub use blind::{BlindName, Blinded};
 pub use costs::{CostEntry, Costs, WeighedCost};

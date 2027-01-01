@@ -220,12 +220,12 @@ pub struct Vocab {
     pub(crate) met_by_answer: FieldId,
     /// The optional `std.core.held` record mark.
     pub(crate) held: Option<RecordId>,
-    /// The optional `std.core.held_key` field mark.
-    pub(crate) held_key: Option<RecordId>,
-    /// The optional `std.core.held_parent` field mark.
-    pub(crate) held_parent: Option<RecordId>,
     /// The optional `std.core.reads_held` function mark.
     pub(crate) reads_held: Option<RecordId>,
+    /// The optional `std.core.rule_advice` rule mark.
+    pub(crate) rule_advice: Option<RecordId>,
+    /// The optional `say` field of `std.core.rule_advice`.
+    pub(crate) rule_advice_say: Option<FieldId>,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional channel field of `observed`.
@@ -380,9 +380,9 @@ impl Vocab {
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
             held: ModelRole::held(&model),
-            held_key: ModelRole::held_key(&model),
-            held_parent: ModelRole::held_parent(&model),
             reads_held: ModelRole::reads_held(&model),
+            rule_advice: ModelRole::rule_advice(&model),
+            rule_advice_say: ModelRole::rule_advice_say(&model),
             observed: ModelRole::observed(&model),
             observed_by: ModelRole::observed_by(&model),
             observed_of: ModelRole::observed_of(&model),

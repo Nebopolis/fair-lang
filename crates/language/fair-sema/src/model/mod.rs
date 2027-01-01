@@ -528,10 +528,7 @@ impl Modelled {
     #[must_use]
     pub fn place(&self, place: &PlaceRef<'_>) -> Option<place::PlaceAt<'_>> {
         let resolved = place::Place::of(place, &place::Place::doer())?;
-        Some(place::PlaceAt::new(
-            self,
-            self.model.held.canon_place(resolved),
-        ))
+        Some(place::PlaceAt::new(self, resolved))
     }
 
     /// Whether `function` carries `std.core.reads_held`.
@@ -563,25 +560,29 @@ impl Modelled {
         self.model.held.reads_held_result(self, fn_id, holder_ty)
     }
 
-    /// The canonical root of `held`: a var, machine instance, or declared store value.
+    /// The root of `held`: a var, machine instance, or declared store value.
     #[must_use]
     pub fn root(&self, held: impl Into<fair_names::symbols::forms::StatePlace>) -> place::Root {
-        match held.into() {
-            fair_names::symbols::forms::StatePlace::Store(id) => {
-                place::Root::of_store(self.model.held.canonical_held(id))
-            }
-            other => place::Root::of(other),
-        }
+        place::Root::of(held.into())
     }
 
-    /// Groups of declared held values sharing one static key path, with that path.
-    pub fn shared_held_paths(
-        &self,
-    ) -> impl Iterator<Item = (&str, Vec<Declared<'_, declared::kind::Value>>)> + '_ {
-        self.model
-            .held
-            .shared_paths()
-            .map(|(path, ids)| (path, ids.iter().map(|&id| self.handle(id)).collect()))
+    /// The advice text attached to `rule` via `std.core.rule_advice`, if any.
+    #[must_use]
+    pub fn rule_advice(&self, rule: Declared<'_, declared::kind::Rule>) -> Option<String> {
+        let vocab = self.vocab();
+        let (mark, field) = (vocab.rule_advice?, vocab.rule_advice_say?);
+        let attr = rule.attrs().find(|attr| attr.record().id() == mark)?;
+        let term = attr.field_or_default(Declared::of(self, field.symbol()))?;
+        let fair_value::EvalValue::Text(text) = term
+            .written(self.signed().names(), self.signed())?
+            .into_whole()
+            .ok()?
+            .leave()
+            .ok()?
+        else {
+            return None;
+        };
+        Some(text.to_string())
     }
 
     /// Whether `term` directly calls a `reads_held` function on a held-typed argument.

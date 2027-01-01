@@ -2247,10 +2247,34 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Err(why) => Fold::Refused(Why::from(why)),
             };
         }
-        let Some(known) = fold::all_known(args.iter().map(|(_, arg)| arg)) else {
-            return Fold::Unfolded;
+        let native_known: Option<Vec<Value>> =
+            if let CallTarget::Callable(Callable::Fn(of)) = target
+                && matches!(model.vocab().given_fn(of), Some(GivenFn::Native { .. }))
+            {
+                args.iter()
+                    .map(|(_, arg)| {
+                        arg.whole()
+                            .filter(|v| (*v).clone().leave().is_ok())
+                            .cloned()
+                            .or_else(|| {
+                                arg.declared
+                                    .map(|sym| Value::Node(fair_names::symbols::Holder::Decl(sym)))
+                            })
+                            .or_else(|| arg.whole().cloned())
+                    })
+                    .collect()
+            } else {
+                None
+            };
+        let known: Vec<Value> = match native_known {
+            Some(known) => known,
+            None => {
+                let Some(known) = fold::all_known(args.iter().map(|(_, arg)| arg)) else {
+                    return Fold::Unfolded;
+                };
+                known.into_iter().cloned().collect()
+            }
         };
-        let known: Vec<Value> = known.into_iter().cloned().collect();
         let ty = self.resolved(t.ty());
         let meaning = match target {
             CallTarget::Computed(op) => self.computed_known(op, &known, ty, t.at()),

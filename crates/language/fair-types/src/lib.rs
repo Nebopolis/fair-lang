@@ -1211,15 +1211,19 @@ impl SignedFiles {
         }
     }
 
-    /// Whether `asked` is a record type whose declared values are known: each
-    /// type parameter in it is its record's own, which stands for every type.
+    /// Whether `asked` is a record type (or a union of record types) whose
+    /// declared values are known: each arm is a record whose type parameters
+    /// are its own, which stand for every type.
     #[must_use]
     pub fn tells_declared(&self, asked: TyId) -> bool {
-        let asked = self.types().ty(asked);
-        asked.laid_out_by().is_some_and(|record| {
-            let own = self.names().symbols().under::<TypeParamId>(record);
-            asked.params().iter().all(|param| own.contains(param))
-        })
+        let arms = self.types().ty(asked).arms_of();
+        !arms.is_empty()
+            && arms.into_iter().all(|arm| {
+                arm.laid_out_by().is_some_and(|record| {
+                    let own = self.names().symbols().under::<TypeParamId>(record);
+                    arm.params().iter().all(|param| own.contains(param))
+                })
+            })
     }
 
     /// Each value line and const that declares a value of the record type
@@ -1228,9 +1232,10 @@ impl SignedFiles {
         (self.names().symbols().ids()).filter(move |of| self.declares(*of, asked))
     }
 
-    /// Whether `of` declares a value of the record type `asked`, where a type
-    /// parameter in `asked` stands for every type. An argument that is its
-    /// parameter's default does so too, since the record's name alone gives it.
+    /// Whether `of` declares a value of the record type (or union of record
+    /// types) `asked`, where a type parameter in `asked` stands for every type.
+    /// An argument that is its parameter's default does so too, since the
+    /// record's name alone gives it.
     #[must_use]
     pub fn declares(&self, of: Sym, asked: TyId) -> bool {
         let (types, symbols) = (self.types(), self.names().symbols());
@@ -1240,21 +1245,23 @@ impl SignedFiles {
         let Some((had_of, had)) = had else {
             return false;
         };
-        let Some((of, asked)) = types.ty(asked).laid_out_at() else {
-            return types.ty(asked).reads_param();
-        };
-        let params = symbols.under::<TypeParamId>(of);
-        let mut args = had.iter().zip(asked).zip(params).enumerate();
-        had_of == of
-            && args.all(|(place, ((had, arg), param))| {
-                let default = || {
-                    let at = symbols.at(*param);
-                    let (file, slot) = (at.name.file, at.ty?);
-                    let written = self.typing.sigs.written(NodeId { file, slot }.into())?;
-                    Some(types.filled(written, &params[..place], &asked[..place]))
-                };
-                had == arg || types.ty(*arg).reads_param() || default() == Some(*arg)
-            })
+        types.ty(asked).arms_of().into_iter().any(|arm| {
+            let Some((of, asked)) = arm.laid_out_at() else {
+                return arm.reads_param();
+            };
+            let params = symbols.under::<TypeParamId>(of);
+            let mut args = had.iter().zip(asked).zip(params).enumerate();
+            had_of == of
+                && args.all(|(place, ((had, arg), param))| {
+                    let default = || {
+                        let at = symbols.at(*param);
+                        let (file, slot) = (at.name.file, at.ty?);
+                        let written = self.typing.sigs.written(NodeId { file, slot }.into())?;
+                        Some(types.filled(written, &params[..place], &asked[..place]))
+                    };
+                    had == arg || types.ty(*arg).reads_param() || default() == Some(*arg)
+                })
+        })
     }
 
     /// Whether a value of `ty` may be or hold the name of a node. What a value of an
@@ -1519,6 +1526,12 @@ impl<'u, 's> Unifier<'u, 's> {
 
     /// Reads `expr` as a type when syntactically unambiguous and lifts it.
     pub fn as_type(&mut self, expr: Node<'s, Expr>, ctx: read::Ctx) -> Option<OpenTy> {
+        if let Some((left, right)) = self.reader.union_parts(expr)
+            && self.reader.looks_type(expr, ctx)
+            && let (Some(l), Some(r)) = (self.as_type(left, ctx), self.as_type(right, ctx))
+        {
+            return Some(self.open_mut().sum([l, r]));
+        }
         if let Some(record) = self.reader.bare_generic(expr, ctx) {
             // Each argument is the record's own parameter, a type of its own.
             let symbols = self.reader.layer().names().symbols();

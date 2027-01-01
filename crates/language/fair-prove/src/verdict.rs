@@ -552,11 +552,20 @@ impl<'m> Witness<'m> {
                 .text(" is no description: ")
                 .then(&shown),
             GoalForms::OverModel(asked) => {
-                (of.text("breaks ")).cite(asked.rule.path()).then(&shown)
+                let text = (of.text("breaks ")).cite(asked.rule.path()).then(&shown);
+                match asked.rule.owner().rule_advice(asked.rule) {
+                    Some(advice) => text.text(": ").text(&advice),
+                    None => text,
+                }
             }
-            GoalForms::OverDeclared(asked) => (of.text("breaks "))
-                .cite(asked.at.rule().path())
-                .then(&shown),
+            GoalForms::OverDeclared(asked) => {
+                let rule = asked.at.rule();
+                let text = (of.text("breaks ")).cite(rule.path()).then(&shown);
+                match rule.owner().rule_advice(rule) {
+                    Some(advice) => text.text(": ").text(&advice),
+                    None => text,
+                }
+            }
             GoalForms::CanGive(asked) => (of.text(asked.unmet())).then(&asked.said()).then(&shown),
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())

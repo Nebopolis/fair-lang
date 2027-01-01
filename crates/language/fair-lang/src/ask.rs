@@ -254,17 +254,6 @@ impl Listed {
     }
 }
 
-/// A `store.file` declaration whose resolved path duplicates another `store.file` in the design.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DuplicateStoreFile {
-    /// The `store.file` node inside the checked scope.
-    pub file: NodeAt,
-    /// Another `store.file` node declaring the same resolved path.
-    pub other: NodeAt,
-    /// The resolved path both `store.file` nodes share.
-    pub path: String,
-}
-
 /// One `via` attribute (or `store.file` storage contract) attached to a design node.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeVia {
@@ -288,8 +277,6 @@ pub struct ScopeHygiene {
     pub prose_logic: Vec<NodeAt>,
     /// Top-level `pub` nodes neither on a public boundary nor referenced outside the scope.
     pub unused_exports: Vec<NodeAt>,
-    /// `store.file` nodes sharing a resolved path with another `store.file` in the design.
-    pub duplicate_store_files: Vec<DuplicateStoreFile>,
 }
 
 /// The count a word names, where it is one a read lists.
@@ -1872,48 +1859,10 @@ impl Design {
             .collect()
     }
 
-    fn duplicate_store_files_in(&self, deliverable: &Deliverable) -> Vec<DuplicateStoreFile> {
-        let model = self.modelled();
-        let mut key_by_ref = BTreeMap::new();
-        for part in self.parts() {
-            if let Some(node) = part.as_node()
-                && let Some(at) = self.uses().node(node.key)
-            {
-                key_by_ref.insert(at, node.key);
-            }
-        }
-        let mut duplicates = Vec::new();
-        for (path, values) in model.shared_held_paths() {
-            let entries: Vec<NodeKey> = values
-                .iter()
-                .filter_map(|v| v.at().and_then(|at| key_by_ref.get(&at).copied()))
-                .collect();
-            if entries.len() < 2 {
-                continue;
-            }
-            for &key in &entries {
-                if !self
-                    .part(&PartKey::Section(key))
-                    .is_some_and(|part| self.holds_part(deliverable, part))
-                {
-                    continue;
-                }
-                if let Some(&other) = entries.iter().find(|&&k| k != key) {
-                    duplicates.push(DuplicateStoreFile {
-                        file: self.node_at(key),
-                        other: self.node_at(other),
-                        path: path.to_owned(),
-                    });
-                }
-            }
-        }
-        duplicates
-    }
-
     /// Structural hygiene checks over the nodes held by `deliverable`: disconnected leaves,
-    /// prose-only logic, unused `pub` exports, and duplicate `store.file` paths. An export that
-    /// holds or is one of `read_outside`, the nodes code outside the deliverable reads through
-    /// their `pub` paths, such as its crate's own `tests/`, is used.
+    /// prose-only logic, and unused `pub` exports. An export that holds or is one of
+    /// `read_outside`, the nodes code outside the deliverable reads through their `pub` paths,
+    /// such as its crate's own `tests/`, is used.
     #[must_use]
     pub fn scope_hygiene(
         &self,
@@ -1970,7 +1919,6 @@ impl Design {
             unreferenced,
             prose_logic,
             unused_exports: self.unused_exports_in(deliverable, uses, read_outside),
-            duplicate_store_files: self.duplicate_store_files_in(deliverable),
         }
     }
 

@@ -116,15 +116,15 @@ pub enum ModelRole {
     /// The mark of a record whose declared values hold mutable state.
     #[role(record, optional)]
     Held,
-    /// The mark of a held record's key field.
-    #[role(record, optional)]
-    HeldKey,
-    /// The mark of a held record's parent field.
-    #[role(record, optional)]
-    HeldParent,
     /// The mark of a function that reads what a held argument holds.
     #[role(record, optional)]
     ReadsHeld,
+    /// The mark of a rule that gives advice text when broken.
+    #[role(record, optional)]
+    RuleAdvice,
+    /// The advice text field of `rule_advice`.
+    #[role(field, optional)]
+    RuleAdviceSay,
     /// The mark of a fact the world decides.
     #[role(record, optional)]
     Observed,

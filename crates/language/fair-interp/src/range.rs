@@ -32,7 +32,7 @@ impl<'m> InRange<'m> {
     /// The value, as the declaration that declares it.
     #[must_use]
     pub(crate) fn declared(&self) -> Declared<'m, Any> {
-        self.range.record().owner().declaration(self.of.sym)
+        self.range.owner().declaration(self.of.sym)
     }
 
     /// The line it is written on, none where no line declares it.
@@ -68,15 +68,37 @@ impl<'m> InRange<'m> {
     }
 }
 
-/// Its record type's declared values by the line each is written on: those
-/// of no line first, then each line in order, and within a line the
-/// order declared, as `within` evaluates them.
+/// Its record type's (or union of record types') declared values by the line
+/// each is written on: those of no line first, then each line in order, and
+/// within a line the order declared, as `within` evaluates them.
 fn values<'m>(range: DeclaredRange<'m>, within: &'m Interpreted) -> Vec<InRange<'m>> {
-    let signed = range.record().owner().signed();
-    (within.range_values(range.record()).iter())
-        .filter(|of| signed.declares(of.sym, range.head().ty))
-        .map(|of| InRange { range, of })
-        .collect()
+    let model = range.owner();
+    let signed = model.signed();
+    let mut records: Vec<_> = signed
+        .types()
+        .ty(range.head().ty)
+        .arms_of()
+        .into_iter()
+        .filter_map(|arm| arm.laid_out_by())
+        .collect();
+    records.sort_unstable();
+    records.dedup();
+    let multi = records.len() > 1;
+    let mut out: Vec<InRange<'m>> = records
+        .into_iter()
+        .flat_map(|record| {
+            let decl = model.handle::<kind::Record>(record);
+            within
+                .range_values(decl)
+                .iter()
+                .filter(|of| signed.declares(of.sym, range.head().ty))
+                .map(|of| InRange { range, of })
+        })
+        .collect();
+    if multi {
+        out.sort_by_key(|one| (one.at(), one.of.sym));
+    }
+    out
 }
 
 /// The tuples of a ranged rule's values whose latest-declared member is on
@@ -233,7 +255,7 @@ impl<'m> RangeTuple<'m> {
     /// none where each has one.
     #[must_use]
     pub fn unvalued(&self) -> Option<fair_sema::model::value::ModelNoValue<'m>> {
-        let model = self.range.record().owner();
+        let model = self.range.owner();
         let why = self
             .members
             .iter()

@@ -10,9 +10,9 @@ enum keeping = memory | disk
 enum removal = never | with_job | swept
 record no_holes {}
 record file[T, K = T] {
-  path: template[K] via held_key given file_path,
+  path: template[K] given file_path,
   keys: TYPE[K]? = none,
-  under: NAME[dir]? = none via held_parent given file_under,
+  under: NAME[dir]? = none given file_under,
   holds: TYPE[T],
   format: format = json,
   written: write_mode = rewrite,
@@ -24,9 +24,9 @@ record file[T, K = T] {
 }
   via held_state
 record dir[K = no_holes] {
-  path: template[K] via held_key given dir_path,
+  path: template[K] given dir_path,
   keys: TYPE[K]? = none,
-  under: NAME[dir]? = none via held_parent given dir_under,
+  under: NAME[dir]? = none given dir_under,
   holds: set[NAME] = {},
   removed: removal = never,
   owner_only: bool = false
@@ -34,6 +34,8 @@ record dir[K = no_holes] {
   via held_state
 fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
+fn fixed_path[T, K, D](x: file[T, K] ∪ dir[D]) → path?
+  given fixed_path
 record log {
   entry: KIND[`record` ∪ `enum`] given log_entry,
   by: member[entry]? = none,
@@ -101,3 +103,8 @@ fn written[T, K](f: file[T, K])
 fn logged[E](l: log, e: E)
   via reads_held
 rule s_never_removed must then ∀ d ∈ declared(dir) where d.removed = removal.never · ¬ remove(d)
+rule s_unique_path must then (
+  ∀ a, b ∈ declared(file ∪ dir) ·
+    a = b ∨ fixed_path(a) = none ∨ fixed_path(b) = none ∨ fixed_path(a) ≠ fixed_path(b)
+)
+  via rule_advice { say = "declare the thing once and share it with `pub`" }

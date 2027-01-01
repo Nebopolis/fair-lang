@@ -1884,6 +1884,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         for (side, ty) in [(&left, left_ty), (&right, right_ty)] {
             self.give_type_stated(side, ty, at, w);
         }
+        if let (Some(a_decl), Some(b_decl)) = (left.declared, right.declared)
+            && self.model.is_held_ty(self.resolved(left.ty))
+            && self.model.is_held_ty(self.resolved(right.ty))
+        {
+            return Ok(known_of(Value::Truth(a_decl == b_decl), t.ty()));
+        }
         self.folded_truth(
             [left, right],
             t.ty(),

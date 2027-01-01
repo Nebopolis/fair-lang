@@ -4044,6 +4044,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let (left, right) = (self.resolved(a.ty), self.resolved(b.ty));
         let truth_ty = self.truth_ty()?;
+        if let (Some(a_decl), Some(b_decl)) = (a.declared, b.declared)
+            && self.model.is_held_ty(left)
+            && self.model.is_held_ty(right)
+        {
+            return Ok(known_of(Value::Truth(a_decl == b_decl), truth_ty));
+        }
         self.folded_truth(
             [a, b],
             truth_ty,

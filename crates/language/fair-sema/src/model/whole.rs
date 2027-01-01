@@ -63,7 +63,6 @@ impl Modelled {
                 if let Some(fn_id) = read {
                     place = place.under(&[Part::Read(fn_id)]);
                 }
-                let place = self.model().held.canon_place(place);
                 let carried = site.carry(&Reach::of_places(BTreeSet::from([place])), true);
                 said.extend(carried.places()?.iter().map(|one| (one.clone(), is_typed)));
             }
@@ -121,12 +120,9 @@ impl Modelled {
             if !is_typed {
                 continue;
             }
-            let place = Place::of(&place, &Place::doer()).map(|p| {
-                let p = match read {
-                    Some(fn_id) => p.under(&[Part::Read(fn_id)]),
-                    None => p,
-                };
-                self.model().held.canon_place(p)
+            let place = Place::of(&place, &Place::doer()).map(|p| match read {
+                Some(fn_id) => p.under(&[Part::Read(fn_id)]),
+                None => p,
             });
             let place = Reach::of_places(place.into_iter().collect());
             for place in site.carry(&place, true).places().into_iter().flatten() {

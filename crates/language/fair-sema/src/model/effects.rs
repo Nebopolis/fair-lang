@@ -1181,12 +1181,11 @@ pub(crate) fn said<P: ?Sized>(
 }
 
 /// The place `term` names before the step: a var, instance or parameter path,
-/// or a declared store value (canonicalized when sharing a static key path).
-pub(crate) fn named_place(held: &Held, term: TermRef<'_>, doer: &Place) -> Option<Place> {
+/// or a declared store value.
+pub(crate) fn named_place(_held: &Held, term: TermRef<'_>, doer: &Place) -> Option<Place> {
     term.place()
         .and_then(|path| Place::of(&path, doer))
         .or_else(|| term.refers().and_then(ValueId::of).map(Place::of_store))
-        .map(|place| held.canon_place(place))
 }
 
 /// The places `terms` read before the step, and the calls they make or read.
@@ -1530,10 +1529,9 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
                     .is_some_and(|p| p.is_stored() || p.root().passed().is_some())
             {
                 for of in self.held.held_things_of(self.layer, arg.ty()) {
-                    let canon = self.held.canonical_held(of);
                     self.out
                         .reads
-                        .add(Place::at(Root::of_store(canon), &[Part::Read(fn_id)]));
+                        .add(Place::at(Root::of_store(of), &[Part::Read(fn_id)]));
                 }
             }
             if place.is_none() || self.reading == Reading::Said {
@@ -1565,15 +1563,13 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         let reads = term.reads();
         for place in &reads.places {
             if let Some(place) = Place::of(place, &self.doer) {
-                self.out
-                    .reads
-                    .add(self.held.canon_place(place).by_value());
+                self.out.reads.add(place.by_value());
             }
         }
         // `f'` is what the store holds under `f` after the step.
         for place in &reads.after {
             if let Some(place) = Place::of(place, &self.doer) {
-                self.out.after.add(self.held.canon_place(place));
+                self.out.after.add(place);
             }
         }
         for call in reads.calls {
@@ -1772,13 +1768,13 @@ fn stated_in_term<L: HasTerms + ?Sized>(
             continue;
         }
         if let Some(place) = stated_place_of(left, doer) {
-            stated.add(held.canon_place(place));
+            stated.add(place);
         } else if let Form::Call(Callee::Fn(of), _, args) = peel_written(left).form()
             && held.reads_held(of)
         {
             for arg in args {
                 if let Some(place) = stated_place_of(arg, doer) {
-                    stated.add(held.canon_place(place).under(&[Part::Read(of)]));
+                    stated.add(place.under(&[Part::Read(of)]));
                 }
             }
         }

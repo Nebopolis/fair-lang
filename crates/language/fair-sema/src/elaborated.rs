@@ -14,7 +14,7 @@ use fair_names::marks::Role;
 use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, OfHolder as _, RecordId, VariantId,
+    AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, OfHolder as _, VariantId,
 };
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Op, Operation, QuantifiedType, TermRef, Terms, Written};
@@ -748,18 +748,17 @@ pub(crate) fn lifespan_attr_events(
     Some((ends, cuts))
 }
 
-/// The head of `then` over the declared values of an unrefined record type,
-/// with the record, where it reads no step and no run.
+/// The head of `then` over the declared values of an unrefined record type
+/// (or union of unrefined record types), where it reads no step and no run.
 pub(crate) fn over_declared<'b>(
     then: TermRef<'b>,
     signed: &SignedFiles,
     vocab: &Vocab,
-) -> Option<(RecordId, QuantifiedType<'b>)> {
+) -> Option<QuantifiedType<'b>> {
     if !then.body().reads_state_only() {
         return None;
     }
     let head = then.quantified_members(|of| declared_type(of.as_call()?, vocab))?;
     let types = signed.types();
-    let record = types.ty(head.ty).laid_out_by()?;
-    (types.unrefined(head.ty) == head.ty).then_some((record, head))
+    (signed.tells_declared(head.ty) && types.unrefined(head.ty) == head.ty).then_some(head)
 }
