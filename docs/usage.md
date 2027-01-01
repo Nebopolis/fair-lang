@@ -435,7 +435,7 @@ If the message says that the rule holds up to a size, you can accept a check up 
 
 If the code is `machines.end_undecided`, a run of the machine may stay in the states that the message names. If that is right, write `via rests { at = { STATE } }` under the machine. If it is not, add a transition that leaves the state whatever the machine holds.
 
-An error whose message starts with `not checked`, such as `levels.undecided` or `journeys.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
+An error whose message starts with `not checked`, such as `deliver.undecided` or `steps.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
 
 ### Check a trace your own program wrote
 

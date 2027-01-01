@@ -1,6 +1,6 @@
 of = "world.level kind"
 says = "A folder marked `world.level { kind = world }` contains a state machine, which is disallowed at the world level."
-guide = "reference kinds (levels.form); std.world"
+guide = "12, Levels, parts and journeys; std.world"
 
 [both]
 "b.fair" = """

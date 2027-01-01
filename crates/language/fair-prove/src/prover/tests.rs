@@ -1964,6 +1964,52 @@ fn a_part_is_asked_by_the_rules_the_rule_names_and_by_induction() {
     assert_eq!(told_by_parts(&named, "still_never_below"), Some(true));
 }
 
+#[test]
+fn custom_ends_within_function_bounds_a_wait_and_takes_least_with_clock_limit() {
+    let base = "# fair\nuse std.clock\n\
+        record sla { cap: duration }\n\
+        \x20\x20via attr { on = { `op`, `effect`, `flow` } }\n\
+        fn sla_cap(n: KIND[`op` ∪ `effect`], f: KIND[`flow`]?) → duration? = (\n\
+        \x20\x20match attr_of(n, sla) | none → none | @s → s.cap\n\
+        )\n\
+        \x20\x20via ends_within\n\
+        enum phase = idle | done\n\
+        enum ev = go\n\
+        record job { phase: phase }\n\
+        interface Backend\n\
+        \x20\x20op Fetch(int) → int\n\
+        \x20\x20\x20\x20via sla { cap = 2s }\n";
+    let rest = "component backend\n\
+        component client\n\
+        \x20\x20var j: job\n\
+        \x20\x20machine m over j.phase on ev initial idle terminal done otherwise refuse\n\
+        \x20\x20\x20\x20idle on go → done do Backend.Fetch(1)\n\
+        flow client → backend { Backend.Fetch }\n";
+
+    let check = |extra_attr: &str, bound: &str| {
+        let text = format!(
+            "{base}{extra_attr}{rest}rule r_wait for client.m must when go then ◇≤ {bound} · j.phase = done\n"
+        );
+        let design = fixture::design(&[("a/x.fair", &text)]);
+        let rule = design
+            .model()
+            .declared_by_design::<kind::Rule>()
+            .next()
+            .expect("one progress rule");
+        Prover::over(&design.interpreted)
+            .decide(Goal::from(Holds { rule }))
+            .expect("decides cleanly")
+            .decision()
+    };
+
+    assert_eq!(check("", "3s"), Decision::Holds);
+    assert_eq!(check("", "1s"), Decision::Breaks);
+    assert_eq!(
+        check("    via clock.limit { most = 5s }\n", "3s"),
+        Decision::Holds
+    );
+}
+
 /// That each rule of the design `text`, all of which stand under functions, holds.
 fn assert_each_holds(text: &str) {
     let design = fixture::design(&[("a/x.fair", text)]);

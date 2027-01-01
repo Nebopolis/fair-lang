@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use fair_base::{Cited, CitedText, Name};
 use fair_lang_base::Reported;
-use fair_names::layout::LaidOut;
+use fair_names::layout::{LaidOut, Unlaid};
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     AliasId, AnswerId, Callable, ComponentId, Doer, EffectId, EnumId, FieldId, FnId, Group as _,
@@ -23,7 +23,8 @@ use super::place::{Place, QueryRoot, Reach};
 use super::value::ModelValue;
 use super::{HasMachines as _, Modelled, machine};
 use crate::flow::FlowItem;
-use crate::form::{StepLine, Valued};
+use crate::form::occasion::Occasion;
+use crate::form::{BodyKey, StepLine, Valued};
 
 /// Why a design query has no answer.
 #[derive(Clone, Debug)]
@@ -79,6 +80,19 @@ impl Modelled {
             Holder::Line(_) => node.parent(names.symbols()),
         }?;
         Some(Holder::Decl(sym))
+    }
+
+    /// Folder in which `node` is declared, or `node` itself when it is a folder.
+    ///
+    /// # Errors
+    /// `node` has no enclosing folder.
+    pub fn folder_of(&self, node: Holder) -> Result<Holder, QueryErr> {
+        let symbols = self.signed().names().symbols();
+        let sym = match node {
+            Holder::Decl(sym) => sym,
+            Holder::Line(_) => node.parent(symbols).ok_or(QueryErr::Invalid)?,
+        };
+        Ok(Holder::Decl(symbols.module_of(sym)))
     }
 
     fn is_under(&self, inner: Holder, outer: Holder, stop_at_module: bool) -> bool {
@@ -186,6 +200,50 @@ impl Modelled {
         Ok(out)
     }
 
+    /// Events or ops taken by the transition case or rule `node`.
+    ///
+    /// # Errors
+    /// `node` is neither a transition case nor a rule, or its events or body failed.
+    pub fn takes_of(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
+        let sym = match node {
+            Holder::Line(line) => {
+                let step = self.step_of_line(line)?;
+                step.on_events()?;
+                return Ok(step.events().map(|ev| Holder::Decl(ev.sym())).collect());
+            }
+            Holder::Decl(sym) => sym,
+        };
+        let rule = RuleId::of(sym).ok_or(QueryErr::Invalid)?;
+        let Some(viewed) = self.bodies().view(rule) else {
+            self.check_not_broken(sym)?;
+            return Ok(BTreeSet::new());
+        };
+        viewed.opened()?;
+        let names = self.signed().names();
+        let mut out = BTreeSet::new();
+        for on in &viewed.parts().parts.on {
+            match on.occasion {
+                Occasion::Op(op) => {
+                    out.insert(Holder::Decl(op.symbol()));
+                }
+                Occasion::Event(variant) => {
+                    out.insert(Holder::Decl(variant.symbol()));
+                }
+                Occasion::Events(subset) => {
+                    let (_, held) = match names.layouts().held(names.symbols(), subset) {
+                        Ok(held) => held,
+                        Err(Unlaid::Broken(why)) => return Err(QueryErr::Error(why)),
+                        Err(Unlaid::Missing(_)) => return Err(QueryErr::Model(subset.symbol())),
+                    };
+                    for &variant in held {
+                        out.insert(Holder::Decl(variant.symbol()));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Step-making callees called by `node`, in order.
     ///
     /// # Errors
@@ -250,6 +308,20 @@ impl Modelled {
             out.extend(self.rule_calls(rule)?);
         }
         Ok(out)
+    }
+
+    /// Record holding the state of the machine `node`, where its state is a field of a record.
+    ///
+    /// # Errors
+    /// `node` is not a machine, or its machine model failed.
+    pub fn runs_over(&self, node: Holder) -> Result<Option<Holder>, QueryErr> {
+        let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
+        let machine = MachineId::of(sym).ok_or(QueryErr::Invalid)?;
+        let Some(model) = self.machine(machine) else {
+            return Ok(None);
+        };
+        let model = model?;
+        Ok(model.state_record().map(|r| Holder::Decl(r.sym())))
     }
 
     /// Places read (`writes == false`) or written (`writes == true`) by `node`.
@@ -669,6 +741,123 @@ impl Modelled {
             .without_none()
             .laid_out_by()
             .map(|r| Holder::Decl(r.symbol())))
+    }
+
+    /// Every item (op, event variant, or record) that flow `node` may carry, expanding `etc`.
+    ///
+    /// # Errors
+    /// `node` is not a flow, or a receiver machine's events failed to elaborate.
+    pub fn carries(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
+        let line = self.line_of(node).ok_or(QueryErr::Invalid)?;
+        let mut out: BTreeSet<Holder> = line.items().map(|it| Holder::Decl(it.sym())).collect();
+        if line.carries_more() {
+            out.extend(line.ops().map(|op| Holder::Decl(op.sym())));
+            let to = line.to();
+            for machine in to.machines() {
+                self.flows().events(machine.id())?;
+            }
+            let to_id = to.id();
+            for sym in self.signed().names().symbols().design_ids() {
+                if let Some(v) = VariantId::of(sym)
+                    && self.flows().takes(to_id, FlowItem::Event(v)).taken()
+                {
+                    out.insert(Holder::Decl(sym));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every event variant and record sent via `send` by `node`.
+    ///
+    /// # Errors
+    /// `node` is not a step or callable kind, or its body/send failed.
+    pub fn sends_of(&self, node: Holder) -> Result<BTreeSet<Holder>, QueryErr> {
+        let mut out = BTreeSet::new();
+        let sym = match node {
+            Holder::Line(line) => {
+                let step = self.step_of_line(line)?;
+                step.step.guard.as_ref()?;
+                if let Some(step_line) = &step.step.line {
+                    let case = step.step.by.as_case();
+                    self.add_sends(
+                        BodyKey::Transition(step_line.step),
+                        |sent| sent.entry.is_none_or(|e| case == Some(e.case)),
+                        &mut out,
+                    )?;
+                }
+                return Ok(out);
+            }
+            Holder::Decl(sym) => sym,
+        };
+        if let Some(rule) = RuleId::of(sym) {
+            if let Some(viewed) = self.bodies().view(rule) {
+                viewed.opened()?;
+                self.add_sends(BodyKey::Rule(rule), |_| true, &mut out)?;
+            } else {
+                self.check_not_broken(sym)?;
+            }
+            return Ok(out);
+        }
+        if let Some(effect) = EffectId::of(sym) {
+            let doer = Doer::Effect(effect);
+            self.bodies().open(doer)?;
+            self.add_sends(BodyKey::Effect(effect), |_| true, &mut out)?;
+            for rule in self.stated_of(Callee::from(doer)) {
+                self.add_sends(BodyKey::Rule(rule), |_| true, &mut out)?;
+            }
+            return Ok(out);
+        }
+        if let Some((doer, callable)) = MethodId::of(sym)
+            .map(|m| (Doer::Method(m), Callable::Method(m)))
+            .or_else(|| AnswerId::of(sym).map(|a| (Doer::Answer(a), Callable::Answer(a))))
+        {
+            self.bodies().open(callable)?;
+            self.bodies().open(doer)?;
+            self.check_not_broken(sym)?;
+            self.add_sends(BodyKey::from(callable), |_| true, &mut out)?;
+            self.add_sends(BodyKey::from(doer), |_| true, &mut out)?;
+            for rule in self.stated_of(Callee::from(doer)) {
+                self.add_sends(BodyKey::Rule(rule), |_| true, &mut out)?;
+            }
+            return Ok(out);
+        }
+        let op = OpId::of(sym).ok_or(QueryErr::Invalid)?;
+        if !self.signed().sigs().of(op)?.made() {
+            return Ok(out);
+        }
+        for (rule, _) in self.promised(ReadBy::Op(op)) {
+            self.add_sends(BodyKey::Rule(rule), |_| true, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    fn add_sends(
+        &self,
+        body: BodyKey,
+        pred: impl Fn(&super::flow::Sent) -> bool,
+        out: &mut BTreeSet<Holder>,
+    ) -> Result<(), QueryErr> {
+        for (_, sent) in self.flows().written(body) {
+            if !sent.made || sent.makes.call().is_some() || !pred(sent) {
+                continue;
+            }
+            if let Some(why) = &sent.unread {
+                return Err(why.into());
+            }
+            for item in sent.makes.items() {
+                match *item {
+                    FlowItem::Event(v) => {
+                        out.insert(Holder::Decl(v.symbol()));
+                    }
+                    FlowItem::Data(r) => {
+                        out.insert(Holder::Decl(r.symbol()));
+                    }
+                    FlowItem::Op(_) => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Formats a node value as the design names it.

@@ -77,7 +77,7 @@ pub trait RefinedType: Kind {
         Self: Sized;
 }
 
-/// A declaration a call is of, which a `clock.limit` may bound: an op or an effect.
+/// A declaration a call is of, which `ends_within` or `not_waited` may answer for: an op or an effect.
 pub trait Limitable: Kind {}
 
 impl Limitable for kind::Op {}
@@ -2012,6 +2012,41 @@ impl<'m> Declared<'m, kind::DoerDecl> {
         unlisted
     }
 
+    /// Each place its own `writes` names that neither its rules state nor any
+    /// call it makes writes. Empty where it has no `writes`, its body fails to
+    /// open, or it has no modelled footprint.
+    #[must_use]
+    pub fn unstated_writes(&self) -> Vec<(NodeRef, PlaceAt<'m>)> {
+        let Some(opened) = self.sound() else {
+            return Vec::new();
+        };
+        if opened.parts.writes.is_empty() || self.rules().any(|rule| rule.open().is_err()) {
+            return Vec::new();
+        }
+        let Some(footprint) = self
+            .model
+            .model()
+            .effects
+            .try_signature(self.callee().callee)
+        else {
+            return Vec::new();
+        };
+        let (stated, by_calls, doer) =
+            (footprint.stated(), footprint.callee_writes(), Place::doer());
+        let mut missing = Vec::new();
+        for term in opened.writes() {
+            let Some(place) = super::effects::named_place(term, &doer) else {
+                continue;
+            };
+            if !stated.touches(|one| one.meets(&place))
+                && !by_calls.touches(|one| one.meets(&place))
+            {
+                missing.push((term.at(), PlaceAt::new(self.model, place)));
+            }
+        }
+        missing
+    }
+
     /// The design's own rules that stand under it as an effect or a
     /// definition with a frame, in the order declared.
     pub fn rules(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
@@ -2063,6 +2098,26 @@ impl Declared<'_, kind::RoutineDecl> {
                 .nontrivial_routines
                 .contains(&routine)
         })
+    }
+}
+
+/// Peels implicit narrowing and coercions from `term`.
+fn peel_term(mut term: fair_terms::TermRef<'_>) -> fair_terms::TermRef<'_> {
+    while let Form::Narrowed(inner) | Form::Op(Operation::Coerce(_, inner)) = term.form() {
+        term = inner;
+    }
+    term
+}
+
+/// Collects the types of values `term` can produce, recursing into `match` arms.
+pub(super) fn collect_term_tys(term: fair_terms::TermRef<'_>, out: &mut Vec<TyId>) {
+    let term = peel_term(term);
+    if let Form::Match(_, arms) = term.form() {
+        for arm in arms {
+            collect_term_tys(arm.value, out);
+        }
+    } else {
+        out.push(term.ty());
     }
 }
 
@@ -2489,27 +2544,45 @@ impl<'m> Declared<'m, kind::Rule> {
             .is_some_and(|viewed| viewed.parts().parts.grade.breaks().is_none())
     }
 
+    /// Types this rule's `then` states for `answer` (`:=` or `:∈`). Returns
+    /// `None` when the rule fails to open or speaks of `answer` without
+    /// stating it whole (a field write, `=`, `is`, or another constraint).
+    #[must_use]
+    pub fn stated_answers(&self) -> Option<Vec<TyId>> {
+        let contract = self.sound()?;
+        let mut out = Vec::new();
+        let Some(answer) = contract.answering().answer else {
+            return Some(out);
+        };
+        for one in contract.then().descendants() {
+            let Some((left, becomes)) = one.outcome() else {
+                continue;
+            };
+            if peel_term(left).is_read_of(answer) {
+                match becomes {
+                    fair_terms::Becomes::Value(val) => collect_term_tys(val, &mut out),
+                    fair_terms::Becomes::Any(ty) => out.push(ty),
+                }
+            } else if left.descendants().into_iter().any(|d| d.is_read_of(answer)) {
+                return None;
+            }
+        }
+        if out.is_empty()
+            && (contract.when().into_iter().chain([contract.then()]))
+                .flat_map(fair_terms::TermRef::descendants)
+                .any(|d| d.is_read_of(answer))
+        {
+            return None;
+        }
+        Some(out)
+    }
+
     /// Whether it is of the contract of `op`, which says the same of each call whoever serves
     /// it. One that reads what a step holds, makes a call of anything but the value it is on,
     /// or is a component's or a machine's, is of what serves the op.
     pub(super) fn is_of_contract(&self, op: OpId) -> bool {
         self.view()
             .is_some_and(|viewed| super::effects::is_contract_rule(self.model, viewed, op))
-    }
-
-    /// The events or ops of the rule's occasion that it holds on with no
-    /// guard: none where its `when` carries a condition, and none it
-    /// matches with a pattern of the event's fields.
-    #[must_use]
-    pub fn unguarded_events(&self) -> Vec<Declared<'m, Any>> {
-        self.view().map_or_default(|viewed| {
-            let parts = &viewed.parts().parts;
-            let unguarded = parts.when.is_none().then_some(&parts.on[..]);
-            (unguarded.into_iter().flatten())
-                .filter(|on| on.fields.is_none())
-                .map(|on| Declared::of(self.model, on.occasion.symbol()))
-                .collect()
-        })
     }
 
     /// Whether this rule's `then` clause is a trivial tautology (`true`, `x = x`, etc.).
@@ -2883,12 +2956,12 @@ impl<'m> CalleeRef<'m> {
         Some(ReachAt::borrowed(model, footprint.declared_writes()))
     }
 
-    /// Each effect `via clock.blocking` a call of it waits for, at any depth, that no
-    /// `process.detached` on the path cuts off, with how many calls wait on it and the callee
-    /// where that is another effect. A blocking effect is one call, so what it calls is not
+    /// Each `waits_outside` effect a call of it waits for, at any depth, that no
+    /// `not_waited` on the path cuts off, with how many calls wait on it and the callee
+    /// where that is another effect. A `waits_outside` effect is one call, so what it calls is not
     /// walked.
     #[must_use]
-    pub(super) fn blocks(&self, reaching: &mut Reaching<'m>) -> Vec<Blocking<'m>> {
+    pub(super) fn blocks(&self, reaching: &mut Reaching<'m, '_>) -> Vec<Blocking<'m>> {
         let model = self.model;
         let reached = reaching.of(self.callee);
         let called = || self.declared().path();
@@ -3258,18 +3331,6 @@ impl Modelled {
         self.vocab()
             .fact
             .map(|record| Declared::of(self, record.symbol()))
-    }
-
-    /// Std's `world.part_of` record and its `of` field, where the library fills them.
-    #[must_use]
-    pub fn component_refines_mark(
-        &self,
-    ) -> Option<(Declared<'_, kind::Record>, Declared<'_, kind::Field>)> {
-        let (record, field) = self.vocab().component_refines()?;
-        Some((
-            Declared::of(self, record.symbol()),
-            Declared::of(self, field.symbol()),
-        ))
     }
 
     /// The declaration that states the refinement `ask` asks.

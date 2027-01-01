@@ -56,10 +56,7 @@ fn raised(
     event: Declared<'_, kind::Event>,
     op: Declared<'_, kind::Op>,
 ) -> bool {
-    machine.origins(event).any(|origin| {
-        let Some(line) = origin else {
-            return false;
-        };
+    machine.incoming_flows(event).any(|line| {
         let from = line.from();
         let calls = cx
             .sends()
@@ -86,7 +83,9 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             if !step.is_case() {
                 continue;
             }
-            let brought = step.events().any(|event| model.delivers(event));
+            let brought = step
+                .events()
+                .any(|event| model.delivers(event, cx.within().waits()));
             match transitions.iter_mut().find(|(one, _)| *one == step.at()) {
                 Some((_, any)) => *any |= brought,
                 None => transitions.push((step.at(), brought)),

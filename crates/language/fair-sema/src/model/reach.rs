@@ -8,11 +8,21 @@ use std::rc::Rc;
 use crate::HasTypes;
 use crate::elaborated::{Elaborated, HasTerms};
 use crate::form::BodyKey;
-use fair_names::symbols::{Group as _, Holder, OpId, RuleId, Sym};
+use fair_names::symbols::{Group as _, OpId, RuleId, Sym, VariantId};
 use fair_terms::{Callee, ReadBy};
 
-use super::applied::Applied;
 use super::effects::{CallSite, Effects, StopsIn};
+
+/// What the design's wait functions answer of its events, ops, and effects.
+#[derive(Clone, Default, Debug)]
+pub struct WaitSets {
+    /// Event variants raised by a `comes_within` function.
+    pub timed: BTreeSet<VariantId>,
+    /// Ops and effects for which a `not_waited` function answers `true`.
+    pub not_waited: BTreeSet<Sym>,
+    /// Effects for which a `waits_outside` function answers `true`.
+    pub waits_outside: BTreeSet<Sym>,
+}
 
 /// How many calls reach a body, which the step waits for and which it does not.
 #[derive(Clone, Copy, Default, Debug)]
@@ -29,14 +39,14 @@ impl Times {
 }
 
 /// What one call of an effect or op reaches, asked once for each callee: the bodies its calls
-/// are written in, and the `clock.blocking` effects it waits on.
+/// are written in, and the `waits_outside` effects it waits on.
 #[derive(Clone, Default, Debug)]
 pub(super) struct Reached {
-    /// Each body, with how many calls reach it. A body is waited for where no `process.detached`
-    /// or `clock.blocking` effect is on the path to it.
+    /// Each body, with how many calls reach it. A body is waited for where no `not_waited`
+    /// or `waits_outside` callee is on the path to it.
     pub(super) bodies: BTreeMap<BodyKey, Times>,
-    /// Each `clock.blocking` effect it waits on, in the order reached, with how many calls wait
-    /// on it. A detached effect is not waited for, nor is what it calls.
+    /// Each `waits_outside` effect it waits on, in the order reached, with how many calls wait
+    /// on it. A `not_waited` effect is not waited for, nor is what it calls.
     pub(super) blocks: Vec<(Sym, u32)>,
 }
 
@@ -76,28 +86,41 @@ impl Reached {
     }
 }
 
+enum WalkWaits<'w> {
+    Ignore,
+    Check(&'w WaitSets),
+}
+
 /// The walk, remembering each callee's answer so that no chain of effects is walked twice.
-pub(super) struct Reaching<'a> {
+pub(super) struct Reaching<'a, 'w> {
     typed: &'a Elaborated,
-    applied: &'a Applied,
     effects: &'a Effects,
+    waits: WalkWaits<'w>,
     known: BTreeMap<Callee, Rc<Reached>>,
     open: BTreeSet<Callee>,
 }
 
-impl<'a> Reaching<'a> {
-    pub(super) fn new(
-        typed: &'a Elaborated,
-        applied: &'a Applied,
-        effects: &'a Effects,
-    ) -> Reaching<'a> {
+impl<'a, 'w> Reaching<'a, 'w> {
+    fn new(typed: &'a Elaborated, effects: &'a Effects, waits: WalkWaits<'w>) -> Reaching<'a, 'w> {
         Reaching {
             typed,
-            applied,
             effects,
+            waits,
             known: BTreeMap::new(),
             open: BTreeSet::new(),
         }
+    }
+
+    pub(super) fn all_calls(typed: &'a Elaborated, effects: &'a Effects) -> Reaching<'a, 'static> {
+        Reaching::new(typed, effects, WalkWaits::Ignore)
+    }
+
+    pub(super) fn with_waits(
+        typed: &'a Elaborated,
+        effects: &'a Effects,
+        waits: &'w WaitSets,
+    ) -> Reaching<'a, 'w> {
+        Reaching::new(typed, effects, WalkWaits::Check(waits))
     }
 
     /// What a call of `callee` reaches; a callee already being walked reaches nothing again.
@@ -178,25 +201,17 @@ impl<'a> Reaching<'a> {
             .collect()
     }
 
-    /// Whether `callee` is an op or effect marked `process.detached`.
+    /// Whether `callee` is an op or effect that `not_waited` says its caller goes on without.
     fn detached(&self, callee: Callee) -> bool {
-        let Some(detached) = self.typed.vocab().detached else {
-            return false;
-        };
-        self.applied
-            .carries(Holder::Decl(callee.symbol()), detached)
+        matches!(self.waits, WalkWaits::Check(waits) if waits.not_waited.contains(&callee.symbol()))
     }
 
-    /// Whether `callee` is an effect marked `clock.blocking`.
+    /// Whether `callee` is an effect that `waits_outside` says waits on something outside.
     fn blocks(&self, callee: Callee) -> bool {
-        let Some(blocking) = self.typed.vocab().blocking else {
-            return false;
-        };
         let Some(effect) = callee.effect() else {
             return false;
         };
-        self.applied
-            .carries(Holder::Decl(effect.symbol()), blocking)
+        matches!(self.waits, WalkWaits::Check(waits) if waits.waits_outside.contains(&effect.symbol()))
     }
 
     /// The callees a step makes in the body of the effect or definition `callee`: its `do`

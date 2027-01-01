@@ -198,19 +198,28 @@ record Holding {
     )
     | _ → false
   )
+  op reads_instance_after(self, stated: StatedRule) → bool = (
+    match stated.reads_after()
+    | Reach.places { each = @places } → (∃ one ∈ places · one.meets(self.model.instance))
+    | Reach.everything { etc } → false
+  )
   op is_gone(self, step: Step, stated: StatedRule) → bool = (
     step.exits()
     ∧ (
-      match (self.is_own(stated), stated.reads_after().meets_place(self.model.instance))
+      match (self.is_own(stated), self.reads_instance_after(stated))
       | (true, true) → ¬ (
         self.model.collection ≠ none
         ∧ (
-          self.asks_any(step, stated)
+          stated.is_over_one_state()
           ∨ (¬ stated.is_over_one_state() ∧ step.writes.meets(stated.reads))
         )
       )
       | (true, false) → self.model.collection = none ∧ stated.is_over_one_state()
-      | (false, @reads_it) → reads_it
+      | (false, @reads_it) → (
+        match stated.is_over_one_state()
+        | true → self.model.collection = none ∧ reads_it
+        | false → reads_it
+      )
     )
   )
   op leaves_changed(self, step: Step, stated: StatedRule) → bool = (
@@ -238,6 +247,26 @@ record Holding {
       match held_when(depth, stated.route.rule.on ≠ [], stated.named_events(self.held))
       | HeldWhen.state → self.leaves_changed(step, stated)
       | HeldWhen.across { events = none } → true
+      | HeldWhen.across { events = @events } when events ≠ none → (
+        ∃ one ∈ step.completes() · one ∈ events
+      )
+      | _ → false
+    )
+    | _ → false
+  )
+  op cannot_ask_exit(self, step: Step, stated: StatedRule) → bool = (
+    match stated.route.held_depth()
+    | @depth when (
+      depth ≠ none
+      ∧ self.holds(stated)
+      ∧ ¬ step.is_no_step()
+      ∧ ¬ self.is_beside_an_error(step, stated)
+      ∧ step.exits()
+      ∧ self.reads_instance_after(stated)
+      ∧ ¬ (self.model.collection ≠ none ∧ self.is_own(stated) ∧ step.writes.meets(stated.reads))
+    ) → (
+      match held_when(depth, stated.route.rule.on ≠ [], stated.named_events(self.held))
+      | HeldWhen.across { events = none } → step.writes.meets(stated.reads_after())
       | HeldWhen.across { events = @events } when events ≠ none → (
         ∃ one ∈ step.completes() · one ∈ events
       )
@@ -517,9 +546,7 @@ rule r_nothing_is_asked_of_the_one_instance_that_exits must then (
     · (
       ∀ step ∈ Step
       · (
-        step.exits()
-        ∧ holding.model.collection = none
-        ∧ stated.reads_after().meets_place(holding.model.instance)
+        step.exits() ∧ holding.model.collection = none ∧ holding.reads_instance_after(stated)
         ⇒ ¬ holding.asks(step, stated)
       )
     )

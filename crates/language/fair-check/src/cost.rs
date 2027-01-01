@@ -238,7 +238,7 @@ pub struct Weighed {
 
 /// A rate limit a `cost.quota` states, as a finding names it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Quota {
+struct Quota {
     /// Its declaration.
     at: Sym,
     name: NodePath,
@@ -745,8 +745,8 @@ fn waits<'m>(
 ) -> (Option<CitedText<Cited>>, bool) {
     let roles = cx.roles();
     let node = command.declared.at().unwrap_or(command.budget.at());
-    let limit = cx.model().limit_at(node).map(|most| {
-        let most = eval.value(most).ok();
+    let limit = cx.model().nearest(node, roles.limit).map(|attr| {
+        let most = eval.given(attr, roles.limit_most).ok();
         match most.as_ref().and_then(|most| most.raw().as_num()) {
             Some(ms) => CitedText::new().text(&millis(ms)),
             None => CitedText::new().text("a span the check does not compute"),
@@ -831,68 +831,16 @@ fn tolerances<'m>(cx: &'m Cx<'m>, eval: &mut Eval<'m>) -> BTreeMap<Sym, Toleranc
     each
 }
 
-/// The calls of one function `via cost.call` that a handler makes, as the
-/// load check reads a flow's fan-out.
-#[derive(Clone, Debug)]
-pub(crate) struct Site {
-    /// The service or op they are calls to.
-    pub(crate) to: Sym,
-    /// Their worst product, in words.
-    pub(crate) calls: CitedText<Cited>,
-    /// Whether they grow with a factor, rather than a constant bounding them.
-    pub(crate) grows: bool,
-    /// The quota they draw on, where they draw on one.
-    pub(crate) quota: Option<Quota>,
-}
-
-/// The calls the function an op runs makes, where the cost check weighs it.
-#[derive(Clone, Debug)]
-pub(crate) struct Handler {
-    /// Each function `via cost.call` it calls.
-    pub(crate) sites: Vec<Site>,
-    /// Its time limit in words, where its calls go on after its caller stops waiting.
-    pub(crate) outlives: Option<CitedText<Cited>>,
-}
-
-/// Each op with a `cost.runs` whose function the cost check weighs, with
-/// the calls that function makes.
-#[derive(Default)]
-pub(crate) struct Handlers(BTreeMap<Sym, Handler>);
-
-impl Handlers {
-    /// Each op with a `cost.runs` that is among `weighed`, each command
-    /// weighed by its symbol, or whose function is: the op's own where it
-    /// is a command, so its own time limit and cancellation apply.
-    fn ran<'m>(
-        cx: &'m Cx<'m>,
-        reckoner: &Reckoner<'m>,
-        weighed: &BTreeMap<Sym, Handler>,
-    ) -> Handlers {
-        let ran = cx.declared::<kind::Op>().filter_map(|op| {
-            let body = reckoner.runs(op)?.id().symbol();
-            let handler = weighed.get(&op.sym()).or_else(|| weighed.get(&body))?;
-            Some((op.sym(), handler.clone()))
-        });
-        Handlers(ran.collect())
-    }
-
-    /// The calls a call of `op` makes, where its `cost.runs` function is weighed.
-    pub(crate) fn of(&self, op: Sym) -> Option<&Handler> {
-        self.0.get(&op)
-    }
-}
-
 /// Each function and op `via cost.budget` that reads a product with a
 /// factor twice or past its budget's ceiling in some state the design
 /// allows, whose cost rests on a limit a step breaks, or that calls a
-/// function whose reads are not known. What each command reads, ranked,
-/// and the calls each op's weighed `cost.runs` function makes.
-pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<CommandCost>, Handlers) {
+/// function whose reads are not known. What each command reads, ranked.
+pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> Vec<CommandCost> {
     let mut eval = Eval::over(cx.within());
     let tolerances = tolerances(cx, &mut eval);
     // The load checks std declares each role the reckoner reads.
     let Ok(mut reckoner) = Reckoner::over(cx.within(), tolerances.keys().copied().collect()) else {
-        return (Vec::new(), Handlers::default());
+        return Vec::new();
     };
     for (field, at) in reckoner.growth().misread() {
         let union = Cost::Union {
@@ -902,7 +850,7 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
     }
     let commands = commands(cx, &reckoner);
     if commands.is_empty() {
-        return (Vec::new(), Handlers::default());
+        return Vec::new();
     }
     let limits = Limit::proposed(cx.model());
     let targets: Vec<_> = commands.iter().map(|command| command.target).collect();
@@ -931,14 +879,12 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
     let growth = reckoner.growth();
     let calls = Calls::of(cx, &reckoner);
     let mut met = BTreeSet::new();
-    let mut handlers = BTreeMap::new();
     for (command, reckoning) in read {
         let place = (command.budget.at(), Subject::declared(command.declared));
         let budgets = (Unit::ALL.into_iter())
             .map(|unit| Some((unit, ceiling(cx, &mut eval, growth, (&command, unit))?)))
             .collect();
         let (limit, outlives) = waits(cx, &mut eval, &command);
-        let copies = limit.clone().filter(|_| outlives);
         let mut found = Vec::new();
         let judged = Judged {
             cx,
@@ -959,13 +905,6 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
             let products = (reckoning.work.measures()).flat_map(|(_, measure)| measure.products());
             let inside = products.flat_map(Product::inside);
             unweighed.extend(command.covers(&reckoner).chain(inside.copied()));
-        } else {
-            let sites = judged.sites(&reckoning, &reckoner);
-            let handler = Handler {
-                sites,
-                outlives: copies,
-            };
-            handlers.insert(command.declared.sym(), handler);
         }
         weighed.push((cost, ranked));
         for (one, about) in found {
@@ -981,7 +920,7 @@ pub(crate) fn check<'m>(cx: &'m Cx<'m>, out: &mut Report<'_, '_>) -> (Vec<Comman
             out.say((tolerance.at.at(), Subject::declared(tolerance.on)), &stale);
         }
     }
-    (rank(weighed), Handlers::ran(cx, &reckoner, &handlers))
+    rank(weighed)
 }
 
 /// What a command's work is judged against: its budget's ceiling of each
@@ -1323,9 +1262,6 @@ enum Against<'a> {
     Limit(&'a CitedText<Cited>),
     /// A constant number of calls, since they go on after the caller stops waiting.
     Leaving,
-    /// A constant number of calls over a flow, which the load check reads
-    /// as its fan-out, judged as calls on a quota are.
-    Fan,
 }
 
 impl Against<'_> {
@@ -1334,21 +1270,21 @@ impl Against<'_> {
     const fn constant(self) -> Option<Breach> {
         match self {
             Against::Budget(..) => None,
-            Against::Quota(_) | Against::Fan => Some(Breach::Rate),
+            Against::Quota(_) => Some(Breach::Rate),
             Against::Limit(_) => Some(Breach::Unfinished),
             Against::Leaving => Some(Breach::Outlives),
         }
     }
 
     /// It in a finding's words: the ceiling, the quota or the time limit,
-    /// and nothing for the caller's leaving or a fan-out.
+    /// and nothing for the caller's leaving.
     fn said(self) -> CitedText<FindingCites> {
         let said = CitedText::new();
         match self {
             Against::Budget(_, ceiling) => said.then(ceiling.said()),
             Against::Quota(quota) => said.then(quota),
             Against::Limit(limit) => said.then(limit),
-            Against::Leaving | Against::Fan => said,
+            Against::Leaving => said,
         }
     }
 }
@@ -1409,32 +1345,6 @@ impl<'m> Judged<'_, 'm> {
             cited = cited.then(&self.growth.cite(*factor));
         }
         cited
-    }
-
-    /// Each function `via cost.call` whose calls `reckoning` makes, with
-    /// the service it calls, its quota and the factors its calls grow with
-    /// against a constant number of calls, as a fan-out.
-    fn sites(&self, reckoning: &Reckoning, reckoner: &Reckoner<'m>) -> Vec<Site> {
-        let bounds: Vec<&Bound> = reckoning.bounds.iter().chain(&self.limits.kept).collect();
-        let constant = Growth::constant(Unit::Calls);
-        let against = Against::Fan;
-        // A tolerance these readings meet is met by no finding, so it stays out of the check's.
-        let mut met = BTreeSet::new();
-        let each = reckoning.work.measures().filter_map(|(measure, calls)| {
-            let Measure::Calls(site) = measure else {
-                return None;
-            };
-            let to = reckoner.calls_to(site)?;
-            let judged = (&bounds[..], &constant, against);
-            let (reading, _) = self.worst(&[(measure, calls)], judged, &mut met).0?;
-            Some(Site {
-                to,
-                calls: self.said(&reading),
-                grows: !reading.over.is_empty(),
-                quota: self.calls.quota(measure).cloned(),
-            })
-        });
-        each.collect()
     }
 
     /// A limit as a reader reads it.
@@ -1627,9 +1537,7 @@ impl<'m> Judged<'_, 'm> {
         for (measures, against) in self.judgings(reckoning, ceilings, budgets) {
             let ceiling = match against {
                 Against::Budget(_, ceiling) => ceiling,
-                Against::Quota(_) | Against::Limit(_) | Against::Leaving | Against::Fan => {
-                    &constant
-                }
+                Against::Quota(_) | Against::Limit(_) | Against::Leaving => &constant,
             };
             let (worst, crowds) = self.worst(&measures, (&bounds, ceiling, against), met);
             crowded |= crowds;
@@ -1712,11 +1620,7 @@ impl<'m> Judged<'_, 'm> {
         let unit = setting.reading.measure.unit();
         let others = (judgments.iter()).filter_map(|judgment| match judgment.reading.against {
             Against::Budget(other, _) if other != unit => Some((other, judgment.said.clone())),
-            Against::Budget(..)
-            | Against::Quota(_)
-            | Against::Limit(_)
-            | Against::Leaving
-            | Against::Fan => None,
+            Against::Budget(..) | Against::Quota(_) | Against::Limit(_) | Against::Leaving => None,
         });
         let size = &setting.reading.size;
         Weighed {
@@ -1765,8 +1669,9 @@ impl<'m> Judged<'_, 'm> {
         let about = match (worst.against, worst.measure) {
             (Against::Budget(..), Measure::Calls(site)) => Some(site),
             (Against::Quota(quota), _) => Some(quota.at),
-            (Against::Budget(..), Measure::Rows)
-            | (Against::Limit(_) | Against::Leaving | Against::Fan, _) => None,
+            (Against::Budget(..), Measure::Rows) | (Against::Limit(_) | Against::Leaving, _) => {
+                None
+            }
         };
         found.push((finding, about));
         if tolerated.is_empty() {

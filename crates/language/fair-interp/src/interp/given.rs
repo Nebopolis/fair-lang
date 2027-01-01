@@ -9,8 +9,8 @@ use fair_syntax::NodeRef;
 
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    ComponentId, ConstId, FieldId, FnId, Group as _, Holder, InterfaceId, MachineId, OfHolder,
-    OpId, RecordId, Sym, ValueId,
+    ConstId, FieldId, FnId, Group as _, Holder, InterfaceId, MachineId, OfHolder, OpId, RecordId,
+    Sym, ValueId,
 };
 use fair_sema::form::{AttrSite, Valued};
 use fair_sema::model::query::QueryErr;
@@ -272,7 +272,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Value::Set(arms)
             }
             ModelFn::Flows => holders(layer.lines().map(|line| line.holder())),
-            ModelFn::RefinedBy => self.refined_by(node_arg()?, w),
             ModelFn::Declared => {
                 let Some(Value::Type(named)) = arg(0) else {
                     return Err(unread());
@@ -299,7 +298,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(known_of(value, ty))
     }
 
-    /// Evaluates the `std.model` design-query functions (`Inside` through `RecordOf`).
+    /// Evaluates the `std.model` design-query functions (`Inside` through `Carries`).
     fn model_query_call(
         &self,
         of: FnId,
@@ -329,12 +328,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 query_set(layer.inside(node_arg()?, self.resolved(*kind)))?
             }
             ModelFn::OwnerOf => layer.owner_of(node_arg()?).map_or(Value::None, Value::Node),
+            ModelFn::FolderOf => Value::Node(layer.folder_of(node_arg()?).map_err(map_err)?),
             ModelFn::ImportsOf => query_set(layer.imports_of(node_arg()?))?,
             ModelFn::StepsOf => query_set(layer.steps_of(node_arg()?))?,
+            ModelFn::TakesOf => query_set(layer.takes_of(node_arg()?))?,
             ModelFn::CallsOf => {
                 let calls = layer.calls_of(node_arg()?).map_err(map_err)?;
                 Value::List(calls.into_iter().map(Value::Node).collect())
             }
+            ModelFn::SendsOf => query_set(layer.sends_of(node_arg()?))?,
+            ModelFn::RunsOver => layer
+                .runs_over(node_arg()?)
+                .map_err(map_err)?
+                .map_or(Value::None, Value::Node),
             ModelFn::ReadsOf => query_set(layer.reach_of(node_arg()?, false))?,
             ModelFn::WritesOf => query_set(layer.reach_of(node_arg()?, true))?,
             ModelFn::EndsMachine => Value::Truth(layer.ends_machine(node_arg()?).map_err(map_err)?),
@@ -343,6 +349,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::CarriedTo => query_set(layer.carried(node_arg()?, false))?,
             ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
             ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
+            ModelFn::Carries => query_set(layer.carries(node_arg()?))?,
             ModelFn::FieldsOf => {
                 let fields = layer.fields_of(node_arg()?).map_err(map_err)?;
                 Value::List(fields.into_iter().map(Value::Node).collect())
@@ -380,7 +387,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | ModelFn::States
             | ModelFn::Types
             | ModelFn::Flows
-            | ModelFn::RefinedBy
             | ModelFn::Declared
             | ModelFn::AttrOf
             | ModelFn::NameOf => return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm)),
@@ -421,39 +427,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some(Err(why)) => Err(Why::Error(why.clone())),
             None => Ok(nodes([])),
         }
-    }
-
-    /// Components of the design carrying `std.world.part_of { of = target }`.
-    fn refined_by(&mut self, target: Holder, w: &mut W) -> Value {
-        let Some((refines_record, of_field)) = self.model.vocab().component_refines() else {
-            return Value::Set(BTreeSet::new());
-        };
-        let candidates: Vec<Sym> = self
-            .model
-            .signed()
-            .names()
-            .symbols()
-            .design_ids()
-            .filter(|sym| ComponentId::of(*sym).is_some())
-            .collect();
-        let mut matched = BTreeSet::new();
-        for candidate in candidates {
-            let holder = Holder::Decl(candidate);
-            let chain = self.model.attr_chain(holder, refines_record);
-            if chain.is_empty() {
-                continue;
-            }
-            let Ok(meant) = self.attribute(&chain, refines_record, w) else {
-                continue;
-            };
-            let target_val = meant
-                .known_part()
-                .and_then(|part| part.whole_field(|f| f == of_field));
-            if target_val == Some(&Value::Node(target)) {
-                matched.insert(Value::Node(holder));
-            }
-        }
-        Value::Set(matched)
     }
 
     /// The member `field` of the node `node` names: an op's

@@ -1,20 +1,4 @@
 # fair
-use language.base { NonNeg }
-
-section written_levels
-
-enum DesignLevel = world | overview | detail
-
-record Folder { level: DesignLevel, machines: NonNeg, effects: NonNeg, flow_ends: set[FlowEnd] }
-record FlowEnd { level: DesignLevel, is_outside: bool }
-
-fn holds_a_step(folder: Folder) → bool = (
-  folder.level = DesignLevel.world ∧ folder.machines + folder.effects > 0
-)
-fn names_a_lower_part(folder: Folder) → bool = (
-  folder.level = DesignLevel.world
-  ∧ (∃ end ∈ folder.flow_ends · ¬ end.is_outside ∧ end.level ≠ DesignLevel.world)
-)
 
 section written_shapes
 

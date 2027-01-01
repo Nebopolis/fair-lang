@@ -111,11 +111,12 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     }
     sent(cx, out);
     unnamed(cx, out);
+    let waits = cx.within().waits();
     for machine in cx.declared::<kind::Machine>() {
         let Some(at) = machine.at() else {
             continue;
         };
-        for event in machine.unbrought() {
+        for event in machine.unbrought(waits) {
             let event_path = event.path();
             out.say(
                 (at, Subject::declared(event)),
@@ -143,9 +144,9 @@ fn unnamed(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
 }
 
 /// The events `flow` carries that no send of its sender raises.
-fn raised(_cx: &Cx<'_>, flow: LineRef<'_>, out: &mut Report<'_, '_>) {
+fn raised(cx: &Cx<'_>, flow: LineRef<'_>, out: &mut Report<'_, '_>) {
     let from = flow.from().path();
-    for (carried_at, item, why) in flow.unraised() {
+    for (carried_at, item, why) in flow.unraised(cx.within().waits()) {
         let gap = match why {
             Unraised::Unraised => Gap::Unraised {
                 from: from.clone(),

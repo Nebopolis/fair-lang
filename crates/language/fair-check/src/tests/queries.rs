@@ -157,6 +157,52 @@ rule r_calls must then (
 }
 
 #[test]
+fn folder_of_takes_of_sends_of_and_runs_over() {
+    let findings = check_files(&[(
+        "app/x.fair",
+        "\
+# fair
+use std.model { folder_of, runs_over, sends_of, steps_of, takes_of }
+enum st = idle | done
+enum ev = go | ping | pong
+  subset triggers = go | ping
+record box { s: st }
+interface Api
+  op Kick(int) → int
+component caller
+component worker
+  var b: box
+  var bare: st
+  effect notify writes bare
+    rule r_n must then send(ev.pong) ∧ bare' := st.done
+  machine m over b.s on ev initial idle terminal done otherwise stay
+    idle on go → done do send(ev.ping), notify
+  machine bare_m over bare on ev initial idle terminal done otherwise stay
+    idle on ping → done
+flow caller → worker { Api.Kick }
+rule r_kick must when Api.Kick then answer := input
+rule r_subset must when ev.triggers then worker.bare' = worker.bare
+rule r_queries must then (
+  folder_of(worker) = app
+  ∧ folder_of(app) = app
+  ∧ (∀ f ∈ flows · folder_of(f) = app)
+  ∧ runs_over(worker.m) = box
+  ∧ runs_over(worker.bare_m) = none
+  ∧ (∀ s ∈ steps_of(worker.m) · takes_of(s) = { ev.go } ∧ sends_of(s) = { ev.ping })
+  ∧ sends_of(worker.notify) = { ev.pong }
+  ∧ takes_of(r_kick) = { Api.Kick }
+  ∧ takes_of(r_subset) = { ev.go, ev.ping }
+)
+",
+    )]);
+    let model: Vec<_> = findings
+        .into_iter()
+        .filter(|(c, ..)| c.starts_with("model."))
+        .collect();
+    assert_eq!(model, Vec::new());
+}
+
+#[test]
 fn reads_of_and_writes_of_places() {
     let text = "\
 use std.model { inside, reads_of, writes_of }
@@ -296,6 +342,38 @@ rule r_flow must then (
   tok ∈ held_in(tok)
   ∧ (∀ f ∈ fields(tok) · f ∈ held_in(tok))
   ∧ (∀ fl ∈ KIND[`flow`] · tok ∈ carried_to(fl) ∧ tok ∈ carried_back(fl) ∧ (∀ f ∈ fields(req) · f ∈ carried_to(fl)) ∧ (∀ f ∈ fields(resp) · f ∈ carried_back(fl)))
+)
+";
+    assert_eq!(model_findings(text), Vec::new());
+}
+
+#[test]
+fn carries_takes_of_and_sends_of() {
+    let text = "\
+use std.model { carries, inside, sends_of, steps_of, takes_of }
+enum st = idle | busy
+enum ev = req | ack | note
+record box { s: st }
+interface Api
+  op Fast(int) → int
+  op Slow(int) → int
+component client
+component worker
+  var b: box
+  effect emit_ack do send(ack)
+  machine m over b.s on ev initial idle otherwise stay
+    idle on req → busy do emit_ack
+    busy on Api.Fast → idle do send(note)
+  rule r_slow must when Api.Slow then answer := input
+flow client → worker { Api.Fast, etc }
+rule r_queries must then (
+  (∀ f ∈ flows · carries(f) = { Api.Fast, Api.Slow, ev.req, ev.ack, ev.note })
+  ∧ (∀ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) ⊆ { ev.req, Api.Fast })
+  ∧ (∃ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) = { ev.req } ∧ sends_of(t) = {})
+  ∧ (∃ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) = { Api.Fast } ∧ sends_of(t) = { ev.note })
+  ∧ sends_of(worker.emit_ack) = { ev.ack }
+  ∧ takes_of(worker.r_slow) = { Api.Slow }
+  ∧ worker.r_slow ∈ steps_of(worker)
 )
 ";
     assert_eq!(model_findings(text), Vec::new());

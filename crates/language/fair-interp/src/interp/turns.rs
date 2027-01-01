@@ -4,10 +4,11 @@
 //! alone says one, so the calls of the `do` list of a call so named are made
 //! one after another, and the state each leaves is a moment of its own.
 
-use fair_names::symbols::Doer;
+use fair_names::symbols::forms::StatePlace;
+use fair_names::symbols::{Doer, Group as _, ValueId};
 use fair_sema::model::effects::Touch;
 use fair_sema::model::machine::Frame;
-use fair_sema::model::place::{Place, PlaceAt, Reach};
+use fair_sema::model::place::{Place, PlaceAt, Reach, Root};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Passed};
@@ -15,7 +16,7 @@ use fair_value::EvalValue;
 
 use crate::moment::Moment;
 
-use super::atom::Atom;
+use super::atom::{Atom, AtomOf};
 use super::case::call_shown;
 use super::gave::OfCall;
 use super::handles::{AtTypes, GivenOf, Why};
@@ -147,6 +148,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         places: Vec<Option<Atom>>,
         moments: (Moment, Moment),
     ) -> NamedCall<'m, W> {
+        let places: Vec<Option<Atom>> = places
+            .into_iter()
+            .enumerate()
+            .map(|(nth, place)| {
+                place.or_else(|| {
+                    let id = made
+                        .args
+                        .get(nth)?
+                        .as_ref()
+                        .ok()?
+                        .declared
+                        .and_then(ValueId::of)?;
+                    Some(Atom::of(AtomOf::Held(
+                        Root::of(StatePlace::Store(id)),
+                        moments.0,
+                    )))
+                })
+            })
+            .collect();
         let given: Vec<Option<Place>> = (places.iter())
             .map(|atom| atom.as_ref().and_then(Atom::place))
             .collect();
