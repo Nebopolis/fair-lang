@@ -1,0 +1,21 @@
+of = "deliver.deliverable path: reserved folder"
+says = "A deliverable declares a path inside `design/`, which is reserved for the design itself."
+guide = "5, Deliverables"
+
+[both]
+"a.fair" = """
+# fair
+record item { x: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+deliver.page guide { path = "../docs/guide.md", covers = { item } }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+deliver.page guide { path = "guide.md", covers = { item } }
+"""
