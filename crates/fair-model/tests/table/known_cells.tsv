@@ -524,8 +524,6 @@ false-but-undecided	log_logged	when_cases	state	folder,component,machine	b
 false-but-undecided	log_logged	when_guard	state	folder,component,machine	b
 false-but-undecided	log_logged	written_twice	state	folder,component,machine	b
 false-but-undecided	of_reference	rule_calls_or	state	folder,component,machine	b
-false-but-undecided	of_reference	set_any	state	folder,component,machine	a
-false-but-undecided	of_reference	set_may	state	folder,component,machine	a
 false-for-another-reason	dir_entries	any_arguments	state	folder,component	a
 false-for-another-reason	dir_entries	called_twice	state	folder,component	b
 false-for-another-reason	dir_entries	component_effect	state	folder,component	b
@@ -2142,10 +2140,6 @@ true-but-undecided	of_optional	to_open	state	folder,component,machine	a
 true-but-undecided	of_path	to_open	state	folder,component,machine	a
 true-but-undecided	of_ratio	to_open	state	folder,component,machine	a
 true-but-undecided	of_record	to_open	state	folder,component,machine	a
-true-but-undecided	of_reference	rule_calls_if	state	folder,component,machine	a
-true-but-undecided	of_reference	rule_calls_implies	state	folder,component,machine	a
-true-but-undecided	of_reference	set_implied	state	folder,component,machine	a
-true-but-undecided	of_reference	set_when	state	folder,component,machine	a
 true-but-undecided	of_reference	to_open	state	folder,component,machine	a
 true-but-undecided	of_set	to_open	state	folder,component,machine	a
 true-but-undecided	of_sum	to_open	state	folder,component,machine	a
