@@ -165,6 +165,9 @@ pub(crate) enum AttrsCode {
     /// A `via met_by` that states no answer of what carries it.
     #[codes(code = "no_answer", severity = Error)]
     NoAnswer,
+    /// A function `via reads_held` that does not take a single held parameter.
+    #[codes(code = "reads_held", severity = Error)]
+    ReadsHeld,
 }
 
 /// The codes of the `model` kind: rules over the model's declarations,
@@ -294,11 +297,8 @@ pub(crate) enum SecretsCode {
     /// A secret a flow carries out of the component it stays in.
     #[codes(code = "leak", severity = Error)]
     Leak,
-    /// A secret a log entry holds.
-    #[codes(code = "logged", severity = Error)]
-    Logged,
-    /// A value that says where a secret may go, or what a log holds, which
-    /// did not compute, so where the secret goes was not checked.
+    /// A value that says where a secret may go, which did not compute,
+    /// so where the secret goes was not checked.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
 }

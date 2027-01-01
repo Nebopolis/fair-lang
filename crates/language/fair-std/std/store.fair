@@ -5,8 +5,6 @@ use std.world { declared }
 enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
 enum read_mode = at_start | on_demand
-enum keeping = memory | disk
-  given keeping
 enum removal = never | with_job | swept
 record no_holes {}
 record file[T, K = T] {
@@ -36,15 +34,6 @@ fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
 fn fixed_path[T, K, D](x: file[T, K] ∪ dir[D]) → path?
   given fixed_path
-record log {
-  entry: KIND[`record` ∪ `enum`] given log_entry,
-  by: member[entry]? = none,
-  most: int,
-  line_most: int? = none,
-  kept: keeping = memory given log_kept
-}
-  given log
-  via held_state
 record kept { in: NAME[file] }
   given kept
   via attr { on = { `var`, field, `const` } }
@@ -61,7 +50,7 @@ effect advance(c: cursor, to: int) writes c.at
   rule q_stays must when to ≤ c.at then c.at' := c.at
 record written_as { type: TYPE }
   via attr { on = { field, `record` } }
-record frame { writes: set[NAME[file ∪ dir ∪ log]] = {} given frame_writes }
+record frame { writes: set[NAME[file ∪ dir]] = {} given frame_writes }
   given frame
   via attr { on = { `component` } }
 const frames: check_kind = _ {}
@@ -95,12 +84,9 @@ fn nearest_at_or_above(dir: path, name: path) → path? ∈ path? where (
 fn entries[D](d: path ∪ dir[D]) → list[path] ∈ list[path] where kind(d) ≠ directory ⇒ self = []
   via observed { by = filesystem }
   via reads_held
-effect append[E](l: log, e: E) writes l
 fn read[T, K](f: file[T, K]) → T
   via reads_held
 fn written[T, K](f: file[T, K])
-  via reads_held
-fn logged[E](l: log, e: E)
   via reads_held
 rule s_never_removed must then ∀ d ∈ declared(dir) where d.removed = removal.never · ¬ remove(d)
 rule s_unique_path must then (

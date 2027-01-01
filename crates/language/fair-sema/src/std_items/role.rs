@@ -113,7 +113,8 @@ pub enum ModelRole {
     /// The moment of the step being taken.
     #[role(var)]
     Now,
-    /// The mark of a record whose declared values hold mutable state.
+    /// The mark of a record whose declared values hold mutable state that stays
+    /// as it was after any process (lifespan) ends.
     #[role(record, optional)]
     Held,
     /// The mark of a function that reads what a held argument holds.
@@ -172,12 +173,6 @@ pub enum ModelRole {
     /// it was.
     #[role(record, optional)]
     Kept,
-    /// A log of the store.
-    #[role(record, optional)]
-    Log,
-    /// Whether a log of the store is kept in memory or on disk.
-    #[role(field, optional)]
-    LogKept,
     /// The node an edge of a graph leads from.
     #[role(field, optional)]
     EdgeFrom,

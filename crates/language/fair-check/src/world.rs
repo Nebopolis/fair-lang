@@ -1,6 +1,6 @@
 //! The checks of what a component's steps call, which std modules
 //! declare: `frames` (std.store), a component `via store.frame` writes no
-//! file, dir or log its frame omits; `waits` (std.clock), a component
+//! file or dir its frame omits; `waits` (std.clock), a component
 //! `via clock.responsive` makes no call that waits; and `execs`
 //! (std.process), an op made by exec ends its step and its machine. A
 //! component's steps are the steps of its machines and the rules whose
@@ -82,8 +82,8 @@ fair_base::words!(FrameWrite: fair_deliver::FindingCites {
     ],
 });
 
-/// Each step of a component `via store.frame` that writes a file, dir or
-/// log its frame omits.
+/// Each step of a component `via store.frame` that writes a file or dir its
+/// frame omits.
 pub(crate) fn frames(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let roles = cx.roles();
     let (frame_mark, writes) = (roles.frame, roles.frame_writes);
@@ -397,20 +397,12 @@ pub(crate) enum Leak {
         path: CitedText<Cited>,
         to: NodePath,
     },
-    /// A secret a log's entry holds.
-    Logged {
-        secret: NodePath,
-        stays: NodePath,
-        log: NodePath,
-        path: CitedText<Cited>,
-    },
 }
 
 impl Found for Leak {
     fn code(&self) -> &'static DeclaredCode {
         match self {
             Leak::Carried { .. } | Leak::Answered { .. } => SecretsCode::Leak,
-            Leak::Logged { .. } => SecretsCode::Logged,
         }
         .declared()
     }
@@ -423,14 +415,10 @@ fair_base::words!(Leak: fair_deliver::FindingCites {
     Leak::Answered { secret, stays, path, to } => [
         cite(secret), " stays in ", cite(stays), ", and ", then(path), " answers it to ", cite(to),
     ],
-    Leak::Logged { secret, stays, log, path } => [
-        cite(secret), " stays in ", cite(stays), ", and the log ", cite(log), " holds it at ",
-        then(path),
-    ],
 });
 
 /// Each flow item that holds a value `via secret` and carries it to a
-/// component it does not stay in, and each log whose entry holds one.
+/// component it does not stay in.
 pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let marked = marked(cx, out);
     if marked.is_empty() {
@@ -466,47 +454,6 @@ pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
                     }
                 };
                 out.say((line.at(), Subject::declared(secret.on)), &found);
-            }
-        }
-    }
-    let roles = cx.roles();
-    let Some(log_record) = cx.model().vocab().log().map(|id| cx.model().handle(id)) else {
-        return;
-    };
-    let log_entry = roles.log_entry;
-    for (log, value) in cx.within().declared_values(log_record) {
-        let Some(at) = log.at() else {
-            continue;
-        };
-        // Read the entry field from whole or partial records.
-        let part = match value {
-            Ok(part) => part,
-            Err(why) => {
-                let what = CitedText::new().text("the log ").cite(log.path());
-                if let Some(unread) = Unread::of(Looking::Secrets, what, &why) {
-                    out.say((at, Subject::WHOLE), &unread);
-                }
-                continue;
-            }
-        };
-        if let Some((_, why)) = part.lacking(|field| field == log_entry) {
-            let what = of_on(log_entry, log);
-            if let Some(unread) = Unread::of(Looking::Secrets, what, &why) {
-                out.say((at, Subject::WHOLE), &unread);
-            }
-        }
-        let Some(entry) = part.field(log_entry).and_then(|entry| entry.declared()) else {
-            continue;
-        };
-        for held in entry.held_marks(&picks) {
-            for secret in marked.iter().filter(|one| one.on == held.member()) {
-                let found = Leak::Logged {
-                    secret: secret.on.path(),
-                    stays: secret.stays.path(),
-                    log: log.path(),
-                    path: held.said(),
-                };
-                out.say((at, Subject::declared(secret.on)), &found);
             }
         }
     }

@@ -36,7 +36,17 @@ impl Held {
         let vocab = layer.vocab();
         let own = held.0.own_mut();
         own.records = marked_decls(layer, applied, vocab.held, RecordId::of);
-        own.reads_fns = marked_decls(layer, applied, vocab.reads_held, FnId::of);
+        own.reads_fns = marked_decls(layer, applied, vocab.reads_held, FnId::of)
+            .into_iter()
+            .filter(|&fn_id| {
+                layer
+                    .signed()
+                    .sigs()
+                    .of(fn_id)
+                    .ok()
+                    .is_some_and(|sig| sig.params.len() == 1)
+            })
+            .collect();
         held
     }
 

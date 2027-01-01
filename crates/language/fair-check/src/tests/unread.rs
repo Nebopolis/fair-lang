@@ -13,12 +13,12 @@ fn found(text: &str) -> Vec<String> {
 }
 
 /// The code of each finding of a design whose `token` stays in `server`, as
-/// `stays` says, and is given to `to`, with the log `entry` and `more` beside.
+/// `stays` says, and is given to `to`, with `more` beside.
 /// `len(l)` stops at the depth of calls, and is 100.
-fn codes(stays: &str, to: &str, entry: &str, more: &str) -> Vec<String> {
+fn codes(stays: &str, to: &str, more: &str) -> Vec<String> {
     let members = vec!["1"; 100].join(", ");
     found(&format!(
-        "use std.secret {{ secret }}\nuse std.store\nuse std.observed\n\
+        "use std.secret {{ secret }}\nuse std.observed\n\
         const l: list[int] = [{members}]\n\
         fn len(xs: list[int]) → int\n  | [] → 0\n  | [_, ...@r] → 1 + len(r)\n\
         {more}\
@@ -29,9 +29,7 @@ fn codes(stays: &str, to: &str, entry: &str, more: &str) -> Vec<String> {
         component node\n  via observed.outside\n\
         component issuer\n  via observed.outside\n\
         flow server → node {{ Node.Start }}\n\
-        flow server → issuer {{ Node.Start }}\n\
-        enum logged = started {{ with: start }} | stopped\n\
-        store.log server_log {{ entry = {entry}, most = 100 }}\n"
+        flow server → issuer {{ Node.Start }}\n"
     ))
 }
 
@@ -39,15 +37,7 @@ fn codes(stays: &str, to: &str, entry: &str, more: &str) -> Vec<String> {
 fn a_secret_whose_component_does_not_compute_is_said_not_to_be_checked() {
     let home = "fn home(n: int) → KIND[`component`]\n  \
         | _ when len(l) < 100 → node\n  | _ → server\n";
-    let found = codes("home(0)", "{ issuer }", "logged", home);
-    assert_eq!(found, ["secrets.undecided"]);
-}
-
-#[test]
-fn a_log_whose_entry_does_not_compute_is_said_not_to_be_checked() {
-    let what = "fn what(n: int) → KIND[`record` ∪ `enum`]\n  \
-        | _ when len(l) < 100 → start\n  | _ → logged\n";
-    let found = codes("server", "{ node, issuer }", "what(0)", what);
+    let found = codes("home(0)", "{ issuer }", home);
     assert_eq!(found, ["secrets.undecided"]);
 }
 
@@ -56,7 +46,7 @@ fn a_secret_given_to_a_set_that_does_not_compute_is_no_leak() {
     // The set is { node, issuer }, so no flow carries the secret where it may not go.
     let who = "fn who(n: int) → set[KIND[`component`]]\n  \
         | _ when len(l) < 100 → {}\n  | _ → { node, issuer }\n";
-    let found = codes("server", "who(0)", "logged", who);
+    let found = codes("server", "who(0)", who);
     assert!(
         !found.iter().any(|code| code == "secrets.leak"),
         "no flow leaks: {found:?}"
@@ -179,19 +169,4 @@ fn a_rule_across_steps_says_nothing_of_a_step_that_rests_on_an_error() {
             assert_eq!(told, ["names.unresolved"], "{more}{asked}");
         }
     }
-}
-
-#[test]
-fn a_log_whose_kept_does_not_compute_is_not_guessed_as_memory() {
-    let found = found(
-        "use std.process\nuse std.store\n\
-         via process.runs\n\
-         record entry { n: int }\n\
-         const k: store.keeping = ?\n\
-         store.log audit { entry = entry, most = 10, kept = k }\n",
-    );
-    assert!(
-        found.iter().any(|code| code == "steps.undecided"),
-        "{found:?}"
-    );
 }

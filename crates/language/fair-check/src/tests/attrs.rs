@@ -309,3 +309,23 @@ fn two_lifespans_on_one_node_conflict_at_the_second() {
     let nested = format!("{common}via process.runs\ncomponent page\n  via opened\n");
     assert_eq!(attrs(&nested), Vec::<&DeclaredCode>::new());
 }
+
+#[test]
+fn reads_held_requires_a_single_parameter() {
+    let text = "\
+use std.store
+fn ok_read(f: store.file[text]) → text
+  via reads_held
+fn two_args(f: store.file[text], k: int) → text
+  via reads_held
+fn zero_args → text
+  via reads_held
+";
+    assert_eq!(
+        attrs(text),
+        [
+            AttrsCode::ReadsHeld.declared(),
+            AttrsCode::ReadsHeld.declared()
+        ]
+    );
+}

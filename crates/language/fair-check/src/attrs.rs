@@ -44,6 +44,8 @@ pub(crate) enum Fault {
     NoReason { rule: NodePath, why: Misnamed },
     /// A `via met_by` that states no answer of what carries it.
     NoAnswer { of: NodePath, why: Misanswered },
+    /// A function `via reads_held` that does not take one held parameter.
+    ReadsHeld { of: NodePath, params: usize },
 }
 
 impl Found for Fault {
@@ -56,6 +58,7 @@ impl Found for Fault {
             Fault::Missing { .. } => AttrsCode::Missing,
             Fault::NoReason { .. } => AttrsCode::NoReason,
             Fault::NoAnswer { .. } => AttrsCode::NoAnswer,
+            Fault::ReadsHeld { .. } => AttrsCode::ReadsHeld,
         }
         .declared()
     }
@@ -76,6 +79,10 @@ fair_base::words!(Fault: fair_deliver::FindingCites {
     ],
     Fault::NoReason { rule, why } => ["`via holds_by` cannot name ", cite(rule), " here: ", text(shows_nothing(*why))],
     Fault::NoAnswer { of, why } => ["`via met_by` states no answer of ", cite(of), ": ", text(answers_nothing(*why))],
+    Fault::ReadsHeld { of, params } => [
+        "`via reads_held` on ", cite(of), " takes one parameter (the held thing), not ",
+        text(if *params == 0 { "none" } else { "several" }),
+    ],
 });
 
 /// Why an answer so stated is none, and what to write.
@@ -196,6 +203,30 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
                 field: field.path(),
             },
         );
+    }
+    if let Some(reads_held_mark) = cx.model().vocab().reads_held() {
+        for func in cx.model().declared_by_design::<kind::Fn>() {
+            if !func
+                .attrs()
+                .any(|attr| attr.record().id() == reads_held_mark)
+            {
+                continue;
+            }
+            let Ok(sig) = cx.model().signed().sigs().of(func.id()) else {
+                continue;
+            };
+            if sig.params.len() != 1
+                && let Some(at) = func.at()
+            {
+                out.say(
+                    (at, Subject::WHOLE),
+                    &Fault::ReadsHeld {
+                        of: func.path(),
+                        params: sig.params.len(),
+                    },
+                );
+            }
+        }
     }
 }
 

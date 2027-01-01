@@ -23,7 +23,6 @@ use fair_value::{EvalValue, Interim, Value};
 use crate::moment::Moment;
 
 use super::atom::{Atom, AtomOf};
-use super::calls::CallTarget;
 use super::case::Case;
 use super::forms::known_of;
 use super::handles::{Given, GivenOf, Why};
@@ -436,11 +435,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Becomes::Value(_) => true,
                 Becomes::Any(of_ty) => self.model.signed().asks(self.resolved(of_ty)).is_empty(),
             };
-            let states = valid_any
-                && (self.left_at(left).is_some()
-                    || self.reads_left(left).is_some_and(|(_, args)| {
-                        args.iter().any(|arg| self.left_at(*arg).is_some())
-                    }));
+            let states = valid_any && self.left_at(left).is_some();
             if states {
                 return None;
             }
@@ -1139,26 +1134,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let Some((left, becomes)) = part.term.outcome() else {
                     return Ok(None);
                 };
-                if let Some((of, args)) = s.reads_left(left) {
-                    let mut is_read = false;
-                    for arg in &args {
-                        let Some(arg_left) = s.left_at(*arg) else {
-                            continue;
-                        };
-                        match Stands::of(&arg_left, atom) {
-                            Stands::Same => is_read = true,
-                            Stands::Whole => said.whole = Some((arg_left, as_written(*arg).ty())),
-                            Stands::Part => said.is_in_parts = true,
-                            Stands::Apart => {}
-                        }
-                    }
-                    if is_read {
-                        let gives = s.left_reads((left, of, &args), becomes, (atom, ty), w);
-                        if let Some(gives) = s.unless_circle(gives)? {
-                            said.reads.push((Some(of), part.there.clone(), gives));
-                        }
-                    }
-                } else if let Some(of) = s.left_at(left) {
+                if let Some(of) = s.left_at(left) {
                     match becomes {
                         Becomes::Value(value) => match Stands::of(&of, atom) {
                             Stands::Same | Stands::Whole => {
@@ -1322,45 +1298,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.in_type(&left, of_ty, subject.at(), w)?.into_truth(w)
     }
 
-    /// The multi-argument `reads_held` function that `t` calls, with what the call takes.
-    /// Single-argument `reads_held` calls resolve directly through `left_at`.
-    fn reads_left(&self, t: TermRef<'m>) -> Option<(Callable, Vec<TermRef<'m>>)> {
-        let Form::Call(Callee::Fn(of), _, args) = as_written(t).form() else {
-            return None;
-        };
-        (self.model.reads_held(of) && args.len() > 1).then(|| (Callable::Fn(of), args.to_vec()))
-    }
-
-    /// That `of`, called by `t` on `args`, gives what `becomes` says, where `atom`, one of
-    /// those, is any value of the type `ty`.
-    fn left_reads(
-        &mut self,
-        (t, of, args): (TermRef<'m>, Callable, &[TermRef<'m>]),
-        becomes: Becomes<'m>,
-        (atom, ty): (&Atom, TyId),
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let left = self.fresh(atom, ty, t.at(), w)?;
-        let mut passed = Vec::with_capacity(args.len());
-        for arg in args {
-            let value = if self.left_at(*arg).as_ref() == Some(atom) {
-                let left = Meant::answer(left.clone(), self.resolved(ty), w)?;
-                self.read_at(left, arg.ty())?
-            } else {
-                self.meant(*arg, w)?
-            };
-            passed.push((*arg, value));
-        }
-        let gives = self.call_at(t, (CallTarget::Callable(of), of), &passed, w)?;
-        match becomes {
-            Becomes::Value(of) => {
-                let is = self.meant(of, w)?;
-                self.equal(gives, is, t.at(), w)
-            }
-            Becomes::Any(of_ty) => self.in_type(&gives, of_ty, t.at(), w)?.into_truth(w),
-        }
-    }
-
     /// The primed held root and moment `t` names, when `t` primes a held thing.
     fn primed_held_at(&self, t: TermRef<'m>) -> Option<(Root, Moment)> {
         let Form::Primed(place) = as_written(t).form() else {
@@ -1470,11 +1407,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             })
         };
         self.left_at(left).is_some_and(is_of_place)
-            || self.reads_left(left).is_some_and(|(_, args)| {
-                args.into_iter()
-                    .filter_map(|arg| self.left_at(arg))
-                    .any(is_of_place)
-            })
     }
 
     /// Each thing that `rule`, a rule of a call the step makes, says the value of where it
@@ -1695,27 +1627,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         if valid {
             let direct = self.left_at(left);
-            let atoms: Vec<Atom> = direct
-                .iter()
-                .cloned()
-                .chain(
-                    self.reads_left(left)
-                        .into_iter()
-                        .flat_map(|(_, args)| args.into_iter().filter_map(|arg| self.left_at(arg))),
-                )
-                .filter(|atom| atom.held_at().is_some())
-                .collect();
-            if !atoms.is_empty() {
+            if let Some(atom) = direct.as_ref().filter(|atom| atom.held_at().is_some()) {
                 if self.inside() {
-                    for atom in atoms {
-                        if let Some((root, moment)) = atom.held_at() {
-                            self.no_stay.insert((moment, root));
-                        }
+                    if let Some((root, moment)) = atom.held_at() {
+                        self.no_stay.insert((moment, root));
                     }
                 } else {
                     let there = self.reached_here(w);
-                    self.stated_places
-                        .extend(atoms.into_iter().map(|a| (a, there.clone())));
+                    self.stated_places.push((atom.clone(), there));
                 }
             } else if direct.is_none()
                 && !matches!(

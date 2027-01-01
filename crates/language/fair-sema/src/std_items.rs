@@ -44,17 +44,6 @@ impl<R: Role> Claims<R> {
     }
 }
 
-/// Whether a log of the store lives in memory or on disk (`std.store.keeping`).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
-pub enum Keeping {
-    /// Lives in the lifespan of what declares it.
-    Memory,
-    /// Outlives the lifespan.
-    Disk,
-}
-
-impl LibraryEnum for Keeping {}
-
 /// What a flow promises of arrivals (`std.core.delivery_mode`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
 pub enum DeliveryMode {
@@ -86,7 +75,6 @@ pub const CORE_WORDS: &[Words] = &[
     InterpRole::WORDS,
     CoreNative::WORDS,
     LineLayout::WORDS,
-    Keeping::WORDS,
     DeliveryMode::WORDS,
 ];
 
@@ -257,12 +245,6 @@ pub struct Vocab {
     /// The optional mark of a var or a field that a start of its lifespan
     /// leaves as it was.
     pub(crate) kept: Option<RecordId>,
-    /// The optional `std.store.log` record.
-    pub(crate) log: Option<RecordId>,
-    /// The optional `kept` field of `std.store.log`.
-    pub(crate) log_kept: Option<FieldId>,
-    /// The optional `std.store.keeping` enum cases.
-    pub(crate) keeping: Option<Cases<Keeping>>,
     /// The optional source field of a graph edge.
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
@@ -340,11 +322,6 @@ impl Vocab {
             ends: ModelRole::lifespan_ends(&model),
             cuts: ModelRole::lifespan_cuts(&model),
         };
-        let keeping = match std.library_cases::<Keeping>() {
-            Ok(cases) => Some(cases),
-            Err(StdError::Missing { .. }) => None,
-            Err(why) => return Err(why),
-        };
         let delivers = DeliversRoles {
             record: ModelRole::delivers(&model),
             as_field: ModelRole::delivers_as(&model),
@@ -398,9 +375,6 @@ impl Vocab {
             detached: ModelRole::detached(&model),
             blocking: ModelRole::blocking(&model),
             kept: ModelRole::kept(&model),
-            log: ModelRole::log(&model),
-            log_kept: ModelRole::log_kept(&model),
-            keeping,
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
             surface: SurfaceRoles::of(&model),
@@ -499,16 +473,10 @@ impl Vocab {
         Some((self.edge_from?, self.edge_to?))
     }
 
-    /// The `std.store.log` record, where the library marks it.
+    /// The optional `std.core.reads_held` mark record.
     #[must_use]
-    pub const fn log(&self) -> Option<RecordId> {
-        self.log
-    }
-
-    /// The `kept` field of `std.store.log`, where the library marks it.
-    #[must_use]
-    pub const fn log_kept(&self) -> Option<FieldId> {
-        self.log_kept
+    pub const fn reads_held(&self) -> Option<RecordId> {
+        self.reads_held
     }
 
     /// The `std.observed.fact` record, where the library marks it.

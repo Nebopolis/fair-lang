@@ -9,13 +9,12 @@ use fair_lang_base::{Diagnosed, MapParts, Reported};
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     ComponentId, Group as _, Holder, MachineId, ModuleId, OfHolder as _, RecordId, RuleId, Sym,
-    ValueId, VarId, VariantId,
+    VarId, VariantId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{Atom, CallRef, Constructed, FieldSource, Form, Operation};
+use fair_terms::CallRef;
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
-use fair_value::Value;
 
 use super::Modelled;
 use super::applied::{Applied, HasAttrs as _};
@@ -33,9 +32,8 @@ use super::machine::{
 };
 use super::place::{Place, PlaceAt, Reach, Root};
 use crate::elaborated::{HasTerms, lifespan_attr_events};
-use crate::form::{AttrSite, Valued};
+use crate::form::AttrSite;
 use crate::route::held_when;
-use crate::std_items::Keeping;
 
 /// One attribute type carrying `via lifespan { ends, cuts }`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
@@ -185,7 +183,6 @@ pub(crate) struct Lifespans {
     start_outcome_rules: BTreeSet<RuleId>,
     unlifespanned: Vec<UnlifespannedWrite>,
     bad_start_targets: Vec<BadStartTarget>,
-    unread_logs: Vec<(ValueId, NodeRef)>,
 }
 
 /// Handle to one end step of a lifespan.
@@ -519,19 +516,6 @@ impl Modelled {
         &self.lifespans().bad_start_targets
     }
 
-    /// `store.log` values whose `kept` field had no known value where lifespans read it.
-    pub fn unread_log_keepings(
-        &self,
-    ) -> impl Iterator<Item = (Declared<'_, Any>, NodeRef, super::value::ModelNoValue<'_>)> {
-        self.lifespans().unread_logs.iter().map(move |&(id, at)| {
-            (
-                Declared::of(self, id.symbol()),
-                at,
-                super::value::ModelNoValue::new(self, fair_value::NoValue::Undecided(at)),
-            )
-        })
-    }
-
     /// Whether `variant` is the `ends` or `cuts` event of any `via lifespan` attribute type.
     #[must_use]
     pub fn is_lifespan_event(&self, variant: VariantId) -> bool {
@@ -590,14 +574,7 @@ impl Modelled {
         places.iter().any(|place| {
             match place.root().state_place() {
                 Some(StatePlace::Var(v)) if v == clock_var => return false,
-                Some(StatePlace::Store(value)) => {
-                    return match read_log_keeping(self, value) {
-                        LogKeeping::NotLog | LogKeeping::Known(Keeping::Disk) => false,
-                        LogKeeping::Known(Keeping::Memory)
-                        | LogKeeping::Uncomputed(_)
-                        | LogKeeping::Failed => !self.resets_in_lifespan(place),
-                    };
-                }
+                Some(StatePlace::Store(_)) => return false,
                 _ => {}
             }
             !self.resets_in_lifespan(place) && !kept.is_kept(place)
@@ -645,8 +622,7 @@ impl Lifespans {
             symbols: model.signed().names().symbols(),
             by_root: &by_root,
         };
-        let mut unread_logs = BTreeMap::new();
-        populate_lifespan_places(model, &lookup, &mut lifespans, &mut unread_logs);
+        populate_lifespan_places(model, &lookup, &mut lifespans);
 
         let everywhere = every_rule(model);
         let event_rules = collect_event_rules(model, &lookup, &events);
@@ -703,7 +679,7 @@ impl Lifespans {
             }
         }
 
-        let unlifespanned = find_unlifespanned_writes(model, &lookup, &mut unread_logs);
+        let unlifespanned = find_unlifespanned_writes(model, &lookup);
         Lifespans {
             kinds,
             events,
@@ -713,7 +689,6 @@ impl Lifespans {
             start_outcome_rules,
             unlifespanned,
             bad_start_targets,
-            unread_logs: unread_logs.into_iter().collect(),
         }
     }
 
@@ -832,7 +807,6 @@ fn populate_lifespan_places(
     model: &Modelled,
     lookup: &LifespanLookup<'_>,
     lifespans: &mut [Lifespan],
-    unread_logs: &mut BTreeMap<ValueId, NodeRef>,
 ) {
     let (symbols, sigs) = (model.signed().names().symbols(), model.signed().sigs());
     let kept = Kept {
@@ -852,22 +826,6 @@ fn populate_lifespan_places(
             );
         }
         lifespans[idx].holds.add(place);
-    }
-    for value in symbols.design_ids().filter_map(ValueId::of) {
-        let Some(idx) = lookup.of_sym(Some(value.symbol())) else {
-            continue;
-        };
-        match read_log_keeping(model, value) {
-            LogKeeping::Known(Keeping::Memory) => {
-                let place = Place::of_store(value);
-                lifespans[idx].starts.add(place.clone());
-                lifespans[idx].holds.add(place);
-            }
-            LogKeeping::Uncomputed(at) => {
-                unread_logs.entry(value).or_insert(at);
-            }
-            LogKeeping::NotLog | LogKeeping::Known(Keeping::Disk) | LogKeeping::Failed => {}
-        }
     }
     let mut by_lifespan: Vec<Vec<MachineId>> = vec![Vec::new(); lifespans.len()];
     for machine in symbols.design_ids().filter_map(MachineId::of) {
@@ -895,117 +853,6 @@ fn populate_lifespan_places(
     }
     for (lifespan, machines) in lifespans.iter_mut().zip(by_lifespan) {
         lifespan.machines = machines.into_boxed_slice();
-    }
-}
-
-/// Result of reading `std.store.log.kept` on a declared value.
-enum LogKeeping {
-    NotLog,
-    Known(Keeping),
-    Failed,
-    Uncomputed(NodeRef),
-}
-
-/// Reads `std.store.log.kept` on `value` using std's declared default when omitted.
-/// Never guesses when the field has no known value.
-fn read_log_keeping(model: &Modelled, value: ValueId) -> LogKeeping {
-    let vocab = model.vocab();
-    let (Some(log_record), Some(log_kept), Some(keeping)) =
-        (vocab.log, vocab.log_kept, vocab.keeping.as_ref())
-    else {
-        return LogKeeping::NotLog;
-    };
-    let signed = model.signed();
-    if signed
-        .sigs()
-        .value(value)
-        .and_then(|ty| signed.types().ty(ty).laid_out_by())
-        != Some(log_record)
-    {
-        return LogKeeping::NotLog;
-    }
-    let bodies = model.bodies();
-    let mut seen_vals = BTreeSet::from([value]);
-    let mut cur_field = log_kept;
-    let mut term = match bodies.open(Valued::Line(value)) {
-        Ok(Some(opened)) => opened.root(),
-        Ok(None) => return LogKeeping::Uncomputed(signed.names().symbols().at(value).into()),
-        Err(_) => return LogKeeping::Failed,
-    };
-    // Resolve `log_kept` through `Make`, spreads, value aliases, and std's declared default.
-    let field_term = loop {
-        match term.form() {
-            Form::Op(Operation::Make {
-                of: Constructed::Record(made),
-                spreads,
-                fields,
-            }) if made == log_record => {
-                match fields
-                    .iter()
-                    .find(|(f, _)| *f == cur_field)
-                    .map(|(_, s)| *s)
-                {
-                    Some(FieldSource::Given { term, .. }) => break term,
-                    None | Some(FieldSource::Default) => {
-                        match bodies.open(Valued::Default(cur_field)) {
-                            Ok(Some(default)) => break default.root(),
-                            Ok(None) => return LogKeeping::Uncomputed(term.at()),
-                            Err(_) => return LogKeeping::Failed,
-                        }
-                    }
-                    // Only an attribute inherits a field.
-                    Some(FieldSource::Inherited(_)) => return LogKeeping::Uncomputed(term.at()),
-                    Some(FieldSource::Spread { spread, field }) => {
-                        let Some(&src) = spreads.get(spread) else {
-                            return LogKeeping::Uncomputed(term.at());
-                        };
-                        term = src;
-                        cur_field = field;
-                    }
-                }
-            }
-            Form::Atom(Atom::Value(other)) if seen_vals.insert(other) => {
-                term = match bodies.open(Valued::Line(other)) {
-                    Ok(Some(opened)) => opened.root(),
-                    Ok(None) => return LogKeeping::Uncomputed(term.at()),
-                    Err(_) => return LogKeeping::Failed,
-                };
-            }
-            _ if term.first_error().is_some() => return LogKeeping::Failed,
-            _ => return LogKeeping::Uncomputed(term.at()),
-        }
-    };
-    // Evaluate to a known value, following `const` references.
-    let mut eval = field_term;
-    let mut seen_consts = BTreeSet::new();
-    let val = loop {
-        if let Some(val) = eval
-            .written(signed.names(), signed)
-            .and_then(|w| w.into_whole().ok())
-        {
-            break val;
-        }
-        if let Form::Atom(Atom::Const(c)) = eval.form()
-            && seen_consts.insert(c)
-        {
-            eval = match bodies.open(Valued::Const(c)) {
-                Ok(Some(opened)) => opened.root(),
-                Ok(None) => return LogKeeping::Uncomputed(eval.at()),
-                Err(_) => return LogKeeping::Failed,
-            };
-            continue;
-        }
-        return if eval.first_error().is_some() {
-            LogKeeping::Failed
-        } else {
-            LogKeeping::Uncomputed(eval.at())
-        };
-    };
-    match val {
-        Value::Variant(v) => keeping
-            .case(v.of())
-            .map_or(LogKeeping::Uncomputed(eval.at()), LogKeeping::Known),
-        _ => LogKeeping::Uncomputed(eval.at()),
     }
 }
 
@@ -1426,7 +1273,6 @@ fn collect_end_refinements(
 fn find_unlifespanned_writes(
     model: &Modelled,
     lookup: &LifespanLookup<'_>,
-    unread_logs: &mut BTreeMap<ValueId, NodeRef>,
 ) -> Vec<UnlifespannedWrite> {
     let symbols = model.signed().names().symbols();
     let kept = Kept {
@@ -1438,7 +1284,7 @@ fn find_unlifespanned_writes(
         if !writes.is_unread()
             && !seen.contains_key(&home)
             && lookup.of_home(home).is_none()
-            && writes_outliving(model, &kept, lookup, writes, unread_logs)
+            && writes_outliving(model, &kept, lookup, writes)
         {
             let at = match home {
                 Home::Component(comp) => symbols.node(comp.symbol()).unwrap_or(fallback_at),
@@ -1490,13 +1336,12 @@ fn find_unlifespanned_writes(
 }
 
 /// Whether `writes` writes any place that outlives memory: `via store.kept`,
-/// `store.file` / `store.dir` / `store.log` with `kept = disk`, or a place in a lifespan.
+/// a `via held` thing, or a place in a lifespan.
 fn writes_outliving(
     model: &Modelled,
     kept: &Kept<'_, Modelled>,
     lookup: &LifespanLookup<'_>,
     writes: &Reach,
-    unread_logs: &mut BTreeMap<ValueId, NodeRef>,
 ) -> bool {
     let Some(places) = writes.places() else {
         return false;
@@ -1506,14 +1351,8 @@ fn writes_outliving(
     for place in places {
         match place.root().state_place() {
             Some(StatePlace::Var(v)) if v == clock_var => continue,
-            Some(StatePlace::Store(value)) => {
-                match read_log_keeping(model, value) {
-                    LogKeeping::NotLog | LogKeeping::Known(Keeping::Disk) => outlives = true,
-                    LogKeeping::Uncomputed(at) => {
-                        unread_logs.entry(value).or_insert(at);
-                    }
-                    LogKeeping::Known(Keeping::Memory) | LogKeeping::Failed => {}
-                }
+            Some(StatePlace::Store(_)) => {
+                outlives = true;
                 continue;
             }
             _ => {}
