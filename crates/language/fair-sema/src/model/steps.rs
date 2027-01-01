@@ -479,8 +479,15 @@ impl Modelled {
         let mut roots = Vec::new();
         let mut between = Reach::NOTHING;
         for step in all {
-            if step.is_sent_only() {
-                continue;
+            match step {
+                DesignStep::Machine(m) if m.is_sent_only() => {
+                    if !receivers.contains(&m.machine()) {
+                        between.join(step.between_writes());
+                    }
+                    continue;
+                }
+                DesignStep::End(_) if step.is_sent_only() => continue,
+                _ => {}
             }
             if step.writes_any(reads)
                 || step.unmade_sends()?.is_some()

@@ -1,5 +1,5 @@
 of = "rule: \"◇\" P (unrelated step runs between send and take)"
-says = "A third machine may toggle `open` between a send and its take, so a mirror that drops items when `¬ open` breaks `◇ (mirror.c = source.v)` while one that always takes holds."
+says = "A gate machine driven by a controller send may close `open` between a send and its take, so a mirror that drops items when `¬ open` breaks `◇ (mirror.c = source.v)` while one that always takes holds."
 guide = "13, Settled rules"
 
 [both]
@@ -12,15 +12,22 @@ use std.process { process_event }
 via process.runs
 enum phase = ready
 enum ev = bump via observed.observed
-enum gate_ev = toggle via observed.observed
+enum ctrl_ev = stop via observed.observed
+enum gate_ev = close
 enum msg = changed { n: int }
 var open: bool
+component controller
+  var s: phase
+  machine cm over s on ctrl_ev initial ready
+    ready on stop → stay do send(gate_ev.close)
 component gate
   var s: phase
-  effect flip writes open
-    rule r_flip must then open' := (¬ open)
+  effect shut writes open
+    rule r_shut must then open' := false
   machine gm over s on gate_ev initial ready
-    ready on toggle → stay do flip
+    ready on close → stay do shut
+flow controller → gate { gate_ev }
+  via delivers
 component source
   var s: phase
   var v: int
