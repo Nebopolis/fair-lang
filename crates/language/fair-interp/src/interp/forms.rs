@@ -1707,6 +1707,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         right: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if op == Logic::Or
+            && self.stating.as_ref().is_some_and(|s| s.in_may)
+            && (self.model.names_calls(t)
+                || t.descendants()
+                    .into_iter()
+                    .any(|one| one.outcome().is_some()))
+        {
+            let _ = self.meant(left, w);
+            let _ = self.meant(right, w);
+            return Ok(known_of(Value::Truth(true), t.ty()));
+        }
         let read = self.meant(left, w);
         let joined = self.joined(op, read.clone(), |s, w| s.meant(right, w), t.ty(), w);
         if op != Logic::Or || self.head().reading != CallReading::Chosen {
@@ -1782,6 +1793,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         right_t: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if let Some(done) = self.note_outcome(t, w) {
+            return done;
+        }
         let at = t.at();
         let (left_ty, right_ty) = (left_t.ty(), right_t.ty());
         let (left, right) = (self.meant(left_t, w)?, self.meant(right_t, w)?);

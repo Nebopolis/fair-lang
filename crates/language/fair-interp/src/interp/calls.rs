@@ -2518,6 +2518,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some(reading) = reading {
             match reading {
                 super::session::CallReading::Make | super::session::CallReading::Chosen => {
+                    if self.stating.as_ref().is_some_and(|s| s.in_may) {
+                        self.collect_may_call((t, callee, args), w)?;
+                        return Ok(super::forms::known_of(Value::Truth(true), t.ty()));
+                    }
                     let site = self.head().site(at);
                     let own = Atom::of(AtomOf::Made(site.clone()));
                     let own = self.atom(&own, t.ty(), at, w);

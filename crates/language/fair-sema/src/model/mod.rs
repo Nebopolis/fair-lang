@@ -588,6 +588,33 @@ impl Modelled {
         self.model.effects.signature(of)
     }
 
+    /// The places stated in some state by a call of `of`: its own rules and
+    /// calls, plus its op's contract rules for a provider's definition.
+    #[must_use]
+    pub fn call_stated(&self, of: Callee) -> place::Reach {
+        self.model.effects.call_stated(self.signed().sigs(), of)
+    }
+
+    /// The places stated in some state by `op`'s contract rules.
+    #[must_use]
+    pub fn op_contract_stated(&self, op: OpId) -> place::Reach {
+        self.model
+            .effects
+            .try_signature(fair_terms::Provided::Contract(op).callee(true))
+            .map_or(place::Reach::NOTHING, |sig| sig.stated().clone())
+    }
+
+    /// The places stated in some state by `rules`, read in `doer`, including
+    /// calls those rules make.
+    #[must_use]
+    pub fn stated_by_rules(
+        &self,
+        doer: &place::Place,
+        rules: impl IntoIterator<Item = RuleId>,
+    ) -> place::Reach {
+        self.model.effects.stated_by_rules(self, doer, rules)
+    }
+
     /// The model of `id`, of the layer that declares it, or why it has none;
     /// none where no layer declares it.
     #[must_use]

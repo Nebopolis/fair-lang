@@ -11,7 +11,6 @@ use fair_base::{Cited, CitedText, Name, NodePath};
 use fair_lang_base::{Reported, Span};
 use fair_syntax::NodeRef;
 
-use crate::form::stands::RuleStands;
 use crate::form::{BodyKey, EffectParts, FnParts, KeptRule, ValueParts, Valued};
 use crate::route::{DeclaredRange, Promise, Route};
 use crate::term::{Opened, Viewed};
@@ -23,7 +22,7 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 use fair_terms::{
-    Arose, Atom, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
+    Arose, Atom, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
     ReadBy, Terms,
 };
 use fair_types::OpSig;
@@ -1981,27 +1980,8 @@ impl<'m> Declared<'m, kind::Rule> {
     /// it. One that reads what a step holds, makes a call of anything but the value it is on,
     /// or is a component's or a machine's, is of what serves the op.
     pub(super) fn is_of_contract(&self, op: OpId) -> bool {
-        let signed = self.model.signed();
-        self.view().is_some_and(|viewed| {
-            let parts = &viewed.parts().parts;
-            let mut terms = parts.when.into_iter().chain([parts.then]);
-            let this = parts.this.local().map(|id| viewed.built().local(id));
-            let is_on_this = |call: CallRef<'_>| {
-                let on = call.args().next();
-                on.is_some_and(|on| this.is_some_and(|this| on.is_read_of(this)))
-            };
-            matches!(parts.stands(), RuleStands::Design)
-                && signed.names().symbols().component_of(self.id()).is_none()
-                && parts.ops().any(|one| one == op)
-                && !terms.any(|term| {
-                    let term = viewed.built().term(term);
-                    let calls = term.calls_made(signed).into_iter();
-                    term.reads_state()
-                        || calls
-                            .into_iter()
-                            .any(|(call, made, _)| made && !is_on_this(call))
-                })
-        })
+        self.view()
+            .is_some_and(|viewed| super::effects::is_contract_rule(self.model, viewed, op))
     }
 
     /// The events or ops of the rule's occasion that it holds on with no

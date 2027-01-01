@@ -2,14 +2,14 @@
 //! an inherent op or a provider's definition, or an op served by the rules on
 //! it alone.
 
-use fair_names::symbols::{AnswerId, Doer, OpId, RuleId};
+use fair_names::symbols::{Doer, RuleId};
 use fair_sema::model::declared::Promised;
 use fair_sema::model::every::{AskedRefinement, AskedRule, Unmachined};
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::lifespan::EndStep;
 use fair_sema::model::lone::Lone;
 use fair_sema::model::machine::Event;
-use fair_sema::model::place::Place;
+use fair_sema::model::place::{Place, Reach};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, LocalRef, Logic, Passed, ReadBy};
@@ -18,7 +18,7 @@ use super::super::atom::{Atom, AtomOf};
 use super::super::gave::OfCall;
 use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::machine::opened_rule;
-use super::super::outcome::{CallLeft, Outcome, Typing, op_written_places};
+use super::super::outcome::{Outcome, Typing};
 use super::super::plan::{Planned, StepPlan};
 use super::super::precondition::{CallIndex, CallRule};
 use super::super::session::{
@@ -107,7 +107,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 &plan.calls[..]
             };
             for made in made {
-                session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
+                session.made_call(plan, made, None, (&mut parts, &mut calls), cursor, w);
             }
             if let Some(end) = end {
                 let before_end = plan.before(Moment::After);
@@ -131,7 +131,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .or_else(|| lone.op().map(Event::Op)),
             holds: w.truth_of(true),
             calls,
-            stays: Vec::new(),
         };
         (taking, asked)
     }
@@ -168,24 +167,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let moments = (Moment::Before, Moment::After);
         match cursor {
             CallStop::All => {
-                if let (Ok(must), Ok(may)) = (
-                    self.lone_rules(lone, lone.says()),
-                    self.lone_rules(lone, lone.allows()),
-                ) {
-                    let mut excluded = Vec::new();
-                    if self.plan().is_some_and(|plan| plan.replaces)
-                        && let Some(each) = lone.member().and_then(|of| of.collection())
-                    {
-                        excluded.push(Atom::held(each, Moment::After));
-                    }
-                    self.left_at.push(CallLeft {
-                        to: Moment::After,
-                        tag: self.event_tag.clone(),
-                        must: must.into(),
-                        may: may.into(),
-                        excluded,
-                    });
-                }
+                let saved = self.enter_stating(Moment::After, self.lone_ever_stated(lone));
                 let named = self.named_len();
                 for rule in lone.says() {
                     let given = match lone.doer() {
@@ -208,7 +190,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     });
                     parts.push((given, holds));
                 }
+                if let Ok(may) = self.lone_rules(lone, lone.allows()) {
+                    for rule in &may {
+                        self.collect_may_rule(rule, w);
+                    }
+                }
                 self.named_calls(named, parts, w);
+                if self.plan().is_some_and(|plan| plan.replaces)
+                    && let Some(each) = lone.member().and_then(|of| of.collection())
+                {
+                    self.note_stated_place(Atom::held(each, Moment::After), w.truth_of(true));
+                }
+                self.leave_stating(saved, None, lone.at());
                 self.settle_gaves((parts, calls), w);
             }
             CallStop::At {
@@ -270,6 +263,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             } else {
                 Typing::WrittenAgain
             },
+            ever_stated: self.lone_ever_stated(lone),
         };
         let op_may_only = (nth.is_none() && lone.is_of_definition())
             .then(|| {
@@ -305,77 +299,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         });
         each.collect()
     }
-    /// Builds a `CallRule` for a rule of `op`'s interface contract, evaluated against
-    /// provider definition `answer`.
-    fn op_contract_rule(
-        &mut self,
-        op: OpId,
-        answer: AnswerId,
-        rule: RuleId,
-        w: &mut W,
-    ) -> Result<CallRule<'m, W>, Why> {
-        let contract = opened_rule(self.model, rule)?;
-        let ans = contract.answering();
-        let inputs = (ans.inputs.into_iter().enumerate())
-            .filter_map(|(at, one)| Some((one?, Passed::Input(at))));
-        let mut bound: BoundLocals<'m, W> = inputs
-            .map(|(local, passed)| {
-                let at = Atom::held(&Place::passed(passed), Moment::Before);
-                (local, LocalBound::Place(at))
-            })
-            .collect();
-        if let Some(this) = ans.this {
-            let at = Atom::held(&Place::passed(Passed::Answering), Moment::Before);
-            let read = (answer, this.ty());
-            bound.push((this, self.as_interface(LocalBound::Place(at), read, w)?));
-        }
-        if let Some(answer_local) = ans.answer {
-            bound.push((answer_local, LocalBound::Place(Atom::of(AtomOf::Answer(op)))));
-        }
-        let frame = Opening {
-            instance: self.standing_of(contract),
-            types: self.interface_types(answer, &[]),
-            mentions: true,
-            ..(self.head()).over(Opens::Callee, (Moment::Before, Some(Moment::After)))
-        };
-        Ok(self.rule_of_call((rule, contract), frame, bound))
-    }
 
-    /// Stay obligations that `op`'s contract places on provider definition `answer`:
-    /// wherever the contract states a place in some state and states nothing in the
-    /// current state, the provider must leave that place unchanged.
-    pub(super) fn op_contract_stays(
-        &mut self,
-        op: OpId,
-        answer: AnswerId,
-        at: fair_syntax::NodeRef,
-        w: &mut W,
-    ) -> Result<Vec<W::Truth>, Why> {
-        let must: Vec<CallRule<'m, W>> = self
-            .model
-            .promised(ReadBy::Op(op))
-            .map(|(rule, _)| self.op_contract_rule(op, answer, rule, w))
-            .collect::<Result<_, _>>()?;
-        let may: Vec<CallRule<'m, W>> = self
-            .model
-            .allowed_on_op(op)
-            .iter()
-            .map(|&rule| self.op_contract_rule(op, answer, rule, w))
-            .collect::<Result<_, _>>()?;
-        if must.is_empty() && may.is_empty() {
-            return Ok(Vec::new());
+    /// Static stated places of `lone` from `fair-sema`.
+    fn lone_ever_stated(&self, lone: Lone<'m>) -> Reach {
+        if let (Some(doer), Some(site)) = (lone.doer(), lone.site()) {
+            return site.carry(self.model.footprint(Callee::from(doer)).stated(), true);
         }
-        let signed = self.model.signed();
-        let provision = signed.names().symbols().owner(answer);
-        let provider_ty = signed.sigs().of(provision).ok().map(|sig| sig.provider);
-        let frame = Opening {
-            types: self.interface_types(answer, &[]),
-            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
-        };
-        self.framed(frame, Vec::new(), |s| {
-            let places = op_written_places(s, op, provider_ty)?;
-            s.contract_stays(&must, &may, &places, at, w)
-        })
+        self.model.stated_by_rules(
+            &Place::doer(),
+            lone.says().iter().chain(lone.allows()).copied(),
+        )
     }
 }
 
@@ -390,6 +323,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
         self.ensure_taking(w);
         self.recording = was_recording;
         let asked = self.op_rule_after(w);
+        self.give_stays(w);
         self.truth_or_failed(asked, w)
     }
 
@@ -401,23 +335,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
         };
         let op = op.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
         let contract = opened_rule(self.model, self.over.of.rule().id())?;
-        let ans = contract.answering();
-        let inputs = (ans.inputs.into_iter().enumerate())
-            .filter_map(|(at, one)| Some((one?, Passed::Input(at))));
-        let mut bound: BoundLocals<'m, W> = inputs
-            .map(|(local, passed)| {
-                let at = Atom::held(&Place::passed(passed), Moment::Before);
-                (local, LocalBound::Place(at))
-            })
-            .collect();
-        if let Some(this) = ans.this {
-            let at = Atom::held(&Place::passed(Passed::Answering), Moment::Before);
-            let read = (answer.id(), this.ty());
-            bound.push((this, self.as_interface(LocalBound::Place(at), read, w)?));
-        }
-        if let Some(answer) = ans.answer {
-            bound.push((answer, LocalBound::Place(Atom::of(AtomOf::Answer(op)))));
-        }
+        let bound = self.op_contract_bound(op, answer.id(), contract, w)?;
         let goal = Opening {
             instance: self.standing_of(contract),
             types: self.interface_types(answer.id(), &[]),
@@ -476,6 +394,7 @@ impl<'m, W: World<'m>, S: Unmachined<'m>> Interpreting<'m, W, Across<'m, AskedRu
         });
         self.recording = false;
         self.assume_replaced_if_read(w);
+        self.give_stays(w);
         self.recording = was_recording;
         self.truth_or_failed(asked, w)
     }

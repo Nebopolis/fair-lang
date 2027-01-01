@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 use crate::moment::Moment;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, ReachesAll, Root};
-use fair_terms::{Callee, LocalRef, PlaceRef, PlaceRoot};
+use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
 use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
 use fair_value::Interim;
@@ -110,12 +110,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     }
                 }
                 Frame::Written => {
-                    if !self.is_telling(moment)
-                        && let Some(settled) =
-                            self.settled_of(atom, ty, at, (before, made.as_ref()), w)?
-                    {
-                        return Ok(settled);
-                    }
                     // Where the call that writes it is not made, it holds what it held.
                     let is_open = !matches!(is_made, Some(Readout::Known(true)));
                     if let Some(made) = made.filter(|_| is_open) {
@@ -286,35 +280,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         )
     }
 
-    /// The domain's value of `atom` as settled by the rules of the call that writes it:
-    /// open only where `unstated` names an inner call whose own rules leave it open.
-    pub(super) fn fresh_settled(
-        &mut self,
-        atom: &Atom,
-        ty: TyId,
-        at: NodeRef,
-        unstated: Option<Callee>,
-        w: &mut W,
-    ) -> Result<W::Value, Why> {
-        let open = unstated.map(|by| {
-            ReadOpen::new(
-                OpenOf::Unstated(by),
-                Some(atom.at(Moment::Before)),
-                self.model,
-            )
-        });
-        self.once(
-            |memo| &mut memo.fresh,
-            atom.clone(),
-            |this, w| {
-                let value = this.domain_value_as(atom, ty, at, open, w)?;
-                this.typed(atom, value.clone(), ty, at, w);
-                Ok(value)
-            },
-            w,
-        )
-    }
-
     /// A new value of the domain for `atom`.
     pub(super) fn domain_value(
         &mut self,
@@ -324,18 +289,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<W::Value, Why> {
         let written = atom.held_at().filter(|_| self.is_left(atom));
-        let is_replaced = written.is_some_and(|(root, moment)| {
-            moment == Moment::After
+        let is_settled = written.is_some_and(|(root, moment)| {
+            let place = Place::at(root, &atom.fields);
+            let is_replaced = moment == Moment::After
                 && self.plan().is_some_and(|plan| {
                     plan.replaces
                         && plan
                             .machine()
                             .and_then(|m| m.collection())
-                            .is_some_and(|each| Place::at(root, &atom.fields) == *each)
-                })
+                            .is_some_and(|each| place == *each)
+                });
+            is_replaced || self.is_ever_stated(moment, &place)
         });
         let unstated = written
-            .filter(|_| !is_replaced)
+            .filter(|_| !is_settled)
             .and_then(|(_, moment)| self.writer(moment).or_else(|| self.plan()?.first_callee()))
             .map(|by| {
                 ReadOpen::new(

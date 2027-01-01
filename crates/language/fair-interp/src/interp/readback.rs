@@ -878,8 +878,8 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
             let (mut eval, mut w) = self.second();
             w.vocabulary().seeks_one = seeks_one;
             eval.recording = true;
-            let (event, called, stays) = eval.taking_calls(calls, &mut w);
-            let taking = evaluate_taking(model, &mut eval, &mut w, event, called, stays);
+            let (event, called) = eval.taking_calls(calls, &mut w);
+            let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
             (taking, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
@@ -915,8 +915,8 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
             let (mut eval, mut w) = self.second();
             eval.recording = true;
             let _ = eval.call_asked(check, &mut w);
-            let (event, called, stays) = eval.taking_calls_ready(true, &mut w);
-            let taking = evaluate_taking(model, &mut eval, &mut w, event, called, stays);
+            let (event, called) = eval.taking_calls_ready(true, &mut w);
+            let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
             (taking, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
@@ -1016,11 +1016,11 @@ fn evaluate_taking<'r, 'm, W: World<'m>>(
     w: &mut EvalWorld<'r, 'm, W>,
     event: <EvalWorld<'r, 'm, W> as Theory<'m>>::Truth,
     called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W>>>,
-    stays: Vec<<EvalWorld<'r, 'm, W> as Theory<'m>>::Truth>,
 ) -> Taking<'m> {
     w.vocabulary().assume();
+    eval.give_stays(w);
     let mut parts = vec![(TakingPart::Event, event, None)];
-    for stay in stays {
+    for stay in eval.stays.clone() {
         parts.push((TakingPart::Event, stay, None));
     }
     for one in called {

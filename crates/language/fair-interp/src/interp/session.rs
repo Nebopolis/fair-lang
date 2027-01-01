@@ -42,7 +42,7 @@ use super::gave::OfCall;
 use super::handles::{ArmOf, AtTypes, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs, Told};
 use super::laws::{Defined, StatedLaw};
-use super::outcome::{CallLeft, Telling};
+use super::outcome::{StatedCall, Stating, Telling};
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -1365,17 +1365,14 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
-    /// The rules of each call or served step taken so far, by the moment it leaves.
-    pub(super) left_at: Vec<CallLeft<'m, W>>,
-    /// Written atoms currently being settled from `left_at`, to prevent cycles.
-    pub(super) open_left: Vec<Atom>,
-    /// Whether a read while settling a written atom hit `open_left`.
-    pub(super) left_circle: bool,
-    /// The active event index and tag while taking a step with several events.
-    pub(super) event_tag: Option<(usize, W::Truth)>,
-    /// Written atoms settled during a multi-event step loop, whose per-event stay
-    /// constraints are emitted once the loop finishes.
-    pub(super) multi_event_atoms: Vec<(Atom, TyId, NodeRef)>,
+    /// Active collector of stated places while reading one call's or served step's rules.
+    pub(super) stating: Option<Stating<W::Truth>>,
+    /// Stated outcomes recorded for each call or served step taken so far.
+    pub(super) stated_calls: Vec<StatedCall<W::Truth>>,
+    /// `(call_idx, atom)` pairs whose stay sentence has already been emitted.
+    pub(super) emitted_stays: HashSet<(usize, Atom)>,
+    /// Stay sentences assumed so far, checked by readback.
+    pub(super) stays: Vec<W::Truth>,
     /// Each two calls that the rules of one body name, whose order is said by
     /// no `do` list and changes what the body leaves.
     pub(super) unordered: Vec<Unordered<'m, W>>,
@@ -1501,11 +1498,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             given: StepGiven::Before,
             turns: Vec::new(),
             telling: None,
-            left_at: Vec::new(),
-            open_left: Vec::new(),
-            left_circle: false,
-            event_tag: None,
-            multi_event_atoms: Vec::new(),
+            stating: None,
+            stated_calls: Vec::new(),
+            emitted_stays: HashSet::new(),
+            stays: Vec::new(),
             unordered: Vec::new(),
             gave_reads: 0,
             named_rules: Vec::new(),
@@ -1865,6 +1861,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// given, and ties what each call of the step gave to the call: done
     /// before each question the domain asks.
     pub fn give_laws(&mut self, w: &mut W) {
+        self.give_stays(w);
         self.told = w.told();
         self.tie_gaves(w);
         self.laws_given(w);

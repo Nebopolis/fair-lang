@@ -307,7 +307,13 @@ fn checks_of<'m>(model: &'m Modelled, plan: &StepPlan<'m>) -> Vec<CallCheck<'m>>
             step.allows().map(|rule| rule.id()).collect(),
         ),
         Planned::Lone(lone) => (
-            !lone.says().is_empty() && !lone.is_asked_in_place(),
+            (!lone.says().is_empty()
+                || (lone.is_of_definition()
+                    && lone.op().is_some_and(|op| {
+                        !model.allowed_on_op(op).is_empty()
+                            && model.promised(ReadBy::Op(op)).next().is_none()
+                    })))
+                && !lone.is_asked_in_place(),
             lone.allows().to_vec(),
         ),
         Planned::End(end) => (!end.says().is_empty(), end.allows().to_vec()),

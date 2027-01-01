@@ -1829,3 +1829,81 @@ fn a_unique_field_is_a_condition_of_one_collection_that_each_value_is_asked() {
     let new = "(match (∃ x ∈ rows · x.key = r.key) | true → rows | false → rows ∪ { r })";
     assert_eq!(of(&format!("{added}{new}\n")), Vec::<String>::new());
 }
+
+#[test]
+fn a_provider_must_keep_a_place_where_its_op_contract_states_nothing() {
+    let base = "interface Store\n\
+        \x20 op touch(ready: bool, v: int) writes v\n\
+        rule r_touch must when Store.touch ∧ ready then v' := 1\n\
+        record box { n: int }\n\
+        \x20 provides Store\n\
+        \x20   op touch writes v\n";
+    let bad = format!(
+        "{base}      rule r_set must when ready then v' := 1\n\
+         \x20     rule r_bad must when ¬ ready then v' := 2\n"
+    );
+    let found = error_codes(&bad);
+    assert!(
+        found.iter().any(|c| c == "steps.breaks"),
+        "expected provider writing unstated place to break: {found:?}"
+    );
+    let good = format!("{base}      rule r_good must when ready then v' := 1\n");
+    assert_eq!(error_codes(&good), Vec::<String>::new());
+
+    // A provider whose op has only a `may` contract rule must also keep the place
+    // in states where the `may` rule does not state it.
+    let may_bad = "interface StoreMay\n\
+        \x20 op touch(ready: bool, v: int) writes v\n\
+        rule r_touch may when StoreMay.touch ∧ ready then v' := 1\n\
+        record box { n: int }\n\
+        \x20 provides StoreMay\n\
+        \x20   op touch writes v\n\
+        \x20     rule r_bad must when ¬ ready then v' := 2\n";
+    let found_may = error_codes(may_bad);
+    assert!(
+        found_may.iter().any(|c| c == "steps.breaks"),
+        "expected provider breaking may-only op contract stay: {found_may:?}"
+    );
+}
+
+#[test]
+fn a_caller_of_an_interface_op_takes_stay_where_contract_states_nothing() {
+    let text = "enum phase = idle | done\n\
+        enum ev = go\n\
+        interface Store\n\
+        \x20 op touch(ready: bool, v: int) writes v\n\
+        rule r_touch must when Store.touch ∧ ready then v' := 1\n\
+        var s: Store\n\
+        var note: int\n\
+        var ready: bool\n\
+        var at: phase\n\
+        machine m over at on ev initial idle terminal done\n\
+        \x20 idle on go → done do s.touch(ready, note)\n\
+        rule r_keep must then note ≠ 2\n";
+    assert_eq!(error_codes(text), Vec::<String>::new());
+}
+
+#[test]
+fn call_outcomes_with_any_may_and_served_op_refusal_settle_from_rules() {
+    let set_any = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect put writes note\n  rule r_any must then note' :∈ int\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do put\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(set_any), ["steps.breaks"]);
+
+    let set_may = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect put writes note\n  rule r_must must then note' ≠ 3\n  rule r_may may then note' := 1\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do put\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(set_may), ["steps.breaks"]);
+
+    let served_refuse = "use std.observed\n\
+        interface Api\n  op Put(int) → bool\n\
+        component caller\n  via observed.outside\n\
+        component srv\n  var note: int\n\
+        \x20 rule r_put must when Api.Put ∧ input = 1 then note' := 1 ∧ answer := true\n\
+        \x20 rule r_ref must when Api.Put ∧ input ≠ 1 then answer := false\n\
+        flow caller → srv { Api.Put }\n\
+        rule r must then srv.note ≠ 2\n";
+    assert_eq!(error_codes(served_refuse), Vec::<String>::new());
+}
