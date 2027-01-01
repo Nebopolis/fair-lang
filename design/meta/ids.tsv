@@ -161,6 +161,7 @@
 0hc6p5kk	rule	foundation/os		r_a_short_socket_path_always_fits_an_address	3ebaf921
 0hcbhh9j	fn	language/elab		body_read	dc9242c8
 0hfp3w90	case	docs/usage	vy11sgre		83414521
+0hhe66yf	fn	language/check		is_asked_of_the_model	0f0ad743
 0hjc8zcq	op	foundation/os	6pye26dh	connect	91fc7dfc
 0hkes3gk	case	language/types	rab69pw3		872d2875
 0hpek3h1	op	language/names	8yfnybhf	get	77c0b40c
@@ -6133,6 +6134,7 @@ p1f29zq8	case	language/types	0jme3b95		89d757c1
 p1gg4tr6	section	language/syntax		how_deep_a_line_nests	a2facb69
 p1rzjcyf	record	language/syntax		AliasHead	ad05d063
 p1wnhkz0	section	language/syntax		lines_under_no_other	a2facb69
+p23nrv7r	section	language/check		asks_model	a2facb69
 p279gzxn	rule	docs/lessons		r_each_example_teaches_a_thing_of_its_own	f4f3650e
 p2g9n0rq	op	language/base	jh6r99s3	start	ce1a754b
 p2gvvrd7	transition	language/prove	jfa6yhdm		95f40511
