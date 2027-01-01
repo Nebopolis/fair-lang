@@ -1,0 +1,34 @@
+of = "cost.quota of"
+says = "`cost.quota`'s `of` names a record instead of a component or op."
+guide = "6, References; 10, Quotas; std.cost"
+
+[both]
+"a.fair" = """
+# fair
+component svc
+record not_svc { x: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.cost
+cost.quota q {
+  of = svc,
+  scope = "per key",
+  shared = "all callers",
+  source = "service docs"
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.cost
+cost.quota q {
+  of = not_svc,
+  scope = "per key",
+  shared = "all callers",
+  source = "service docs"
+}
+"""

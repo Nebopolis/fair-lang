@@ -1,0 +1,35 @@
+of = "http.headers: on flow (unsent)"
+says = "A flow carrying `via http.headers` carries only an op with no `http.route`, so no HTTP request carries those headers."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+use std.http
+use std.observed
+component client
+  via observed.outside
+component server
+record hdrs { agent: text }
+interface Api
+  via http.service { base = "/api" }
+  op Routed() → text
+    via http.route { method = http.method.get, path = "/r" }
+  op Plain() → text
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.http
+flow client → server { Api.Routed }
+  via http.headers { from = hdrs }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.http
+flow client → server { Api.Plain }
+  via http.headers { from = hdrs }
+"""

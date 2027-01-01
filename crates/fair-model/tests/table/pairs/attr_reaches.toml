@@ -1,0 +1,25 @@
+of = "attr: reaches"
+says = "An attribute with `reaches = true` reaches a child node and conflicts with the child's different scalar value, whereas `reaches = false` does not."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+via tag { n = 1 }
+record item { x: int }
+  via tag { n = 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record tag { n: int }
+  via attr { on = { `record`, folder }, reaches = false }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record tag { n: int }
+  via attr { on = { `record`, folder }, reaches = true }
+"""

@@ -1,0 +1,37 @@
+of = "http.headers: on flow (clash)"
+says = "A flow's `http.headers` defines a header with the same name as a header in the service's `http.headers`."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"a.fair" = """
+# fair
+use std.http
+use std.observed
+component client
+  via observed.outside
+component server
+record svc_hdrs { auth: text }
+record ok_hdrs { agent: text }
+record clash_hdrs { auth: text }
+interface Api
+  via http.service { base = "/api" }
+  via http.headers { from = svc_hdrs }
+  op Ping() → text
+    via http.route { method = http.method.get, path = "/ping" }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.http
+flow client → server { Api.Ping }
+  via http.headers { from = ok_hdrs }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.http
+flow client → server { Api.Ping }
+  via http.headers { from = clash_hdrs }
+"""

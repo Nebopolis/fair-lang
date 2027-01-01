@@ -1,0 +1,25 @@
+of = "store.mount dir"
+says = "`store.mount`'s `dir` names a `store.file` instead of a `store.dir`."
+guide = "6, References; std.store"
+
+[both]
+"a.fair" = """
+# fair
+use std.store
+store.dir d { path = "data" }
+store.file f { path = "a.json", holds = int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.store
+store.mount m { dir = d, at = "/mnt/data" }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.store
+store.mount m { dir = f, at = "/mnt/data" }
+"""

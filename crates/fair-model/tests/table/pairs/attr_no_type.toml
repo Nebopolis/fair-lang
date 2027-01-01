@@ -1,0 +1,23 @@
+of = "attr: non-attribute record"
+says = "A `via` line names a record that does not carry `via attr`."
+guide = "8, Attributes; reference kinds (attrs.no_type)"
+
+[both]
+"b.fair" = """
+# fair
+record item { x: int }
+  via tag
+"""
+
+[right]
+"a.fair" = """
+# fair
+record tag {}
+  via attr { on = { `record` } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record tag {}
+"""
