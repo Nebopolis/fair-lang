@@ -1,0 +1,26 @@
+says = "A transition on an event that a timer raises."
+guide = "12, An event variant of a machine is brought by a timer; 13, Bounded progress: an event `via clock.timer`"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+use std.clock
+{uses}
+enum phase = idle | busy | shut
+enum event = go via clock.timer { after = 5s } | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

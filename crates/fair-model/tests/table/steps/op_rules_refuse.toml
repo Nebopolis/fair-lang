@@ -1,0 +1,31 @@
+says = "Rules that serve an op, refusing some inputs and writing nothing for them."
+guide = "7, Contracts: a refusal writes what its rules say, so the step check steps the `refused` arm too; 12, An op is served by its component"
+occasion = "Ops.Put"
+does = "(or (= next value) (= next now))"
+sets_at = "component"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+interface Ops
+  op Put(bool) → bool | refused { code: int }
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component asker
+flow asker → worker { Ops.Put }
+component worker
+  var work: job
+  {component}
+  rule r_yes must when Ops.Put ∧ input then {becomes} ∧ answer := true
+  rule r_no must when Ops.Put ∧ ¬input then answer := refused { code = 1 }
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at machine" = "The design has no machine."
+"at call" = "No effect is called."
+to = "No transition is taken, so no machine moves."
+over = "The design has no machine."
+runs = "The design has no machine."
