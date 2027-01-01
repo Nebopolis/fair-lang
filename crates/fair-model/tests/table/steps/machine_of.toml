@@ -1,0 +1,24 @@
+says = "A machine of a component written at the top of the folder."
+guide = "11, The owner: a top-level machine written `machine NAME of COMPONENT` belongs to the component it names"
+occasion = "go"
+does = "(and (idle now) (= next value))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  {at component}
+machine turning of worker over {over} on event initial idle{runs}
+  idle on go → {to} do put{args}
+  {at machine}
+{at folder}
+"""

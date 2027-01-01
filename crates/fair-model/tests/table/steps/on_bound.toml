@@ -1,0 +1,29 @@
+says = "A transition whose event pattern binds a field that a guard reads."
+guide = "11, An event pattern is read one way: `on load { @full }` binds its field in the transition's cases"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go { ok: bool } | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  effect put_a{params} writes {path}
+    {set a}
+  machine turning over {over} on event initial idle{runs}
+    idle on go { @ok }
+      | ok → {to} do put{args}
+      | else → {to a} do put_a{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
