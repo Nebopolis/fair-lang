@@ -175,7 +175,7 @@ fn outcome_place<'t>(
         && model.reads_held(of)
         && let Some((place, _)) = args.into_iter().find_map(TermRef::place_after)
     {
-        return Some((place, Some(of), after.ty()));
+        return Some((place, Some(of), inner.ty()));
     }
     None
 }

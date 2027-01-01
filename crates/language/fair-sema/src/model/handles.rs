@@ -2664,6 +2664,17 @@ pub(super) fn asked(
             }
             found.push((place.clone(), ty, ask));
         }
+        if depth == path.len() && layer.is_held_ty(ty) {
+            for fn_id in layer.model().held.reads_held_for(layer, ty) {
+                let read_place = place.under(&[Part::Read(fn_id)]);
+                let Some(read_ty) = place_ty(&read_place) else {
+                    continue;
+                };
+                for ask in layer.signed().asks(read_ty) {
+                    found.push((read_place.clone(), read_ty, ask));
+                }
+            }
+        }
     }
     found
 }

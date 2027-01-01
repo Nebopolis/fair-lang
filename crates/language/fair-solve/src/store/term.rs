@@ -1262,6 +1262,11 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
         let mut seen = std::collections::HashSet::new();
         out.retain(|p| seen.insert(*p));
+        if out.iter().any(|&p| {
+            matches!(self.get(p).node, Node::Not(forms::Not(inner)) if seen.contains(&inner))
+        }) {
+            return self.konst(!unit);
+        }
         match (out.as_slice(), join) {
             ([], _) => self.konst(unit),
             ([one], _) => *one,

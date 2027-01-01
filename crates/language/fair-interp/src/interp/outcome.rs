@@ -508,8 +508,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(())
     }
 
-    /// The whole of what `t`, a primed place, is a part of, with its type.
+    /// The whole of what `t`, a primed place or a single-argument `reads_held`
+    /// call on a primed held thing, is a part of, with its type.
     fn whole_left(&mut self, t: TermRef<'m>) -> Option<(Atom, TyId)> {
+        if let Form::Call(Callee::Fn(of), _, args) = t.form()
+            && self.model.reads_held(of)
+            && args.len() == 1
+        {
+            let (root, next) = self.primed_held_at(args[0])?;
+            let atom = Atom::of(AtomOf::Held(root, next)).with(PlacePart::Read(of));
+            let ty = self.place_ty(&atom).unwrap_or_else(|| self.resolved(t.ty()));
+            return Some((atom, ty));
+        }
         let Form::Primed(place) = t.form() else {
             return None;
         };
