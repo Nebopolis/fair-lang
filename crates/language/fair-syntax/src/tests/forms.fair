@@ -107,7 +107,7 @@ pub file marks_file {
   aside = ".corrupt"
 }
 dir design_merge_dir { path = "design-merge", under = state_dir, removed = with_job }
-store.mount state_mount { dir = state_dir, at = "/state", writable = true }
+store.file state_file { path = "state.json", under = state_dir, holds = job_state }
 log service_log { entry = service_line, by = key, most = 1000 }
 pub flag apply { type = bool, for = { build, install } }
 pub view picker_row {
