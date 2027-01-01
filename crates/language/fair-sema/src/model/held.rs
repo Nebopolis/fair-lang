@@ -43,8 +43,7 @@ impl Held {
                     .signed()
                     .sigs()
                     .of(fn_id)
-                    .ok()
-                    .is_some_and(|sig| sig.params.len() == 1)
+                    .is_ok_and(|sig| sig.params.len() == 1)
             })
             .collect();
         held
@@ -120,10 +119,11 @@ impl Held {
             .layers()
             .flat_map(|l| l.reads_fns.iter().copied())
             .filter(|&fn_id| {
-                signed.sigs().of(fn_id).ok().is_some_and(|sig| {
+                signed.sigs().of(fn_id).is_ok_and(|sig| {
                     sig.params.iter().any(|&p| {
-                        signed.sigs().of(p).ok().is_some_and(|&pty| {
-                            self.held_arms(layer, pty).any(|(_, r)| records.contains(&r))
+                        signed.sigs().of(p).is_ok_and(|&pty| {
+                            self.held_arms(layer, pty)
+                                .any(|(_, r)| records.contains(&r))
                         })
                     })
                 })

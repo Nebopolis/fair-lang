@@ -1642,8 +1642,9 @@ impl<'m> Cases<'_, 'm> {
             let of = at_of(place);
             let within = |at: &At, value: &EvalValue| {
                 let path = of.1.strip_prefix(&*at.1).filter(|_| at.0 == of.0)?;
-                (path.iter())
-                    .try_fold(value.clone(), |whole, part| whole.field(part.field()?).cloned())
+                (path.iter()).try_fold(value.clone(), |whole, part| {
+                    whole.field(part.field()?).cloned()
+                })
             };
             let is_it = |at: &At| *at == of || is_around(at, &of);
             match stood.get(nth)?.iter().find(|(at, _)| is_it(at)) {

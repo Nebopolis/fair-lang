@@ -105,9 +105,7 @@ mod walk;
 mod wherein;
 
 pub(crate) use ask::StdModule;
-pub use ask::{
-    Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped, View,
-};
+pub use ask::{Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped, View};
 pub use blind::{BlindName, Blinded};
 pub use costs::{CostEntry, Costs, WeighedCost};
 pub use region::Region;

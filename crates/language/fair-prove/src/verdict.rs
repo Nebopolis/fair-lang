@@ -551,27 +551,26 @@ impl<'m> Witness<'m> {
                 .cite(asked.record.path())
                 .text(" is no description: ")
                 .then(&shown),
-            GoalForms::OverModel(asked) => {
-                let text = (of.text("breaks ")).cite(asked.rule.path()).then(&shown);
-                match asked.rule.owner().rule_advice(asked.rule) {
-                    Some(advice) => text.text(": ").text(&advice),
-                    None => text,
-                }
-            }
-            GoalForms::OverDeclared(asked) => {
-                let rule = asked.at.rule();
-                let text = (of.text("breaks ")).cite(rule.path()).then(&shown);
-                match rule.owner().rule_advice(rule) {
-                    Some(advice) => text.text(": ").text(&advice),
-                    None => text,
-                }
-            }
+            GoalForms::OverModel(asked) => broken_over(asked.rule, &shown),
+            GoalForms::OverDeclared(asked) => broken_over(asked.at.rule(), &shown),
             GoalForms::CanGive(asked) => (of.text(asked.unmet())).then(&asked.said()).then(&shown),
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())
                 .text(" that its server takes may answer after its limit: ")
                 .then(&shown),
         }
+    }
+}
+
+/// "breaks `rule` <shown>", followed by `: <advice>` when the rule carries `via rule_advice`.
+fn broken_over(rule: Declared<'_, kind::Rule>, shown: &CitedText<Cited>) -> CitedText<Cited> {
+    let text = CitedText::new()
+        .text("breaks ")
+        .cite(rule.path())
+        .then(shown);
+    match rule.owner().rule_advice(rule) {
+        Some(advice) => text.text(": ").text(&advice),
+        None => text,
     }
 }
 

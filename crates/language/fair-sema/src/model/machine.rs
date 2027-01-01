@@ -27,8 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::applied::Applied;
 use super::effects::{CallReach, Effects};
-use super::held::Held;
 use super::flow;
+use super::held::Held;
 use super::instance_of::Whose;
 use super::place::{Place, Reach, ReachesAll, Root};
 use crate::flow::FlowItem;
@@ -557,8 +557,12 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 let terms = said_by(&parts.parts);
                 let instance = Place::instance(self.layer, self.machine);
                 let mine = (viewed.built().owner(), &instance);
-                let reads = self.effects.reads(self.layer, self.held, *viewed, mine, &terms);
-                let mut writes = self.effects.writes(self.layer, self.held, *viewed, mine, &terms);
+                let reads = self
+                    .effects
+                    .reads(self.layer, self.held, *viewed, mine, &terms);
+                let mut writes = self
+                    .effects
+                    .writes(self.layer, self.held, *viewed, mine, &terms);
                 writes.join(primed(*viewed, mine.1, &terms));
                 (reads, writes)
             };
@@ -942,7 +946,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         for (nth, case) in parts.cases.iter().enumerate() {
             let holds: Vec<TermId> = parts.when.into_iter().chain(case.guard).collect();
             let mine = (owner, &instance);
-            let calls = self.effects.calls(layer, self.held, viewed, mine, &case.does);
+            let calls = self
+                .effects
+                .calls(layer, self.held, viewed, mine, &case.does);
             let to = case.to.clone();
             let tested: Vec<TermId> = holds
                 .iter()

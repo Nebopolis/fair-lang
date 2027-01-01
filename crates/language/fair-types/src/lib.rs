@@ -1526,7 +1526,7 @@ impl<'u, 's> Unifier<'u, 's> {
 
     /// Reads `expr` as a type when syntactically unambiguous and lifts it.
     pub fn as_type(&mut self, expr: Node<'s, Expr>, ctx: read::Ctx) -> Option<OpenTy> {
-        if let Some((left, right)) = self.reader.union_parts(expr)
+        if let Some((left, right)) = read::Reader::<read::Solving>::union_parts(expr)
             && self.reader.looks_type(expr, ctx)
             && let (Some(l), Some(r)) = (self.as_type(left, ctx), self.as_type(right, ctx))
         {

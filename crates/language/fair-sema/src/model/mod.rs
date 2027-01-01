@@ -43,9 +43,9 @@ use fair_names::scope::occurs::NameWritten;
 
 use applied::{Applied, HasAttrs};
 use effects::{Effects, Footprint, Reading, Site, Touch, Touches};
-use held::Held;
 use flow::{DataFlow, HasFlows};
 use handles::MachineRef;
+use held::Held;
 use lines::LineRef;
 use machine::{MachineModels, Within};
 use place::{Place, Reach, ReachesAll};
@@ -550,7 +550,10 @@ impl Modelled {
     }
 
     /// Declared held values whose type fits a held arm of `ty`.
-    pub fn held_things_of(&self, ty: TyId) -> impl Iterator<Item = fair_names::symbols::ValueId> + '_ {
+    pub fn held_things_of(
+        &self,
+        ty: TyId,
+    ) -> impl Iterator<Item = fair_names::symbols::ValueId> + '_ {
         self.model.held.held_things_of(self, ty)
     }
 

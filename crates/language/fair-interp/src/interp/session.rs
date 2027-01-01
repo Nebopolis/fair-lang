@@ -1007,6 +1007,8 @@ pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) touches: Touches,
     /// Whether a `do` list makes it.
     pub(super) by_do: bool,
+    /// Call sites on the left of an enclosing `∨` whose making rules out this call.
+    pub(super) excludes: Vec<Site>,
 }
 
 impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
@@ -1020,6 +1022,7 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
             writes: self.writes.clone(),
             touches: self.touches.clone(),
             by_do: self.by_do,
+            excludes: self.excludes.clone(),
         }
     }
 }
@@ -1467,6 +1470,8 @@ pub struct Session<'m, W: World<'m>> {
     /// The case it reads the goal's inputs and its endless types at, where
     /// the goal is asked of one.
     pub(super) case: Option<Case<'m>>,
+    /// Call sites on the left of an enclosing `∨` that rule out calls on its right.
+    pub(super) excluded_sites: Vec<Site>,
     /// The step's plan, where it stands across a step.
     plan: Option<Rc<StepPlan<'m>>>,
 }
@@ -1561,6 +1566,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             promised_apart: RefCell::new(BTreeMap::new()),
             diverted: None,
             case: None,
+            excluded_sites: Vec::new(),
             plan: over.plan(),
         };
         Interpreting { session, over }

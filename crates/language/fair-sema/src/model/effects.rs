@@ -563,10 +563,8 @@ impl Effects {
         let mut sites = Vec::new();
         for rule in rules {
             stated_in_rule(
-                layer,
-                held,
-                rule.symbol(),
-                doer,
+                (layer, held),
+                (rule.symbol(), doer),
                 rule,
                 true,
                 &mut stated,
@@ -668,10 +666,8 @@ fn seed_stated<L: HasTerms>(
     let makes_calls = drafted.does.is_empty();
     for rule in all_rules {
         stated_in_rule(
-            layer,
-            held,
-            callee.symbol(),
-            &Place::doer(),
+            (layer, held),
+            (callee.symbol(), &Place::doer()),
             rule,
             makes_calls,
             &mut drafted.stated,
@@ -1077,9 +1073,7 @@ impl Drafted {
                 let Ok(Some(callable)) = layer.bodies().open(Callable::Method(method)) else {
                     return Drafted::leaf(own(&sig.params), Reach::NOTHING);
                 };
-                Drafted::of_body(layer, held, symbol, callable.root(), || {
-                    values(&sig.params)
-                })
+                Drafted::of_body(layer, held, symbol, callable.root(), || values(&sig.params))
             }
             Callee::Made(made) => match made {
                 StepMade::Op(op) => Drafted::leaf(Reach::all(ReachesAll::op(op)), Reach::NOTHING),
@@ -1339,10 +1333,7 @@ fn reads_held_params<L: HasTerms + ?Sized>(
     let sigs = layer.signed().sigs();
     let places = params.iter().copied().map(|param| {
         let place = Place::param(param);
-        let is_held = sigs
-            .of(param)
-            .ok()
-            .is_some_and(|&ty| held.is_held_ty(layer, ty));
+        let is_held = sigs.of(param).is_ok_and(|&ty| held.is_held_ty(layer, ty));
         if is_held {
             place.under(&[Part::Read(function)])
         } else {
@@ -1353,12 +1344,7 @@ fn reads_held_params<L: HasTerms + ?Sized>(
 }
 
 /// What a function with no body reads: what the checker gives says.
-fn leaf<L: HasTerms + ?Sized>(
-    layer: &L,
-    held: &Held,
-    function: FnId,
-    params: &[ParamId],
-) -> Reach {
+fn leaf<L: HasTerms + ?Sized>(layer: &L, held: &Held, function: FnId, params: &[ParamId]) -> Reach {
     let vocab = layer.vocab();
     if vocab.ops.role(function.symbol()).is_some() {
         return values(params);
@@ -1522,10 +1508,14 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         let mut paired = Vec::with_capacity(args.len());
         for (nth, arg) in args.enumerate() {
             let place = self.named(arg);
+            let after = arg
+                .place_after()
+                .and_then(|(p, _)| Place::of(&p, &self.doer));
             if let Some(fn_id) = reads_held
                 && self.held.is_held_ty(self.layer, arg.ty())
                 && !place
                     .as_ref()
+                    .or(after.as_ref())
                     .is_some_and(|p| p.is_stored() || p.root().passed().is_some())
             {
                 for of in self.held.held_things_of(self.layer, arg.ty()) {
@@ -1693,12 +1683,9 @@ pub(crate) fn is_contract_rule<L: HasTerms + ?Sized>(
 
 /// Collects places stated by outcomes (`:=` / `:∈`) in `rule`'s `then`, and step-making
 /// calls named in `then` when `makes_calls` holds.
-#[allow(clippy::too_many_arguments)]
 fn stated_in_rule<L: HasTerms + ?Sized>(
-    layer: &L,
-    held: &Held,
-    owner: Sym,
-    doer: &Place,
+    (layer, held): (&L, &Held),
+    (owner, doer): (Sym, &Place),
     rule: RuleId,
     makes_calls: bool,
     stated: &mut Reach,
@@ -1709,8 +1696,7 @@ fn stated_in_rule<L: HasTerms + ?Sized>(
     };
     let mut seen_fns = BTreeSet::new();
     stated_in_term(
-        layer,
-        held,
+        (layer, held),
         (owner, doer),
         contract.then(),
         makes_calls,
@@ -1747,10 +1733,8 @@ fn peel_written(mut term: TermRef<'_>) -> TermRef<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn stated_in_term<L: HasTerms + ?Sized>(
-    layer: &L,
-    held: &Held,
+    (layer, held): (&L, &Held),
     (owner, doer): (Sym, &Place),
     term: TermRef<'_>,
     makes_calls: bool,
@@ -1798,8 +1782,7 @@ fn stated_in_term<L: HasTerms + ?Sized>(
             let mut inner_stated = Reach::NOTHING;
             let mut inner_sites = Vec::new();
             stated_in_term(
-                layer,
-                held,
+                (layer, held),
                 (of.symbol(), &Place::doer()),
                 body.root(),
                 true,

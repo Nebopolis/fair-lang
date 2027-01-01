@@ -43,6 +43,7 @@ use super::theory::{Theory, World};
 use super::truths;
 
 /// What `primed_held` reads the metadata record of: a declared store value or a held local.
+#[derive(Clone, Copy)]
 enum PrimedHeld<'a> {
     Store(ValueId),
     Local(Root, &'a Atom),
@@ -1801,7 +1802,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(known_of(Value::Truth(true), t.ty()));
         }
         let read = self.meant(left, w);
+        let prev_excluded = self.excluded_sites.len();
+        if op == Logic::Or {
+            let mut nodes = Vec::new();
+            positive_or_calls(left, &mut nodes);
+            let head = self.head();
+            let sites: Vec<_> = nodes.into_iter().map(|at| head.site(at)).collect();
+            self.excluded_sites.extend(sites);
+        }
         let joined = self.joined(op, read.clone(), |s, w| s.meant(right, w), t.ty(), w);
+        self.excluded_sites.truncate(prev_excluded);
         if op != Logic::Or || self.head().reading != CallReading::Chosen {
             return joined;
         }
@@ -2177,5 +2187,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         )?;
         self.met_as(met, &made, w);
         Ok(made)
+    }
+}
+
+/// Calls whose making directly implies `t` holds (a positive call or a disjunction of them).
+fn positive_or_calls(t: TermRef<'_>, out: &mut Vec<NodeRef>) {
+    match t.form() {
+        Form::Call(..) => out.push(t.at()),
+        Form::Narrowed(inner) | Form::Op(Operation::Coerce(_, inner)) => {
+            positive_or_calls(inner, out);
+        }
+        Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
+            positive_or_calls(a, out);
+            positive_or_calls(b, out);
+        }
+        _ => {}
     }
 }

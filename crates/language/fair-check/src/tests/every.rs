@@ -292,8 +292,8 @@ store.file b { path = \"sheet\", under = root, holds = text }
     assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
     assert!(
         findings[0].contains("std.store.s_unique_path")
-            && findings[0].contains("a")
-            && findings[0].contains("b")
+            && findings[0].contains("`a.a`")
+            && findings[0].contains("`a.b`")
             && findings[0].contains("declare the thing once and share it with `pub`"),
         "unexpected finding: {:?}",
         findings[0]

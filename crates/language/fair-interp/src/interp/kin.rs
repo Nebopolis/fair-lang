@@ -999,12 +999,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.record_made(asked, fields, w)?
             }
         };
-        if read.declared.is_none() {
-            read.declared = declared;
-        }
-        if read.store_at.is_none() {
-            read.store_at = store_at;
-        }
+        read.declared = read.declared.or(declared);
+        read.store_at = read.store_at.or(store_at);
         Ok(read.retyped(to))
     }
 

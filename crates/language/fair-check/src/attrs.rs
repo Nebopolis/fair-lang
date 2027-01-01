@@ -204,28 +204,33 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             },
         );
     }
-    if let Some(reads_held_mark) = cx.model().vocab().reads_held() {
-        for func in cx.model().declared_by_design::<kind::Fn>() {
-            if !func
-                .attrs()
-                .any(|attr| attr.record().id() == reads_held_mark)
-            {
-                continue;
-            }
-            let Ok(sig) = cx.model().signed().sigs().of(func.id()) else {
-                continue;
-            };
-            if sig.params.len() != 1
-                && let Some(at) = func.at()
-            {
-                out.say(
-                    (at, Subject::WHOLE),
-                    &Fault::ReadsHeld {
-                        of: func.path(),
-                        params: sig.params.len(),
-                    },
-                );
-            }
+    check_reads_held(cx, out);
+}
+
+fn check_reads_held(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
+    let Some(reads_held_mark) = cx.model().vocab().reads_held() else {
+        return;
+    };
+    for func in cx.model().declared_by_design::<kind::Fn>() {
+        if !func
+            .attrs()
+            .any(|attr| attr.record().id() == reads_held_mark)
+        {
+            continue;
+        }
+        let Ok(sig) = cx.model().signed().sigs().of(func.id()) else {
+            continue;
+        };
+        if sig.params.len() != 1
+            && let Some(at) = func.at()
+        {
+            out.say(
+                (at, Subject::WHOLE),
+                &Fault::ReadsHeld {
+                    of: func.path(),
+                    params: sig.params.len(),
+                },
+            );
         }
     }
 }

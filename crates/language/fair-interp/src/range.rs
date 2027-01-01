@@ -79,7 +79,7 @@ fn values<'m>(range: DeclaredRange<'m>, within: &'m Interpreted) -> Vec<InRange<
         .ty(range.head().ty)
         .arms_of()
         .into_iter()
-        .filter_map(|arm| arm.laid_out_by())
+        .filter_map(fair_types::kind::Ty::laid_out_by)
         .collect();
     records.sort_unstable();
     records.dedup();

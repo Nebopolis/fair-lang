@@ -517,7 +517,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             let (root, next) = self.primed_held_at(args[0])?;
             let atom = Atom::of(AtomOf::Held(root, next)).with(PlacePart::Read(of));
-            let ty = self.place_ty(&atom).unwrap_or_else(|| self.resolved(t.ty()));
+            let ty = self
+                .place_ty(&atom)
+                .unwrap_or_else(|| self.resolved(t.ty()));
             return Some((atom, ty));
         }
         let Form::Primed(place) = t.form() else {
@@ -1334,9 +1336,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// `reads_held` call on a primed held thing, or what the call of its rule gives.
     fn left_at(&self, t: TermRef<'m>) -> Option<Atom> {
         match as_written(t).form() {
-            Form::Call(Callee::Fn(of), _, args)
-                if self.model.reads_held(of) && args.len() == 1 =>
-            {
+            Form::Call(Callee::Fn(of), _, args) if self.model.reads_held(of) && args.len() == 1 => {
                 let (root, next) = self.primed_held_at(args[0])?;
                 Some(Atom::of(AtomOf::Held(root, next)).with(PlacePart::Read(of)))
             }

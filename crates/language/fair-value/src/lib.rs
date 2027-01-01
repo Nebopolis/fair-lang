@@ -2716,9 +2716,11 @@ impl Interim {
             PartialOf::Whole(ValueOf::Record(fields)) => {
                 match ValueOf::Record(fields.clone()).leave() {
                     Ok(whole) => Ok(PartialOf::Whole(whole)),
-                    Err(NoValue::Holed(_)) => Ok(PartialOf::Record(fields.try_map(|one| {
-                        Ok::<_, NoValue>(PartialOf::Whole(one).shown())
-                    })?)),
+                    Err(NoValue::Holed(_)) => {
+                        Ok(PartialOf::Record(fields.try_map(|one| {
+                            Ok::<_, NoValue>(PartialOf::Whole(one).shown())
+                        })?))
+                    }
                     Err(why) => Err(why),
                 }
             }

@@ -1070,7 +1070,7 @@ impl<'a, S> Reader<'a, S> {
     }
 
     /// If `expr` is written as a union `left ∪ right`, returns its two sides.
-    pub(crate) fn union_parts<'p>(&self, expr: Node<'p, Expr>) -> Option<(Node<'p, Expr>, Node<'p, Expr>)> {
+    pub(crate) fn union_parts(expr: Node<'_, Expr>) -> Option<(Node<'_, Expr>, Node<'_, Expr>)> {
         struct UnionParts;
         impl<'p> TypeFold<'p> for UnionParts {
             type Out = Option<(Node<'p, Expr>, Node<'p, Expr>)>;
