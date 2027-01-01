@@ -2257,7 +2257,24 @@ impl DeclForm for MachineDecl {
         }
         let Some(head) = head else { return };
         if let Some(on) = head.on() {
-            walk.ty(on, env.scope);
+            let last = on.last();
+            let at = walk.files.span(last);
+            walk.type_scopes
+                .settle(last, crate::scope::TypeScope(env.scope), at);
+            let refer = Refer {
+                file: walk.file,
+                path: PathAt::of(on),
+                scope: env.scope,
+                wants: AnyPlace::of(Wants::Type),
+                how: PathLookup::Plain,
+            };
+            walk.work.types.push(TypePaths::of(
+                Some(TypePath {
+                    refer,
+                    args: Vec::new(),
+                }),
+                Vec::new(),
+            ));
         }
         if let Some(each) = head.each() {
             let named = each.name();

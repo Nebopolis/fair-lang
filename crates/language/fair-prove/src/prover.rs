@@ -15,7 +15,7 @@ use fair_interp::interp::handles::{CallCheck, Given};
 use fair_interp::interp::interpreted::{Interpreted, Told};
 use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
 use fair_interp::interp::session::{
-    Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
+    Bodies, Giving, Interpreting, OverDesign, OverMachine, Settle, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Any, Declared, kind};
@@ -29,7 +29,7 @@ use fair_value::EvalValue;
 use crate::goal::{
     self, CanGive, CanTake, CaseTaken, Describes, Disjoint, EndWithin, ForInputs, Goal, GoalForms,
     Holds, KeepsAlone, KeepsEnd, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
-    Posed, ReachGoal, Starts, StepGoal,
+    Posed, ReachGoal, Starts, StepGoal, ValueOf,
 };
 use crate::lower::across::OfCalls;
 use crate::lower::{
@@ -636,20 +636,82 @@ impl<'a> BySolver<'_, 'a> {
         }
     }
 
-    /// Whether at each input some value meets what a function with no body promises.
+    /// Whether some value meets what a declaration states: for a function with
+    /// no body at each input, and for a free const, bounded hole or refined type
+    /// at all.
     fn can_give(&self, goal: &CanGive<'a>) -> Concluding<'a> {
-        let mut said = self.prover.can_be_met(goal.of);
-        let is_in_a_round = self.within.is_in_a_round(goal.of);
-        if is_in_a_round && let Some(conflict) = self.conflict(goal.of)? {
+        let of = match goal.target {
+            ValueOf::Callable(of) => of,
+            ValueOf::Valued(of) => {
+                if let Some(interim) = of.interim() {
+                    let met = self.solve(|w| {
+                        let mut s: Interpreting<'a, _, OverDesign> =
+                            Interpreting::over(self.within, Trusted::Shown);
+                        s.leave_contracts();
+                        let asked = s.valued_answer_meets(of, interim, w.domain());
+                        w.decide(&mut s, asked, |_, _| {
+                            Ok(Witness::Choices(ModelReads::new()))
+                        })
+                    });
+                    if let Ok(Concluded::Holds(by)) = met {
+                        return Ok(Concluded::Holds(by));
+                    }
+                }
+                return self.can_satisfy(|s, w| s.may_hold_value(of, w));
+            }
+            ValueOf::Refined(of) => {
+                return self.can_satisfy(|s, w| s.may_inhabit(of, w));
+            }
+        };
+        let mut said = self.prover.can_be_met(of);
+        let is_in_a_round = self.within.is_in_a_round(of);
+        if is_in_a_round && let Some(conflict) = self.conflict(of)? {
             return Ok(Concluded::Breaks(conflict));
         }
         if matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(..)))) {
-            said = self.ruled_out(goal.of).unwrap_or(said);
+            said = self.ruled_out(of).unwrap_or(said);
         }
         if is_in_a_round && matches!(said, Ok(Concluded::Holds(_))) {
             return Err(Blocker::Unwitnessed.into());
         }
         said
+    }
+
+    /// Whether some value meets `ask`, where the background givens alone are
+    /// consistent.
+    fn can_satisfy(
+        &self,
+        ask: impl for<'e, 's> Fn(
+            &mut Interpreting<'a, Solving<'a, 'e, 's>, OverDesign>,
+            &mut Solving<'a, 'e, 's>,
+        ) -> lower::Truth<'a, 's>,
+    ) -> Concluding<'a> {
+        let said = self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Shown);
+            s.leave_contracts();
+            let asked = ask(&mut s, w.domain());
+            w.satisfy(&mut s, asked, KeepsCalls::Kept, |_, _| Ok(()))
+        })?;
+        match said {
+            Satisfied::Can => Ok(Concluded::Holds(Evidence::Satisfied)),
+            Satisfied::Cannot(_) => {
+                let consistent = self.solve(|w| {
+                    let mut s: Interpreting<'a, _, OverDesign> =
+                        Interpreting::over(self.within, Trusted::Shown);
+                    s.leave_contracts();
+                    let _ = ask(&mut s, w.domain());
+                    let always = w.domain().truth_of(true);
+                    w.satisfy(&mut s, always, KeepsCalls::Kept, |_, _| Ok(()))
+                });
+                if let Ok(Satisfied::Cannot(used)) = consistent {
+                    let mut unmet = crate::verdict::Unmet::default();
+                    unmet.rests_on(&Evidence::proved(&used));
+                    return Err(Blocker::Unmet(unmet).into());
+                }
+                Ok(Concluded::Breaks(Witness::Choices(ModelReads::new())))
+            }
+        }
     }
 
     /// The same of `of`, where what else the design states may rule out the inputs at which
@@ -908,21 +970,48 @@ impl<'a> BySolver<'_, 'a> {
         })
     }
 
-    /// Whether the answer `via met_by` on a function states meets what `goal` asks of it at
-    /// each input.
+    /// Whether the answer `via met_by` states meets what `goal` asks of it.
     fn answer_meets(&self, goal: &CanGive<'a>) -> Concluding<'a> {
-        self.solve(|w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, self.trusted);
-            s.read_by(self.bodies);
-            let asked = s.answer_meets(goal.of, goal.alone, w.domain());
-            w.decide(&mut s, asked, |read, _| {
-                let takes = read
-                    .answer_breaks_at(goal.of, goal.alone)
-                    .map_err(|(said, reads)| Blocker::Unconfirmed(Loosely::Goal(said, reads)))?;
-                Ok(Witness::Choices(takes))
-            })
-        })
+        match goal.target {
+            ValueOf::Callable(of) => self.solve(|w| {
+                let mut s: Interpreting<'a, _, OverDesign> =
+                    Interpreting::over(self.within, self.trusted);
+                s.read_by(self.bodies);
+                let asked = s.answer_meets(of, goal.alone, w.domain());
+                w.decide(&mut s, asked, |read, _| {
+                    let takes =
+                        read.answer_breaks_at(of, goal.alone)
+                            .map_err(|(said, reads)| {
+                                Blocker::Unconfirmed(Loosely::Goal(said, reads))
+                            })?;
+                    Ok(Witness::Choices(takes))
+                })
+            }),
+            ValueOf::Valued(of) => {
+                let Some(answer) = of.met_by() else {
+                    return Err(NoTerm::NO_TACTIC);
+                };
+                self.solve(|w| {
+                    let mut s: Interpreting<'a, _, OverDesign> =
+                        Interpreting::over(self.within, self.trusted);
+                    s.read_by(self.bodies);
+                    let asked = s.valued_answer_meets(of, answer, w.domain());
+                    w.decide(&mut s, asked, |_, _| {
+                        Ok(Witness::Choices(ModelReads::new()))
+                    })
+                })
+            }
+            // The `answer` expression on `type` or `record` is typed against
+            // that type/record during elaboration, so `Meets` obligations check
+            // every refinement and record invariant on it.
+            ValueOf::Refined(of) => {
+                if of.met_by().is_some() {
+                    Ok(Concluded::Holds(Evidence::Satisfied))
+                } else {
+                    Err(NoTerm::NO_TACTIC)
+                }
+            }
+        }
     }
 
     /// Whether the case is taken on some pair, as its guard's answer says.
@@ -1036,24 +1125,48 @@ impl<'a> BySolver<'_, 'a> {
     fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
         machine.branded(|m| {
             let guards = Guards::of(m, |step| self.prover.guard(m, step));
-            let mut used = Vec::new();
-            let ways = lower::ways_on(m, &guards, |state, takers| {
-                let mut said = self.on_machine(m, |w, mut s| {
-                    Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
-                });
-                if !matches!(said, Ok(Concluded::Holds(_))) {
-                    said = self.on_machine(m, |w, mut s| {
-                        Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
+            let mut choice_used = Vec::new();
+            let mut taken_used = Vec::new();
+            let mut may_choose = BTreeMap::new();
+            let ways = lower::ways_on(
+                m,
+                &guards,
+                |set, state| {
+                    let Some(choice) = set.choice() else {
+                        return set.contains(*state);
+                    };
+                    *may_choose.entry((choice, state.id())).or_insert_with(|| {
+                        let said = self.on_machine(m, |w, mut s| {
+                            Machine::new(w, &mut s, m).not_in(set, state)
+                        });
+                        match said {
+                            Ok(Concluded::Holds(by)) => {
+                                choice_used.push(by);
+                                false
+                            }
+                            _ => true,
+                        }
+                    })
+                },
+                |state, takers| {
+                    let mut said = self.on_machine(m, |w, mut s| {
+                        Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
                     });
-                }
-                let Ok(Concluded::Holds(by)) = said else {
-                    return false;
-                };
-                used.push(by);
-                true
-            })?;
+                    if !matches!(said, Ok(Concluded::Holds(_))) {
+                        said = self.on_machine(m, |w, mut s| {
+                            Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
+                        });
+                    }
+                    let Ok(Concluded::Holds(by)) = said else {
+                        return false;
+                    };
+                    taken_used.push(by);
+                    true
+                },
+            )?;
+            choice_used.extend(taken_used);
             match ways {
-                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&used))),
+                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&choice_used))),
                 WaysOn::NoneFrom(state) => Ok(Concluded::Breaks(Witness::Held(state))),
                 WaysOn::Untold(states) => {
                     *untold = states;
@@ -2224,6 +2337,118 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// Decides whether `target` of a `◇ P` rule holds at start from the state
+    /// rules alone (when `P` reads unlifespanned, unkept places).
+    pub(crate) fn settles_at_start(
+        &self,
+        rule: Declared<'a, kind::Rule>,
+        target: TermRef<'a>,
+        reads: &fair_sema::model::place::Reach,
+    ) -> Concluding<'a> {
+        let within = self.within;
+        let whole = self.limits.work_budget();
+        let mut last_err = None;
+        for (tells, part) in IN_FULL {
+            let res = self.with_work((whole / part).max(1), |by| {
+                let solver = BySolver { tells, ..by };
+                solver.rested(|s| {
+                    s.solve(|w| {
+                        let mut session: Interpreting<'a, _, OverDesign> =
+                            Interpreting::over(within, s.trusted);
+                        session.read_by(s.bodies);
+                        let asked = session.settles_at_start(rule, target, reads, w.domain());
+                        w.decide(&mut session, asked, |read, _| {
+                            if read.breaks_settled_start(rule, target)? {
+                                Ok(Witness::SettlesStart {
+                                    rule,
+                                    reads: read.named(),
+                                })
+                            } else {
+                                Err(NoTerm::UNCONFIRMED)
+                            }
+                        })
+                    })
+                })
+            });
+            match res {
+                Ok(concluded) => return Ok(concluded),
+                Err(NoTerm::Failed(why)) => return Err(NoTerm::Failed(why)),
+                Err(NoTerm::Faulted(why)) => return Err(NoTerm::Faulted(why)),
+                Err(why) => {
+                    if tells == lower::Tells::Values || last_err.is_none() {
+                        last_err = Some(why);
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or(NoTerm::NO_TACTIC))
+    }
+
+    /// Decides whether `settle` keeps `◇ P` across its root step and receiver hops.
+    pub(crate) fn keeps_settle(&self, settle: &Settle<'a>) -> Concluding<'a> {
+        let within = self.within;
+        let rules: Rc<[Declared<'a, kind::Rule>]> = settle.rule.holds_by().into();
+        let whole = self.limits.work_budget();
+        if !rules.is_empty() {
+            for bodies in [
+                Bodies::Named(Rc::clone(&rules)),
+                Bodies::NamedInTypes(Rc::clone(&rules)),
+                Bodies::But(Rc::clone(&rules)),
+            ] {
+                let res = self.solve_settle(
+                    within,
+                    settle,
+                    Some(&bodies),
+                    lower::Tells::Fitting,
+                    (whole / SHORT_SHARE).max(1),
+                );
+                if matches!(res, Ok(Concluded::Holds(_) | Concluded::Breaks(_))) {
+                    return res;
+                }
+            }
+        }
+        let mut last_err = None;
+        for (tells, part) in IN_FULL {
+            let res = self.solve_settle(within, settle, None, tells, (whole / part).max(1));
+            match res {
+                Ok(concluded) => return Ok(concluded),
+                Err(NoTerm::Failed(why)) => return Err(NoTerm::Failed(why)),
+                Err(NoTerm::Faulted(why)) => return Err(NoTerm::Faulted(why)),
+                Err(why) => {
+                    if tells == lower::Tells::Values || last_err.is_none() {
+                        last_err = Some(why);
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or(NoTerm::NO_TACTIC))
+    }
+
+    fn solve_settle(
+        &self,
+        within: &'a Interpreted,
+        settle: &Settle<'a>,
+        bodies: Option<&Bodies<'a>>,
+        tells: lower::Tells,
+        work: u64,
+    ) -> Concluding<'a> {
+        self.with_work(work, |by| {
+            let solver = BySolver {
+                bodies,
+                tells,
+                ..by
+            };
+            solver.rested(|s| {
+                s.solve(|w| {
+                    let mut session =
+                        Interpreting::across_settle(within, settle.clone(), s.trusted)?;
+                    session.read_by(s.bodies);
+                    lower::across::keeps_settled(w, &mut session)
+                })
+            })
+        })
+    }
+
     /// What is decided of `goal`. It reads `goal` and the design alone, so
     /// it is the same whatever goals are decided before or after it.
     ///
@@ -2373,14 +2598,17 @@ impl<'a> Prover<'a> {
     /// so, all are asked at once in as much work as that one had, so one that is not shown
     /// hides no break of another.
     fn answered(&self, asked: &CanGive<'a>) -> Result<Verdict<'a>, Reported> {
+        let Some(callable) = asked.callable() else {
+            return self.in_turn(&Goal::from(*asked), self.limits.work_budget());
+        };
         let work = self.limits.work_budget();
         let of = |alone| CanGive { alone, ..*asked };
         let ask = |alone, work| self.in_turn(&Goal::from(of(alone)), work);
-        let each = self.within.conditions(asked.of);
+        let each = self.within.conditions(callable);
         let (one, said) = match *each.as_slice() {
             [] => return ask(None, work),
             // It names no rules but those of the function, so alone it is all that is asked.
-            [one] if of(Some(one)).named_on() == asked.of.any() => (one, ask(None, work)?),
+            [one] if of(Some(one)).named_on() == callable.any() => (one, ask(None, work)?),
             _ => {
                 let said = at_once_then_alone(each.iter().copied(), work, |alone, work| {
                     ask(alone, work).map_or_else(|why| Err(NoTerm::Failed(why)), Verdict::concluded)
@@ -2415,7 +2643,7 @@ impl<'a> Prover<'a> {
         // What is shown of a function that a given rule speaks of may rest on that rule.
         let given = match &goal.0 {
             GoalForms::Holds(goal) if goal.rule.given_law().is_some() => goal.rule.reads_open(),
-            GoalForms::CanGive(goal) => vec![goal.of.any()],
+            GoalForms::CanGive(goal) => vec![goal.decl()],
             _ => Vec::new(),
         };
         let may_rest_on_it = (rules.iter()).any(|rule| {

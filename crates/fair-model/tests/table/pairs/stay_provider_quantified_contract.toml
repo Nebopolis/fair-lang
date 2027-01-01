@@ -1,0 +1,29 @@
+of = "rule: op contract stating a place under a quantifier"
+says = "Where an interface op contract states a written place only under a quantifier so its stay condition cannot be formed, checking a provider's definition is undecided rather than silently passing."
+guide = "10, Stated outcomes"
+
+[both]
+"b.fair" = """
+# fair
+interface Store
+  op touch(xs: list[int], v: int) writes v
+effect set_v(v: int) writes v
+  rule r_set must then v' := 2
+record box { n: int }
+  provides Store
+    op touch writes v
+      rule r_def must then v' := 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_touch must when Store.touch then v' := 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_touch must when Store.touch then v' ≠ 3
+rule r_may may when Store.touch then ∀ x ∈ xs · (x > 0 ⇒ set_v(v))
+"""

@@ -238,8 +238,8 @@ fn collect_surface_type_spans(file: &File, slot: Slot, exported: bool, out: &mut
                 push_path_spans(file, owner, out);
             }
             push_path_spans(file, &head.over, out);
-            if let Some(on) = head.on {
-                push_expr_span(file, on, out);
+            if let Some(on) = &head.on {
+                push_path_spans(file, on, out);
             }
         }
     } else if let Some(id) = slot.of::<ConstDecl>()

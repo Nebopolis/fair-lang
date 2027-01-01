@@ -147,6 +147,15 @@ impl From<Callable> for ReadBy {
     }
 }
 
+/// Why a step-making call gives no single value for `.result` or `.answer`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GaveMiss {
+    /// The declaration gives no result.
+    None(Sym),
+    /// The op answers a stream, which has no single value.
+    Stream(Sym),
+}
+
 impl Callee {
     /// The direct call a function, effect or served op symbol names.
     #[must_use]
@@ -232,13 +241,13 @@ impl Callee {
 
     /// When `self` is a step-making call and `written` spells the output member
     /// it gives (`result` or `answer`), returns `Some(Ok((result_ty, named)))`
-    /// where its signature gives one and `Some(Err(callee_sym))` otherwise.
+    /// where its signature gives one single value, and `Some(Err(why))` otherwise.
     #[must_use]
     pub(crate) fn gave_member(
         self,
         written: &Name,
         sigs: Signatures<'_>,
-    ) -> Option<Result<(TyId, Sym), Sym>> {
+    ) -> Option<Result<(TyId, Sym), GaveMiss>> {
         let Callee::Made(made) = self else {
             return None;
         };
@@ -246,8 +255,16 @@ impl Callee {
             return None;
         }
         let named = made.named(sigs).ok();
-        let result = self.sig(sigs).ok().and_then(CalleeSig::gives);
-        Some(result.zip(named).ok_or_else(|| self.symbol()))
+        let sig = self.sig(sigs).ok();
+        if sig.is_some_and(CalleeSig::gives_stream) {
+            return Some(Err(GaveMiss::Stream(self.symbol())));
+        }
+        let result = sig.and_then(CalleeSig::gives);
+        Some(
+            result
+                .zip(named)
+                .ok_or_else(|| GaveMiss::None(self.symbol())),
+        )
     }
 
     /// The effect called, where it is one.
@@ -395,7 +412,7 @@ impl Callee {
 
 /// What one argument of a call gives its callee: a parameter, the value an op
 /// is called on, or one of the op's inputs.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Passed {
     /// A parameter of a function or an effect.
     Param(ParamId),
@@ -617,6 +634,15 @@ impl CalleeSig<'_> {
             SigOf::Fn(sig) => sig.result,
             SigOf::Method(sig) => sig.result,
             SigOf::Op(sig) => sig.result.as_ref().map(|result| result.ty),
+        }
+    }
+
+    /// Whether a call answers a stream rather than a single value.
+    #[must_use]
+    pub fn gives_stream(self) -> bool {
+        match self.0 {
+            SigOf::Fn(_) | SigOf::Method(_) => false,
+            SigOf::Op(sig) => sig.result.is_some_and(fair_types::OpValue::is_stream),
         }
     }
 }

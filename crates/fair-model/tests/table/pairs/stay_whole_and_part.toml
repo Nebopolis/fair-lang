@@ -1,0 +1,32 @@
+of = "rule: whole place stated in one branch and a field in another"
+says = "Where one rule states a record and another states one field of it, the field stated in the second rule takes its stated value while only the other fields stay."
+guide = "10, Stated outcomes"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+record pair { x: int, y: int }
+var at: phase
+var flag: bool
+var p: pair
+effect put writes p
+  rule r_whole must when flag then p' := pair { x = 1, y = 1 }
+  rule r_part must when ¬ flag then p.x' := 2
+machine m over at on ev initial idle terminal done
+  idle on go → done do put
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must when go ∧ ¬ flag ∧ p.x = 0 ∧ p.y = 0 then p' = pair { x = 2, y = 0 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must when go ∧ ¬ flag ∧ p.x = 0 ∧ p.y = 0 then p' = pair { x = 9, y = 9 }
+"""

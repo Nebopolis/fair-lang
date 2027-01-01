@@ -61,28 +61,49 @@ fn ints(low: Rational, high: Rational, at: NodeRef) -> Result<Vec<Value>, NoValu
         .collect())
 }
 
-/// Domain and condition bounds stated on an undecided body.
+/// Domain, condition, and keyed-extremum bounds stated on an undecided body.
 #[derive(Clone, Copy)]
 pub(super) struct UndecidedBounds<'m> {
     pub domain: Option<Domain<Viewed<'m>>>,
     pub holds: Option<Cond<Viewed<'m>>>,
+    pub extreme: Option<TermRef<'m>>,
 }
 
-/// Domain and condition bounds stated on `root` when it is `Form::Undecided`.
+impl<'m> UndecidedBounds<'m> {
+    /// Bounds stating only membership in `domain`.
+    pub(super) const fn of_domain(domain: Domain<Viewed<'m>>) -> UndecidedBounds<'m> {
+        UndecidedBounds {
+            domain: Some(domain),
+            holds: None,
+            extreme: None,
+        }
+    }
+
+    /// Whether any bound is stated.
+    pub(super) const fn is_limited(self) -> bool {
+        self.domain.is_some() || self.holds.is_some() || self.extreme.is_some()
+    }
+}
+
+/// Domain, condition, and keyed-extremum bounds stated on `root` when it is `Form::Undecided`.
 pub(super) fn undecided_limits(root: TermRef<'_>) -> Option<UndecidedBounds<'_>> {
     let Form::Undecided(undecided) = root.form() else {
         return None;
     };
-    let (domain, holds) = match undecided {
+    let (domain, holds, extreme) = match undecided {
         Undecided::Hole { bound, .. } => match bound {
-            Some(HoleLimit::In(domain)) => (Some(domain), None),
-            Some(HoleLimit::Where(cond)) => (None, Some(cond)),
-            None => (None, None),
+            Some(HoleLimit::In(domain)) => (Some(domain), None, None),
+            Some(HoleLimit::Where(cond)) => (None, Some(cond), None),
+            None => (None, None, None),
         },
-        Undecided::Among { of, holds } => (Some(of), holds),
-        Undecided::Extreme(_) => (None, None),
+        Undecided::Among { of, holds } => (Some(of), holds, None),
+        Undecided::Extreme(binder) => (None, None, Some(binder)),
     };
-    Some(UndecidedBounds { domain, holds })
+    Some(UndecidedBounds {
+        domain,
+        holds,
+        extreme,
+    })
 }
 
 /// Leading universal type quantifiers and implication guards peeled from a
@@ -707,9 +728,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Fact::Member(declared, of) => {
                 let value = self.local_of(*declared, declared.at(), w);
                 let said = match value {
-                    Ok(value) => {
-                        self.bounded(declared.at(), (value, declared.ty()), (Some(*of), None), w)
-                    }
+                    Ok(value) => self.bounded(
+                        declared.at(),
+                        (value, declared.ty()),
+                        UndecidedBounds::of_domain(*of),
+                        w,
+                    ),
                     Err(why) => vec![Err(why)],
                 };
                 Some(truths::all_truthful(said, w))
@@ -778,18 +802,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let atom = Atom::of(AtomOf::Temporal(at));
                 self.atom(&atom, t.ty(), at, w)
             }
-            Form::Undecided(undecided) => match undecided {
-                Undecided::Hole { bound, .. } => {
-                    let (domain, holds) = match bound {
-                        Some(HoleLimit::In(domain)) => (Some(domain), None),
-                        Some(HoleLimit::Where(cond)) => (None, Some(cond)),
-                        None => (None, None),
-                    };
-                    self.undecided(t, domain, holds, w)
-                }
-                Undecided::Among { of, holds } => self.undecided(t, Some(of), holds, w),
-                Undecided::Extreme(binder) => self.meant(binder, w),
-            },
+            Form::Undecided(_) => {
+                let limits = undecided_limits(t)
+                    .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+                self.undecided(t, limits, w)
+            }
             Form::Error(why, _) => Err(Why::Error(why)),
         }
     }
@@ -1068,12 +1085,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(value);
         }
         let said = self.callee(Vec::new(), |session| {
-            let said = session.bounded(
-                root.at(),
-                (value.clone(), ty),
-                (limits.domain, limits.holds),
-                w,
-            );
+            let said = session.bounded(root.at(), (value.clone(), ty), limits, w);
             truths::all_truthful(said, w)
         });
         let given = Given::new(GivenOf::Bound, Some(atom), self.model);
@@ -1123,8 +1135,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn undecided(
         &mut self,
         t: TermRef<'m>,
-        of: Option<Domain<Viewed<'m>>>,
-        holds: Option<Cond<Viewed<'m>>>,
+        limits: UndecidedBounds<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
         if self.head().opens != Opens::Goal || self.inside() {
@@ -1134,7 +1145,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let known = self.has_atom(&atom);
         let value = self.atom(&atom, t.ty(), t.at(), w)?;
         if !known {
-            let said = self.bounded(t.at(), (value.clone(), t.ty()), (of, holds), w);
+            let said = self.bounded(t.at(), (value.clone(), t.ty()), limits, w);
             let said = truths::all_truthful(said, w);
             let given = Given::new(GivenOf::Bound, Some(atom), self.model);
             self.assume(said, given, w);
@@ -1707,6 +1718,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
         right: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if op == Logic::Or
+            && self.in_may.is_some()
+            && (self.model.names_calls(t)
+                || t.descendants()
+                    .into_iter()
+                    .any(|one| one.outcome().is_some()))
+        {
+            let a = self.meant(left, w);
+            let b = self.meant(right, w);
+            a?;
+            b?;
+            return Ok(known_of(Value::Truth(true), t.ty()));
+        }
         let read = self.meant(left, w);
         let joined = self.joined(op, read.clone(), |s, w| s.meant(right, w), t.ty(), w);
         if op != Logic::Or || self.head().reading != CallReading::Chosen {
@@ -1782,6 +1806,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         right_t: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if let Some(done) = self.note_outcome(t, w) {
+            return done;
+        }
         let at = t.at();
         let (left_ty, right_ty) = (left_t.ty(), right_t.ty());
         let (left, right) = (self.meant(left_t, w)?, self.meant(right_t, w)?);

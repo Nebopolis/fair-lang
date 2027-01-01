@@ -23,7 +23,7 @@ mod ops;
 mod shown;
 
 pub use build::{AskHow, Build, BuiltBody, BuiltRef, Roots};
-pub use called::{Callee, CalleeSig, Passed, Provided, ReadBy, StepMade};
+pub use called::{Callee, CalleeSig, GaveMiss, Passed, Provided, ReadBy, StepMade};
 pub use cover::{Cover, Uncovered};
 pub use forms::{
     ArithRule, Arm, Arose, Atom, Binder, Building, Built, BuiltLocal, BuiltPat, CarryBuild, Cond,

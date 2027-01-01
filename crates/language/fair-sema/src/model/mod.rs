@@ -23,6 +23,7 @@ pub mod recursion;
 pub mod rests;
 pub mod roles;
 pub mod start;
+pub mod steps;
 pub mod surface;
 pub mod told;
 pub mod value;
@@ -167,6 +168,9 @@ pub struct Modelled {
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
     promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
+    /// Each `may` rule that states an outcome of an op's contract, indexed by the op,
+    /// built on the first ask.
+    allowed_on_op: OnceLock<BTreeMap<OpId, Vec<RuleId>>>,
     /// What the conditions of the types that a callable's body names call, built on the
     /// first ask.
     called_by_conditions: OnceLock<BTreeMap<Callable, Vec<Callable>>>,
@@ -270,6 +274,7 @@ impl Modelled {
             reasons: OnceLock::new(),
             circles: OnceLock::new(),
             promises: OnceLock::new(),
+            allowed_on_op: OnceLock::new(),
             called_by_conditions: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
@@ -556,6 +561,15 @@ impl Modelled {
         self.model.elaborated.vocab()
     }
 
+    /// The `std.core.delivery` promise corresponding to `variant`, if any.
+    #[must_use]
+    pub fn delivery_of(
+        &self,
+        variant: fair_names::symbols::VariantId,
+    ) -> Option<crate::std_items::DeliveryMode> {
+        self.vocab().delivers.cases.case(variant)
+    }
+
     /// The semantic impact graph over this model's declarations, attributes,
     /// machines, flows, provisions, and stated laws, built once.
     #[must_use]
@@ -576,6 +590,33 @@ impl Modelled {
     #[must_use]
     pub fn footprint(&self, of: Callee) -> &Footprint {
         self.model.effects.signature(of)
+    }
+
+    /// The places stated in some state by a call of `of`: its own rules and
+    /// calls, plus its op's contract rules for a provider's definition.
+    #[must_use]
+    pub fn call_stated(&self, of: Callee) -> place::Reach {
+        self.model.effects.call_stated(self.signed().sigs(), of)
+    }
+
+    /// The places stated in some state by `op`'s contract rules.
+    #[must_use]
+    pub fn op_contract_stated(&self, op: OpId) -> place::Reach {
+        self.model
+            .effects
+            .try_signature(fair_terms::Provided::Contract(op).callee(true))
+            .map_or(place::Reach::NOTHING, |sig| sig.stated().clone())
+    }
+
+    /// The places stated in some state by `rules`, read in `doer`, including
+    /// calls those rules make.
+    #[must_use]
+    pub fn stated_by_rules(
+        &self,
+        doer: &place::Place,
+        rules: impl IntoIterator<Item = RuleId>,
+    ) -> place::Reach {
+        self.model.effects.stated_by_rules(self, doer, rules)
     }
 
     /// The model of `id`, of the layer that declares it, or why it has none;
@@ -772,6 +813,30 @@ impl Modelled {
     pub fn promised(&self, of: ReadBy) -> impl Iterator<Item = (RuleId, AtCalls)> + '_ {
         (self.promises().get(&of).into_iter().flatten())
             .filter_map(|one| Some((one.rule, one.at_calls()?)))
+    }
+
+    /// Each `may` rule that states an outcome of `op`'s contract.
+    #[must_use]
+    pub fn allowed_on_op(&self, op: OpId) -> &[RuleId] {
+        let each = self.allowed_on_op.get_or_init(|| {
+            let mut by_op: BTreeMap<OpId, Vec<RuleId>> = BTreeMap::new();
+            for (rule, viewed) in self.bodies().each::<RuleId>() {
+                let parts = &viewed.parts().parts;
+                let route = self.bodies().route(viewed);
+                let is_allowed = route.asked().is_err_and(|not| not.allowed());
+                let is_of_design =
+                    matches!(parts.stands(), crate::form::stands::RuleStands::Design);
+                if !is_allowed || !is_of_design || viewed.opened().is_err() {
+                    continue;
+                }
+                let stated = self.handle::<kind::Rule>(rule);
+                for op in parts.ops().filter(|op| stated.is_of_contract(*op)) {
+                    by_op.entry(op).or_default().push(rule);
+                }
+            }
+            by_op
+        });
+        each.get(&op).map_or(&[], Vec::as_slice)
     }
 
     /// Each checked rule under `of`, assumed at recursive calls of `of` for
@@ -1439,7 +1504,8 @@ impl Modelled {
     }
 
     /// What [`Modelled::named_reads`] says of each callee that a rule names a call of,
-    /// and each callee reached from an effect with a `reads` list.
+    /// each callee reached from an effect with a `reads` list, and each callee called
+    /// by a machine step's `do` list.
     fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
         let mut named: Vec<Callee> = Vec::new();
         for (_, rule) in self.bodies().every::<RuleId>() {
@@ -1448,6 +1514,14 @@ impl Modelled {
         for effect in self.declared_by_design::<declared::kind::Effect>() {
             if effect.view().is_some_and(|v| !v.parts().reads.is_empty()) {
                 named.push(Callee::from(Doer::Effect(effect.id())));
+            }
+        }
+        for machine in self.modelled_machines() {
+            for step in machine.steps() {
+                for (callee, call) in step.planned_calls().into_iter().flatten().flatten() {
+                    named.push(callee);
+                    named.extend(call.term.calls().map(|nested| nested.callee));
+                }
             }
         }
         self.read_through(named, Reading::Named)

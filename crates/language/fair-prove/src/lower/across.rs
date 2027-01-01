@@ -7,7 +7,7 @@
 use fair_interp::interp::handles::CallCheck;
 use fair_interp::interp::readback::ReadBack;
 use fair_interp::interp::recorded::Recorded;
-use fair_interp::interp::session::{Across, Interpreting};
+use fair_interp::interp::session::{Across, Interpreting, Settle};
 use fair_sema::model::declared::Promised;
 use fair_sema::model::handles::{Kept, Refinement, StepRef};
 use fair_sema::model::lifespan::{EndRefinement, EndRule};
@@ -41,6 +41,21 @@ pub(crate) fn keeps<'m, 'e, 's, H: Kept<'m>>(
     w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken(true))?;
         confirmed(read.breaks_kept(), true)?;
+        Ok(Witness::Step(read.named()).assuming(assumed))
+    })
+}
+
+/// Asks the solver whether the settle chain leaves `◇ P`'s predicate true
+/// (given `P` before the chain when `assume_before` holds, or unconditionally
+/// after the newest item otherwise).
+pub(crate) fn keeps_settled<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, Settle<'m>>,
+) -> Concluding<'m> {
+    let asked = s.keeps_settled(w.domain());
+    w.decide(s, asked, |read, _| {
+        let assumed = confirmed_taking(read.taken(true))?;
+        confirmed(read.breaks_settled(), true)?;
         Ok(Witness::Step(read.named()).assuming(assumed))
     })
 }

@@ -754,9 +754,9 @@ impl<'p> Node<'p, Expr> {
         })
     }
 
-    /// Each `:=` and `:∈` that stands where a rule states an outcome: the
-    /// whole of its `then`, a side of `∧`, the right of `⇒`, or the body of a
-    /// `match` arm, at any depth of those alone.
+    /// Each expression that stands where a rule states an outcome: the whole of
+    /// its `then`, a side of `∧`, the right of `⇒`, or the body of a `match`
+    /// arm, at any depth of those alone.
     #[must_use]
     pub fn outcomes(self) -> Vec<NodeRef> {
         let mut stated = Vec::new();
@@ -764,7 +764,6 @@ impl<'p> Node<'p, Expr> {
         while let Some(at) = open.pop() {
             let tree = at.tree();
             match &at.get().0 {
-                ExprKind::Infix(infix) if infix.op.is_outcome() => stated.push(at.at()),
                 ExprKind::Infix(infix) if infix.op.is_and() => {
                     open.extend([tree.node(infix.right), tree.node(infix.left)]);
                 }
@@ -798,7 +797,7 @@ impl<'p> Node<'p, Expr> {
                 | ExprKind::Binder(_)
                 | ExprKind::Keyed(_)
                 | ExprKind::Ordered(_)
-                | ExprKind::The(_) => {}
+                | ExprKind::The(_) => stated.push(at.at()),
             }
         }
         stated
@@ -2197,7 +2196,7 @@ answers! {
     EffectHead { reads: some_paths, writes: some_paths, undo: some_path, calls: calls, }
     ForEach { name: name, of: path, }
     MachineHead {
-        owner: some_path, over: path, on: some_expr,
+        owner: some_path, over: path, on: some_path,
         initial: name, terminal: some_names,
     }
     Target { calls: calls, gives: some_expr, }

@@ -359,21 +359,16 @@ fn bounded_verdict(runs: list[StartRun], bound: Span) → Decision = (
     (∀ run ∈ runs · start_said(run, bound) = StartSaid.in_time) ⇒ result = Decision.holds
   )
 
-section runs_copies
+section runs_settles
 
-record Copied { carried_by_a_latest_flow: bool, changes: list[ChangeSends] }
-enum ChangeSends = sends | sends_none | not_read
+record Settled { chains: list[Decision] }
 
-fn catches_up(copy: Copied) → Decision = (
-  match (copy.carried_by_a_latest_flow, ChangeSends.sends_none ∈ copy.changes)
-  | (false, _) → Decision.breaks
-  | (_, true) → Decision.breaks
-  | (_, _) when ChangeSends.not_read ∈ copy.changes → Decision.undecided
-  | (_, _) → Decision.holds
-)
-  rule a_copy_catches_up_where_every_change_is_sent must then (
-    result = Decision.holds
-    ⇔ copy.carried_by_a_latest_flow ∧ (∀ change ∈ copy.changes · change = ChangeSends.sends)
+fn settles_verdict(settled: Settled) → Decision = whatever_is_chosen(settled.chains)
+  rule a_settled_rule_holds_when_every_chain_holds must then (
+    result = Decision.holds ⇔ (∀ one ∈ settled.chains · one = Decision.holds)
+  )
+  rule a_settled_rule_breaks_when_any_chain_breaks must then (
+    result = Decision.breaks ⇔ Decision.breaks ∈ settled.chains
   )
 
 section runs_asked
@@ -384,7 +379,7 @@ enum RunQuestion =
   | goes_on_to { m: Followed, ends: set[State], free: set[Arc] }
   | passed_before { m: Followed, occasion: set[State], passed: set[State] }
   | within { runs: list[StartRun], bound: Span }
-  | latest { copy: Copied }
+  | settles { settled: Settled }
 
 fn whatever_is_chosen(said: list[Decision]) → Decision = (
   match (Decision.breaks ∈ said, ∀ one ∈ said · one = Decision.holds)
@@ -403,7 +398,7 @@ fn run_decision(asked: RunQuestion) → Decision
   | RunQuestion.goes_on_to { @m, @ends, @free } → ends_verdict(m, ends, free)
   | RunQuestion.passed_before { @m, @occasion, @passed } → once_verdict(m, occasion, passed)
   | RunQuestion.within { @runs, @bound } → bounded_verdict(runs, bound)
-  | RunQuestion.latest { @copy } → catches_up(copy)
+  | RunQuestion.settles { @settled } → settles_verdict(settled)
 
 fn run_question(goal: Goal) → RunQuestion? ∈ RunQuestion? where (
   (goal.form = GoalForm.reached ⇔ self is RunQuestion.reached)

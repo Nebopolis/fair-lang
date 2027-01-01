@@ -24,7 +24,7 @@ use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::lone::Lone;
-use fair_sema::model::place::{Place, Reach};
+use fair_sema::model::place::{Place, Reach, Root};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
@@ -46,11 +46,13 @@ use super::outcome::Telling;
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
+pub use super::step::settle::{Settle, SettleHop, SkipHop};
 use super::step::{Called, Taking};
 pub use super::suits::{Condition, Giving};
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
 use super::turns::{Turn, Unordered};
+pub use fair_syntax::NodeRef as SendAt;
 
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -322,6 +324,8 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) rests: Rests,
     /// The number of the first truth that may reach a part inside it.
     pub(super) entered: usize,
+    /// The event payload brought by a send to a receiver stage in a settled chain.
+    pub(super) brought: Option<Meant<'m, W>>,
 }
 
 /// What shows that values are of the types asked of them.
@@ -359,6 +363,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             mentions: self.mentions,
             rests: self.rests.clone(),
             entered: self.entered,
+            brought: self.brought.clone(),
         }
     }
 }
@@ -381,12 +386,17 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             mentions: false,
             rests: Rests::default(),
             entered: 0,
+            brought: None,
         }
     }
 
     /// A frame over this one that opens as `opens` says, read at `now`
     /// and, primed, at `next`, of this one's instance and in its run.
     pub(super) fn over(&self, opens: Opens, (now, next): (Moment, Option<Moment>)) -> Self {
+        let brought = match opens {
+            Opens::Goal | Opens::Moment | Opens::Member => self.brought.clone(),
+            Opens::Callee | Opens::Law => None,
+        };
         Opening {
             opens,
             types: Vec::new(),
@@ -402,6 +412,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             mentions: self.mentions || opens == Opens::Law,
             rests: self.rests.clone(),
             entered: self.entered,
+            brought,
         }
     }
 
@@ -1365,6 +1376,20 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
+    /// Each place stated at a moment during this step, with the whole reach truth where it is stated.
+    pub(super) stated_places: Vec<(Atom, W::Truth)>,
+    /// Static fact per moment: places that some rule ending at that moment states in some state.
+    pub(super) moment_stated: HashMap<Moment, Reach>,
+    /// `(moment, root)` pairs for which no stay sentence may be given.
+    pub(super) no_stay: HashSet<(Moment, Root)>,
+    /// Moments for which no stay sentence may be given for any root.
+    pub(super) no_stay_all: HashSet<Moment>,
+    /// Whether a `may` rule is currently being read to collect stated places, with its call depth.
+    pub(super) in_may: Option<usize>,
+    /// Atoms whose stay sentence has already been emitted (one per place and moment).
+    pub(super) emitted_stays: HashSet<Atom>,
+    /// Stay sentences assumed so far, checked by readback.
+    pub(super) stays: Vec<W::Truth>,
     /// Each two calls that the rules of one body name, whose order is said by
     /// no `do` list and changes what the body leaves.
     pub(super) unordered: Vec<Unordered<'m, W>>,
@@ -1490,6 +1515,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             given: StepGiven::Before,
             turns: Vec::new(),
             telling: None,
+            stated_places: Vec::new(),
+            moment_stated: HashMap::new(),
+            no_stay: HashSet::new(),
+            no_stay_all: HashSet::new(),
+            in_may: None,
+            emitted_stays: HashSet::new(),
+            stays: Vec::new(),
             unordered: Vec::new(),
             gave_reads: 0,
             named_rules: Vec::new(),
@@ -1712,6 +1744,26 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 }
 
+impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Settle<'m>>> {
+    /// A session across a settled chain of steps for a `◇ P` rule: a root step
+    /// followed by receiver steps for each item sent, in order.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `settle`'s rule is of another model than `within` interprets.
+    pub fn across_settle(
+        within: &'m Interpreted,
+        settle: Settle<'m>,
+        laws: Trusted,
+    ) -> Result<Self, OtherModel> {
+        let handle_model = Some(settle.rule.owner());
+        let instance = settle.root.doer();
+        Self::open(within, handle_model, instance, Some(laws), |model| {
+            let plan = Rc::new(StepPlan::of_settle(model, &settle));
+            Across { of: settle, plan }
+        })
+    }
+}
+
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// A session over the same model, standing where this one stands and
     /// over its root instance, over the domain `V`, that gives no law: the
@@ -1849,6 +1901,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// given, and ties what each call of the step gave to the call: done
     /// before each question the domain asks.
     pub fn give_laws(&mut self, w: &mut W) {
+        self.give_stays(w);
         self.told = w.told();
         self.tie_gaves(w);
         self.laws_given(w);

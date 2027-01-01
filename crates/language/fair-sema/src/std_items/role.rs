@@ -128,9 +128,12 @@ pub enum ModelRole {
     /// The states a run may rest in.
     #[role(field)]
     RestsAt,
-    /// The mark of a flow that delivers the newest item of each key.
+    /// The mark of a flow that promises how items arrive.
     #[role(record)]
-    Latest,
+    Delivers,
+    /// What a `via delivers` flow promises of arrivals.
+    #[role(field)]
+    DeliversAs,
     /// The effect that sends a value along the flows from its component.
     #[role(effect)]
     Send,

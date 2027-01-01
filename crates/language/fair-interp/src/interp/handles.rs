@@ -422,8 +422,12 @@ impl<'m, S> DataShape<'m, S> {
 pub(super) enum OpaqueOf {
     /// A type parameter no frame binds: every one is of the one sort.
     Param(fair_types::kind::kinds::Param),
-    /// The design's own nodes, types, conditions and check codes as values.
+    /// The design's own nodes and members as values (`NAME`, `KIND`, `member`).
     Ref,
+    /// Types as values (`TYPE`).
+    Type,
+    /// Check kinds and codes as values (`check`, `check_kind`).
+    Check,
     /// The values of every interface, whatever provides them.
     Interface,
     /// `none` alone.
@@ -482,7 +486,7 @@ impl<'m> OpaqueSort<'m> {
         let symbols = self.model.signed().names().symbols();
         match self.of {
             OpaqueOf::Param(_) => "any".to_owned(),
-            OpaqueOf::Ref => "reference".to_owned(),
+            OpaqueOf::Ref | OpaqueOf::Type | OpaqueOf::Check => "reference".to_owned(),
             OpaqueOf::Interface => "provider".to_owned(),
             OpaqueOf::None => "none".to_owned(),
             OpaqueOf::Alias(of) => symbols.show(of),
@@ -504,10 +508,12 @@ impl<'m> OpaqueSort<'m> {
         match self.of {
             OpaqueOf::Alias(of) => opaque(OpaqueKind::Type(of)),
             OpaqueOf::Interface => opaque(OpaqueKind::Interface),
+            OpaqueOf::Ref => opaque(OpaqueKind::Reference),
             OpaqueOf::None => Some(EvalValue::None),
             // Its values only equal or differ, so numbers stand for them, as in a trial.
             OpaqueOf::Param(_) => Some(EvalValue::Num(Rational::from(i128::from(nth)))),
-            OpaqueOf::Ref
+            OpaqueOf::Type
+            | OpaqueOf::Check
             | OpaqueOf::Empty(_)
             | OpaqueOf::DataParam(..)
             | OpaqueOf::LawParam(..) => None,
@@ -587,6 +593,7 @@ impl<'m> Entity<'m> {
             AtomOf::Const(_)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
+            | AtomOf::CallArg(..)
             | AtomOf::Answer(_)
             | AtomOf::Taken
             | AtomOf::Rank(..) => NoValue::Undecided(self.at),
@@ -614,10 +621,12 @@ impl<'m> Entity<'m> {
         }
         match self.atom.root {
             AtomOf::Local(sym) => Factor::input(sym),
+            AtomOf::CallArg(_, fair_terms::Passed::Param(param)) => Factor::input(param.symbol()),
             AtomOf::Const(id) => Factor::input(id.symbol()),
             AtomOf::Held(..)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
+            | AtomOf::CallArg(_, fair_terms::Passed::Answering | fair_terms::Passed::Input(_))
             | AtomOf::Undecided(_)
             | AtomOf::Temporal(_)
             | AtomOf::Made(_)
@@ -640,6 +649,12 @@ impl<'m> Entity<'m> {
     #[must_use]
     pub const fn is_input(&self) -> bool {
         self.input
+    }
+
+    /// Whether it records whether a rule's call was made in the step.
+    #[must_use]
+    pub const fn is_made(&self) -> bool {
+        matches!(self.atom.root, AtomOf::Made(_))
     }
 
     /// Whether it is what a place holds after a call of the step wrote it.
@@ -1607,6 +1622,9 @@ pub(super) enum Why {
     Unlisted(fair_names::symbols::Sym),
     /// What a call leaves or gives that its rules limit, and that none says the value of.
     Unsaid(Atom),
+    /// A rule of an interface op's contract could not be read or stated a written
+    /// place under a quantifier, so the provider's stay obligation is undecided.
+    UnsettledContract(RuleId, Atom),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1621,7 +1639,7 @@ impl Why {
             Why::Uncomputed(why) => why,
             Why::NoBody(of) | Why::Unprovided(of) | Why::Unlisted(of) => NoValue::Model(of),
             Why::Nested(at) | Why::QuantifiedSend(at, _) | Why::Spent(at) => NoValue::Undecided(at),
-            Why::Unused(rule) => NoValue::Model(rule.symbol()),
+            Why::Unused(rule) | Why::UnsettledContract(rule, _) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
@@ -1700,7 +1718,8 @@ impl<'m> Unmeant<'m> {
             | Why::Owed(_)
             | Why::Grows(_)
             | Why::Unlisted(_)
-            | Why::Shares(_) => UnmeantKind::Unlowered(words),
+            | Why::Shares(_)
+            | Why::UnsettledContract(..) => UnmeantKind::Unlowered(words),
             Why::Unsaid(_) => UnmeantKind::Unsaid(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
@@ -1778,6 +1797,14 @@ impl<'m> Unmeant<'m> {
                         " := … or :∈ T, or state one outcome that they allow in a rule graded \
                          `may`",
                     )
+            }
+            Why::UnsettledContract(rule, place) => {
+                let place = place.at(Moment::After).shown(symbols);
+                CitedText::new()
+                    .cite(symbols.path(rule.symbol()))
+                    .text(" does not settle when ")
+                    .then(&place)
+                    .text(" stays as it was")
             }
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }

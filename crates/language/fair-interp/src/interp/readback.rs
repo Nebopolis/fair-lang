@@ -31,7 +31,7 @@ use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
-    Session, SkolemPlan, Standing, Trusted,
+    Session, Settle, SkolemPlan, Standing, Trusted,
 };
 use super::suits::Condition;
 use super::theory::{Theory, World};
@@ -543,6 +543,23 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             .map_err(|why| ModelNoValue::new(model, why))
     }
 
+    /// Whether `target` of a `◇ P` rule is false in the model before any step.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn breaks_settled_start(
+        &mut self,
+        rule: Declared<'m, kind::Rule>,
+        target: TermRef<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.settled_target_before(rule, target, &mut w);
+        eval.truth_read(truth, &w)
+            .map(|holds| !holds)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
     /// Whether `truth`, one of the session's own, holds in the model, where
     /// the model tells.
     pub fn is_held(&mut self, truth: &W::Truth) -> Option<bool> {
@@ -1018,7 +1035,11 @@ fn evaluate_taking<'r, 'm, W: World<'m>>(
     called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W>>>,
 ) -> Taking<'m> {
     w.vocabulary().assume();
+    eval.give_stays(w);
     let mut parts = vec![(TakingPart::Event, event, None)];
+    for stay in eval.stays.clone() {
+        parts.push((TakingPart::Event, stay, None));
+    }
     for one in called {
         let part = TakingPart::CallRule(model.handle(one.rule));
         let truth = eval.called_truth(one, w);
@@ -1069,6 +1090,16 @@ impl<'m, W: World<'m>, H: Kept<'m>> ReadBack<'_, 'm, W, Across<'m, H>> {
     /// Why the rule does not compute.
     pub fn breaks_kept(&mut self) -> Result<bool, ModelNoValue<'m>> {
         self.breaks(|eval, w| eval.keeps(w))
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Settle<'m>>> {
+    /// Whether the model's settle chain breaks `◇ P`.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_settled(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        self.breaks(|eval, w| eval.keeps_settled(w))
     }
 }
 

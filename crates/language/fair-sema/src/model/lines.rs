@@ -363,6 +363,14 @@ pub struct LineRef<'m> {
     id: FlowLineId,
 }
 
+impl PartialEq for LineRef<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.model, other.model) && self.id == other.id
+    }
+}
+
+impl Eq for LineRef<'_> {}
+
 /// Why an entry written on a flow line is not raised by its sender.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unraised {
@@ -424,6 +432,23 @@ impl<'m> LineRef<'m> {
         let named = self.line().items.iter();
         (named.flat_map(|named| named.items().iter()))
             .map(move |item| Declared::of(model, Sym::from(*item)))
+    }
+
+    /// The `via delivers` attribute on this flow line and its `as` field, if carried.
+    #[must_use]
+    pub fn delivers(&self) -> Option<(AttrRef<'m>, Declared<'m, kind::Field>)> {
+        let delivers = &self.model.vocab().delivers;
+        let written = self
+            .model
+            .applied()
+            .effects(self.holder())
+            .iter()
+            .find(|effect| effect.record == delivers.record)?
+            .chain
+            .first()
+            .copied()?;
+        let field = Declared::of(self.model, Sym::from(delivers.as_field));
+        Some((AttrRef::of(self.model, written), field))
     }
 
     /// Each entry written on it, with its node and the items it names.
@@ -630,6 +655,13 @@ pub struct SentRef<'m> {
 impl<'m> SentRef<'m> {
     pub(crate) const fn of(model: &'m Modelled, sent: &'m Sent) -> SentRef<'m> {
         SentRef { model, sent }
+    }
+
+    /// Whether this send was written inside a rule (as opposed to a `do` list),
+    /// so it may be gated by a condition.
+    #[must_use]
+    pub(super) const fn in_rule(&self) -> bool {
+        matches!(self.sent.made_in, crate::form::BodyKey::Rule(_))
     }
 
     /// Each component whose body writes it, a step of which makes it where a step makes it at
@@ -865,6 +897,22 @@ impl PartialEq for Arrival<'_> {
 impl Eq for Arrival<'_> {}
 
 impl<'m> Arrival<'m> {
+    pub(crate) const fn of(model: &'m Modelled, landing: &'m Landing) -> Arrival<'m> {
+        Arrival { model, landing }
+    }
+
+    /// The flow line this arrival crosses, none for an intra-folder send.
+    #[must_use]
+    pub fn line(&self) -> Option<LineRef<'m>> {
+        self.landing.line.map(|id| LineRef::of(self.model, id))
+    }
+
+    /// The event variant this arrival brings, none for an op or data.
+    #[must_use]
+    pub fn item_variant(&self) -> Option<fair_names::symbols::VariantId> {
+        self.landing.item.as_event()
+    }
+
     /// The least `most` of the `clock.limit`s in effect on the call it brings, the op's and its
     /// flow line's, each as `value` computes it. None for a send, and where no limit is in effect.
     ///
@@ -902,6 +950,19 @@ impl<'m> Arrival<'m> {
     #[must_use]
     pub(crate) fn reaches(&self, machine: MachineRef<'_>) -> bool {
         self.model.flows().home(machine.of.machine) == Some(self.landing.to)
+    }
+
+    /// Whether it arrives at the home of `machine` with an event `machine`'s `on` type includes.
+    #[must_use]
+    pub fn reaches_event(&self, machine: MachineRef<'_>) -> bool {
+        if !self.reaches(machine) {
+            return false;
+        }
+        let Some(variant) = self.item_variant() else {
+            return false;
+        };
+        let event = Event::Variant(variant);
+        machine.events().any(|e| e.id() == event)
     }
 }
 
@@ -1020,16 +1081,6 @@ impl<'m, K: Limitable> Declared<'m, K> {
 }
 
 impl<'m> Declared<'m, kind::Component> {
-    /// Whether a flow line to it states `record` and carries std's `latest`.
-    #[must_use]
-    pub fn takes_latest(&self, record: Declared<'_, kind::Record>) -> bool {
-        let latest = self.model.vocab().latest;
-        let item = FlowItem::Data(record.id());
-        self.flows_in().any(|line| {
-            line.line().states(item) && self.model.applied().carries(line.holder(), latest)
-        })
-    }
-
     /// Each flow line to it.
     pub fn flows_in(&self) -> impl Iterator<Item = LineRef<'m>> + use<'m> {
         let (model, to) = (self.model, *self);

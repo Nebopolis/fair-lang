@@ -30,7 +30,7 @@ pub opaque record FieldValues[K, V] { of: K, fields: list[FieldHeld[V]] }
 pub record FieldHeld[V] { field: FieldId, value: V }
 pub record MapPair[T] { key: ValueOf[T], value: ValueOf[T] }
 pub opaque record MemberPath { steps: list[Sym] } where steps ≠ []
-pub enum OpaqueKind = ty { of: Sym } | `interface`
+pub enum OpaqueKind = ty { of: Sym } | `interface` | reference
 pub opaque record Opaque { of: OpaqueKind, nth: NonNeg }
 pub type Provisions
 pub record ProvidedValue[T] { through: Provisions, at: TyId?, value: ValueOf[T] }

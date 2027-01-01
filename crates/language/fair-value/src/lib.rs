@@ -64,9 +64,11 @@ pub enum OpaqueKind {
     /// An interface, whichever it is, where no term says the provider: what
     /// an op answers of it, the run gives.
     Interface,
+    /// A reference whose value is none of the nodes written in the goal.
+    Reference,
 }
 
-/// A value of an opaque type or of an interface, which only equals or
+/// A value of an opaque type, an interface or a reference, which only equals or
 /// differs, by its place among those values one run holds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Opaque {
@@ -887,6 +889,7 @@ impl EvalValue {
                 let of = match opaque.of {
                     OpaqueKind::Type(of) => CitedText::new().cite(symbols.path(of.symbol())),
                     OpaqueKind::Interface => CitedText::new().text("provider"),
+                    OpaqueKind::Reference => CitedText::new().text("reference"),
                 };
                 of.text("#").text(&opaque.nth.to_string())
             }
@@ -1191,6 +1194,13 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
             }
             TyForm::Refined(form) => value.is_of(signed, form.of)?,
             TyForm::Param(_) => return Err(NoValue::Unread(ty)),
+            // It is none of the nodes that the goal writes, so its kind is not known.
+            TyForm::Ref(form)
+                if matches!(form.value(), RefValue::Node | RefValue::Member)
+                    && matches!(value, ValueOf::Opaque(o) if o.of == OpaqueKind::Reference) =>
+            {
+                true
+            }
             TyForm::Ref(form) => match form {
                 fair_types::kind::RefTy::Kind(kinds) => matches!(
                     value,

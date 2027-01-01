@@ -2355,3 +2355,91 @@ fn a_name_read_as_a_record_that_its_value_takes_from_is_a_value_of_that_record()
     );
     assert_eq!(found, []);
 }
+
+#[test]
+fn declarations_that_no_value_meets_break_once_where_stated() {
+    for (label, text, expected_name) in [
+        (
+            "free const",
+            "const n: int ∈ int where self > 0 ∧ self < 0\n",
+            "`a.n`",
+        ),
+        (
+            "const hole",
+            "const k: int = ? where result > 0 ∧ result < 0\n",
+            "`a.k`",
+        ),
+        (
+            "field default hole",
+            "record r { k: int = ? where result > 0 ∧ result < 0 }\n",
+            "`a.r.k`",
+        ),
+        (
+            "declared type reused everywhere",
+            "type odd = int where self > 0 ∧ self < 0\n\
+             effect one → odd\n\
+             effect either → odd ∪ text\n\
+             interface I\n  op Give() → odd\n\
+             record r { f: odd }\n\
+             var v: odd\n\
+             fn use_it(p: odd) → int = p\n",
+            "`a.odd`",
+        ),
+        (
+            "record invariant",
+            "record bad { x: int } where x > 0 ∧ x < 0\nvar v: bad\n",
+            "`a.bad`",
+        ),
+        (
+            "inline effect result sum arm",
+            "effect one → (int where self > 0 ∧ self < 0) ∪ text\n",
+            "`a.one`",
+        ),
+        (
+            "inline op result",
+            "interface I\n  op Give() → (int where self > 0 ∧ self < 0)\n",
+            "`a.I.Give`",
+        ),
+        (
+            "inline var type",
+            "var v: (int where self > 0 ∧ self < 0)\n",
+            "`a.v`",
+        ),
+        (
+            "inline field type",
+            "record r { f: (int where self > 0 ∧ self < 0) }\n",
+            "`a.r.f`",
+        ),
+        (
+            "inline param type",
+            "fn use_it(p: (int where self > 0 ∧ self < 0)) → int = p\n",
+            "`a.use_it.p`",
+        ),
+    ] {
+        let found: Vec<_> = told(text)
+            .into_iter()
+            .filter(|(code, _)| code != "shapes.unused_hole")
+            .collect();
+        let [(code, words)] = &found[..] else {
+            panic!("{label}: expected one error, got {found:?}");
+        };
+        assert_eq!(code, "steps.breaks", "{label}: {words}");
+        assert!(
+            words.contains(expected_name),
+            "{label}: expected {expected_name} in {words}"
+        );
+    }
+    let ok: Vec<_> = told(
+        "type few = int where self > 0 ∧ self < 9\n\
+         record uncited {} where false\n\
+         const n: int ∈ int where self > 0 ∧ self < 10\n\
+         const k: int = ? where result > 0 ∧ result < 10\n\
+         record r { f: few, d: int = ? where result > 0 ∧ result < 10 } where f > 0\n\
+         effect one → few ∪ text\n\
+         var v: (int where self > 0 ∧ self < 10)\n",
+    )
+    .into_iter()
+    .filter(|(code, _)| code != "shapes.unused_hole")
+    .collect();
+    assert_eq!(ok, []);
+}

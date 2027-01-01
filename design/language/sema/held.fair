@@ -120,7 +120,7 @@ record Holding {
     | @under when (
       under ≠ none
       ∧ under.many ≠ none
-      ∧ stated.route.rule.on = []
+      ∧ stated.is_over_one_state()
       ∧ stated.reads.meets_place(under.one)
     ) → under
     | _ → none
@@ -133,7 +133,7 @@ record Holding {
     | _ → false
   )
   op is_shared(self, stated: StatedRule) → bool = (
-    ¬ (stated.route.rule.on ≠ [] ∧ stated.reads.reads_instance())
+    stated.is_over_one_state()
     ∧ (
       self.is_written(stated.reads) ∨ (stated.reads.reads_instance() ∧ self.writes_the_many(stated))
     )
@@ -146,7 +146,10 @@ record Holding {
     self.near(stated)
     ∨ (
       stated.place is in_module
-      ∧ (stated.route.rule.on ≠ [] ∨ ¬ stated.reads.meets_place(self.clock))
+      ∧ (
+        stated.route.rule.on ≠ []
+        ∨ ¬ (stated.reads is places ∧ stated.reads.meets_place(self.clock))
+      )
     )
   )
   op covers(self, step: Step, stated: StatedRule) → bool = (
@@ -165,7 +168,7 @@ record Holding {
       self.serves(stated)
       ∨ (∃ step ∈ self.model.steps · self.covers(step, stated))
       ∨ (self.near(stated) ∧ stated.reads.meets_place(self.clock))
-      ∨ self.is_written(stated.reads)
+      ∨ (stated.is_over_one_state() ∧ self.is_written(stated.reads))
     )
     | _ → false
   )
@@ -199,7 +202,13 @@ record Holding {
     step.exits()
     ∧ (
       match (self.is_own(stated), stated.reads_after().meets_place(self.model.instance))
-      | (true, true) → ¬ self.asks_any(step, stated)
+      | (true, true) → ¬ (
+        self.model.collection ≠ none
+        ∧ (
+          self.asks_any(step, stated)
+          ∨ (¬ stated.is_over_one_state() ∧ step.writes.meets(stated.reads))
+        )
+      )
       | (true, false) → self.model.collection = none ∧ stated.is_over_one_state()
       | (false, @reads_it) → reads_it
     )
@@ -228,9 +237,7 @@ record Holding {
     ) → (
       match held_when(depth, stated.route.rule.on ≠ [], stated.named_events(self.held))
       | HeldWhen.state → self.leaves_changed(step, stated)
-      | HeldWhen.across { events = none } → (
-        ¬ step.exits() ∨ self.one_of_many(stated) = none ∨ self.leaves_changed(step, stated)
-      )
+      | HeldWhen.across { events = none } → true
       | HeldWhen.across { events = @events } when events ≠ none → (
         ∃ one ∈ step.completes() · one ∈ events
       )

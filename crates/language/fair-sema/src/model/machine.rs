@@ -212,6 +212,16 @@ pub(crate) struct Step {
     pub shadowed: bool,
 }
 
+#[cfg(test)]
+impl Step {
+    pub(crate) fn frame(&self, state: &Place, place: &Place) -> Frame {
+        if self.moves() && state.holds(place) {
+            return Frame::Written;
+        }
+        self.writes.changes(place)
+    }
+}
+
 /// A rule a machine is held to: one under it, or one of the design whose
 /// reads a step of the machine writes or that is of what its steps leave.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed)]
@@ -275,14 +285,6 @@ impl Step {
     /// Whether it moves the instance out of the state it is in, or may.
     pub(crate) fn moves(&self) -> bool {
         self.to.as_ref().map_or(true, Goes::moves)
-    }
-
-    /// What it does to `place`, given the machine's `state` place.
-    pub(crate) fn frame(&self, state: &Place, place: &Place) -> Frame {
-        if self.moves() && state.meets(place) {
-            return Frame::Written;
-        }
-        self.writes.changes(place)
     }
 }
 
@@ -779,22 +781,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let doer =
                 (parts.parts.machine()).map_or_else(Place::doer, |of| Place::instance(layer, of));
             let reads = kept_reads(layer, self.effects, *viewed, &doer);
-            // Another machine's rule that names the steps it is asked across
-            // names steps of an instance of its own, where it reads one.
-            let instance = |place: &Place| place.root().is_instance();
-            let reads_one = reads.touches(instance);
-            let is_of_its_steps = parts.parts.names_steps() && reads_one;
-            // One of many instances is what the collection says it is.
-            let many = (parts.parts.machine()).and_then(|of| runs_for_each(layer, of));
-            let is_of = |place: &Place| many.as_ref().is_some_and(|each| each.meets(place));
-            let shared =
-                !is_of_its_steps && (reads.meets(&written) || reads_one && written.touches(is_of));
-            // A rule of no machine on an op is held at each step that takes the op.
-            let serves = parts.parts.ops().any(|op| ops.contains(&Event::Op(op)));
-            let component = flow::home(layer, self.machine).component();
-            let is_near = is_near(layer, rule, (component, self.machine.symbol()));
-            let clocked = reads.meets(&clock(layer));
-            let timed = is_near && clocked;
             let events: Vec<Event> = (parts.parts.on.iter())
                 .flat_map(|taken| taken.occasion.events(|of| subset_events(layer, model, of)))
                 .collect();
@@ -803,6 +789,21 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let Some(over) = crate::route::held_when(read, named) else {
                 continue;
             };
+            // Another machine's rule is shared only where it is over one state.
+            let instance = |place: &Place| place.root().is_instance();
+            let reads_one = reads.touches(instance);
+            // One of many instances is what the collection says it is.
+            let many = (parts.parts.machine()).and_then(|of| runs_for_each(layer, of));
+            let is_of = |place: &Place| many.as_ref().is_some_and(|each| each.meets(place));
+            let shared =
+                over.is_state() && (reads.meets(&written) || reads_one && written.touches(is_of));
+            // A rule of no machine on an op is held at each step that takes the op.
+            let serves = parts.parts.ops().any(|op| ops.contains(&Event::Op(op)));
+            let component = flow::home(layer, self.machine).component();
+            let is_near = is_near(layer, rule, (component, self.machine.symbol()));
+            let clocked = reads.meets(&clock(layer));
+            let names_clock = reads.places().is_some() && clocked;
+            let timed = is_near && clocked;
             // A step keeps a rule of a state that reads nothing it writes. A rule across
             // steps says something of each step it is of, whatever that writes.
             let covered = (over.across()).is_some_and(|across| {
@@ -812,7 +813,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                     .symbols()
                     .component_of(rule)
                     .is_none();
-                let of_any = is_of_none && !(across.is_every() && clocked);
+                let of_any = is_of_none && !(across.is_every() && names_clock);
                 let mut steps = model.steps.ids().map(|id| model.steps.get(id));
                 let takes = |step: &Step| across.takes(step.completes());
                 (is_near || of_any) && steps.any(takes)
@@ -820,7 +821,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let mine = stood(
                 parts.parts.stands(),
                 |machine| machine == self.machine || shared,
-                || serves || covered || timed || reads.meets(&written),
+                || serves || covered || timed || over.is_state() && reads.meets(&written),
                 false,
             );
             if !mine {
