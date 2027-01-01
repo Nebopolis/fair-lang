@@ -1,0 +1,37 @@
+of = "rule: served op and transition do-list ending at the same moment"
+says = "A transition that serves an op and calls an effect that writes a place does not keep the place unchanged where the serving rule states it only under a condition that is false."
+guide = "10, Stated outcomes"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = tick
+interface Api
+  op Put(bool) → bool
+component caller
+  via observed.outside
+component srv
+  var s: phase
+  var note: int
+  effect bump writes note
+    rule r_bump must then note' := 1
+  machine m over s on ev initial idle terminal done otherwise stay
+    idle on tick → stay
+    idle on Api.Put → done do bump gives true
+    rule r_op must when Api.Put ∧ input then note' := 1 ∧ answer := true
+flow caller → srv { Api.Put }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r for srv.m must when Api.Put ∧ ¬ input ∧ srv.note = 0 then srv.note' = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r for srv.m must when Api.Put ∧ ¬ input ∧ srv.note = 0 then srv.note' = 2
+"""

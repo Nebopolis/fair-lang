@@ -11,7 +11,6 @@ use fair_base::{Cited, CitedText, Name, NodePath};
 use fair_lang_base::{Reported, Span};
 use fair_syntax::NodeRef;
 
-use crate::form::stands::RuleStands;
 use crate::form::{BodyKey, EffectParts, FnParts, KeptRule, ValueParts, Valued};
 use crate::route::{DeclaredRange, Promise, Route};
 use crate::term::{Opened, Viewed};
@@ -23,8 +22,8 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 use fair_terms::{
-    Arose, Atom, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
-    ReadBy, Terms,
+    Arose, Atom, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot, ReadBy,
+    TermRef, Terms,
 };
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId, Shapes};
@@ -37,7 +36,7 @@ use super::effects::Waiting;
 use super::flow::HasFlows as _;
 use super::handles::{Blocking, Graded};
 use super::lines::AttrRef;
-use super::place::{Place, PlaceAt, Reach, ReachAt, Root};
+use super::place::{Place, PlaceAt, Reach, ReachAt};
 use super::reach::Reaching;
 use super::value::ModelValue;
 use super::{HasMachines as _, Modelled};
@@ -1480,24 +1479,6 @@ impl<'m> Declared<'m, kind::Var> {
             .component_of(self.id())?;
         Some(Declared::of(self.model, component.symbol()))
     }
-
-    /// The records its type names, through a map's key and value.
-    #[must_use]
-    pub fn named_records(&self) -> Vec<Declared<'m, kind::Record>> {
-        let model = self.model;
-        let Ok(ty) = model.signed().sigs().of(self.id()) else {
-            return Vec::new();
-        };
-        (model.signed().types().records_reached(*ty).into_iter())
-            .map(|record| Declared::of(model, record.symbol()))
-            .collect()
-    }
-
-    /// The var as a whole place.
-    #[must_use]
-    pub(crate) fn place(&self) -> Place {
-        Place::at(Root::of(StatePlace::Var(self.id())), &[])
-    }
 }
 
 impl Declared<'_, kind::Fn> {
@@ -2554,27 +2535,8 @@ impl<'m> Declared<'m, kind::Rule> {
     /// it. One that reads what a step holds, makes a call of anything but the value it is on,
     /// or is a component's or a machine's, is of what serves the op.
     pub(super) fn is_of_contract(&self, op: OpId) -> bool {
-        let signed = self.model.signed();
-        self.view().is_some_and(|viewed| {
-            let parts = &viewed.parts().parts;
-            let mut terms = parts.when.into_iter().chain([parts.then]);
-            let this = parts.this.local().map(|id| viewed.built().local(id));
-            let is_on_this = |call: CallRef<'_>| {
-                let on = call.args().next();
-                on.is_some_and(|on| this.is_some_and(|this| on.is_read_of(this)))
-            };
-            matches!(parts.stands(), RuleStands::Design)
-                && signed.names().symbols().component_of(self.id()).is_none()
-                && parts.ops().any(|one| one == op)
-                && !terms.any(|term| {
-                    let term = viewed.built().term(term);
-                    let calls = term.calls_made(signed).into_iter();
-                    term.reads_state()
-                        || calls
-                            .into_iter()
-                            .any(|(call, made, _)| made && !is_on_this(call))
-                })
-        })
+        self.view()
+            .is_some_and(|viewed| super::effects::is_contract_rule(self.model, viewed, op))
     }
 
     /// The events or ops of the rule's occasion that it holds on with no
@@ -2684,6 +2646,21 @@ impl<'m> Declared<'m, kind::Rule> {
     #[must_use]
     pub fn ranged(&self) -> Option<DeclaredRange<'m>> {
         self.route()?.ranged(self.id(), self.model)
+    }
+
+    /// The places `term` inside this rule reads, with `doer` as its machine's
+    /// instance (or bare doer).
+    #[must_use]
+    pub fn reads_term(&self, term: TermRef<'m>) -> Reach {
+        let doer = self
+            .machine()
+            .map_or_else(Place::doer, |m| Place::instance(self.model, m.id()));
+        let effects = &self.model.model().effects;
+        let reads = effects.reads_of(self.model, (self.id().symbol(), &doer), [term]);
+        if reads.places().is_none() && effects.name_no_place(self.model, vec![term]) {
+            return Reach::NOTHING;
+        }
+        reads
     }
 
     /// It under the function or definition whose every input the function

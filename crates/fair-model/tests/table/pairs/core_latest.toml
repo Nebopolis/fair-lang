@@ -1,32 +1,45 @@
-of = "core.latest"
-says = "A receiver's copy rule `◇ (dst.c = v)` lacks a `via latest` flow carrying the record."
-guide = "13, A receiver's copy"
+of = "core.delivers"
+says = "A flow carrying updates to a receiver machine lacks `via delivers`, breaking `◇ (dst.c = v)`."
+guide = "12, Flows; 13, Settled rules"
 
 [both]
 "a.fair" = """
 # fair
+use std.copies
+use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
 enum phase = idle | busy
-enum ev = go
-record item { state: phase }
+enum recv_state = ready
+enum ev = go via observed.observed
+enum msg = put { x: int }
 component src
-  var v: item
-  machine m over v.state on ev initial idle
-    idle on go → busy do send(v)
+  var s: phase
+  var v: int
+  effect inc writes v
+    rule r_inc must then v' := v + 1
+  machine m over s on ev initial idle
+    idle on go → busy do inc, send(msg.put { x = v })
     busy on go → stay
 component dst
-  var c: item
+  var s: recv_state
+  var c: int
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay do copies.replace(c, x)
+rule r_start must when process_event.restarted then src.v' := 0 ∧ dst.c' := 0
 rule r_copy for src.m must then ◇ (dst.c = v)
 """
 
 [right]
 "b.fair" = """
 # fair
-flow src → dst { item }
-  via latest
+flow src → dst { msg }
+  via delivers { as = ordered }
 """
 
 [wrong]
 "b.fair" = """
 # fair
-flow src → dst { item }
+flow src → dst { msg }
 """

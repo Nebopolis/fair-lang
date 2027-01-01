@@ -235,7 +235,7 @@ record MachineHead {
   name: Id[Name],
   owner: Path?,
   state: Path,
-  events: Id[Expr]?,
+  events: Path?,
   first_state: Id[Name],
   terminals: list[Id[Name]],
   rest: Otherwise?,

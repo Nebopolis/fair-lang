@@ -125,8 +125,11 @@ impl<'r, 'm, 'e, 's> ModelRead<'r, 'm, 'e, 's> {
             if !entity.is_written() || !read.contains(&&key) {
                 continue;
             }
+            let Some(open) = entity.unstated() else {
+                continue;
+            };
             if self.given(*term)? != other.given(*term)? {
-                return Ok(entity.unstated());
+                return Ok(Some(open));
             }
         }
         Ok(None)

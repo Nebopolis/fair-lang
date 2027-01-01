@@ -419,8 +419,9 @@ fn of_runs<'q, 'm>(of: OfRuns<'q, 'm>, within: &'m Interpreted, bounds: Bounds) 
             AtSize::Said(said) => return said,
             AtSize::Unsettled(why @ Silence::Unsettled(..)) => return Small::Silent(why),
             AtSize::Unsettled(why) => in_turn = Some(why),
-            AtSize::Spent if upto > 0 || untaken > 0 || in_turn.is_some() => break,
-            AtSize::Spent => return Small::Silent(Silence::TooMany),
+            AtSize::Spent { .. } if upto > 0 || in_turn.is_some() => break,
+            AtSize::Spent { taken: false } if untaken > 0 => break,
+            AtSize::Spent { .. } => return Small::Silent(Silence::TooMany),
             AtSize::Unbroken {
                 held: true,
                 grows: false,
@@ -505,8 +506,8 @@ enum AtSize<'m> {
     },
     /// They have no answer for this, and those of a larger size may.
     Unsettled(Silence),
-    /// They are more than the steps left.
-    Spent,
+    /// They are more than the steps left, with whether any run already took the step.
+    Spent { taken: bool },
 }
 
 /// What the cases of `asked` of the size `size` say within the steps `left`,
@@ -543,7 +544,9 @@ fn at_size<'q, 'm>(
         }
     }
     if cases.spent() {
-        return AtSize::Spent;
+        return AtSize::Spent {
+            taken: told.size.held > 0,
+        };
     }
     if let Some(unmade) = cases.unmade() {
         let words = fair_base::Plainly(&unmade);
@@ -629,7 +632,7 @@ fn at_sizes<'q, 'm>(
                 unsettled = Some(why);
                 continue;
             }
-            AtSize::Spent => {
+            AtSize::Spent { .. } => {
                 return match (upto, size, unsettled) {
                     (0, _, Some(why)) => Small::Silent(why),
                     (0, 1, None) => Small::Silent(Silence::TooMany),

@@ -15,9 +15,8 @@ use fair_names::symbols::{
     FieldId, Generic, Group as _, Holder, OfHolder as _, Sym, UnitId, VariantId,
 };
 use fair_terms::{
-    Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain,
-    LocalRef, Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
-    expand_domain,
+    Arm, Binder, Binding, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain, LocalRef,
+    Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written, expand_domain,
 };
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
@@ -32,7 +31,7 @@ use super::atom::Atom;
 use super::case::Seen;
 use super::compared::{Compares, ReadOver};
 use super::fold::{Case, Fold, all_known};
-use super::forms::known_of;
+use super::forms::{UndecidedBounds, known_of};
 use super::handles::{
     ArmOf, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, PartOf, Token, Why,
 };
@@ -526,6 +525,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let ty = t.ty();
+        if self.in_may.is_some() {
+            let mut err = None;
+            for (head, bound) in frames {
+                let res = self.framed(head, bound, |s| match filter {
+                    Some(filter) => {
+                        let taken = s.meant(filter, w);
+                        s.joined(Logic::And, taken, |s, w| s.meant(body, w), ty, w)
+                    }
+                    None => s.meant(body, w),
+                });
+                if let Err(why) = res {
+                    err.get_or_insert(why);
+                }
+            }
+            if let Some(why) = err {
+                return Err(why);
+            }
+            return Ok(known_of(Value::Truth(true), ty));
+        }
         let mut any = Ok(known_of(Value::Truth(false), ty));
         for (head, bound) in frames {
             let member = |s: &mut Self, w: &mut W| {
@@ -1469,19 +1487,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let member_sort = self.sort_of(element, w)?;
         let again = w.equal(member, later, &member_sort);
         let two = w.not(again);
-        let mut in_turn = w.truth_of(true);
-        for (((one, desc), (other, _)), (key, _)) in one.into_iter().zip(other).zip(keys).rev() {
-            let sort = self.sort_of(key.ty(), w)?;
-            let same = w.equal(one.clone(), other.clone(), &sort);
-            let (before, after) = if desc { (other, one) } else { (one, other) };
-            let ahead = w.less(before, after, &sort);
-            let tied = truths::both(same, &in_turn, w);
-            in_turn = truths::either(ahead, &tied, w);
-        }
+        let in_turn = self.keys_ahead(one, other, keys, false, w)?;
         let int = w.int_sort();
         let before = w.less(first.clone(), second.clone(), &int);
         let holds = truths::both(two, &in_turn, w);
         Ok(truths::then(before, &holds, w))
+    }
+
+    /// That `one`'s key values come before or tie `other`'s by `keys` in turn
+    /// (reversed when `greatest`).
+    fn keys_ahead(
+        &mut self,
+        one: Vec<(W::Value, bool)>,
+        other: Vec<(W::Value, bool)>,
+        keys: &[(TermRef<'m>, bool)],
+        greatest: bool,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let mut ahead = w.truth_of(true);
+        for (((mine, desc), (theirs, _)), (key, _)) in one.into_iter().zip(other).zip(keys).rev() {
+            let sort = self.sort_of(key.ty(), w)?;
+            let same = w.equal(mine.clone(), theirs.clone(), &sort);
+            let (before, after) = if desc == greatest {
+                (mine, theirs)
+            } else {
+                (theirs, mine)
+            };
+            let strictly = w.less(before, after, &sort);
+            let tied = truths::both(same, &ahead, w);
+            ahead = truths::either(strictly, &tied, w);
+        }
+        Ok(ahead)
     }
 
     /// What the binder of `t` computes to, where its members are known
@@ -2225,6 +2261,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         common: &Common,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if let Some(done) = self.note_outcome(t, w) {
+            return done;
+        }
         let at = t.at();
         let holds = match of {
             MemberIn::Collection(held, _) => {
@@ -4140,24 +4179,164 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What bounds an undecided `value`, of `ty`, at `at`: that it is a
-    /// member of `of` where a domain is given, and that `holds` holds of
-    /// it where a condition is.
+    /// member of `of` where a domain is given, that `holds` holds of it
+    /// where a condition is, and that it is a keyed extremum of `extreme`
+    /// where a free `min`/`max` is.
     pub(super) fn bounded(
         &mut self,
         at: NodeRef,
         (value, ty): (Meant<'m, W>, TyId),
-        (of, holds): (Option<Domain<Viewed<'m>>>, Option<Cond<Viewed<'m>>>),
+        limits: UndecidedBounds<'m>,
         w: &mut W,
     ) -> Vec<Truthful<'m, W>> {
         let mut said = Vec::new();
-        if let Some(of) = of {
+        if let Some(of) = limits.domain {
             said.push(self.member(value.clone(), of, &Common::At(ty), at, w));
         }
-        if let Some(cond) = holds {
-            let it = [(cond.it, LocalBound::Value(value.retyped(self.resolved(ty))))];
+        if let Some(cond) = limits.holds {
+            let it = [(
+                cond.it,
+                LocalBound::Value(value.clone().retyped(self.resolved(ty))),
+            )];
             said.push(self.scoped(it, |s| s.truth_term(cond.holds, w)));
         }
+        if let Some(binder) = limits.extreme {
+            match self.bounded_extreme(at, (value, ty), binder, w) {
+                Ok(each) => said.extend(each),
+                Err(why) => said.push(Err(why)),
+            }
+        }
         said
+    }
+
+    /// That `value`, of `ty`, is one of the members of the keyed `min`/`max`
+    /// `binder` that no taken member beats by its keys, or `none` when `ty`
+    /// is optional and no member is taken.
+    fn bounded_extreme(
+        &mut self,
+        at: NodeRef,
+        (value, ty): (Meant<'m, W>, TyId),
+        binder: TermRef<'m>,
+        w: &mut W,
+    ) -> Result<Vec<Truthful<'m, W>>, Why> {
+        let Form::Binder(Binder::ByKeys {
+            gives,
+            over,
+            vars,
+            filter,
+            keys,
+        }) = binder.form()
+        else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let [var] = &vars[..] else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let greatest = matches!(gives, Keyed::Greatest);
+        let members = self.members_of(&over, w)?;
+        let held = self.shape(ty)?.held();
+        let elem_ty = held.unwrap_or(ty);
+        let shape = (elem_ty, ty, held.is_some(), at);
+        let (ranged, scope) = self.extreme_range(binder, &vars, *var, &members, at, w)?;
+        let reached = ranged.some_one(w, |w, one| {
+            self.in_member_truth(&scope, one, w, |s, w| {
+                let taken = match filter {
+                    Some(f) => s.truth_term(f, w)?,
+                    None => w.truth_of(true),
+                };
+                let [member] = one else {
+                    return Err(Why::Fault(CheckerFault::MalformedTerm));
+                };
+                let same = s.matches_extreme(&value, member.clone(), shape, w)?;
+                Ok(truths::both(taken, &same, w))
+            })
+        });
+        let first = ranged.every_pair(w, |w, pair| {
+            let holds = (|| -> Truthful<'m, W> {
+                let [one, other] = pair else {
+                    return Err(Why::Fault(CheckerFault::MalformedTerm));
+                };
+                let (t1, k1) =
+                    self.in_member_read(&scope, std::slice::from_ref(one), w, |s, w| {
+                        s.keys_of((filter, &keys), w)
+                    })?;
+                let (t2, k2) =
+                    self.in_member_read(&scope, std::slice::from_ref(other), w, |s, w| {
+                        s.keys_of((filter, &keys), w)
+                    })?;
+                let same = self.matches_extreme(&value, one.clone(), shape, w)?;
+                let ahead = self.keys_ahead(k1, k2, &keys, greatest, w)?;
+                let mut premise = vec![same];
+                premise.extend(t1);
+                premise.extend(t2);
+                Ok(truths::then(truths::all(premise, w), &ahead, w))
+            })();
+            self.truth_or_failed(holds, w)
+        });
+        if held.is_none() {
+            return Ok(vec![Ok(reached), Ok(first)]);
+        }
+        let any = ranged.some_one(w, |w, one| {
+            self.in_member_truth(&scope, one, w, |s, w| match filter {
+                Some(f) => s.truth_term(f, w),
+                None => Ok(w.truth_of(true)),
+            })
+        });
+        let none_val = self.optional_made(None, ty, w)?;
+        let is_none = self.equal(value, none_val, at, w)?;
+        let absent = truths::then(w.not(any.clone()), &is_none, w);
+        let present = truths::then(any, &reached, w);
+        Ok(vec![Ok(absent), Ok(present), Ok(first)])
+    }
+
+    /// The domain over which [`Self::bounded_extreme`] quantifies: concrete
+    /// values in evaluator domains (where `World::some`/`every` are absent),
+    /// else a symbolic `World::Ranges`.
+    fn extreme_range(
+        &mut self,
+        binder: TermRef<'m>,
+        vars: &[LocalRef<'m>],
+        var: LocalRef<'m>,
+        members: &Members<'m, W>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<ExtremeRange<'m, W>, Why> {
+        if !w.reads_by_law() {
+            match self.known_members(members, w) {
+                Fold::Known((items, _)) => {
+                    let var_ty = self.resolved(var.ty());
+                    let mut values = Vec::with_capacity(items.len());
+                    for item in items {
+                        values.push(self.value(Meant::known(item, var_ty), w)?);
+                    }
+                    return Ok((ExtremeOver::Known(values), self.member_scope(binder, vars)));
+                }
+                Fold::Unfolded => {}
+                Fold::Refused(why) => return Err(why),
+            }
+        }
+        let (ranged, known) = self.ranging(members, true, at, w)?;
+        Ok((
+            ExtremeOver::Domain(ranged),
+            self.member_scope(binder, vars).knowing(known),
+        ))
+    }
+
+    /// That `value` equals `member` (wrapped as present when `optional`).
+    fn matches_extreme(
+        &mut self,
+        value: &Meant<'m, W>,
+        member: W::Value,
+        (elem_ty, ty, optional, at): (TyId, TyId, bool, NodeRef),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let member = Meant::answer(member, elem_ty, w)?;
+        let candidate = if optional {
+            self.optional_made(Some(member), ty, w)?
+        } else {
+            member
+        };
+        self.equal(value.clone(), candidate, at, w)
     }
 
     /// Every value of the type `ty`, where the interpreter lists them: those of
@@ -4236,6 +4415,56 @@ impl<'m, W: World<'m>> Session<'m, W> {
             values = kept;
         }
         Ok(values)
+    }
+}
+
+/// Members quantified over by [`Session::bounded_extreme`]: concrete values in
+/// evaluator domains or a symbolic `World::Ranges` otherwise.
+type ExtremeRange<'m, W> = (
+    ExtremeOver<<W as super::theory::Theory<'m>>::Value, <W as World<'m>>::Ranges>,
+    MemberScope<'m, W>,
+);
+
+enum ExtremeOver<V, R> {
+    Known(Vec<V>),
+    Domain(R),
+}
+
+impl<V: Clone, R: Clone> ExtremeOver<V, R> {
+    fn some_one<'m, W: World<'m, Value = V, Ranges = R>>(
+        &self,
+        w: &mut W,
+        mut holds: impl FnMut(&mut W, &[V]) -> W::Truth,
+    ) -> W::Truth {
+        match self {
+            ExtremeOver::Known(values) => {
+                let each = values
+                    .iter()
+                    .map(|one| holds(w, std::slice::from_ref(one)))
+                    .collect();
+                truths::any(each, w)
+            }
+            ExtremeOver::Domain(ranged) => w.some(ranged.clone(), 1, &mut holds),
+        }
+    }
+
+    fn every_pair<'m, W: World<'m, Value = V, Ranges = R>>(
+        &self,
+        w: &mut W,
+        mut holds: impl FnMut(&mut W, &[V]) -> W::Truth,
+    ) -> W::Truth {
+        match self {
+            ExtremeOver::Known(values) => {
+                let mut each = Vec::with_capacity(values.len().saturating_mul(values.len()));
+                for one in values {
+                    for other in values {
+                        each.push(holds(w, &[one.clone(), other.clone()]));
+                    }
+                }
+                truths::all(each, w)
+            }
+            ExtremeOver::Domain(ranged) => w.every(ranged.clone(), 2, &mut holds),
+        }
     }
 }
 

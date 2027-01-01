@@ -15,7 +15,7 @@ const = "const" NAME ":" TYPE ("=" VALUE | "∈" FREE) NL {part}
 var = "var" NAME ":" TYPE NL {part}
 fn = "fn" SIG (["=" VALUE | "∈" FREE] | NL CASE {CASE}) NL {rule | part}
 effect = "effect" SIG ["reads" QNAME {"," QNAME}] ["writes" QNAME {"," QNAME}] ["undo" QNAME] [DO] NL {rule | part}
-machine = "machine" NAME ["of" QNAME] "over" QNAME ["on" TYPE] "initial" NAME ["terminal" NAME {"," NAME}] ["otherwise" ("refuse" ["," "stay"] | "stay")] ["for" NAME "∈" QNAME] NL {trans | rule | part}
+machine = "machine" NAME ["of" QNAME] "over" QNAME ["on" QNAME] "initial" NAME ["terminal" NAME {"," NAME}] ["otherwise" ("refuse" ["," "stay"] | "stay")] ["for" NAME "∈" QNAME] NL {trans | rule | part}
 rule = "rule" NAME ["for" QNAME] ("must" | "should" | "may") ["by" NAME] ["when" IMPL] "then" EXPR NL {part}
 interface = "interface" NAME [TPARAMS] NL {op | "..." TARM | part}
 component = "component" NAME NL {["pub"] (var | machine | rule | fn | effect) | part}
