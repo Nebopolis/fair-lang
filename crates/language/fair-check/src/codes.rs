@@ -147,7 +147,7 @@ pub(crate) enum AttrsCode {
     /// An attribute written twice on one node that is not repeatable.
     #[codes(code = "repeated", severity = Error)]
     Repeated,
-    /// Two attributes on one node that one's `conflicts` names.
+    /// Two attributes on one node that conflict, by `conflicts` or as two lifespans.
     #[codes(code = "conflicts", severity = Error)]
     Conflicts,
     /// A field of an attribute in effect that nothing gives a value.
