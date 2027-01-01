@@ -1,0 +1,30 @@
+says = "An effect with a `may` rule stating the value beside a `must` rule that allows more."
+guide = "10, Stated outcomes: the `may` rule's outcome meets the others, and a caller is given the other rules alone"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (typed next) (or (= next value) (= next b)))"
+call = "(= next value)"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    rule r_may may then {becomes}
+    rule r_more must then {next} = {value} ∨ {next} = {b}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+to = "The call writes the place, and not the target."

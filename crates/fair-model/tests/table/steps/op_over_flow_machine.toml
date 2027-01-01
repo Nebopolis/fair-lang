@@ -1,0 +1,43 @@
+says = "A transition that calls an op carried by a flow to a machine of a second component."
+guide = "12, An op is served by its component: a transition that names the op takes it in the machine's step; 10, Do-lists"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+sets_at = "folder"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+enum lamp = lit | dark
+interface Ops
+  op Put(int) → bool
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+record beacon { state: lamp }
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do Ops.Put(1)
+    {at machine}
+  {at component}
+flow worker → peer { Ops.Put }
+component peer
+  var front: beacon
+  effect put_far writes {path}
+    {set}
+    {at call}
+  machine serving over front.state initial lit
+    lit on Ops.Put → dark do put_far gives true
+{at folder}
+"""
+
+[beyond]
+folder = ["(= next value)"]
+
+[lacks]
+to = "The op in the second component's machine writes the place, and not the caller's target."
+over = "The second component's machine cannot name a per-instance machine's member."
+runs = "The second component's machine cannot name a per-instance machine's member."

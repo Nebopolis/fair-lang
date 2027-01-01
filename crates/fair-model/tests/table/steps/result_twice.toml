@@ -1,0 +1,34 @@
+says = "A `do` that calls an effect twice and passes its `.result` as an argument to the next call."
+guide = "10, Results: an argument of a call in a `do` reads those made before it, and may be what any of them gave"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (= next a)))"
+call = "(or (= next value) (= next a))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var flag: bool
+  effect pick → {type} writes flag
+    rule r_flip must then flag' := (¬flag)
+    rule r_res must then result := (match flag | true → {value} | false → {a})
+  effect put_v(v: {type}) writes {path}
+    rule r_set must then {next} := v
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do pick, pick, put_v(pick().result)
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+params = "Its one parameter is the result that `pick` gave."
+to = "The call writes the place, and not the target."

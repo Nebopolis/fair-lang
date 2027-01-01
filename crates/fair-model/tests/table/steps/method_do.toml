@@ -1,0 +1,30 @@
+says = "An inherent op of the record whose `do` calls another inherent op of `self`."
+guide = "6, Inherent ops: a stateful frame may carry a `do` list"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+sets_at = "record"
+before = "self."
+under = """
+op inner(self) writes {path}
+  {set}
+  {at call}
+op put_it(self) writes {path} do self.inner()
+"""
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do {holder}.put_it()
+    {at machine}
+  {at component}
+{at folder}
+"""
