@@ -690,14 +690,14 @@ component c
   machine m over cur.state on ev initial idle
     idle on go → busy do add
     busy on go → idle do add
-  rule r_copy must then ◇ (sink.items = items)
+  rule r_sent for m must then send(items')
 component sink
   var items: list[item]
 component client
   via outside
 flow client → c { go }
 flow c → sink { item }
-  via latest
+  via delivers
 ";
     let check_form = |body: &str| {
         let files: BTreeMap<DesignFile, DesignText> = [(

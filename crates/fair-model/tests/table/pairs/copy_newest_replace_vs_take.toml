@@ -1,0 +1,56 @@
+of = "core.delivers newest (replace vs take)"
+says = "Under `via delivers { as = newest }`, replacing with a full snapshot holds regardless of prior receiver state, while incremental `take` breaks."
+guide = "12, Flows; 13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.process
+use std.process { process_event }
+use std.sets { with_entry }
+via process.runs
+enum phase = ready
+enum ev = add { k: int, v: int } via observed.observed
+record batch { items: map[int, int] }
+component src
+  var s: phase
+  var items: map[int, int]
+  effect put(k: int, v: int) writes items
+    rule r_put must then items' := with_entry(items, k, v)
+  rule r_copy must then ◇ (dst.copy = items)
+rule r_start must when process_event.restarted then src.items' := {} ∧ dst.copy' := {}
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.copies
+enum sync = snap { data: batch }
+component dst
+  var s: phase
+  var copy: map[int, int]
+  machine rm over s on sync initial ready
+    ready on snap { @data } → stay do copies.replace(copy, data.items)
+machine m of src over src.s on ev initial ready
+  ready on add { @k, @v } → stay do src.put(k, v), send(sync.snap { data = batch { items = src.items } })
+flow src → dst { sync }
+  via delivers { as = newest }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.copies
+enum sync = updated { k: int, v: int }
+component dst
+  var s: phase
+  var copy: map[int, int]
+  machine rm over s on sync initial ready
+    ready on updated { @k, @v } → stay do copies.take(copy, k, v)
+machine m of src over src.s on ev initial ready
+  ready on add { @k, @v } → stay do src.put(k, v), send(sync.updated { k, v })
+flow src → dst { sync }
+  via delivers { as = newest }
+"""

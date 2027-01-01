@@ -1388,7 +1388,7 @@ pub(super) fn reflecting_syms(graph: &ImpactGraph) -> BTreeSet<Sym> {
 }
 
 /// Maps each record `own` to every var whose type reaches a record that holds
-/// `own` (at any field depth), matching `StepRef::changes_var` / `instance_holds`.
+/// `own` (at any field depth).
 fn build_vars_holding_record(model: &Modelled) -> BTreeMap<RecordId, Vec<Sym>> {
     let signed = model.signed();
     let symbols = signed.names().symbols();

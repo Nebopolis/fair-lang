@@ -1,0 +1,50 @@
+of = "std.copies (whole list in record with replace)"
+says = "Sending a whole list inside a record and applying `copies.replace` keeps `◇ (dst.copy = items)`."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
+enum phase = ready
+enum ev = add { x: int } via observed.observed
+record batch { items: list[int] }
+enum sync = snap { data: batch }
+component src
+  var s: phase
+  var items: list[int]
+  effect push(x: int) writes items
+    rule r_push must then items' := items ++ [x]
+  machine m over s on ev initial ready
+    ready on add { @x } → stay do push(x), send(sync.snap { data = batch { items = items } })
+  rule r_copy must then ◇ (dst.copy = items)
+flow src → dst { sync }
+  via delivers
+rule r_start must when process_event.restarted then src.items' := [] ∧ dst.copy' := []
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.copies
+component dst
+  var s: phase
+  var copy: list[int]
+  machine rm over s on sync initial ready
+    ready on snap { @data } → stay do copies.replace(copy, data.items)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.copies
+component dst
+  var s: phase
+  var copy: list[int]
+  machine rm over s on sync initial ready
+    ready on snap { @data } → stay do copies.replace(copy, [])
+"""
