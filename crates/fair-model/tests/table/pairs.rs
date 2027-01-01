@@ -133,5 +133,5 @@ fn the_checker_tells_the_designs_of_each_pair_apart() {
         of.len(),
         nothings.nothing.len()
     );
-    hold_to("known_pairs.tsv", &lines);
+    hold_to("known_pairs.tsv", &lines, |_| true);
 }
