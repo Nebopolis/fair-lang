@@ -1069,7 +1069,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             if let Some(mut value) = self.told_of(&whole, whole_ty, at, w)? {
                 for part in &atom.parts[whole.parts.len()..] {
                     let Some(field) = part.field() else {
-                        return Ok((None, false));
+                        return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
                     };
                     let holder = value.ty;
                     value = self.read_field(value, field, holder, w)?;

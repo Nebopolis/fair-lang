@@ -565,10 +565,7 @@ impl<'m> Values<'m> {
         path: &[fair_sema::model::place::Part],
     ) -> Option<TyId> {
         let signed = self.model.signed();
-        let whole = match root.store() {
-            Some(id) => signed.sigs().value(id)?,
-            None => root.ty(signed.sigs(), None)?,
-        };
+        let whole = root.ty(signed.sigs(), None)?;
         path.iter().try_fold(whole, |ty, part| match part {
             fair_sema::model::place::Part::Field(f) => signed.field_ty(self.bare(ty), *f),
             fair_sema::model::place::Part::Read(fn_id) => {

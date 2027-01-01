@@ -686,14 +686,15 @@ impl Root {
     }
 
     /// The type it holds, `doer` being the type of the doer's instance.
-    /// None for an op's own places, which a call names, and the store.
+    /// None for an op's own places, which a call names.
     #[must_use]
     pub fn ty(self, sigs: Signatures<'_>, doer: Option<TyId>) -> Option<TyId> {
         match self.0 {
             RootOf::Held(var) => sigs.of(var).ok().copied(),
+            RootOf::Store(value) => sigs.value(value),
             RootOf::Param(param) => sigs.of(param).ok().copied(),
             RootOf::Instance(whose) => whose.ty(sigs, doer),
-            RootOf::Answering | RootOf::Input(_) | RootOf::Store(_) => None,
+            RootOf::Answering | RootOf::Input(_) => None,
         }
     }
 

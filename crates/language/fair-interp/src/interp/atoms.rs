@@ -149,10 +149,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// it: its root's, through each field or `reads_held` part.
     pub(super) fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
         let (root, _) = atom.held_at()?;
-        let mut ty = match root.store() {
-            Some(id) => self.model.signed().sigs().value(id)?,
-            None => root.ty(self.model.signed().sigs(), self.instance_ty())?,
-        };
+        let mut ty = root.ty(self.model.signed().sigs(), self.instance_ty())?;
         for part in &atom.parts {
             match part {
                 Part::Field(field) => {

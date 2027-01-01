@@ -7,13 +7,13 @@ use std::collections::{BTreeSet, HashSet};
 
 use fair_names::symbols::Callable;
 use fair_terms::{Becomes, Callee, Form, Logic, Operation, PlaceRef, TermRef};
-use fair_types::asks::{Ask, PartStep};
+use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 
 use super::Modelled;
 use super::effects::Site;
-use super::handles::{AskedAt, asked_at};
-use super::place::{Place, Reach};
+use super::handles::{AskedAt, AskedStep, asked_at};
+use super::place::{Part, Place, Reach};
 use crate::term::Contract;
 
 impl Modelled {
@@ -52,14 +52,18 @@ impl Modelled {
             if !is_of_call || self.names_calls(contract.then()) {
                 return None;
             }
-            for (place, asked, becomes) in stated_after(contract.then()) {
+            for (place, read, asked, becomes) in stated_after(self, contract.then()) {
                 let is_typed = becomes.is_some_and(|becomes| match becomes {
                     Becomes::Value(value) => {
                         is_of_before(contract, value) && self.signed().fits(value.own_ty(), asked)
                     }
                     Becomes::Any(ty) => self.signed().fits(ty, asked),
                 });
-                let place = Place::of(&place, &Place::doer())?;
+                let mut place = Place::of(&place, &Place::doer())?;
+                if let Some(fn_id) = read {
+                    place = place.under(&[Part::Read(fn_id)]);
+                }
+                let place = self.model().effects.canon_place(place);
                 let carried = site.carry(&Reach::of_places(BTreeSet::from([place])), true);
                 said.extend(carried.places()?.iter().map(|one| (one.clone(), is_typed)));
             }
@@ -105,7 +109,7 @@ impl Modelled {
     fn left_by(&self, contract: Contract<'_>, site: &Site, left: &mut BTreeSet<AskedAt>) {
         let outcomes = contract.then().conjuncts().into_iter();
         for (after, becomes) in outcomes.filter_map(TermRef::outcome) {
-            let Some((place, asked)) = after.place_after() else {
+            let Some((place, read, asked)) = outcome_place(self, after) else {
                 continue;
             };
             let is_typed = match becomes {
@@ -117,7 +121,13 @@ impl Modelled {
             if !is_typed {
                 continue;
             }
-            let place = Place::of(&place, &Place::doer());
+            let place = Place::of(&place, &Place::doer()).map(|p| {
+                let p = match read {
+                    Some(fn_id) => p.under(&[Part::Read(fn_id)]),
+                    None => p,
+                };
+                self.model().effects.canon_place(p)
+            });
             let place = Reach::of_places(place.into_iter().collect());
             for place in site.carry(&place, true).places().into_iter().flatten() {
                 let asks = self.signed().asks(asked);
@@ -137,14 +147,12 @@ impl SaidAfter {
     pub(super) fn may_break(&self, place: &Place, ask: &Ask) -> bool {
         let (root, way, _) = asked_at(place, ask);
         self.0.iter().any(|(said, is_typed)| {
-            let Some(path) = said
+            let path: Vec<AskedStep> = said
                 .path()
                 .iter()
-                .map(|part| part.field().map(PartStep::Field))
-                .collect::<Option<Vec<_>>>()
-            else {
-                return false;
-            };
+                .copied()
+                .map(AskedStep::of_part)
+                .collect();
             let is_within = way.starts_with(&path);
             said.root() == root
                 && if is_within {
@@ -156,19 +164,39 @@ impl SaidAfter {
     }
 }
 
+fn outcome_place<'t>(
+    model: &Modelled,
+    after: TermRef<'t>,
+) -> Option<(PlaceRef<'t>, Option<fair_names::symbols::FnId>, TyId)> {
+    if let Some((place, asked)) = after.place_after() {
+        return Some((place, None, asked));
+    }
+    let mut inner = after;
+    while let Form::Narrowed(next) | Form::Op(Operation::Coerce(_, next)) = inner.form() {
+        inner = next;
+    }
+    if let Form::Call(Callee::Fn(of), _, args) = inner.form()
+        && model.reads_held(of)
+        && let Some((place, _)) = args.into_iter().find_map(TermRef::place_after)
+    {
+        return Some((place, Some(of), after.ty()));
+    }
+    None
+}
+
 /// Each place that `t`, a rule's `then`, states an outcome for (`:=` or `:∈`), with its type
 /// and what it becomes where the whole place is stated.
-fn stated_after(t: TermRef<'_>) -> Vec<StatedAfter<'_>> {
+fn stated_after<'t>(model: &Modelled, t: TermRef<'t>) -> Vec<StatedAfter<'t>> {
     let mut stated = Vec::new();
     let mut open = vec![t];
     while let Some(next) = open.pop() {
         if let Some((after, becomes)) = next.outcome() {
-            if let Some((place, asked)) = after.place_after() {
-                stated.push((place, asked, Some(becomes)));
+            if let Some((place, read, asked)) = outcome_place(model, after) {
+                stated.push((place, read, asked, Some(becomes)));
             } else {
                 for one in after.descendants() {
                     if let Some((place, asked)) = one.place_after() {
-                        stated.push((place, asked, None));
+                        stated.push((place, None, asked, None));
                     }
                 }
             }
@@ -185,8 +213,14 @@ fn stated_after(t: TermRef<'_>) -> Vec<StatedAfter<'_>> {
     stated
 }
 
-/// A place read after the step, with its type and what it is said to become.
-type StatedAfter<'t> = (PlaceRef<'t>, TyId, Option<Becomes<'t>>);
+/// A place read after the step, with its optional `reads_held` part, its type,
+/// and what it is said to become.
+type StatedAfter<'t> = (
+    PlaceRef<'t>,
+    Option<fair_names::symbols::FnId>,
+    TyId,
+    Option<Becomes<'t>>,
+);
 
 /// Whether `value`, a term of the rule `contract` on a call, reads nothing the
 /// call leaves or gives: what it does read is of its type before the call.
