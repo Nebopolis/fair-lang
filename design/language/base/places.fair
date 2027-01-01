@@ -330,6 +330,7 @@ pub record Object {}
     op kind = none
 
 pub record Oid[K] { hex: (text where is_hex(self, 40)) }
+  via met_by { answer = Oid { hex = "0000000000000000000000000000000000000000" } }
   provides Word
     op word = this.hex
   pub op object(self) → Oid[Object] = Oid { hex = self.hex }

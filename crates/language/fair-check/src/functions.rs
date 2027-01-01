@@ -66,6 +66,41 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
         };
         out.oblige(about, CanGive::all(of), StepsCode::Breaks);
     }
+    for konst in model.declared_by_design::<kind::Const>() {
+        let (Some(node), Some(valued)) = (konst.at(), konst.stated_value()) else {
+            continue;
+        };
+        let about = About {
+            node,
+            subject: Subject::WHOLE,
+        };
+        out.oblige(about, CanGive::of_valued(valued), StepsCode::Breaks);
+    }
+    for field in model.declared_by_design::<kind::Field>() {
+        let Some(valued) = field.stated_value() else {
+            continue;
+        };
+        let Some(node) = valued.at() else {
+            continue;
+        };
+        let about = About {
+            node,
+            subject: Subject::declared(field),
+        };
+        out.oblige(about, CanGive::of_valued(valued), StepsCode::Breaks);
+    }
+    for refined in model.declared_refinements() {
+        if refined.open_err().is_some() {
+            continue;
+        }
+        let pred = refined.at();
+        let node = refined.stated_by().at().unwrap_or(pred);
+        let about = About {
+            node,
+            subject: Subject::node(pred),
+        };
+        out.oblige(about, CanGive::of_refined(refined), StepsCode::Breaks);
+    }
     // Each provider's definition keeps each rule on its op.
     for answer in model.declared_by_design::<kind::Answer>() {
         ask_definition(answer, out);

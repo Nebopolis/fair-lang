@@ -17,6 +17,7 @@ fn stands_for(solved: map[VarId, Ty], id: VarId) → Ty = (
 type Solved = map[VarId, Ty] where (
   ∀ one ∈ VarId · ∀ id ∈ sets.keys(self) · ¬ holds_var(stands_for(self, one), id)
 )
+  via met_by { answer = {} }
 
 fn rebuilt(solved: Solved, ty: Ty) → Ty
   | _, Ty.open_var { @id } → stands_for(solved, id)

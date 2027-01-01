@@ -1,7 +1,6 @@
 of = "HOLE: \"?\" \"where\" IMPL"
 says = "No value meets the contract on a hole."
 guide = "14, Holes"
-unclear = "14 says that some value has to meet a contract, where it speaks of `∈ S`, and not whether this holds of `? where P` that no rule reads"
 
 [right]
 "a.fair" = """

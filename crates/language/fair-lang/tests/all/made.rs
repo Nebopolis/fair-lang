@@ -538,7 +538,7 @@ rule r_allowed may when go then t.state' = busy
             "a.r_taken_never open",
             "a.r_of_another open",
             "a.r_given assumption",
-            "a.r_allowed open",
+            "a.r_allowed failed",
         ]
     );
     let unasked: Vec<String> = (checked.findings().iter())

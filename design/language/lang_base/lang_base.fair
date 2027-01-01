@@ -113,7 +113,9 @@ pub interface MapAll[M, Out]
 section exact_numbers
 
 pub type I128 = int where self ∈ -i128_most - 1 .. i128_most
+  via met_by { answer = 0 }
 pub opaque record Rational { value: (ratio where fits(self)) }
+  via met_by { answer = Rational.from_int(0) }
   pub op `of`(n: I128, d: I128) → Result[Rational, NumError] = (
     match d | 0 → Result.err { error = DIVIDE_BY_ZERO } | _ → or_num_error(exactly(n / d))
   )
