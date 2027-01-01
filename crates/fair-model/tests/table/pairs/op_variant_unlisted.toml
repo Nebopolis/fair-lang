@@ -1,0 +1,29 @@
+of = "op: \"→\" TYPE \"|\" VARIANT"
+says = "The serving component gives a result variant (`refused`) that the op's result does not list."
+guide = "7, Contracts; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+component client
+  via observed.outside
+component server
+  rule r_ok must when Svc.Check ∧ input > 0 then answer := true
+  rule r_bad must when Svc.Check ∧ input ≤ 0 then answer := refused
+flow client → server { Svc.Check }
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → bool | refused
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → bool
+"""

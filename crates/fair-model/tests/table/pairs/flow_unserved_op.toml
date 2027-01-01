@@ -1,0 +1,27 @@
+of = "flow: unserved op"
+says = "A flow carries an op to a component that neither serves it nor is marked outside."
+guide = "12, Components, interfaces, ops and flows; 14, Silence"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+interface Svc
+  op Ping(int) → int
+component client
+  via observed.outside
+flow client → server { Svc.Ping }
+"""
+
+[right]
+"a.fair" = """
+# fair
+component server
+  rule r_ping must when Svc.Ping then answer := input + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component server
+"""

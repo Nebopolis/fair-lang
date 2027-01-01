@@ -1,0 +1,28 @@
+of = "provides: missing op definition"
+says = "A provider leaves an op of the interface it provides undefined."
+guide = "12, Definitions; 14, Silence"
+
+[both]
+"b.fair" = """
+# fair
+interface I
+  op a() → int
+  op b() → int
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op a = x
+    op b = x + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op a = x
+"""

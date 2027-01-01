@@ -1,0 +1,26 @@
+of = "op: \"reads\" this"
+says = "A provider defines an op with a `reads this` frame when the interface op does not declare `reads this`."
+guide = "12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+record box { x: int }
+  provides I
+    op get reads this
+      rule r_get must then answer = x + input
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface I
+  op get(int) → int reads this
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface I
+  op get(int) → int
+"""

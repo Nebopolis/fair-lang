@@ -1,0 +1,30 @@
+of = "send: uncarried by flow"
+says = "A machine sends an event that no flow from its component carries."
+guide = "12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | done
+enum ev = go via observed.observed
+enum msg = ping
+record job { state: phase }
+component sender
+  var w: job
+  machine m over w.state on ev initial idle terminal done
+    idle on go → done do send(ping)
+component receiver
+  via observed.outside
+"""
+
+[right]
+"a.fair" = """
+# fair
+flow sender → receiver { ping }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""
