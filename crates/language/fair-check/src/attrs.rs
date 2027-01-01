@@ -148,6 +148,24 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
         }
     }
+    for of in cx.model().declared_by_design::<kind::Const>() {
+        if let Some((mark, why)) = of.misanswered() {
+            let of = of.path();
+            out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
+        }
+    }
+    for of in cx.model().declared_by_design::<kind::Alias>() {
+        if let Some((mark, why)) = of.misanswered() {
+            let of = of.path();
+            out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
+        }
+    }
+    for of in cx.model().declared_by_design::<kind::Record>() {
+        if let Some((mark, why)) = of.misanswered() {
+            let of = of.path();
+            out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
+        }
+    }
     for op in cx.model().declared_by_design::<kind::Op>() {
         for mark in op.attrs().filter(AttrRef::states_an_answer) {
             let (of, why) = (op.path(), Misanswered::OfAnInterface);

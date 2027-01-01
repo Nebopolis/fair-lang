@@ -103,11 +103,6 @@ impl InfixOp {
         matches!(self.0, Between::Logic(LogicOp(Connective::Implies)))
     }
 
-    /// Whether it says what a call leaves or gives: `:=` or `:∈`.
-    pub(crate) const fn is_outcome(self) -> bool {
-        matches!(self.0, Between::Outcome(_))
-    }
-
     /// Whether it is `∨`.
     pub(crate) const fn is_or(self) -> bool {
         matches!(self.0, Between::Logic(LogicOp(Connective::Or)))

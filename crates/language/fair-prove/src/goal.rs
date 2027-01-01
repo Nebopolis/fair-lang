@@ -9,7 +9,9 @@ use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::{Any, Declared, ObligationRef, Promised, Under, kind};
+use fair_sema::model::declared::{
+    Any, Declared, ObligationRef, Promised, RefinedDecl, Under, ValuedDecl, kind,
+};
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
     HeldRule, MachineRef, MemberRule, Overlap, Pair, Refinement, State, StepRef,
@@ -249,13 +251,24 @@ pub struct Answers<'m> {
     pub op: Declared<'m, kind::Op>,
 }
 
-/// A function or a definition with no body, of which its contract or a rule
-/// under it states something: at each input it takes, some value meets that, and the
-/// answer `via met_by` on it states does, where there is one.
+/// What a [`CanGive`] goal asks to have a value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ValueOf<'m> {
+    /// A function, inherent op, or provider definition with no body.
+    Callable(Declared<'m, kind::CallableDecl>),
+    /// A `const` or field default with a free set or bounded hole.
+    Valued(ValuedDecl<'m>),
+    /// A refined type or record invariant on a declaration.
+    Refined(RefinedDecl<'m>),
+}
+
+/// A declaration that is to have a value: a function or definition with no body
+/// (at each input it takes, and met by its `via met_by` answer where it has one),
+/// a free `const` or bounded hole, or a refined type or record invariant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CanGive<'m> {
-    /// The function or the definition.
-    pub of: Declared<'m, kind::CallableDecl>,
+    /// What is asked to have a value.
+    pub(crate) target: ValueOf<'m>,
     /// The one condition that the answer is asked about, where it is not each.
     pub(crate) alone: Option<Condition<'m>>,
 }
@@ -264,7 +277,63 @@ impl<'m> CanGive<'m> {
     /// It of each condition on what a call of `of` gives.
     #[must_use]
     pub const fn all(of: Declared<'m, kind::CallableDecl>) -> CanGive<'m> {
-        CanGive { of, alone: None }
+        CanGive {
+            target: ValueOf::Callable(of),
+            alone: None,
+        }
+    }
+
+    /// It of a `const` or field default with a free set or bounded hole.
+    #[must_use]
+    pub const fn of_valued(of: ValuedDecl<'m>) -> CanGive<'m> {
+        CanGive {
+            target: ValueOf::Valued(of),
+            alone: None,
+        }
+    }
+
+    /// It of a refined type or record invariant on a declaration.
+    #[must_use]
+    pub const fn of_refined(of: RefinedDecl<'m>) -> CanGive<'m> {
+        CanGive {
+            target: ValueOf::Refined(of),
+            alone: None,
+        }
+    }
+
+    /// The callable it asks about, where it is of one.
+    pub(crate) const fn callable(&self) -> Option<Declared<'m, kind::CallableDecl>> {
+        match self.target {
+            ValueOf::Callable(of) => Some(of),
+            ValueOf::Valued(_) | ValueOf::Refined(_) => None,
+        }
+    }
+
+    /// The declaration it is about.
+    pub(crate) fn decl(&self) -> Declared<'m, Any> {
+        match self.target {
+            ValueOf::Callable(of) => of.any(),
+            ValueOf::Valued(of) => of.declared(),
+            ValueOf::Refined(of) => of.stated_by(),
+        }
+    }
+
+    /// How a message names what it is asked of.
+    pub(crate) fn said(&self) -> CitedText<Cited> {
+        match self.target {
+            ValueOf::Callable(of) => of.said(),
+            ValueOf::Valued(of) => of.said(),
+            ValueOf::Refined(of) => of.said(),
+        }
+    }
+
+    /// The error its body or predicate holds, where it failed elaboration.
+    pub(crate) fn open_err(&self) -> Option<&'m Reported> {
+        match self.target {
+            ValueOf::Callable(of) => of.open().err(),
+            ValueOf::Valued(of) => of.open_err(),
+            ValueOf::Refined(of) => of.open_err(),
+        }
     }
 
     /// What names by `via holds_by` the rules that show it: a rule asked alone, where that
@@ -272,13 +341,37 @@ impl<'m> CanGive<'m> {
     pub(crate) fn named_on(&self) -> Declared<'m, Any> {
         match self.alone {
             Some(Condition::Rule(rule)) if !rule.holds_by().is_empty() => rule.any(),
-            _ => self.of.any(),
+            _ => self.decl(),
         }
     }
 
     /// Whether the design states the answer that is asked about.
     pub(crate) fn states_an_answer(&self) -> bool {
-        self.of.met_by().is_some()
+        match self.target {
+            ValueOf::Callable(of) => of.met_by().is_some(),
+            ValueOf::Valued(of) => of.met_by().is_some(),
+            ValueOf::Refined(of) => of.met_by().is_some(),
+        }
+    }
+
+    /// Whether `via met_by` may be written on what it asks about (and is not yet).
+    pub(crate) fn can_state_an_answer(&self) -> bool {
+        match self.target {
+            ValueOf::Callable(of) => of.met_by().is_none(),
+            ValueOf::Valued(of) => of.can_state_an_answer(),
+            ValueOf::Refined(of) => of.can_state_an_answer(),
+        }
+    }
+
+    /// Whether this asks about a `?` hole with no `interim` yet.
+    pub(crate) fn can_state_an_interim(&self) -> bool {
+        matches!(self.target, ValueOf::Valued(of) if of.is_hole() && of.interim().is_none())
+    }
+
+    /// Whether this asks about an inline refinement that cannot carry `via met_by`
+    /// where written and would need a named `type` declaration first.
+    pub(crate) fn is_inline_refinement(&self) -> bool {
+        matches!(self.target, ValueOf::Refined(of) if of.is_inline())
     }
 
     /// What a break of it says, before the name of what it is asked of.

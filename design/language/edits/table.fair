@@ -86,6 +86,7 @@ fn read_ids(table: DesignText?) → IdsRead ∈ IdsRead where (
       )
     )
   }
+  via holds_by { rules = { row_on.reads_what_was_written, row_text.each_row_has_its_own } }
 
 fn row_on(line: text) → IdsRow? = the row ∈ IdsRow where row_text(row) = line
   via holds_by { rules = { row_text.each_row_has_its_own } }

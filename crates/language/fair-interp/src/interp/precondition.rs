@@ -301,7 +301,7 @@ fn checks_of<'m>(model: &'m Modelled, plan: &StepPlan<'m>) -> Vec<CallCheck<'m>>
         model,
     };
     let mut found = Vec::new();
-    let (says, allows) = match plan.of {
+    let (says, allows) = match &plan.of {
         Planned::Step(step) => (
             step.serves().next().is_some(),
             step.allows().map(|rule| rule.id()).collect(),
@@ -317,6 +317,7 @@ fn checks_of<'m>(model: &'m Modelled, plan: &StepPlan<'m>) -> Vec<CallCheck<'m>>
             lone.allows().to_vec(),
         ),
         Planned::End(end) => (!end.says().is_empty(), end.allows().to_vec()),
+        Planned::Settle(_) => (false, Vec::new()),
     };
     let is_in_place = matches!(plan.of, Planned::Lone(lone) if lone.is_asked_in_place());
     if !is_in_place {

@@ -394,3 +394,44 @@ fn becomes_is_refused_outside_outcome_positions_and_on_refined_types() {
         );
     }
 }
+
+/// A `may` rule states an outcome of a call (`:=`, `:∈`, or a step-making call);
+/// anywhere else it is a `types.form` error.
+#[test]
+fn may_rule_that_states_no_outcome_is_a_form_error() {
+    let valid = "\
+var x: int
+effect put(v: int) writes x
+  rule r_put must then x' := x + v
+effect pick writes x
+  rule r_either must then x' = x + 1 ∨ x' = x + 2
+  rule r_one may then x' := x + 1
+  rule r_call may then put(1)
+effect pick_any writes x
+  rule r_any may then x' :∈ int
+";
+    assert_eq!(errors(valid), Vec::<String>::new());
+
+    let refused = [
+        ("top level", "var x: int\nrule r may then x > 0\n"),
+        (
+            "function",
+            "fn f(x: int) → int\n  rule r may then result ≥ x\n",
+        ),
+        (
+            "effect equals",
+            "var x: int\neffect grow writes x\n  rule r_grow must then x' ≥ x\n  rule r_one may then x' = x + 1\n",
+        ),
+        (
+            "op equals",
+            "interface api\n  op get(int) → int\nrule r may when api.get then answer = input\n",
+        ),
+    ];
+    for (label, text) in refused {
+        let found = errors(text);
+        assert!(
+            found.iter().any(|code| code == "types.form"),
+            "{label}: expected types.form, got {found:?}"
+        );
+    }
+}

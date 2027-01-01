@@ -1325,29 +1325,42 @@ rule r_serve must when S.Bump then put(1)
 fn instance_machine_edit_and_addition_reach_catches_up_rule_and_match_full() {
     let base_ok = "\
 # fair
+use std.copies
+use std.process
+use std.process { process_event }
+via process.runs
 pub enum state = idle | busy
+pub enum recv_state = ready
 pub enum event = go | stop
-pub record item { state: state }
-pub var items: list[item]
+pub enum msg = put { v: int }
+pub var current: int
+pub record cell { state: state }
 pub component server
+  pub var c: cell
 pub component sink
-  var copy: list[item]
-flow server → sink { item }
-  via latest
+  var rs: recv_state
+  var copy: int
+  machine rm over rs on msg initial ready
+    ready on put { @v } → stay do copies.replace(copy, v)
+flow server → sink { msg }
+  via delivers
+pub effect bump writes current
+  rule r_bumped must then current' := current + 1
 pub effect tell
-  rule r_told must then send(items)
-rule r_caught_up must then ◇ (sink.copy = items)
+  rule r_told must then send(msg.put { v = current })
+rule r_start must when process_event.restarted then current' := 0 ∧ sink.copy' := 0
+rule r_caught_up must then ◇ (sink.copy = current)
 ";
     let mach_sends = "\
 # fair
-use base { state, event, item, tell }
-machine m over item.state on event initial idle
-  idle on go → busy do tell
-  busy on stop → idle do tell
+use base { state, event, server, bump, tell }
+machine m of server over server.c.state on event initial idle
+  idle on go → busy do bump, tell
+  busy on stop → idle do bump, tell
   idle on stop → stay
   busy on go → stay
 ";
-    let mach_drops = mach_sends.replacen("→ busy do tell", "→ busy", 1);
+    let mach_drops = mach_sends.replacen("→ busy do bump, tell", "→ busy do bump", 1);
     let before = keyed_of(&[("base/base.fair", base_ok), ("mach/mach.fair", mach_sends)]);
     let after_edit = apply_written(&before, &[("mach/mach.fair", &mach_drops)]);
     let cmp_edit = assert_scoped(&before, &after_edit);

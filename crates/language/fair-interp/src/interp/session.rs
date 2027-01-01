@@ -46,11 +46,13 @@ use super::outcome::Telling;
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
+pub use super::step::settle::{Settle, SettleHop, SkipHop};
 use super::step::{Called, Taking};
 pub use super::suits::{Condition, Giving};
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
 use super::turns::{Turn, Unordered};
+pub use fair_syntax::NodeRef as SendAt;
 
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -322,6 +324,8 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) rests: Rests,
     /// The number of the first truth that may reach a part inside it.
     pub(super) entered: usize,
+    /// The event payload brought by a send to a receiver stage in a settled chain.
+    pub(super) brought: Option<Meant<'m, W>>,
 }
 
 /// What shows that values are of the types asked of them.
@@ -359,6 +363,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             mentions: self.mentions,
             rests: self.rests.clone(),
             entered: self.entered,
+            brought: self.brought.clone(),
         }
     }
 }
@@ -381,12 +386,17 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             mentions: false,
             rests: Rests::default(),
             entered: 0,
+            brought: None,
         }
     }
 
     /// A frame over this one that opens as `opens` says, read at `now`
     /// and, primed, at `next`, of this one's instance and in its run.
     pub(super) fn over(&self, opens: Opens, (now, next): (Moment, Option<Moment>)) -> Self {
+        let brought = match opens {
+            Opens::Goal | Opens::Moment | Opens::Member => self.brought.clone(),
+            Opens::Callee | Opens::Law => None,
+        };
         Opening {
             opens,
             types: Vec::new(),
@@ -402,6 +412,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             mentions: self.mentions || opens == Opens::Law,
             rests: self.rests.clone(),
             entered: self.entered,
+            brought,
         }
     }
 
@@ -1729,6 +1740,26 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             };
             let plan = Rc::new(StepPlan::of_end(model, step, sets));
             Across { of, plan }
+        })
+    }
+}
+
+impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Settle<'m>>> {
+    /// A session across a settled chain of steps for a `◇ P` rule: a root step
+    /// followed by receiver steps for each item sent, in order.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `settle`'s rule is of another model than `within` interprets.
+    pub fn across_settle(
+        within: &'m Interpreted,
+        settle: Settle<'m>,
+        laws: Trusted,
+    ) -> Result<Self, OtherModel> {
+        let handle_model = Some(settle.rule.owner());
+        let instance = settle.root.doer();
+        Self::open(within, handle_model, instance, Some(laws), |model| {
+            let plan = Rc::new(StepPlan::of_settle(model, &settle));
+            Across { of: settle, plan }
         })
     }
 }

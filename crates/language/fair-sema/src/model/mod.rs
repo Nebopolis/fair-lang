@@ -22,6 +22,7 @@ pub mod recursion;
 pub mod rests;
 pub mod roles;
 pub mod start;
+pub mod steps;
 pub mod surface;
 pub mod told;
 pub mod value;
@@ -564,6 +565,15 @@ impl Modelled {
     #[must_use]
     pub fn vocab(&self) -> &Vocab {
         self.model.elaborated.vocab()
+    }
+
+    /// The `std.core.delivery` promise corresponding to `variant`, if any.
+    #[must_use]
+    pub fn delivery_of(
+        &self,
+        variant: fair_names::symbols::VariantId,
+    ) -> Option<crate::std_items::DeliveryMode> {
+        self.vocab().delivers.cases.case(variant)
     }
 
     /// The semantic impact graph over this model's declarations, attributes,
@@ -1505,7 +1515,8 @@ impl Modelled {
     }
 
     /// What [`Modelled::named_reads`] says of each callee that a rule names a call of,
-    /// and each callee reached from an effect with a `reads` list.
+    /// each callee reached from an effect with a `reads` list, and each callee called
+    /// by a machine step's `do` list.
     fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
         let mut named: Vec<Callee> = Vec::new();
         for (_, rule) in self.bodies().every::<RuleId>() {
@@ -1514,6 +1525,14 @@ impl Modelled {
         for effect in self.declared_by_design::<declared::kind::Effect>() {
             if effect.view().is_some_and(|v| !v.parts().reads.is_empty()) {
                 named.push(Callee::from(Doer::Effect(effect.id())));
+            }
+        }
+        for machine in self.modelled_machines() {
+            for step in machine.steps() {
+                for (callee, call) in step.planned_calls().into_iter().flatten().flatten() {
+                    named.push(callee);
+                    named.extend(call.term.calls().map(|nested| nested.callee));
+                }
             }
         }
         self.read_through(named, Reading::Named)

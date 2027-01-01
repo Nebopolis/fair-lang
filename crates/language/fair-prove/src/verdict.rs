@@ -185,7 +185,13 @@ impl<'m> Decided<'m> {
                 | GoalForms::Reach(_) => CitedText::new().text("not decided: ").then(&why.reason()),
             }
             .text(match &self.goal.0 {
-                GoalForms::CanGive(asked) if !asked.states_an_answer() => why.hint_of_an_answer(),
+                GoalForms::CanGive(asked) if asked.can_state_an_answer() => why.hint_of_an_answer(),
+                GoalForms::CanGive(asked) if asked.can_state_an_interim() => {
+                    why.hint_of_an_interim()
+                }
+                GoalForms::CanGive(asked) if asked.is_inline_refinement() => {
+                    why.hint_of_a_named_type()
+                }
                 GoalForms::LeftWithin(_)
                 | GoalForms::EndWithin(_)
                 | GoalForms::Step(StepGoal::StillMeets(_)) => {
@@ -551,9 +557,7 @@ impl<'m> Witness<'m> {
             GoalForms::OverDeclared(asked) => (of.text("breaks "))
                 .cite(asked.at.rule().path())
                 .then(&shown),
-            GoalForms::CanGive(asked) => {
-                (of.text(asked.unmet())).then(&asked.of.said()).then(&shown)
-            }
+            GoalForms::CanGive(asked) => (of.text(asked.unmet())).then(&asked.said()).then(&shown),
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())
                 .text(" that its server takes may answer after its limit: ")
@@ -651,8 +655,22 @@ impl Witness<'_> {
             }
             Witness::Computed(part) => part.said(),
             Witness::Value(shown, reads) => shown.said().then(&read_shown(" where ", reads)),
-            Witness::Unsent { record, to, step } => {
-                return Phrase::Sentence(unsent_shown(*record, *to, *step));
+            Witness::Settles {
+                step,
+                unpromised,
+                reads,
+            } => return Phrase::Sentence(settles_shown(*step, unpromised, reads)),
+            Witness::SettlesStart { rule, reads } => {
+                return Phrase::Sentence(
+                    CitedText::new()
+                        .text("nothing makes ")
+                        .cite(rule.path())
+                        .text(
+                            " hold where a run starts; a component that lives one process says so \
+                             with `via process.runs` and a rule on `process_event.restarted`",
+                        )
+                        .then(&read_shown(" when ", reads)),
+                );
             }
             Witness::Answers { why, .. } => match why.waits() {
                 Some(waits) => CitedText::new().text("a step of it waits ").then(&waits),
@@ -709,27 +727,7 @@ impl Witness<'_> {
                 }
                 out
             }
-            Witness::Inputs(inputs, calls) => {
-                let mut each = CitedText::new();
-                for (at, (param, shown)) in inputs.given.iter().enumerate() {
-                    if at > 0 {
-                        each = each.text(", ");
-                    }
-                    each = (each.cite(param.clone())).text(" = ").then(&shown.said());
-                }
-                if inputs.given.is_empty() {
-                    each = each.text("its one call");
-                }
-                let said = (each.text(", where it gives ").then(&inputs.result.said()))
-                    .then(&read_shown(" and ", calls));
-                if calls.is_empty() {
-                    said
-                } else {
-                    said.text(
-                        ". Nothing stated rules that out: where it cannot be so, state it in a contract or in a rule",
-                    )
-                }
-            }
+            Witness::Inputs(inputs, calls) => inputs_shown(inputs, calls),
             Witness::Bound(names) => {
                 let mut each = CitedText::new();
                 for (at, (name, sym)) in names.iter().enumerate() {
@@ -740,6 +738,29 @@ impl Witness<'_> {
             }
         };
         Phrase::Of(of)
+    }
+}
+
+/// Formats the inputs and open-call reads for [`Witness::Inputs`].
+fn inputs_shown(inputs: &BreakingInputs<'_>, calls: &ModelReads<'_>) -> CitedText<Cited> {
+    let mut each = CitedText::new();
+    for (at, (param, shown)) in inputs.given.iter().enumerate() {
+        if at > 0 {
+            each = each.text(", ");
+        }
+        each = (each.cite(param.clone())).text(" = ").then(&shown.said());
+    }
+    if inputs.given.is_empty() {
+        each = each.text("its one call");
+    }
+    let said = (each.text(", where it gives ").then(&inputs.result.said()))
+        .then(&read_shown(" and ", calls));
+    if calls.is_empty() {
+        said
+    } else {
+        said.text(
+            ". Nothing stated rules that out: where it cannot be so, state it in a contract or in a rule",
+        )
     }
 }
 
@@ -791,29 +812,39 @@ fn run_shown(ran: &Ran<'_>) -> CitedText<Cited> {
     said.then(&calls)
 }
 
-/// Formats the sentence for [`Witness::Unsent`].
-fn unsent_shown(
-    record: Declared<'_, kind::Record>,
-    to: Declared<'_, kind::Component>,
-    step: Option<Pair<'_>>,
+/// Formats the sentence for [`Witness::Settles`].
+fn settles_shown(
+    step: fair_sema::model::steps::DesignStep<'_>,
+    unpromised: &[fair_sema::model::lines::LineRef<'_>],
+    reads: &ModelReads<'_>,
 ) -> CitedText<Cited> {
-    let Some(pair) = step else {
-        return (CitedText::new().text("no flow `via latest` carries "))
-            .cite(record.path())
-            .text(" to ")
-            .cite(to.path())
-            .text(", so its copy never catches up");
+    let step_said = step.said();
+    let head = if unpromised.is_empty() {
+        step_said.text(" leaves it false once all sent items are taken")
+    } else {
+        let mut flows = CitedText::new().text(if unpromised.len() == 1 {
+            "flow "
+        } else {
+            "flows "
+        });
+        for (at, line) in unpromised.iter().enumerate() {
+            if at > 0 {
+                flows = flows.text(", ");
+            }
+            flows = flows
+                .cite(line.from().path())
+                .text(" → ")
+                .cite(line.to().path());
+        }
+        let verb = if unpromised.len() == 1 { "has" } else { "have" };
+        flows
+            .text(&format!(
+                " {verb} no `via delivers` promise, so items sent by "
+            ))
+            .then(&step_said)
+            .text(" may never arrive")
     };
-    (CitedText::new().text("the step of "))
-        .cite(pair.state().machine().declared().path())
-        .text(" from ")
-        .cite(pair.state().path())
-        .text(" on ")
-        .cite(pair.event().path())
-        .text(" changes what ")
-        .cite(to.path())
-        .text(" keeps a copy of and sends no ")
-        .cite(record.path())
+    head.then(&read_shown(" when ", reads))
 }
 
 /// `text` with each char a model gives where no text written names one
@@ -1034,17 +1065,21 @@ pub(crate) enum Witness<'m> {
     /// Inputs of a function, the solver's or tried, that evaluation shows
     /// break a rule under it, with the value of each call no body gives.
     Inputs(BreakingInputs<'m>, ModelReads<'m>),
-    /// A receiver's copy that never catches up: no flow `via latest`
-    /// carries the record to it, or a step changes what it copies and sends
-    /// none.
-    Unsent {
-        /// The record the copy is of.
-        record: Declared<'m, kind::Record>,
-        /// The component that keeps the copy.
-        to: Declared<'m, kind::Component>,
-        /// The step that sends none, by a state it leaves and an event it
-        /// takes, where the flow is there.
-        step: Option<Pair<'m>>,
+    /// A `◇ P` rule that breaks after a step and what it sends settle.
+    Settles {
+        /// The root step that started the chain.
+        step: fair_sema::model::steps::DesignStep<'m>,
+        /// Flows without a `via delivers` promise along which items may be lost.
+        unpromised: Box<[fair_sema::model::lines::LineRef<'m>]>,
+        /// Values read from the breaking model.
+        reads: ModelReads<'m>,
+    },
+    /// A `◇ P` rule reading unlifespanned places that does not hold at start.
+    SettlesStart {
+        /// The rule.
+        rule: Declared<'m, kind::Rule>,
+        /// Values read from the breaking start state.
+        reads: ModelReads<'m>,
     },
     /// Each name a tuple of declared values that breaks the goal binds,
     /// with the value bound to it.

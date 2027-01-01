@@ -56,7 +56,13 @@ fn is_of_form[T](v: ValueOf[T], form: FormOfTy) → Result[bool, NoValue]
     value = held_as.of = OpaqueKind.ty { of = inner }
   }
   | node { etc }, nodes → Result.ok { value = true }
+  | ValueOf.opaque { of = @held_as }, nodes → Result.ok {
+    value = held_as.of = OpaqueKind.reference
+  }
   | ValueOf.member { etc }, member_paths → Result.ok { value = true }
+  | ValueOf.opaque { of = @held_as }, member_paths → Result.ok {
+    value = held_as.of = OpaqueKind.reference
+  }
   | ValueOf.ty { etc }, types_as_values → Result.ok { value = true }
   | ValueOf.check { etc }, checks → Result.ok { value = true }
   | provided { etc }, interfaces → Result.ok { value = true }

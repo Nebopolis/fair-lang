@@ -1,20 +1,28 @@
-of = "rule: \"◇\" (R.c = v) (other value sent)"
-says = "A transition that changes a var sends another value of its type, so the receiver's copy does not end equal to the var."
-guide = "13, A receiver's copy: `◇ (R.c = v)` says the var c of the component R ends equal to the var v"
-unclear = "13 says that the two end equal, and then that this holds where each case that changes the var sends a value of its type"
+of = "rule: \"◇\" P (other value sent)"
+says = "A transition that changes a var sends another value, so the receiver's copy does not end equal to the var."
+guide = "13, Settled rules"
 
 [both]
 "b.fair" = """
 # fair
+use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
 enum phase = idle | done
+enum recv_state = ready
 enum ev = go via observed.observed
-record snap { x: int }
+enum msg = put { x: int }
 record job { state: phase }
 component dst
-  var c: snap
-flow src → dst { snap }
-  via latest
+  var s: recv_state
+  var c: int
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay do copies.replace(c, x)
+flow src → dst { msg }
+  via delivers
+rule r_start must when process_event.restarted then src.v' := 0 ∧ dst.c' := 0
 """
 
 [right]
@@ -22,11 +30,11 @@ flow src → dst { snap }
 # fair
 component src
   var w: job
-  var v: snap
-  effect update writes v.x
-    rule r_u must then v.x' := 1
+  var v: int
+  effect update writes v
+    rule r_u must then v' := 1
   machine m over w.state on ev initial idle terminal done
-    idle on go → done do update, send(v)
+    idle on go → done do update, send(msg.put { x = v })
   rule r must then ◇ (dst.c = v)
 """
 
@@ -35,10 +43,10 @@ component src
 # fair
 component src
   var w: job
-  var v: snap
-  effect update writes v.x
-    rule r_u must then v.x' := 1
+  var v: int
+  effect update writes v
+    rule r_u must then v' := 1
   machine m over w.state on ev initial idle terminal done
-    idle on go → done do update, send(snap { x = 7 })
+    idle on go → done do update, send(msg.put { x = 7 })
   rule r must then ◇ (dst.c = v)
 """

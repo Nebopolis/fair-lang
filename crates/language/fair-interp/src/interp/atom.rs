@@ -21,6 +21,8 @@ use fair_terms::Passed;
 pub(super) enum Run {
     /// The step's own, or the goal's.
     Step,
+    /// A receiver hop stage (`1..`) in a settled chain of steps.
+    Stage(u16),
     /// The body or the rules of what a call calls, as that call reads them.
     Of(Rc<Site>),
     /// The body of a binder that lists its members, as the run around the
@@ -33,7 +35,7 @@ impl Run {
     pub(super) fn body(&self) -> &Run {
         match self {
             Run::Members(of) => of.0.body(),
-            Run::Step | Run::Of(_) => self,
+            Run::Step | Run::Stage(_) | Run::Of(_) => self,
         }
     }
 
@@ -41,7 +43,7 @@ impl Run {
     pub(super) fn is_within(&self, body: &Run) -> bool {
         self == body
             || match self {
-                Run::Step => false,
+                Run::Step | Run::Stage(_) => false,
                 Run::Of(site) => site.run.is_within(body),
                 Run::Members(of) => of.0.is_within(body),
             }

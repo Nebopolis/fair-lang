@@ -1967,3 +1967,57 @@ fn an_unread_rule_does_not_force_a_place_to_stay() {
         "expected unread deep may-call chain not to force note' = note: {results:?}"
     );
 }
+
+#[test]
+fn reading_a_stream_op_input_or_answer_as_one_value_is_a_form_error() {
+    let base = "use std.observed\n\
+        component client\n  via observed.outside\n";
+    let read_answer = format!(
+        "{base}interface Svc\n  op Feed(int) → stream int\n\
+         component server\n  rule r must when Svc.Feed then answer := input\n\
+         flow client → server {{ Svc.Feed }}\n"
+    );
+    assert!(
+        error_codes(&read_answer).contains(&"types.form".to_owned()),
+        "{:?}",
+        error_codes(&read_answer)
+    );
+    let read_unnamed_input = format!(
+        "{base}interface Svc\n  op Send(stream int) → int\n\
+         component server\n  rule r must when Svc.Send then answer := input\n\
+         flow client → server {{ Svc.Send }}\n"
+    );
+    assert!(
+        error_codes(&read_unnamed_input).contains(&"types.form".to_owned()),
+        "{:?}",
+        error_codes(&read_unnamed_input)
+    );
+    let read_named_input = format!(
+        "{base}interface Svc\n  op Send(rows: stream int) → int\n\
+         component server\n  rule r must when Svc.Send then answer := rows\n\
+         flow client → server {{ Svc.Send }}\n"
+    );
+    assert!(
+        error_codes(&read_named_input).contains(&"types.form".to_owned()),
+        "{:?}",
+        error_codes(&read_named_input)
+    );
+    let read_call_answer = format!(
+        "{base}interface Svc\n  op Feed(int) → stream int\n\
+         component caller\n  var n: int\n  \
+           effect go writes n\n    rule r must then Svc.Feed(1) ∧ n' := Svc.Feed(1).answer\n\
+         flow caller → client {{ Svc.Feed }}\n"
+    );
+    assert!(
+        error_codes(&read_call_answer).contains(&"types.form".to_owned()),
+        "{:?}",
+        error_codes(&read_call_answer)
+    );
+    let unread_stream = format!(
+        "{base}interface Svc\n  op Pipe(rows: stream int) → stream int\n\
+         component server\n  var seen: int\n  \
+           rule r must when Svc.Pipe then seen' := seen + 1\n\
+         flow client → server {{ Svc.Pipe }}\n"
+    );
+    assert_eq!(error_codes(&unread_stream), Vec::<String>::new());
+}

@@ -4,7 +4,7 @@
 
 use fair_names::symbols::{Callable, FieldId, FnId, Group as _, RuleId, Sym};
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::{Declared, kind};
+use fair_sema::model::declared::{Declared, RefinedDecl, ValuedDecl, kind};
 use fair_sema::model::rests::GoalOf;
 use fair_syntax::NodeRef;
 use fair_terms::{Form, LocalRef, Logic, MemberIn, Operation, Ordered, ReadBy, TermRef};
@@ -12,7 +12,7 @@ use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim};
 
 use super::calls::called_bounds;
-use super::forms::{law_plan, undecided_limits};
+use super::forms::{UndecidedBounds, law_plan, undecided_limits};
 use super::handles::{ArmOf, AtTypes, Why};
 use super::interpreted::Interpreted;
 use super::laws::{Defined, PromisedCall};
@@ -60,7 +60,7 @@ impl Interpreted {
         let model = self.model();
         let line = model.bodies().open(of.id()).ok().flatten();
         let limits = line.and_then(|line| undecided_limits(line.root()));
-        let limits = limits.filter(|limits| limits.domain.is_some() || limits.holds.is_some());
+        let limits = limits.filter(|limits| limits.is_limited());
         let rules = model.promised(ReadBy::from(of.id()));
         let rules = rules.map(|(rule, _)| Condition::Rule(model.handle(rule)));
         (limits.map(|_| Condition::OfResult).into_iter())
@@ -454,6 +454,99 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> W::Truth {
         self.may_give_at(self.at_types(of.id(), None), gives, w)
+    }
+
+    /// That some value of the type of `of` meets the limits of its free set or hole.
+    pub fn may_hold_value(&mut self, of: ValuedDecl<'m>, w: &mut W) -> W::Truth {
+        let sym = of.of().symbol();
+        self.shows = Some(GoalOf::Claim(sym));
+        let said = (|| {
+            let body = self
+                .model
+                .bodies()
+                .open(of.of())
+                .ok()
+                .flatten()
+                .ok_or(UNREAD)?;
+            let root = body.root();
+            let at = root.at();
+            let ty = root.ty();
+            let atom = input_atom(sym);
+            let value = self.domain_value(&atom, ty, at, w)?;
+            let gives = Meant::answer(value, ty, w)?;
+            let typed = self.says_all(&gives, ty, at, w)?.into_truth(w)?;
+            let limits = match undecided_limits(root) {
+                Some(limits) => {
+                    let resolved = self.resolved(ty);
+                    let is_type = |dom: &fair_terms::Domain<_>| matches!(dom, fair_terms::Domain::Type(t) if self.resolved(*t) == resolved);
+                    let domain = limits.domain.filter(|dom| !is_type(dom));
+                    let each: Result<Vec<_>, Why> = self
+                        .bounded(at, (gives, ty), UndecidedBounds { domain, ..limits }, w)
+                        .into_iter()
+                        .collect();
+                    truths::all(each?, w)
+                }
+                None => w.truth_of(true),
+            };
+            Ok(truths::both(typed, &limits, w))
+        })();
+        self.truth_or_failed(said, w)
+    }
+
+    /// That `answer` meets the free set or hole contract of `of`.
+    pub fn valued_answer_meets(
+        &mut self,
+        of: ValuedDecl<'m>,
+        answer: TermRef<'m>,
+        w: &mut W,
+    ) -> W::Truth {
+        let sym = of.of().symbol();
+        self.shows = Some(GoalOf::Claim(sym));
+        let said = (|| {
+            let body = self
+                .model
+                .bodies()
+                .open(of.of())
+                .ok()
+                .flatten()
+                .ok_or(UNREAD)?;
+            let root = body.root();
+            let at = root.at();
+            let ty = root.ty();
+            let head = self.head().under(Opens::Law);
+            let gives = self.within((head, Vec::new()), Keeps::Reads, answer.at(), w, |s, w| {
+                s.meant(answer, w)
+            })?;
+            let limits = match undecided_limits(root) {
+                Some(limits) => {
+                    let resolved = self.resolved(ty);
+                    let is_type = |dom: &fair_terms::Domain<_>| matches!(dom, fair_terms::Domain::Type(t) if self.resolved(*t) == resolved);
+                    let domain = limits.domain.filter(|dom| !is_type(dom));
+                    let each: Result<Vec<_>, Why> = self
+                        .bounded(at, (gives, ty), UndecidedBounds { domain, ..limits }, w)
+                        .into_iter()
+                        .collect();
+                    truths::all(each?, w)
+                }
+                None => w.truth_of(true),
+            };
+            Ok(limits)
+        })();
+        self.truth_or_failed(said, w)
+    }
+
+    /// That some value of the refined type or record `of` exists.
+    pub fn may_inhabit(&mut self, of: RefinedDecl<'m>, w: &mut W) -> W::Truth {
+        let (at, _, stated_by) = self.model.signed().shapes().refine_site(of.refine());
+        self.shows = Some(GoalOf::Claim(stated_by));
+        let said = (|| {
+            let ty = of.ty();
+            let atom = input_atom(stated_by);
+            let value = self.domain_value(&atom, ty, at, w)?;
+            let gives = Meant::answer(value, ty, w)?;
+            self.says_all(&gives, ty, at, w)?.into_truth(w)
+        })();
+        self.truth_or_failed(said, w)
     }
 
     /// The same, of a call at the types of `at_types`.

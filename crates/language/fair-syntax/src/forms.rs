@@ -799,8 +799,8 @@ pub struct MachineHead {
     pub(crate) owner: Option<Path>,
     /// The state field it runs over.
     pub(crate) over: Path,
-    /// The type of its events, where it takes any.
-    pub(crate) on: Option<Id<Expr>>,
+    /// The enum of its events, where it takes any.
+    pub(crate) on: Option<Path>,
     /// The first state.
     pub(crate) initial: Id<Name>,
     /// The states no transition leaves.
@@ -1649,7 +1649,7 @@ rule! {
         .before(Declares)
         .then(word(Kw::Of).before(path()).opt())
         .then(word(Kw::Over).before(path()))
-        .then(word(Kw::On).before(ty()).opt())
+        .then(word(Kw::On).before(path()).opt())
         .then(word(Kw::Initial).before(Ident))
         .then(word(Kw::Terminal).before(Ident.sep(comma())).opt())
         .then(word(Kw::Otherwise).before(OtherwiseShape.is::<Otherwise>()).opt())

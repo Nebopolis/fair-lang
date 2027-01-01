@@ -865,3 +865,52 @@ fn a_case_binds_what_every_case_above_it_leaves() {
         assert_eq!(said(design), Vec::<String>::new());
     });
 }
+
+#[test]
+fn a_bare_name_where_a_reference_is_asked_reads_place_node_or_ambiguity() {
+    let clean = "\
+enum phase = idle | busy
+enum event = go
+record slot { n: int }
+slot s1 { n = 1 }
+record job { state: phase, p: NAME[slot], k: KIND[field] }
+fn asks_slot(x: NAME[slot]) → bool = x = s1
+fn asks_field(x: KIND[field]) → bool = x = job.p
+fn asks_var(x: KIND[`var`]) → bool = x = worker.v
+component worker
+  var work: job
+  var v: NAME[slot]
+  machine turning over work.state on event initial idle
+    idle on go → busy
+    rule r_slot must then p' ∈ { s1, p } ∧ asks_slot(p)
+    rule r_node must then asks_field(p)
+    rule r_var_val must then asks_slot(v)
+    rule r_var_node must then asks_var(v)
+    rule r_explicit must then k' = work.k ∧ k' = job.k
+";
+    design(clean, |design| {
+        assert_eq!(said(design), Vec::<String>::new());
+    });
+
+    let both = "\
+enum phase = idle | busy
+enum event = go
+record job { state: phase, k: KIND[field] }
+component worker
+  var work: job
+  var kv: KIND[`var`]
+  machine turning over work.state on event initial idle
+    idle on go → busy
+    rule r_field must then k' = k
+    rule r_var must then kv' = kv
+";
+    design(both, |design| {
+        assert_eq!(
+            said(design),
+            [
+                "names.ambiguous `k` fits here as both the field `a.job.k` and its value of type KIND[field]: write `work.k` for its value, or `a.job.k` for the field",
+                "names.ambiguous `kv` fits here as both the var `a.worker.kv` and its value of type KIND[var]: bind its value with `match kv | @x → …` for its value, or narrow the reference type asked for the var",
+            ]
+        );
+    });
+}

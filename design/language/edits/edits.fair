@@ -40,6 +40,22 @@ pub opaque record Keyed {
   parts: map[NodeKey, NodePart],
   doubted: set[Doubted]
 } where is_a_reading(files, nodes, table, parts, doubted)
+  via met_by {
+    answer = Keyed {
+      files = DesignFiles {
+        fair = {},
+        ids = DesignText { text = "bad" },
+        home = DesignHome.default()
+      },
+      unread = {},
+      nodes = nodes_of(
+        DesignFiles { fair = {}, ids = DesignText { text = "bad" }, home = DesignHome.default() }
+      ),
+      table = read_ids(DesignText { text = "bad" }),
+      parts = {},
+      doubted = {}
+    }
+  }
   pub op read(files: DesignFiles) → Keyed
     rule read_keys_by_the_table must then (
       result.files = files

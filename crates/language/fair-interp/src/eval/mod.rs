@@ -378,6 +378,28 @@ impl<'m> Eval<'m> {
         wait.map(Some)
     }
 
+    /// What `line` promises of arrivals via `std.core.delivers`, or none where it carries none.
+    ///
+    /// # Errors
+    /// The attribute's `as` field has no value the evaluator computes.
+    pub fn delivery(
+        &mut self,
+        line: LineRef<'m>,
+    ) -> Result<Option<fair_sema::std_items::DeliveryMode>, ModelNoValue<'m>> {
+        let Some((attr, field)) = line.delivers() else {
+            return Ok(None);
+        };
+        let model = field.owner();
+        let value = self.given(attr, field)?;
+        let delivery = match value.raw() {
+            fair_value::ValueOf::Variant(of) => model.delivery_of(of.of()),
+            _ => None,
+        };
+        delivery
+            .map(Some)
+            .ok_or_else(|| ModelNoValue::new(model, NoValue::Fault(CheckerFault::UnexpectedForm)))
+    }
+
     /// The value `attr` gives `field`, or the field's default where it gives
     /// none.
     ///

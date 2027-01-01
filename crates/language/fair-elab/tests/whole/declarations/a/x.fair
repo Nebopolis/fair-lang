@@ -131,4 +131,5 @@ rule r_held must then held ≥ 0
   via mark { n = 1 }
   via mark { n = 2 }
 rule r_held_most should by check then held ≤ most
-rule r_held_all may when held = 1 then held ≤ 2
+effect step_held writes held
+  rule r_held_all may when held = 1 then held' := 2

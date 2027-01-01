@@ -20,11 +20,12 @@ use super::every::{
     AskedRefinement, AskedRule, Everywhere, Holding, Keeps, Unmachined, asks_written, before_rules,
     every_place, every_rule, keep_every,
 };
-use super::flow::{Served, served_by};
+use super::flow::{HasFlows as _, Served, served_by};
 use super::handles::{MachineRef, WrittenRefinement, asked_at, field_ty};
 use super::machine::{Event, Home, Within, is_near, primed, said_by};
 use super::place::{Place, PlaceAt, Reach};
 use super::rests::GoalOf;
+use crate::flow::FlowItem;
 use crate::form::BodyKey;
 use crate::form::stands::RuleStands;
 
@@ -138,6 +139,42 @@ impl<'m> Lone<'m> {
             LoneOf::Call(doer) => Some(doer),
             LoneOf::Served(_) | LoneOf::Promised(_) => None,
         }
+    }
+
+    /// Whether this lone step is an op served by rules with no machine.
+    #[must_use]
+    pub(super) const fn is_served_op(&self) -> bool {
+        matches!(self.of.of, LoneOf::Served(_))
+    }
+
+    /// Whether this lone step may write any place in `reads`.
+    #[must_use]
+    pub(super) fn writes_any(&self, reads: &Reach) -> bool {
+        self.of.writes.meets(reads)
+    }
+
+    /// Each send landing made by the rules serving this op, if any.
+    pub(super) fn send_landings(&self) -> Vec<(NodeRef, Vec<super::lines::Arrival<'m>>)> {
+        let Some(home) = self.of.home else {
+            return Vec::new();
+        };
+        let model = self.model;
+        let mut out = Vec::new();
+        for &rule in &self.of.says {
+            for (_, sent) in model.flows().written(BodyKey::Rule(rule)) {
+                if !sent.made || sent.makes.call().is_some() {
+                    continue;
+                }
+                let arrivals: Vec<_> = sent
+                    .landings
+                    .iter()
+                    .filter(|l| l.from == home && !matches!(l.item, FlowItem::Data(_)))
+                    .map(|landing| super::lines::Arrival::of(model, landing))
+                    .collect();
+                out.push((sent.at, arrivals));
+            }
+        }
+        out
     }
 
     /// The op it takes: the one a definition is of, the one served, or the one called.

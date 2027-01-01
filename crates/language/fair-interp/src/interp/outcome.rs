@@ -1869,6 +1869,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             super::plan::Planned::Step(step) => step.at(),
             super::plan::Planned::Lone(lone) => lone.at(),
             super::plan::Planned::End(end) => end.at(),
+            super::plan::Planned::Settle(ref settle) => settle.root.at(),
         };
         let was_recording = std::mem::replace(&mut self.recording, false);
         loop {

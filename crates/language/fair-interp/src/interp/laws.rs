@@ -2070,7 +2070,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let is_type =
             |of: &Domain<_>| matches!(of, Domain::Type(ty) if self.resolved(*ty) == gives);
         let domain = limits.domain.filter(|of| !is_type(of));
-        let (at, limits) = (body.root().at(), (domain, limits.holds));
+        let (at, limits) = (
+            body.root().at(),
+            super::forms::UndecidedBounds { domain, ..limits },
+        );
         let value = (applied.clone(), call.gives);
         let each = self.callee(bound, |s| s.bounded(at, value, limits, w));
         each.into_iter().collect()

@@ -1,0 +1,43 @@
+of = "rule: \"◇\" P (must hold at start)"
+says = "Incrementing on both sides leaves `◇ (mirror.c = v)` broken when nothing makes it hold where a run starts, and holds with `via process.runs` and a start rule."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = ready
+enum ev = bump via observed.observed
+enum msg = changed
+component source
+  var s: phase
+  var v: int
+  effect raise writes v
+    rule r_raise must then v' := v + 1
+  machine m over s on ev initial ready
+    ready on bump → stay do raise, send(msg.changed)
+  rule r_copy must then ◇ (mirror.c = v)
+component mirror
+  var s: phase
+  var c: int
+  effect step writes c
+    rule r_step must then c' := c + 1
+  machine rm over s on msg initial ready
+    ready on changed → stay do step
+flow source → mirror { msg }
+  via delivers
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+use std.process { process_event }
+via process.runs
+rule r_start must when process_event.restarted then source.v' := 0 ∧ mirror.c' := 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""
