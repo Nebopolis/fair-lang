@@ -185,7 +185,6 @@ rule r_a_state_rule_nothing_touches_is_not_held must then (
       ∧ stated.is_over_one_state()
       ∧ ¬ holding.serves(stated)
       ∧ ¬ holding.near(stated)
-      ∧ ¬ holding.reads_of_a_start(stated)
       ∧ ¬ holding.is_written(stated.reads)
       ⇒ ¬ holding.holds(stated)
     )
@@ -200,7 +199,6 @@ rule r_a_step_that_rests_on_an_error_brings_in_no_state_rule must then (
       ∧ stated.is_over_one_state()
       ∧ ¬ holding.serves(stated)
       ∧ ¬ holding.near(stated)
-      ∧ ¬ holding.reads_of_a_start(stated)
       ∧ ¬ stated.reads.meets_place(holding.model.state)
       ∧ holding.model.collection = none
       ∧ (∀ step ∈ holding.model.steps · step.writes.is_unread())

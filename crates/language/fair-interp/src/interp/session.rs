@@ -1687,7 +1687,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             .cut_machine()
             .map_or_else(Place::doer, |machine| machine.doer());
         Self::open(within, handle_model, instance, Some(laws), |model| {
-            let sets = if ask_stated && !step.stated().places().is_some_and(std::collections::BTreeSet::is_empty) {
+            let sets = if ask_stated
+                && !step
+                    .stated()
+                    .places()
+                    .is_some_and(std::collections::BTreeSet::is_empty)
+            {
                 let stated = step.stated();
                 let left: std::collections::BTreeSet<Place> = step
                     .starts()

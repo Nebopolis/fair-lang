@@ -1006,22 +1006,28 @@ impl ImpactGraph {
     /// every lifespan end goal that depends on it.
     fn index_lifespans(&mut self, model: &Modelled) {
         let lifespans = model.lifespans();
-        for (root, attr, machines, holds, starts, ends) in lifespans.each_lifespan() {
-            let root_sym = root.sym();
-            self.add_bi_edge(root_sym, Sym::from(attr));
-            for &m in machines {
+        for lifespan in lifespans.each_lifespan() {
+            let root_sym = lifespan.root.sym();
+            self.add_bi_edge(root_sym, Sym::from(lifespan.kind.attr));
+            for &m in &lifespan.machines {
                 self.add_bi_edge(root_sym, Sym::from(m));
             }
-            for place in holds.places().into_iter().flatten().chain(starts.places().into_iter().flatten()) {
+            let places = lifespan
+                .holds
+                .places()
+                .into_iter()
+                .flatten()
+                .chain(lifespan.starts.places().into_iter().flatten());
+            for place in places {
                 if let Some(p_sym) = place_root_sym(place) {
                     self.add_bi_edge(root_sym, p_sym);
                 }
             }
-            for end in ends {
+            for end in &lifespan.ends {
                 for rule in end.outcome_rules() {
                     let r_sym = Sym::from(rule);
                     self.add_bi_edge(root_sym, r_sym);
-                    for &m in machines {
+                    for &m in &lifespan.machines {
                         self.add_edge(r_sym, Sym::from(m));
                     }
                 }
@@ -1029,7 +1035,7 @@ impl ImpactGraph {
                     let r_sym = Sym::from(rule);
                     self.add_edge(root_sym, r_sym);
                     self.add_asked(root_sym, r_sym);
-                    for &m in machines {
+                    for &m in &lifespan.machines {
                         self.add_asked(Sym::from(m), r_sym);
                     }
                 }

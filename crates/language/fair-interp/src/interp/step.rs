@@ -17,6 +17,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::handles::{
     Kept, MachineRef, Refinement, StepGuard, StepRef, StepTaking, Stepping,
 };
+use fair_sema::model::lifespan::EndStep;
 use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::model::start::{GivenIn, Start};
@@ -309,9 +310,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         self.recording = was_recording;
         let (taking, asked) = match plan.of {
-            Planned::Step(step) => self.take_step(&plan, step, cursor, w),
+            Planned::Step(step) => self.take_step(&plan, step, None, cursor, w),
             Planned::Lone(lone) => {
-                let (taking, asked) = self.take_lone(&plan, lone, cursor, w);
+                let (taking, asked) = self.take_lone(&plan, lone, None, cursor, w);
                 (vec![taking], asked)
             }
             Planned::End(end) => self.take_end(&plan, end, cursor, w),
@@ -416,13 +417,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         tags.into_iter().map(Some).collect()
     }
 
+    /// Opens a serving rule `rule` for a mid-step cut, binds its locals via `bind`,
+    /// and returns `(bound, guard)` where `guard` is the rule's `when` truth (if any).
+    fn served_cut_binding(
+        &mut self,
+        rule: RuleId,
+        bind: impl FnOnce(&Self, Contract<'m>) -> BoundLocals<'m, W>,
+        w: &mut W,
+    ) -> (BoundLocals<'m, W>, Option<Truthful<'m, W>>) {
+        match opened_rule(self.model, rule) {
+            Ok(contract) => {
+                let bound = bind(self, contract);
+                let guard = contract.when().map(|when| {
+                    let head = self.head().over(Opens::Goal, (Moment::Before, None));
+                    self.framed(head, bound.clone(), |s| s.truth_term(when, w))
+                });
+                (bound, guard)
+            }
+            Err(why) => (Vec::new(), Some(Err(why))),
+        }
+    }
+
     /// Gives what the machine's step says, for each event it takes: the
     /// state it leaves, its guard, the rules of each call it makes, and
-    /// where it goes.
+    /// where it goes (or, when `end` is `Some`, the lifespan ending there).
     fn take_step(
         &mut self,
         plan: &StepPlan<'m>,
         step: StepRef<'m>,
+        end: Option<EndStep<'m>>,
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) -> (Vec<Taking<'m, W>>, CallAsked<'m, W>) {
@@ -466,35 +489,44 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let mut taken: Vec<Truthful<'m, W>> = vec![left];
             taken.extend(tag.clone().map(Ok));
             let mut calls = Vec::new();
+            let bound = match plan.served_rule {
+                Some(rule) => {
+                    let (bound, guard) =
+                        self.served_cut_binding(rule, |_, c| taken_op(step.event_op(), c), w);
+                    if let Some(holds) = guard {
+                        taken.push(holds.clone());
+                        parts.push((GivenOf::Step, holds));
+                    }
+                    bound
+                }
+                None => Vec::new(),
+            };
             let goal = Opening {
                 gave_of: OfCall::first(),
                 ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
             };
             let first = self.made_len();
-            self.framed(goal, Vec::new(), |session| {
+            self.framed(goal, bound, |session| {
                 let guard = session.step_guard(step, take.guard, w);
                 taken.push(guard.clone());
                 parts.push((GivenOf::Step, guard));
-                for made in &plan.calls {
+                let made = if cursor.is_before_all() {
+                    &[]
+                } else {
+                    &plan.calls[..]
+                };
+                for made in made {
                     session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
                 }
-                session.finish_step_event(step, (&mut parts, &mut calls), cursor, w);
-            });
-            // A call is made where its own truth and its event hold, when the
-            // step takes several.
-            if events.len() > 1 {
-                let on: Vec<W::Truth> = taken.iter().filter_map(|part| part.clone().ok()).collect();
-                let on = truths::all(on, w);
-                let made = self.layers_mut().flat_map(|layer| layer.made.iter_mut());
-                for made in made.skip(first) {
-                    let both: Vec<W::Truth> =
-                        made.taken.take().into_iter().chain([on.clone()]).collect();
-                    made.taken = Some(truths::all(both, w));
+                if let Some(end) = end {
+                    let before_end = plan.before(Moment::After);
+                    session.finish_end(end, before_end, (&mut parts, &mut calls), cursor, w);
+                } else {
+                    session.finish_step_event(step, (&mut parts, &mut calls), cursor, w);
                 }
-            }
-            if matches!(cursor, CallStop::All) {
-                let goes = self.step_goes(step, w);
-                parts.push((GivenOf::Step, goes));
+            });
+            if end.is_none() {
+                self.close_step_event(step, events.len(), first, &taken, &mut parts, cursor, w);
             }
             let taken: Vec<W::Truth> = taken.into_iter().filter_map(Result::ok).collect();
             let holds = truths::all(taken, w);
@@ -509,7 +541,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 });
             }
             each.push(Taking {
-                event: Some(take.taken),
+                event: Some(end.map_or(take.taken, |end| end.event())),
                 holds,
                 calls,
             });
@@ -517,6 +549,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         self.assume_events(whole, w);
         (each, asked)
+    }
+
+    /// Closes one non-cut event of `step`: tags made calls with the event truth
+    /// when `step` takes several events, and adds its target state transition.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "closes one event of take_step with its guard truths, made-call offset, and cursor"
+    )]
+    fn close_step_event(
+        &mut self,
+        step: StepRef<'m>,
+        event_count: usize,
+        first_made: usize,
+        taken: &[Truthful<'m, W>],
+        parts: &mut Parts<'m, W>,
+        cursor: &CallStop<'m, W>,
+        w: &mut W,
+    ) {
+        if event_count > 1 {
+            let on: Vec<W::Truth> = taken.iter().filter_map(|part| part.clone().ok()).collect();
+            let on = truths::all(on, w);
+            let made = self.layers_mut().flat_map(|layer| layer.made.iter_mut());
+            for made in made.skip(first_made) {
+                let both: Vec<W::Truth> =
+                    made.taken.take().into_iter().chain([on.clone()]).collect();
+                made.taken = Some(truths::all(both, w));
+            }
+        }
+        if matches!(cursor, CallStop::All) {
+            parts.push((GivenOf::Step, self.step_goes(step, w)));
+        }
     }
 
     fn finish_step_event(

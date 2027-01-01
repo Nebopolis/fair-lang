@@ -1710,7 +1710,8 @@ machine m over task.state on tick initial idle otherwise stay
     assert!(
         !broken.is_empty()
             && broken.iter().all(|(line, said)| {
-                line.contains("store.remove(kept_dir)") && said.contains("std.store.s_never_removed")
+                line.contains("store.remove(kept_dir)")
+                    && said.contains("std.store.s_never_removed")
             }),
         "{broken:#?}"
     );

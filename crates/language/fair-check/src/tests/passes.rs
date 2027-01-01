@@ -200,9 +200,8 @@ fn a_start_of_a_process_leaves_only_what_is_kept() {
     // A rule tying kept state to memory is asked at a start, and breaks until the start sets it.
     let tied = "rule tied for m must then other ≤ gone\n";
     breaks(&saving(tied), "tied", 3);
-    let restored = format!(
-        "{tied}rule r_start must when process_event.restarted then gone' := other\n"
-    );
+    let restored =
+        format!("{tied}rule r_start must when process_event.restarted then gone' := other\n");
     breaks(&saving(&restored), "tied", 0);
     let state = "rule small for m must then gone ≤ 5\n";
     breaks(&saving(state), "small", 0);

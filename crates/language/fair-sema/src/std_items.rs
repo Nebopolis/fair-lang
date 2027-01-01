@@ -250,6 +250,35 @@ pub struct Vocab {
     pub(crate) gives: Gives,
 }
 
+impl SurfaceRoles {
+    fn of(model: &Given<ModelRole>) -> SurfaceRoles {
+        SurfaceRoles {
+            program: ModelRole::cli_program(model),
+            program_options: ModelRole::cli_program_options(model),
+            word: ModelRole::cli_word(model),
+            word_name: ModelRole::cli_word_name(model),
+            positional: ModelRole::cli_positional(model),
+            group: ModelRole::cli_group(model),
+            group_prefixed: ModelRole::cli_group_prefixed(model),
+            env: ModelRole::cli_env(model),
+            env_name: ModelRole::cli_env_name(model),
+            service: ModelRole::http_service(model),
+            headers: ModelRole::http_headers(model),
+            headers_from: ModelRole::http_headers_from(model),
+            route: ModelRole::http_route(model),
+            route_path: ModelRole::http_route_path(model),
+            route_method: ModelRole::http_route_method(model),
+            bodiless: ModelRole::http_bodiless(model),
+            query: ModelRole::http_query(model),
+            header: ModelRole::http_header(model),
+            header_name: ModelRole::http_header_name(model),
+            body: ModelRole::http_body(model),
+            status: ModelRole::http_status(model),
+            status_code: ModelRole::http_status_code(model),
+        }
+    }
+}
+
 impl Vocab {
     /// Finds every role among the declarations of std, which `std` is the
     /// last layer of names of, with the functions std gives, and the
@@ -337,30 +366,7 @@ impl Vocab {
             keeping,
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
-            surface: SurfaceRoles {
-                program: ModelRole::cli_program(&model),
-                program_options: ModelRole::cli_program_options(&model),
-                word: ModelRole::cli_word(&model),
-                word_name: ModelRole::cli_word_name(&model),
-                positional: ModelRole::cli_positional(&model),
-                group: ModelRole::cli_group(&model),
-                group_prefixed: ModelRole::cli_group_prefixed(&model),
-                env: ModelRole::cli_env(&model),
-                env_name: ModelRole::cli_env_name(&model),
-                service: ModelRole::http_service(&model),
-                headers: ModelRole::http_headers(&model),
-                headers_from: ModelRole::http_headers_from(&model),
-                route: ModelRole::http_route(&model),
-                route_path: ModelRole::http_route_path(&model),
-                route_method: ModelRole::http_route_method(&model),
-                bodiless: ModelRole::http_bodiless(&model),
-                query: ModelRole::http_query(&model),
-                header: ModelRole::http_header(&model),
-                header_name: ModelRole::http_header_name(&model),
-                body: ModelRole::http_body(&model),
-                status: ModelRole::http_status(&model),
-                status_code: ModelRole::http_status_code(&model),
-            },
+            surface: SurfaceRoles::of(&model),
             view: ViewRoles {
                 record: ModelRole::view(&model),
                 of: ModelRole::view_of(&model),
@@ -460,6 +466,12 @@ impl Vocab {
     #[must_use]
     pub const fn log(&self) -> Option<RecordId> {
         self.log
+    }
+
+    /// The `kept` field of `std.store.log`, where the library marks it.
+    #[must_use]
+    pub const fn log_kept(&self) -> Option<FieldId> {
+        self.log_kept
     }
 
     /// The `std.observed.fact` record, where the library marks it.

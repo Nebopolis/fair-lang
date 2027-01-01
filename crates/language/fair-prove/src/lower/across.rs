@@ -123,10 +123,10 @@ pub(crate) fn keeps_end<'m, 'e, 's>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, EndRule<'m>>,
 ) -> Concluding<'m> {
-    let asked = s.keeps_end(w.domain());
+    let asked = s.keeps_rule(w.domain());
     w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken(true))?;
-        confirmed(read.breaks_end(), true)?;
+        confirmed(read.breaks_rule(), true)?;
         Ok(Witness::Step(read.named()).assuming(assumed))
     })
 }

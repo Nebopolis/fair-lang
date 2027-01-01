@@ -1780,16 +1780,39 @@ impl<'m> StepRef<'m> {
         Ok(bodies)
     }
 
-    /// Whether a cut of this case step after `ended_top` completed top-level calls
-    /// (and partial nested calls `within`) makes a send of `record`.
+    /// Whether a cut of this case step after `stops` completed calls makes a send of `record`.
     pub(crate) fn sends_cut(
         &self,
         record: Declared<'_, kind::Record>,
-        ended_top: usize,
-        within: &[StopsIn],
+        stops: usize,
     ) -> Result<bool, &'m Reported> {
         let model = self.machine.model;
         let Some(case) = self.step.by.as_case() else {
+            return Ok(false);
+        };
+        let Some(line) = &self.step.line else {
+            return Ok(false);
+        };
+        let Some(body) = model.bodies().view(line.step) else {
+            return Ok(false);
+        };
+        let instance = self.machine.doer();
+        let ours = (self.machine.of.machine.symbol(), &instance);
+        let effects = &model.model().effects;
+        let mut ended = 0usize;
+        let mut found = None;
+        'calls: for (nth, call) in self.step.calls.iter().enumerate() {
+            let had = ended;
+            for stop in effects.stops(model, body, ours, call) {
+                ended = had + usize::try_from(stop.ended).unwrap_or(usize::MAX);
+                if ended == stops {
+                    let ended_top = if stop.within.is_empty() { nth + 1 } else { nth };
+                    found = Some((ended_top, stop.within));
+                    break 'calls;
+                }
+            }
+        }
+        let Some((ended_top, within)) = found else {
             return Ok(false);
         };
         let item = FlowItem::Data(record.id());
@@ -1799,22 +1822,20 @@ impl<'m> StepRef<'m> {
         } else {
             ended_top + 1
         };
-        if let Some(line) = &self.step.line {
-            let body = BodyKey::Transition(line.step);
-            for (_, sent) in model.flows().written(body) {
-                if !sent.made {
-                    continue;
+        let body = BodyKey::Transition(line.step);
+        for (_, sent) in model.flows().written(body) {
+            if !sent.made {
+                continue;
+            }
+            let made = match sent.entry {
+                None => true,
+                Some(entry) => {
+                    entry.case == case
+                        && usize::try_from(entry.call).unwrap_or(usize::MAX) < top_cut
                 }
-                let made = match sent.entry {
-                    None => true,
-                    Some(entry) => {
-                        entry.case == case
-                            && usize::try_from(entry.call).unwrap_or(usize::MAX) < top_cut
-                    }
-                };
-                if made && SentRef::of(model, sent).sends(item)? {
-                    return Ok(true);
-                }
+            };
+            if made && SentRef::of(model, sent).sends(item)? {
+                return Ok(true);
             }
         }
         // Sends inside completed top-level callees and partially completed nested `do` lists.
@@ -1828,7 +1849,7 @@ impl<'m> StepRef<'m> {
             }
         }
         let mut waited = true;
-        for stop in within {
+        for stop in &within {
             let (reached, waits) = reaching.stopped(*stop, waited);
             waited = waits;
             for (body, times) in &reached.bodies {

@@ -10,7 +10,7 @@ use crate::moment::Moment;
 use fair_names::symbols::{Group as _, RuleId, Sym};
 use fair_sema::model::effects::Site;
 use fair_sema::model::handles::{MachineRef, StepRef};
-use fair_sema::model::lifespan::EndStep;
+use fair_sema::model::lifespan::{CutStep, EndStep};
 use fair_sema::model::lone::Lone;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, Reach, ReachesAll};
@@ -34,6 +34,8 @@ pub struct StepPlan<'m> {
     /// How many calls end before a crash stops the step, none for one that
     /// makes each.
     stops: Option<usize>,
+    /// For a cut inside a rule serving an op, the serving rule whose call is cut.
+    pub(super) served_rule: Option<RuleId>,
     /// Whether it leaves the collection its machine runs over with one member
     /// replaced.
     pub(super) replaces: bool,
@@ -74,6 +76,13 @@ enum Stretch {
     Rest { all: Reach, calls: Range<usize> },
 }
 
+/// Outcome of planning a lone step's `do` list.
+enum LonePlanned {
+    Calls,
+    Open,
+    None,
+}
+
 impl<'m> StepPlan<'m> {
     /// The plan of `step`, whose calls `layer`'s signatures say.
     pub(super) fn of(layer: &'m Modelled, step: StepRef<'m>) -> StepPlan<'m> {
@@ -84,17 +93,10 @@ impl<'m> StepPlan<'m> {
             stretches: Vec::new(),
             sets: Reach::NOTHING,
             stops: None,
+            served_rule: None,
             replaces: step.writes_member(),
         };
-        // A call of a transition that holds an error is planned as it is written.
-        if let Some(calls) = step.planned_calls() {
-            let owner = step.machine().declared().sym();
-            for call in calls {
-                if let Some(made) = plan.plan(layer, owner, call, None, &[]) {
-                    plan.calls.push(made);
-                }
-            }
-        }
+        plan.plan_step_calls(layer, step);
         let mut target = if step.moves() {
             [step.machine().state().clone()].into_iter().collect()
         } else {
@@ -114,72 +116,25 @@ impl<'m> StepPlan<'m> {
         plan
     }
 
-    /// The plan of `end`, an end step of a lifespan: calls up to the cut point (if any),
-    /// then the final stretch that resets `end.starts()` and advances the clock. `sets` is
-    /// the subset of `end.starts()` left at any value of its type (rather than constrained
-    /// by a start rule whose type is being asked).
+    /// The plan of `end`, an end step of a lifespan: the cut step's calls up to
+    /// the cut point (if any), then the final stretch that resets `end.starts()`
+    /// and advances the clock.
     pub(super) fn of_end(layer: &'m Modelled, end: EndStep<'m>, sets: Reach) -> StepPlan<'m> {
         let mut plan = StepPlan {
             of: Planned::End(end),
             calls: Vec::new(),
             stretches: Vec::new(),
             sets,
-            stops: None,
+            stops: end.cut().map(|(_, stops)| stops),
+            served_rule: None,
             replaces: false,
         };
-        if let Some((step, stops)) = end.cut_case() {
-            plan.stops = Some(stops);
-            if let Some(calls) = step.planned_calls() {
-                let owner = step.machine().declared().sym();
-                for call in calls {
-                    if plan.is_stopped() {
-                        break;
-                    }
-                    if let Some(made) = plan.plan(layer, owner, call, None, &[]) {
-                        plan.calls.push(made);
-                    }
+        if let Some((cut, _)) = end.cut() {
+            match cut {
+                CutStep::Machine(step) => plan.plan_step_calls(layer, step),
+                CutStep::Lone(lone) => {
+                    plan.plan_lone_calls(layer, lone);
                 }
-            }
-        } else if let Some((_, rule, call_at, stops)) = end.cut_served() {
-            plan.stops = Some(stops);
-            if let Some(opened) = layer.bodies().sound(rule) {
-                let then = opened.then();
-                let (calls, _) = then.step_effects(layer.signed());
-                if let Some(call) = calls.into_iter().find(|c| c.term.at() == call_at)
-                    && let Some(made) = plan.plan(
-                        layer,
-                        Sym::from(rule),
-                        Ok((call.callee, call)),
-                        None,
-                        &[],
-                    )
-                {
-                    plan.calls.push(made);
-                }
-            }
-        } else if let Some((doer, at, given, stops)) = end.cut_lone() {
-            plan.stops = Some(stops);
-            let args = given
-                .iter()
-                .map(|(passed, place)| (*passed, Some(place.clone())))
-                .collect();
-            let site = Site::given((Callee::from(doer), at), Place::doer(), args);
-            match layer.effect_calls(doer) {
-                EffectCalls::Calls(inner) => {
-                    let within = [Callee::from(doer)];
-                    for one in inner {
-                        if plan.is_stopped() {
-                            break;
-                        }
-                        if let Some(made) =
-                            plan.plan(layer, doer.symbol(), one, Some(&site), &within)
-                        {
-                            plan.calls.push(made);
-                        }
-                    }
-                }
-                EffectCalls::Open(why) => plan.open(why),
-                EffectCalls::None => {}
             }
         }
         let mut target = end.starts().clone();
@@ -197,6 +152,7 @@ impl<'m> StepPlan<'m> {
             stretches: Vec::new(),
             sets: Reach::NOTHING,
             stops: None,
+            served_rule: None,
             replaces: lone.member().is_some(),
         };
         let mut all = lone.writes().clone();
@@ -208,24 +164,82 @@ impl<'m> StepPlan<'m> {
         if let Some(each) = lone.member().and_then(|of| of.collection()) {
             all.join([each.clone()].into_iter().collect());
         }
+        match plan.plan_lone_calls(layer, lone) {
+            LonePlanned::Calls => {
+                let calls = 0..plan.stretches.len();
+                plan.stretches.push(Stretch::Rest { all, calls });
+            }
+            LonePlanned::Open => {}
+            LonePlanned::None => plan.stretches.push(Stretch::Writes(all)),
+        }
+        plan
+    }
+
+    /// Plans the calls of a machine's `step`, stopping if `self.stops` is reached.
+    fn plan_step_calls(&mut self, layer: &'m Modelled, step: StepRef<'m>) {
+        if step.serves_op() {
+            let doer = step.machine().doer();
+            self.plan_served_cut(layer, step.serves().map(|r| r.id()), &doer);
+            return;
+        }
+        // A call of a transition that holds an error is planned as it is written.
+        if let Some(calls) = step.planned_calls() {
+            let owner = step.machine().declared().sym();
+            for call in calls {
+                if self.is_stopped() {
+                    break;
+                }
+                if let Some(made) = self.plan(layer, owner, call, None, &[]) {
+                    self.calls.push(made);
+                }
+            }
+        }
+    }
+
+    /// Plans the calls of a lone step, stopping if `self.stops` is reached.
+    fn plan_lone_calls(&mut self, layer: &'m Modelled, lone: Lone<'m>) -> LonePlanned {
         let Some((doer, site)) = lone.doer().zip(lone.site()) else {
-            plan.stretches.push(Stretch::Writes(all));
-            return plan;
+            self.plan_served_cut(layer, lone.says().iter().copied(), &Place::doer());
+            return LonePlanned::None;
         };
         match layer.effect_calls(doer) {
             EffectCalls::Calls(inner) => {
                 let within = [Callee::from(doer)];
                 for one in inner {
-                    let made = plan.plan(layer, doer.symbol(), one, Some(&site), &within);
-                    plan.calls.extend(made);
+                    if self.is_stopped() {
+                        break;
+                    }
+                    let made = self.plan(layer, doer.symbol(), one, Some(&site), &within);
+                    self.calls.extend(made);
                 }
-                let calls = 0..plan.stretches.len();
-                plan.stretches.push(Stretch::Rest { all, calls });
+                LonePlanned::Calls
             }
-            EffectCalls::Open(why) => plan.open(why),
-            EffectCalls::None => plan.stretches.push(Stretch::Writes(all)),
+            EffectCalls::Open(why) => {
+                self.open(why);
+                LonePlanned::Open
+            }
+            EffectCalls::None => LonePlanned::None,
         }
-        plan
+    }
+
+    /// Plans the cut call named in the rules serving an op when `self.stops` is set.
+    fn plan_served_cut(
+        &mut self,
+        layer: &'m Modelled,
+        rules: impl IntoIterator<Item = RuleId>,
+        doer: &Place,
+    ) {
+        let Some(target) = self.stops else {
+            return;
+        };
+        let Some((rule, call, local_stops)) = layer.served_cut_call(rules, doer, target - 1) else {
+            return;
+        };
+        self.served_rule = Some(rule);
+        self.stops = Some(local_stops);
+        if let Some(made) = self.plan(layer, Sym::from(rule), Ok((call.callee, call)), None, &[]) {
+            self.calls.push(made);
+        }
     }
 
     /// The step of a machine it is the plan of, none where no machine takes it.
@@ -290,9 +304,7 @@ impl<'m> StepPlan<'m> {
         // A call within another is written in the body of what that calls.
         let doer = match (outer, self.of) {
             (None, Planned::Step(step)) => step.machine().doer(),
-            (None, Planned::End(end)) => end
-                .cut_machine()
-                .map_or_else(Place::doer, |m| m.doer()),
+            (None, Planned::End(end)) => end.cut_machine().map_or_else(Place::doer, |m| m.doer()),
             (Some(_), _) | (None, Planned::Lone(_)) => Place::doer(),
         };
         let Some(here) = Site::of(layer, (owner, &doer), call) else {
@@ -402,9 +414,7 @@ impl<'m> StepPlan<'m> {
                 step.writes().raw().touches(meets) && !is_moved
             }
             Planned::Lone(lone) => lone.writes().touches(meets),
-            Planned::End(end) => {
-                end.writes_before().touches(meets) || end.stated().touches(meets)
-            }
+            Planned::End(end) => end.writes_before().touches(meets) || end.stated().touches(meets),
         }
     }
 

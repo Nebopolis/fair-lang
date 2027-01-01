@@ -371,7 +371,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                 let mut s = Interpreting::across_end(self.within, of, false, Trusted::All)?;
                 let mut w = (self.fresh)();
                 s.read_by(self.bodies);
-                let claim = s.keeps_end(&mut w);
+                let claim = s.keeps_rule(&mut w);
                 question(WHOLE, (s, w), claim)
             }
             GoalForms::EndWithin(goal) => {
@@ -454,7 +454,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         }
         let contract = crate::prover::contract(goal.rule)?;
         let stated = goal.rule.given_law().is_some();
-        let reads_state = crate::prover::reads_state(contract);
+        let reads_state = goal.rule.reads_state();
         let asks = match (stated, reads_state) {
             (true, _) => Asks::Stated,
             (false, true) => Asks::Sometimes,

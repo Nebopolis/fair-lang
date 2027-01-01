@@ -289,15 +289,15 @@ impl<'m> Asked<'_, 'm> {
                         .into_iter()
                         .map(|decl| decl.path())
                         .collect();
-                    if !unheld_lifespan.is_empty() {
-                        Skip::no_lifespan(unheld_lifespan)
-                    } else {
+                    if unheld_lifespan.is_empty() {
                         let named: Vec<_> = rule.on_taken().iter().map(Declared::path).collect();
                         if named.is_empty() {
                             Skip::NO_STEP
                         } else {
                             Skip::untaken(rule.steps_of().map(|of| of.path()), named)
                         }
+                    } else {
+                        Skip::no_lifespan(unheld_lifespan)
                     }
                 }
             };

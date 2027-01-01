@@ -2,10 +2,12 @@
 //! an inherent op or a provider's definition, or an op served by the rules on
 //! it alone.
 
-use fair_names::symbols::{Doer, Group as _, RuleId};
+use fair_names::symbols::RuleId;
 use fair_sema::model::declared::Promised;
+use fair_sema::model::every::{AskedRefinement, AskedRule, Unmachined};
 use fair_sema::model::handles::Graded as _;
-use fair_sema::model::lone::{Lone, LoneRefinement, LoneRule};
+use fair_sema::model::lifespan::EndStep;
+use fair_sema::model::lone::Lone;
 use fair_sema::model::machine::Event;
 use fair_sema::model::place::Place;
 use fair_sema::model::rests::GoalOf;
@@ -66,26 +68,38 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Gives what `lone` says: the rules of each call it makes, in order, then
-    /// those that say what it does, and the rules of each call those name.
+    /// those that say what it does (or, when `end` is `Some`, the lifespan ending there).
     pub(super) fn take_lone(
         &mut self,
         plan: &StepPlan<'m>,
         lone: Lone<'m>,
+        end: Option<EndStep<'m>>,
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) -> (Taking<'m, W>, CallAsked<'m, W>) {
-        let opened = lone.doer().map(|doer| self.model.bodies().open(doer));
-        let params = match opened {
-            Some(Ok(Some(opened))) => opened.params(),
-            Some(Ok(None) | Err(_)) | None => Box::new([]),
+        let mut parts: Parts<'m, W> = Vec::new();
+        let mut calls = Vec::new();
+        let params: Box<[LocalRef<'m>]>;
+        let bound = if let Some(rule) = plan.served_rule {
+            params = Box::new([]);
+            let (bound, guard) = self.served_cut_binding(rule, |s, c| s.lone_locals(lone, c), w);
+            if let Some(holds) = guard {
+                parts.push((GivenOf::Step, holds));
+            }
+            bound
+        } else {
+            let opened = lone.doer().map(|doer| self.model.bodies().open(doer));
+            params = match opened {
+                Some(Ok(Some(opened))) => opened.params(),
+                Some(Ok(None) | Err(_)) | None => Box::new([]),
+            };
+            passed_locals(lone, &params)
         };
         let goal = Opening {
             gave_of: OfCall::first(),
             ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
         };
-        let mut parts: Parts<'m, W> = Vec::new();
-        let mut calls = Vec::new();
-        self.framed(goal, passed_locals(lone, &params), |session| {
+        self.framed(goal, bound, |session| {
             let made = if cursor.is_before_all() {
                 &[]
             } else {
@@ -94,8 +108,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             for made in made {
                 session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
             }
-            session.makes_lone(lone, &params, w);
-            session.finish_lone(lone, (&mut parts, &mut calls), cursor, w);
+            if let Some(end) = end {
+                let before_end = plan.before(Moment::After);
+                session.finish_end(end, before_end, (&mut parts, &mut calls), cursor, w);
+            } else {
+                session.makes_lone(lone, &params, w);
+                session.finish_lone(lone, (&mut parts, &mut calls), cursor, w);
+            }
         });
         for (of, part) in parts {
             let given = Given::new(of, None, self.model);
@@ -106,7 +125,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             CallStop::At { extracted, .. } => std::mem::replace(extracted, Ok(Vec::new())),
         };
         let taking = Taking {
-            event: lone.op().map(Event::Op),
+            event: end
+                .map(|end| end.event())
+                .or_else(|| lone.op().map(Event::Op)),
             holds: w.truth_of(true),
             calls,
         };
@@ -310,7 +331,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, LoneRule<'m>>> {
+impl<'m, W: World<'m>, S: Unmachined<'m>> Interpreting<'m, W, Across<'m, AskedRule<'m, S>>> {
     /// That the step keeps the rule it was opened from: a rule of a state after
     /// it where that held before, and any other across it.
     pub fn keeps_rule(&mut self, w: &mut W) -> W::Truth {
@@ -342,13 +363,12 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, LoneRule<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, LoneRefinement<'m>>> {
+impl<'m, W: World<'m>, S: Unmachined<'m>> Interpreting<'m, W, Across<'m, AskedRefinement<'m, S>>> {
     /// That the part of the place the refinement it was opened from names
     /// meets the refinement as the step leaves it.
     pub fn still_meets(&mut self, w: &mut W) -> W::Truth {
         let step = self.over.of.step();
-        self.shows = (step.doer().filter(|_| step.is_of_definition()))
-            .map(|of: Doer| GoalOf::Types(of.symbol()));
+        self.shows = step.shows_types();
         let written = self.over.of.written();
         let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());
         self.left_meets((&place, Some(ty)), &ask, step.at(), w)

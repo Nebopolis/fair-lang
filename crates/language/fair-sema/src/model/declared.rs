@@ -1720,6 +1720,36 @@ impl<'m> Declared<'m, kind::Rule> {
         self.view()?.parts().parts.warrant().ok()
     }
 
+    /// Whether the rule reads any state place directly or through a called function body.
+    #[must_use]
+    pub fn reads_state(&self) -> bool {
+        let Some(contract) = self.sound() else {
+            return false;
+        };
+        let mut terms: Vec<fair_terms::TermRef<'_>> = contract
+            .when()
+            .into_iter()
+            .chain([contract.then()])
+            .collect();
+        let mut seen = BTreeSet::new();
+        while let Some(term) = terms.pop() {
+            if term.reads_state() {
+                return true;
+            }
+            for call in term.calls() {
+                let Some(callable) = call.callee.callable() else {
+                    continue;
+                };
+                if seen.insert(callable)
+                    && let Ok(Some(body)) = self.model.bodies().open(callable)
+                {
+                    terms.extend(body.roots());
+                }
+            }
+        }
+        false
+    }
+
     /// The events or ops named in the rule's `on` / `when` occasion list.
     #[must_use]
     pub fn on_events(&self) -> Vec<Declared<'m, Any>> {

@@ -70,8 +70,7 @@ macro_rules! run_body {
             let lifespan_events = $self.sink.lifespan_events().clone();
             let mut reader = $self.sink.reader($self.files);
             let read = finish_body(
-                reader.unifier(&mut $self.open),
-                draft,
+                (reader.unifier(&mut $self.open), draft),
                 &$self.vocab,
                 $self.files,
                 $self.defaults,
@@ -732,8 +731,7 @@ unelaborated! {
 pub(crate) type InferFact = Fact<Building>;
 
 fn finish_body<'e, 'a, P, Q>(
-    mut types: Unifier<'e, 'a>,
-    mut draft: DraftBody,
+    (mut types, mut draft): (Unifier<'e, 'a>, DraftBody),
     vocab: &'e ElabVocab,
     files: &'e Files,
     defaults: &'e BTreeSet<FieldId>,

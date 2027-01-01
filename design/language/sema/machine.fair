@@ -334,12 +334,7 @@ rule r_what_the_line_implies_takes_no_pair must then (
   ∀ model ∈ MachineModel
   · (
     ∀ state ∈ VariantId
-    · (
-      ∀ event ∈ Event
-      · (
-        ∀ step ∈ model.takers(state, event) · step.by ≠ StepBy.otherwise
-      )
-    )
+    · ∀ event ∈ Event · ∀ step ∈ model.takers(state, event) · step.by ≠ StepBy.otherwise
   )
 )
 

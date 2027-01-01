@@ -315,11 +315,13 @@ impl Cell<'_> {
         // Non-restart/crash steps use a clean-only lifespan (`cuts = none`) so they
         // do not gain mid-step cuts unrelated to the step under test.
         if place.kept && !step.design.contains("via process.runs") {
-            let life = "enum table_life_ev = ended\n\
-                        record table_life {}\n\
-                          via attr { on = { folder } }\n\
-                          via lifespan { ends = table_life_ev.ended }\n\
-                        via table_life";
+            let life = concat!(
+                "enum table_life_ev = ended\n",
+                "record table_life {}\n",
+                "  via attr { on = { folder } }\n",
+                "  via lifespan { ends = table_life_ev.ended }\n",
+                "via table_life",
+            );
             let folder = holes.entry("folder").or_default();
             *folder = format!("{life}\n{folder}");
         }

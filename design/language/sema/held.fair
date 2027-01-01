@@ -153,8 +153,7 @@ record Holding {
     ¬ stated.is_over_one_state()
     ∧ self.is_of_its_steps(stated)
     ∧ (
-      stated.route.rule.on = []
-      ∨ (∃ one ∈ step.completes() · one ∈ stated.named_events(self.held))
+      stated.route.rule.on = [] ∨ (∃ one ∈ step.completes() · one ∈ stated.named_events(self.held))
     )
   )
   op holds(self, stated: StatedRule) → bool = (

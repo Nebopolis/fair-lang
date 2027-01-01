@@ -12,9 +12,8 @@ use crate::moment::Moment;
 use fair_names::symbols::{Group as _, RuleId, Sym, ValueId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
+use fair_sema::model::every::{AskedRefinement, AskedRule, Unmachined};
 use fair_sema::model::handles::{Kept, Own, Refinement, State, States};
-use fair_sema::model::lifespan::{EndRefinement, EndRule};
-use fair_sema::model::lone::{LoneRefinement, LoneRule};
 use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
@@ -1069,7 +1068,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Refinement<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRefinement<'m>>> {
+impl<'m, W: World<'m>, S: Unmachined<'m>> ReadBack<'_, 'm, W, Across<'m, AskedRefinement<'m, S>>> {
     /// What the interpretation says of the refinement the session was
     /// opened from, of its place as the model's step leaves it.
     pub fn still_meets(&mut self) -> Met<'m> {
@@ -1080,34 +1079,13 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRefinement<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, LoneRule<'m>>> {
+impl<'m, W: World<'m>, S: Unmachined<'m>> ReadBack<'_, 'm, W, Across<'m, AskedRule<'m, S>>> {
     /// Whether the model's step breaks the rule the session was opened from.
     ///
     /// # Errors
     /// Why the rule does not compute.
     pub fn breaks_rule(&mut self) -> Result<bool, ModelNoValue<'m>> {
         self.breaks(|eval, w| eval.keeps_rule(w))
-    }
-}
-
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, EndRefinement<'m>>> {
-    /// What the interpretation says of the refinement the session was
-    /// opened from, of its place after the lifespan end step.
-    pub fn still_meets(&mut self) -> Met<'m> {
-        let asked = &self.session.over.of;
-        let (written, at) = (asked.written(), asked.step().at());
-        let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());
-        self.left_meets((&place, Some(ty)), &ask, at)
-    }
-}
-
-impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, EndRule<'m>>> {
-    /// Whether the model's lifespan end step breaks the rule the session was opened from.
-    ///
-    /// # Errors
-    /// Why the rule does not compute.
-    pub fn breaks_end(&mut self) -> Result<bool, ModelNoValue<'m>> {
-        self.breaks(|eval, w| eval.keeps_end(w))
     }
 }
 

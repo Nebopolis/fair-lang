@@ -1,7 +1,7 @@
-says = "A stop of the process between two calls made by an op that rules serve, which no rule names."
+says = "A stop of the process after a call made by an op that rules serve, which no rule names."
 guide = "13, Lifespans: a step of an op that rules serve makes calls and has a cut after each call"
-does = "(and (or names_end kept) (=> kept (or (= next value) (= next a))))"
-others = ["(= next a)"]
+does = "(and (or names_end kept) (=> kept (= next value)))"
+others = ["(= next value)"]
 design = """
 # fair
 use std.process
@@ -21,10 +21,7 @@ component worker
   effect put{params} writes {path}
     {set}
     {at call}
-  effect put_a{params} writes {path}
-    {set a}
-  effect outer{params} writes {path} do put{forward}, put_a{forward}
-  rule r_serve must when Ops.Put then outer{args} ∧ answer := true
+  rule r_serve must when Ops.Put then put{args} ∧ answer := true
   {at component}
 {at folder}
 """

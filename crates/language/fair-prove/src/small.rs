@@ -20,7 +20,7 @@ use fair_terms::TermRef;
 
 use crate::goal::{Goal, GoalForms, StepGoal};
 use crate::profile::SizeProfile;
-use crate::prover::{ProverLimits, contract, reads_state};
+use crate::prover::{ProverLimits, contract};
 use crate::verdict::{Blocker, Concluded, Evidence, Fits, Verdict, Witness};
 
 /// The most cases with no answer before the goal is left as it is.
@@ -308,8 +308,8 @@ pub(crate) fn named_on<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
         GoalForms::ForInputs(goal) if goal.promised().is_some() => Some(goal.function().any()),
         GoalForms::CanGive(goal) => goal.states_an_answer().then(|| goal.named_on()),
         GoalForms::Holds(goal) => {
-            let contract = contract(goal.rule).ok()?;
-            (!reads_state(contract)).then(|| goal.rule.any())
+            let _ = contract(goal.rule).ok()?;
+            (!goal.rule.reads_state()).then(|| goal.rule.any())
         }
         _ => stated_by(goal),
     }

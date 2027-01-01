@@ -608,6 +608,7 @@ impl Site {
 
     /// The call of `callee` at `at` in a body whose instance is `doer`, each
     /// thing it is given with its place of `args`, where it is one.
+    #[must_use]
     pub const fn given(
         (callee, at): (Callee, NodeRef),
         doer: Place,

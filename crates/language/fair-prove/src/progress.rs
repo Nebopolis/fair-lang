@@ -344,7 +344,7 @@ impl<'m> Runs<'_, 'm> {
             }
         }
         for end in within.model().lifespan_ends() {
-            let Some((step, _)) = end.cut_case() else {
+            let Some((fair_sema::model::lifespan::CutStep::Machine(step), _)) = end.cut() else {
                 continue;
             };
             if !end.changes_var(value, element) {

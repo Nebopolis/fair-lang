@@ -217,12 +217,6 @@ pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, N
     NoTerm::opened(rule.open(), rule.any())
 }
 
-/// Whether the rule `rule` reads a place that may change, so that it is asked
-/// to hold in some state.
-pub(crate) fn reads_state(rule: Contract<'_>) -> bool {
-    (rule.when().into_iter().chain([rule.then()])).any(TermRef::reads_state)
-}
-
 /// The solver's work that takes as long as one step of [`Shows`].
 const SOLVER_WORK_A_STEP: u64 = 20;
 
@@ -1321,7 +1315,7 @@ impl<'a> BySolver<'_, 'a> {
         let contract = contract(goal.rule)?;
         // A rule that reads no state reads holes and contracts alone, and
         // holds for every value they admit.
-        let reads_state = reads_state(contract);
+        let reads_state = goal.rule.reads_state();
         let skolem = part.cloned().or_else(|| {
             (!reads_state)
                 .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
@@ -2567,9 +2561,7 @@ impl<'a> Prover<'a> {
             GoalForms::Holds(of)
                 if of.rule.given_law().is_none() && of.beside(self.within.model()).is_none() =>
             {
-                let contract = contract(of.rule)
-                    .ok()
-                    .filter(|contract| !reads_state(*contract));
+                let contract = contract(of.rule).ok().filter(|_| !of.rule.reads_state());
                 contract.map_or_default(Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans)
             }
             GoalForms::ForInputs(of) if !of.across() => {

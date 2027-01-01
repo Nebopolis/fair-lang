@@ -42,10 +42,13 @@ fn each_way_a_step_is_made_has_its_saved_word() {
     );
     assert_eq!(end_word(NamedEndBy::Clean), "l~end");
     assert_eq!(
-        end_word(NamedEndBy::CutCase {
-            of: case(),
-            call: 3
+        end_word(NamedEndBy::CutMachine {
+            of: NamedStep {
+                machine: fair_base::fixed!(Name, "m"),
+                by: NamedBy::Case(case()),
+            },
+            call: 3,
         }),
-        "l~cut~t~1~2~3"
+        "l~cut~m~case~t~1~2~3"
     );
 }

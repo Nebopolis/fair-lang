@@ -19,6 +19,7 @@ use crate::oblige::{
     About, Answers, Asked, CanTake, EndWithin, Goal, Holds, Keeps, KeepsAlone, KeepsEnd,
     LeftWithin, Starts, StillMeets, Taken,
 };
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
 
 enum LifespanFinding {
@@ -77,6 +78,15 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let lifespan = model.handle::<Any>(bad.lifespan).path();
         let found = LifespanFinding::BadStartTarget { place, lifespan };
         out.say((bad.at, Subject::node(bad.at)), &found);
+    }
+    if let Some(log_kept) = model.vocab().log_kept() {
+        let kept_field = model.handle::<kind::Field>(log_kept);
+        for (log, at, why) in model.unread_log_keepings() {
+            let what = crate::world::of_on(kept_field, log);
+            if let Some(unread) = Unread::of(Looking::Steps, what, &why) {
+                out.say((at, Subject::WHOLE), &unread);
+            }
+        }
     }
 }
 
