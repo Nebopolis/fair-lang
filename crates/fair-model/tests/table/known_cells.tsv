@@ -2151,16 +2151,6 @@ true-but-breaks	var	op_rules_refuse	keeps_if	folder,component	now
 true-but-breaks	var	op_rules_refuse	state	folder,component	a
 true-but-breaks	var	op_rules_refuse	state_implied	folder,component	a
 true-but-breaks	var	op_rules_refuse	state_when	folder,component	a
-true-but-breaks	var	other_component	either	component,machine	b
-true-but-breaks	var	other_component	iff	component,machine	a
-true-but-breaks	var	other_component	in_set	component,machine	b
-true-but-breaks	var	other_component	keeps	component,machine	b
-true-but-breaks	var	other_component	keeps_if	component,machine	b
-true-but-breaks	var	other_machine	either	machine	b
-true-but-breaks	var	other_machine	iff	machine	a
-true-but-breaks	var	other_machine	in_set	machine	b
-true-but-breaks	var	other_machine	keeps	machine	b
-true-but-breaks	var	other_machine	keeps_if	machine	b
 true-but-breaks	var	result_twice	alias	type	a
 true-but-breaks	var	result_twice	type	type	a
 true-but-breaks	whole_by_parameter	op_rules_refuse	state	folder,component	a

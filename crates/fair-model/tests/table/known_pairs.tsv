@@ -15,7 +15,6 @@ guide-unclear	op_input_stream
 guide-unclear	op_variant_never_given
 true-but-breaks	fn_free_max_by
 true-but-breaks	fn_free_min_by
-true-but-breaks	rule_for_machine
 true-but-breaks	time_deadline_otherwise_stay
 true-but-undecided	time_last
 true-but-undecided	time_since

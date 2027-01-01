@@ -133,7 +133,7 @@ record Holding {
     | _ → false
   )
   op is_shared(self, stated: StatedRule) → bool = (
-    ¬ (stated.route.rule.on ≠ [] ∧ stated.reads.reads_instance())
+    stated.is_over_one_state()
     ∧ (
       self.is_written(stated.reads) ∨ (stated.reads.reads_instance() ∧ self.writes_the_many(stated))
     )
@@ -165,7 +165,7 @@ record Holding {
       self.serves(stated)
       ∨ (∃ step ∈ self.model.steps · self.covers(step, stated))
       ∨ (self.near(stated) ∧ stated.reads.meets_place(self.clock))
-      ∨ self.is_written(stated.reads)
+      ∨ (stated.is_over_one_state() ∧ self.is_written(stated.reads))
     )
     | _ → false
   )
