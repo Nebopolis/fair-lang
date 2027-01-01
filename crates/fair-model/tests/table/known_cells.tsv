@@ -1594,7 +1594,6 @@ other-breaks	file_modified	transition	by_function_given	machine	a
 other-breaks	file_modified	transition	by_function_given	machine	b
 other-breaks	file_modified	transition	by_function_twice	machine	a
 other-breaks	file_modified	transition	by_function_twice	machine	b
-other-breaks	file_modified	transition	by_match	machine	a
 other-breaks	file_modified	transition	by_match	machine	b
 other-breaks	file_modified	transition	changes	folder,component,machine	a
 other-breaks	file_modified	transition	either	folder,component,machine	a
@@ -2541,6 +2540,7 @@ true-but-undecided	file_kind	when_guard	state	machine	a
 true-but-undecided	file_modified	op_over_flow	state	machine	a
 true-but-undecided	file_modified	op_rules_beside	state	machine	a
 true-but-undecided	file_modified	op_rules_machine	state	machine	a
+true-but-undecided	file_modified	transition	by_match	machine	a
 true-but-undecided	file_modified	transition	iff	folder,component,machine	now
 true-but-undecided	file_modified	transition	keeps	folder,component,machine	now
 true-but-undecided	file_modified	transition	keeps_if	folder,component,machine	now

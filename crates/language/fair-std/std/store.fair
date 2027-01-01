@@ -4,7 +4,7 @@ use std.clock { blocking }
 use std.world { declared }
 enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
-enum read_mode = at_start | on_demand | never
+enum read_mode = at_start | on_demand
 enum keeping = memory | disk
 enum removal = never | with_job | swept
 record no_holes {}
@@ -31,7 +31,6 @@ record dir[K = no_holes] {
 }
 fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
-record mount { dir: NAME[dir], at: path, env: text? = none, writable: bool = false }
 record log {
   entry: KIND[`record` ∪ `enum`] given log_entry,
   by: member[entry]? = none,
