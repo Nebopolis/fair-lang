@@ -558,10 +558,15 @@ impl Modelled {
         self.model.effects.reads_held_result(self, fn_id, holder_ty)
     }
 
-    /// Canonical `ValueId` for a declared held value sharing a static key path.
+    /// The canonical root of `held`: a var, machine instance, or declared store value.
     #[must_use]
-    pub fn canonical_held(&self, id: fair_names::symbols::ValueId) -> fair_names::symbols::ValueId {
-        self.model.effects.canonical_held(id)
+    pub fn root(&self, held: impl Into<fair_names::symbols::forms::StatePlace>) -> place::Root {
+        match held.into() {
+            fair_names::symbols::forms::StatePlace::Store(id) => {
+                place::Root::of_store(self.model.effects.canonical_held(id))
+            }
+            other => place::Root::of(other),
+        }
     }
 
     /// Whether `term` directly calls a `reads_held` function on a held-typed argument.

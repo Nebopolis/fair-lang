@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{RuleId, Sym};
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{
@@ -924,7 +923,7 @@ impl<'m> Cases<'_, 'm> {
 
     /// The time where the run stands.
     fn time(&self) -> Result<EvalValue, Said> {
-        let root = Root::of(StatePlace::Var(self.values.borrow().now_var()));
+        let root = self.within.model().root(self.values.borrow().now_var());
         self.case.holds(root, &[]).ok_or(Said::Refused)
     }
 

@@ -781,7 +781,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Form::Local(local) => self.local_of(local, at, w),
             Form::Held(held) => {
                 let (now, _) = self.moments();
-                let atom = Atom::of(AtomOf::Held(Root::of(held), now));
+                let atom = Atom::of(AtomOf::Held(self.model.root(held), now));
                 self.atom(&atom, t.ty(), at, w)
             }
             Form::Primed(place) => self.primed(t, &place, w),
@@ -1485,14 +1485,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         match path.root {
             PlaceRoot::Held(StatePlace::Store(id)) => self.primed_held(
-                (Root::of_store(self.model.canonical_held(id)), None),
+                (self.model.root(id), None),
                 t.ty(),
                 &path.fields,
                 (next, at),
                 w,
             ),
             PlaceRoot::Held(held) => {
-                let root = Root::of(held);
+                let root = self.model.root(held);
                 let atom = Atom::of(AtomOf::Held(root, next));
                 if let Some(ty) = root.ty(self.model.signed().sigs(), None) {
                     return self.through(atom, ty, &path.fields, t, w);
@@ -1545,10 +1545,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Meaning<'m, W> {
         let mut value = match root.store() {
             Some(id) => {
-                let canon = self.model.canonical_held(id);
+                let root = self.model.root(id);
+                let canon = root.store().unwrap_or(id);
                 let root_ty = self.model.signed().sigs().value(canon).unwrap_or(ty);
                 self.declared_value(canon, root_ty, at, w)?
-                    .at_store(Root::of_store(canon), next)
+                    .at_store(root, next)
             }
             None => self
                 .atom(&atom.expect("held local").at(Moment::Before), ty, at, w)?

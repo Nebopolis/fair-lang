@@ -522,7 +522,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         match place.root {
             PlaceRoot::Held(StatePlace::Store(_)) => None,
             PlaceRoot::Held(held) => {
-                let atom = Atom::of(AtomOf::Held(Root::of(held), next));
+                let atom = Atom::of(AtomOf::Held(self.model.root(held), next));
                 let ty = self.place_ty(&atom)?;
                 Some((atom, ty))
             }
@@ -1371,9 +1371,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let next = self.moments().1?;
         match place.root {
-            PlaceRoot::Held(StatePlace::Store(id)) => {
-                Some((Root::of_store(self.model.canonical_held(id)), next))
-            }
+            PlaceRoot::Held(StatePlace::Store(id)) => Some((self.model.root(id), next)),
             PlaceRoot::Local(local) => {
                 let atom = self.local_left(local, next)?;
                 let (root, moment) = atom.held_at()?;
@@ -1408,7 +1406,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 let next = self.moments().1?;
                 let root = match place.root {
-                    PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), next)),
+                    PlaceRoot::Held(held) => Atom::of(AtomOf::Held(self.model.root(held), next)),
                     PlaceRoot::Local(local) => self.local_left(local, next)?,
                 };
                 Some(root.under_fields(&place.fields))
@@ -1730,10 +1728,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 for desc in left.descendants() {
                     if let Form::Primed(place) = desc.form() {
                         let root = match place.root {
-                            PlaceRoot::Held(StatePlace::Store(id)) => {
-                                Some(Root::of_store(self.model.canonical_held(id)))
-                            }
-                            PlaceRoot::Held(held) => Some(Root::of(held)),
+                            PlaceRoot::Held(held) => Some(self.model.root(held)),
                             PlaceRoot::Local(local) => self
                                 .local_left(local, to)
                                 .and_then(|a| a.held_at())

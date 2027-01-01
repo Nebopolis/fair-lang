@@ -7,10 +7,9 @@
 use fair_syntax::NodeRef;
 
 use crate::moment::Moment;
-use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{Group as _, ValueId};
 use fair_sema::model::machine::Frame;
-use fair_sema::model::place::{Part, Place, ReachesAll, Root};
+use fair_sema::model::place::{Part, Place, ReachesAll};
 use fair_terms::{LocalRef, PlaceRef, PlaceRoot, TermRef};
 use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
@@ -450,10 +449,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     && let Some((root, _)) = atom.held_at()
                 {
                     if let Some(id) = root.store() {
-                        let canon = self.model.canonical_held(id);
+                        let root = self.model.root(id);
                         return self
-                            .declared_value(canon, ty, at, w)
-                            .map(|meant| meant.at_store(Root::of_store(canon), now));
+                            .declared_value(root.store().unwrap_or(id), ty, at, w)
+                            .map(|meant| meant.at_store(root, now));
                     }
                     if self.model.is_held_ty(ty) {
                         return self
@@ -519,11 +518,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let root = match path.root {
-            PlaceRoot::Held(StatePlace::Store(id)) => {
-                let canon = self.model.canonical_held(id);
-                Atom::of(AtomOf::Held(Root::of_store(canon), moment))
-            }
-            PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), moment)),
+            PlaceRoot::Held(held) => Atom::of(AtomOf::Held(self.model.root(held), moment)),
             PlaceRoot::Local(local) => match self.stands(local) {
                 Ok(LocalBound::Place(atom)) => atom.at(moment),
                 Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => return None,
@@ -540,10 +535,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .and_then(|path| self.place_at(&path, moment))
             .or_else(|| {
                 let id = arg.refers().and_then(ValueId::of)?;
-                self.model.is_held_value(id).then(|| {
-                    let canon = self.model.canonical_held(id);
-                    Atom::of(AtomOf::Held(Root::of_store(canon), moment))
-                })
+                self.model
+                    .is_held_value(id)
+                    .then(|| Atom::of(AtomOf::Held(self.model.root(id), moment)))
             })
     }
 

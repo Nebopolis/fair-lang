@@ -553,7 +553,7 @@ impl Root {
 
     /// The root of what a term names a step change by.
     #[must_use]
-    pub fn of(held: StatePlace) -> Root {
+    pub(crate) fn of(held: StatePlace) -> Root {
         Root(match held {
             StatePlace::Var(id) => RootOf::Held(id),
             StatePlace::Instance(id) => RootOf::Instance(Whose::of_machine(id)),
@@ -584,7 +584,7 @@ impl Root {
 
     /// What the store's value `value` holds.
     #[must_use]
-    pub const fn of_store(value: ValueId) -> Root {
+    pub(crate) const fn of_store(value: ValueId) -> Root {
         Root(RootOf::Store(value))
     }
 

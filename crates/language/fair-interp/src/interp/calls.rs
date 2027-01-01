@@ -10,7 +10,6 @@ use fair_syntax::NodeRef;
 
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
-use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     AnswerId, Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym, ValueId,
 };
@@ -723,7 +722,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             _ if last == EvalValue::None => last,
             HistoryFn::Last => last,
             HistoryFn::Since => {
-                let now = Root::of(StatePlace::Var(self.model.vocab().now()));
+                let now = self.model.root(self.model.vocab().now());
                 let time = now.ty(self.model.signed().sigs(), None)?;
                 let now = Atom::of(AtomOf::Held(now, moment));
                 let now = self.atom(&now, time, t.at(), w).ok()?;
@@ -1732,7 +1731,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .declared
                 .and_then(ValueId::of)
                 .filter(|&id| self.model.is_held_value(id))?;
-            Some((Root::of_store(self.model.canonical_held(id)), now))
+            Some((self.model.root(id), now))
         });
         if let Some((root, moment)) = known_root {
             return self
@@ -1754,7 +1753,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let decl = self.declared_value(id, decl_ty, at, w)?;
             let decl = self.read_into(decl, arg.ty, at, w)?;
             let eq = Meant::answer_truth(self.equal(arg.clone(), decl, at, w)?, truth_ty, w)?;
-            let root = Root::of_store(self.model.canonical_held(id));
+            let root = self.model.root(id);
             cases.push(self.case_of(
                 eq,
                 |s, w| s.call_reads_held_at(t, fn_id, (root, now), args, w),
