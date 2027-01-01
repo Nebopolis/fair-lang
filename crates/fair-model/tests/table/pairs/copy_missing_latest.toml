@@ -1,36 +1,45 @@
-of = "rule: \"◇\" (R.c = v) (missing latest flow)"
-says = "No `via latest` flow carries the record to the receiver, breaking `◇ (dst.c = v)`."
-guide = "13, A receiver's copy"
+of = "rule: \"◇\" P (missing delivers promise)"
+says = "No `via delivers` promise on the flow carrying updates to the receiver machine, so items may never arrive and `◇ (dst.c = v)` breaks."
+guide = "12, Flows; 13, Settled rules"
 
 [both]
 "b.fair" = """
 # fair
+use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
 enum phase = idle | done
+enum recv_state = ready
 enum ev = go via observed.observed
-record snap { x: int }
+enum msg = put { x: int }
 record job { state: phase }
 component dst
-  var c: snap
+  var s: recv_state
+  var c: int
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay do copies.replace(c, x)
 component src
   var w: job
-  var v: snap
-  effect update writes v.x
-    rule r_u must then v.x' := v.x + 1
+  var v: int
+  effect update writes v
+    rule r_u must then v' := v + 1
   machine m over w.state on ev initial idle terminal done
-    idle on go → done do update, send(v)
+    idle on go → done do update, send(msg.put { x = v })
   rule r must then ◇ (dst.c = v)
+rule r_start must when process_event.restarted then src.v' := 0 ∧ dst.c' := 0
 """
 
 [right]
 "a.fair" = """
 # fair
-flow src → dst { snap }
-  via latest
+flow src → dst { msg }
+  via delivers
 """
 
 [wrong]
 "a.fair" = """
 # fair
-flow src → dst { snap }
+flow src → dst { msg }
 """

@@ -334,3 +334,112 @@ fn an_answer_that_answers_nothing_is_an_error() {
         assert!(words.contains(why), "{words}");
     }
 }
+
+#[test]
+fn met_by_settles_type_record_and_free_const_and_refuses_bad_answers() {
+    // Valid `via met_by` settles a refined type, a record invariant, a refined
+    // record field, and a free const; `interim` settles a hole with a contract.
+    let valid = "\
+type pos = int where self > 0
+  via met_by { answer = 1 }
+record box { n: int } where n > 0
+  via met_by { answer = box { n = 1 } }
+record tag[K] { label: (text where length(self) = 2) }
+  via met_by { answer = tag { label = \"ok\" } }
+const chosen: int ∈ int where self > 0
+  via met_by { answer = 2 }
+const hole_val: int = ? where result > 0 interim 3
+var a_pos: pos
+var a_box: box
+var a_tag: tag[int]
+rule uses_hole must then hole_val > 0
+";
+    assert_eq!(told(valid), []);
+
+    // Wrong answers fail where written or on the const's contract.
+    let bad_type =
+        told("type pos = int where self > 0\n  via met_by { answer = -1 }\nvar v: pos\n");
+    assert_eq!(
+        bad_type.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+        ["types.refinement"],
+        "{bad_type:?}"
+    );
+    let bad_record = told(
+        "record box { n: int } where n > 0\n  via met_by { answer = box { n = 0 } }\nvar v: box\n",
+    );
+    assert_eq!(
+        bad_record
+            .iter()
+            .map(|(c, _)| c.as_str())
+            .collect::<Vec<_>>(),
+        ["types.refinement"],
+        "{bad_record:?}"
+    );
+    let bad_const = told("const chosen: int ∈ int where self > 0\n  via met_by { answer = 0 }\n");
+    assert_eq!(
+        bad_const
+            .iter()
+            .map(|(c, _)| c.as_str())
+            .collect::<Vec<_>>(),
+        ["steps.breaks"],
+        "{bad_const:?}"
+    );
+
+    // Unneeded or circular `via met_by` is `attrs.no_answer`.
+    for (label, text, why) in [
+        (
+            "plain type",
+            "type plain = int\n  via met_by { answer = 0 }\n",
+            "nothing is stated",
+        ),
+        (
+            "plain record",
+            "record plain { n: int }\n  via met_by { answer = plain { n = 0 } }\n",
+            "nothing is stated",
+        ),
+        (
+            "plain const",
+            "const k: int = 1\n  via met_by { answer = 1 }\n",
+            "its body gives its value",
+        ),
+        (
+            "circular const",
+            "const k: int ∈ int where self > 0\n  via met_by { answer = k }\n",
+            "the answer rests on it",
+        ),
+        (
+            "circular type via var",
+            "type odd = int where self > 0 ∧ self < 0\n  via met_by { answer = v }\nvar v: odd\n",
+            "the answer rests on it",
+        ),
+        (
+            "circular type via fn body",
+            "type odd = int where self > 0 ∧ self < 0\n  via met_by { answer = g(0) }\nvar v: odd\nfn g(n: int) → odd = v\n",
+            "the answer rests on it",
+        ),
+        (
+            "circular const via fn body",
+            "const k: int ∈ int where self > 0\n  via met_by { answer = g(0) }\nfn g(n: int) → int = k\n",
+            "the answer rests on it",
+        ),
+    ] {
+        let found = told(text);
+        assert!(
+            found
+                .iter()
+                .any(|(code, words)| code == "attrs.no_answer" && words.contains(why)),
+            "{label}: expected attrs.no_answer ({why}), got {found:?}"
+        );
+    }
+
+    // An undecided inline refinement hints to name the type and state an answer on it.
+    let inline = told("fn f(n: (int where ∀ x ∈ int · x + self ≥ x)) → int = n\n");
+    let [(code, words)] = inline.as_slice() else {
+        panic!("one undecided inline refinement, not {inline:?}");
+    };
+    assert_eq!(code, "steps.undecided", "{words}");
+    assert!(
+        words.contains("give the type a name") && words.contains("via met_by"),
+        "{words}"
+    );
+}

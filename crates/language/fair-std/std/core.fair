@@ -103,8 +103,10 @@ record stable {}
 enum scope = own | subject | descendants | all
 record access { scope: scope = own, unless: condition = false }
   via attr { on = { `flow`, `section`, folder } }
-record latest {}
-  given latest
+enum delivery_mode = ordered | newest
+  given delivery_mode
+record delivers { as: delivery_mode = ordered given delivers_as }
+  given delivers
   via attr { on = { `flow` } }
 record law {}
   given law
@@ -117,7 +119,7 @@ record holds_by { rules: set[KIND[`rule`]] given holds_by_rules } where rules â‰
   via attr { on = { `rule`, `fn`, `op`, provided }, reaches = false }
 record met_by[T] { answer: T given met_by_answer }
   given met_by
-  via attr { on = { `fn`, `op`, provided } }
+  via attr { on = { `fn`, `op`, provided, `type`, `record`, `const` }, reaches = false }
 record rests { at: set[KIND[variant]] given rests_at } where at â‰  {}
   given rests
   via attr { on = { `machine` } }

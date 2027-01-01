@@ -28,8 +28,9 @@ use fair_names::scope::{Instance, Named, Resolution};
 use fair_names::standard::StdError;
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    AnswerId, ConstId, EnumId, FieldId, FieldOwner, Generic, Group as _, Holder, InterfaceId,
-    MachineId, OpId, ParamId, RecordId, Sym, Symbols, TypeParamId, UnitId, ValueId, VariantId,
+    AnswerId, ConstId, EffectId, EnumId, FieldId, FieldOwner, FnId, Generic, Group as _, Holder,
+    InterfaceId, MachineId, MethodId, OpId, ParamId, RecordId, Sym, Symbols, TypeParamId, UnitId,
+    ValueId, VarId, VariantId,
 };
 
 pub mod asks;
@@ -71,6 +72,14 @@ pub struct OpValue {
     pub ty: TyId,
     /// Whether it is one value or a stream.
     pub(crate) flow: Flow,
+}
+
+impl OpValue {
+    /// Whether this value is a `stream` rather than a single value.
+    #[must_use]
+    pub const fn is_stream(self) -> bool {
+        self.flow.streams()
+    }
 }
 
 /// What the signature of a declaration a value defines, in the shape its
@@ -431,6 +440,60 @@ impl<'a> Signatures<'a> {
     /// read every line.
     pub fn of<V: Signs<Sig: SignedWhole>>(self, of: V) -> Result<&'a V::Sig, &'a Reported> {
         V::stated(self, of).ok_or_else(|| self.symbols.unread(of))
+    }
+
+    /// Each type that a value-bearing declaration states (`const`, `var`,
+    /// field, parameter, function/effect/method result, or op input/result).
+    #[must_use]
+    pub fn stated_types(self, sym: Sym) -> Vec<TyId> {
+        if let Some(id) = ConstId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = VarId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = FieldId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = ParamId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = FnId::of(sym) {
+            return self
+                .of(id)
+                .ok()
+                .and_then(|s| s.result)
+                .into_iter()
+                .collect();
+        }
+        if let Some(id) = EffectId::of(sym) {
+            return self
+                .of(id)
+                .ok()
+                .and_then(|s| s.result)
+                .into_iter()
+                .collect();
+        }
+        if let Some(id) = MethodId::of(sym) {
+            return self
+                .of(id)
+                .ok()
+                .and_then(|s| s.result)
+                .into_iter()
+                .collect();
+        }
+        if let Some(id) = OpId::of(sym) {
+            let Ok(sig) = self.of(id) else {
+                return Vec::new();
+            };
+            return sig
+                .inputs
+                .iter()
+                .map(|input| input.value.ty)
+                .chain(sig.result.map(|res| res.ty))
+                .collect();
+        }
+        Vec::new()
     }
 
     /// What the names the lines of `machine` read bare read of its

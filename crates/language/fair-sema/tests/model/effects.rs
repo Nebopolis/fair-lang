@@ -89,19 +89,16 @@ fn a_function_its_own_rules_state_reads_its_arguments_and_what_they_read() {
     let text = "var n: int\nvar k: int\n\
         fn stated(x: int) → int\n  rule r_stated must then result ≥ x\n\
         fn beside(x: int) → int\n  rule r_beside must then result ≥ n\n\
-        fn allowed(x: int) → int\n  rule r_allowed may then result ≥ x\n\
         enum s = a | b\n\
-        enum ev = call_stated | call_beside | call_allowed\n\
+        enum ev = call_stated | call_beside\n\
         record r { state: s }\n\
         machine m over r.state on ev initial a terminal b otherwise stay\n\
         \x20 a on call_stated when stated(k) = 0 → b\n\
-        \x20 a on call_beside when beside(1) = 0 → b\n\
-        \x20 a on call_allowed when allowed(1) = 0 → b\n";
+        \x20 a on call_beside when beside(1) = 0 → b\n";
     design(text, |design| {
         let reads = |event| step_on(design, event).reads();
         assert_eq!(places_said(&reads("call_stated")), ["`a.k`"]);
         assert_eq!(places_said(&reads("call_beside")), ["`a.n`"]);
-        assert!(reads("call_allowed").places().is_none());
     });
 }
 

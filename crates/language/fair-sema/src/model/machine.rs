@@ -212,6 +212,16 @@ pub(crate) struct Step {
     pub shadowed: bool,
 }
 
+#[cfg(test)]
+impl Step {
+    pub(crate) fn frame(&self, state: &Place, place: &Place) -> Frame {
+        if self.moves() && state.holds(place) {
+            return Frame::Written;
+        }
+        self.writes.changes(place)
+    }
+}
+
 /// A rule a machine is held to: one under it, or one of the design whose
 /// reads a step of the machine writes or that is of what its steps leave.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed)]
@@ -275,14 +285,6 @@ impl Step {
     /// Whether it moves the instance out of the state it is in, or may.
     pub(crate) fn moves(&self) -> bool {
         self.to.as_ref().map_or(true, Goes::moves)
-    }
-
-    /// What it does to `place`, given the machine's `state` place.
-    pub(crate) fn frame(&self, state: &Place, place: &Place) -> Frame {
-        if self.moves() && state.meets(place) {
-            return Frame::Written;
-        }
-        self.writes.changes(place)
     }
 }
 

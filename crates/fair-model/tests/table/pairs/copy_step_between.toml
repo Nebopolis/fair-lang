@@ -1,0 +1,68 @@
+of = "rule: \"◇\" P (unrelated step runs between send and take)"
+says = "A gate machine driven by a controller send may close `open` between a send and its take, so a mirror that drops items when `¬ open` breaks `◇ (mirror.c = source.v)` while one that always takes holds."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
+enum phase = ready
+enum ev = bump via observed.observed
+enum ctrl_ev = stop via observed.observed
+enum gate_ev = close
+enum msg = changed { n: int }
+var open: bool
+component controller
+  var s: phase
+  machine cm over s on ctrl_ev initial ready
+    ready on stop → stay do send(gate_ev.close)
+component gate
+  var s: phase
+  effect shut writes open
+    rule r_shut must then open' := false
+  machine gm over s on gate_ev initial ready
+    ready on close → stay do shut
+flow controller → gate { gate_ev }
+  via delivers
+component source
+  var s: phase
+  var v: int
+  effect raise writes v
+    rule r_raise must then v' := v + 1
+  machine m over s on ev initial ready
+    ready on bump
+      | open → stay do raise, send(msg.changed { n = v })
+      | else → stay
+flow source → mirror { msg }
+  via delivers
+rule r_start must when process_event.restarted then source.v' := 0 ∧ mirror.c' := 0
+rule r_copy must then ◇ (mirror.c = source.v)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.copies
+component mirror
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on changed { @n } → stay do copies.replace(c, n)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.copies
+component mirror
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on changed { @n }
+      | open → stay do copies.replace(c, n)
+      | else → stay
+"""

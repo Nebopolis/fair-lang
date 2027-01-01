@@ -1544,13 +1544,22 @@ impl<'a> Elab<'_, 'a> {
                     self.named(term, vec![(at, Named::Names(named))]);
                     term
                 }
-                Err(sym) => {
+                Err(fair_terms::GaveMiss::None(sym)) => {
                     let path = self.types.tables().0.names().symbols().path(sym);
                     let what = CitedText::new()
                         .cite(path)
                         .text(" gives no ")
                         .text(written.as_str());
                     self.fail(error_code!(TypesCode::Field), at, what, vec![base])
+                }
+                Err(fair_terms::GaveMiss::Stream(sym)) => {
+                    let path = self.types.tables().0.names().symbols().path(sym);
+                    let what = CitedText::new()
+                        .cite(path)
+                        .text(" answers a stream, so `")
+                        .text(written.as_str())
+                        .text("` has no single value");
+                    self.fail(error_code!(TypesCode::Form), at, what, vec![base])
                 }
             };
         }

@@ -227,7 +227,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<(W::Truth, BoundLocals<'m, W>), Why> {
         // The transition's body is read as the goal's own: a local of it
         // nothing binds is a value of its own.
-        let goal = self.head().over(Opens::Goal, (Moment::Before, None));
+        let now = self.head().now;
+        let goal = self.head().over(Opens::Goal, (now, None));
         let (guard, bound) = self.framed(goal, Vec::new(), |session| {
             let guard = session.guard(step, case, event, w);
             (guard, session.env.here().cloned().collect())
@@ -466,6 +467,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// carries fields is one value of that variant for every transition
     /// that takes it.
     fn carried(&mut self, variant: VariantId, on: TyId, at: NodeRef, w: &mut W) -> Meaning<'m, W> {
+        if let Some(brought) = self.head().brought.clone() {
+            return self.narrowed(brought, self.resolved(on), at, w);
+        }
         if !self.model.signed().names().layouts().carries(variant) {
             let value = self.variant_made(variant, on, Vec::new(), w)?;
             return Ok(value.retyped(self.resolved(on)));

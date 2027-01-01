@@ -341,36 +341,45 @@ impl<'m> EndStep<'m> {
         }
     }
 
-    /// Whether this cut changes `var` before ending (directly or via an instance holding `element`).
+    /// Whether this end step or cut may change any place in `reads`.
     #[must_use]
-    pub fn changes_var(
-        &self,
-        var: Declared<'_, kind::Var>,
-        element: Declared<'_, kind::Record>,
-    ) -> bool {
-        if !self.end.writes_before.changes(&var.place()).kept() {
-            return true;
-        }
-        let Some((CutStep::Machine(step), _)) = self.cut() else {
-            return false;
-        };
-        step.machine().instance_holds(element)
-            && !self
-                .end
-                .writes_before
-                .changes(&step.machine().doer())
-                .kept()
+    pub(super) fn writes_any(&self, reads: &Reach) -> bool {
+        self.end.writes_before.meets(reads) || self.starts().meets(reads)
     }
 
-    /// Whether a cut of a machine transition case makes a send of `record` before ending.
-    ///
-    /// # Errors
-    /// A body of the cut step or a send's value does not read.
-    pub fn sends(&self, record: Declared<'_, kind::Record>) -> Result<bool, &'m Reported> {
-        let Some((CutStep::Machine(step), stops)) = self.cut() else {
-            return Ok(false);
+    /// The places read by this end step's cut step and start-outcome rules.
+    #[must_use]
+    pub(super) fn reads(&self) -> Reach {
+        let mut read = match self.cut() {
+            Some((CutStep::Machine(step), _)) => {
+                let mut r = step.reads().raw().clone();
+                r.add(step.machine().state().clone());
+                r
+            }
+            Some((CutStep::Lone(lone), _)) => lone.reads().clone(),
+            None => Reach::NOTHING,
         };
-        step.sends_cut(record, stops)
+        let effects = &self.model.model().effects;
+        for &rule in self.says() {
+            let Some(viewed) = self.model.bodies().view(rule) else {
+                continue;
+            };
+            let doer = viewed
+                .parts()
+                .parts
+                .machine()
+                .map_or_else(Place::doer, |m| Place::instance(self.model, m));
+            read.join(kept_reads(self.model, effects, viewed, &doer));
+        }
+        read
+    }
+
+    /// The send and op-call crossings made before a cut of a machine transition case.
+    pub(super) fn crossings(&self) -> Vec<super::lines::Crossing<'m>> {
+        let Some((CutStep::Machine(step), stops)) = self.cut() else {
+            return Vec::new();
+        };
+        step.crossings_cut(stops)
     }
 
     /// The failure a cut's underlying step holds, if any.
@@ -558,6 +567,35 @@ impl Modelled {
             .entries
             .iter()
             .any(|one| one.starts.touches(|s| s.meets(place)))
+    }
+
+    /// Whether `reads` touches any place that lives in no lifespan and is not
+    /// kept (excluding `std.core.now`), or reaches every place.
+    #[must_use]
+    pub fn has_unlifespanned_place(&self, reads: &Reach) -> bool {
+        let Some(places) = reads.places() else {
+            return true;
+        };
+        let clock_var = self.vocab().now();
+        let kept = Kept {
+            layer: self,
+            attrs: self.applied(),
+        };
+        places.iter().any(|place| {
+            match place.root().state_place() {
+                Some(StatePlace::Var(v)) if v == clock_var => return false,
+                Some(StatePlace::Store(value)) => {
+                    return match read_log_keeping(self, value) {
+                        LogKeeping::NotLog | LogKeeping::Known(Keeping::Disk) => false,
+                        LogKeeping::Known(Keeping::Memory)
+                        | LogKeeping::Uncomputed(_)
+                        | LogKeeping::Failed => !self.resets_in_lifespan(place),
+                    };
+                }
+                _ => {}
+            }
+            !self.resets_in_lifespan(place) && !kept.is_kept(place)
+        })
     }
 
     /// Locates `(rule, call, local_stops)` for the 0-indexed cut `target_call`

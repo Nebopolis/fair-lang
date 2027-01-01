@@ -19,7 +19,7 @@ use super::super::gave::OfCall;
 use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::machine::opened_rule;
 use super::super::outcome::{Outcome, Typing};
-use super::super::plan::{Planned, StepPlan};
+use super::super::plan::{Made, Planned, StepPlan};
 use super::super::precondition::{CallIndex, CallRule};
 use super::super::session::{
     Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Opening, Opens, Session,
@@ -77,10 +77,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) -> (Taking<'m, W>, CallAsked<'m, W>) {
+        self.take_lone_between(
+            plan,
+            &plan.calls,
+            plan.served_rule,
+            lone,
+            end,
+            (Moment::Before, Moment::After),
+            cursor,
+            w,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameterizes take_lone across arbitrary stage moments"
+    )]
+    pub(super) fn take_lone_between(
+        &mut self,
+        plan: &StepPlan<'m>,
+        stage_calls: &[Made<'m>],
+        served_rule: Option<RuleId>,
+        lone: Lone<'m>,
+        end: Option<EndStep<'m>>,
+        (start, end_at): (Moment, Moment),
+        cursor: &mut CallStop<'m, W>,
+        w: &mut W,
+    ) -> (Taking<'m, W>, CallAsked<'m, W>) {
         let mut parts: Parts<'m, W> = Vec::new();
         let mut calls = Vec::new();
         let params: Box<[LocalRef<'m>]>;
-        let bound = if let Some(rule) = plan.served_rule {
+        let bound = if let Some(rule) = served_rule {
             params = Box::new([]);
             let (bound, guard) = self.served_cut_binding(rule, |s, c| s.lone_locals(lone, c), w);
             if let Some(holds) = guard {
@@ -97,23 +124,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let goal = Opening {
             gave_of: OfCall::first(),
-            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+            ..(self.head()).over(Opens::Goal, (start, Some(end_at)))
         };
         self.framed(goal, bound, |session| {
             let made = if cursor.is_before_all() {
                 &[]
             } else {
-                &plan.calls[..]
+                stage_calls
             };
             for made in made {
                 session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
             }
             if let Some(end) = end {
-                let before_end = plan.before(Moment::After);
-                session.finish_end(end, before_end, (&mut parts, &mut calls), cursor, w);
+                let before_end = plan.before(end_at);
+                session.finish_end_between(
+                    end,
+                    (before_end, end_at),
+                    (&mut parts, &mut calls),
+                    cursor,
+                    w,
+                );
             } else {
                 session.makes_lone(lone, &params, w);
-                session.finish_lone(lone, (&mut parts, &mut calls), cursor, w);
+                session.finish_lone_between(
+                    lone,
+                    (start, end_at),
+                    (&mut parts, &mut calls),
+                    cursor,
+                    w,
+                );
             }
         });
         for (of, part) in parts {
@@ -156,14 +195,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.innermost_mut().made.push(made);
     }
 
-    fn finish_lone(
+    fn finish_lone_between(
         &mut self,
         lone: Lone<'m>,
+        moments: (Moment, Moment),
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) {
-        let moments = (Moment::Before, Moment::After);
         match cursor {
             CallStop::All => {
                 let named = self.named_len();
@@ -182,6 +221,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             bound: bound.clone(),
                             moments,
                             gave_of: OfCall::first(),
+                            instance: None,
                         });
                         let frame = (self.head()).over(Opens::Callee, (moments.0, Some(moments.1)));
                         self.rule_in(contract, (frame, bound), w)
@@ -283,9 +323,9 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
 
     fn op_rule_after(&mut self, w: &mut W) -> Truthful<'m, W> {
         let answer = self.over.of.answer();
-        let op = match self.over.plan.of {
+        let op = match &self.over.plan.of {
             Planned::Lone(lone) => lone.op(),
-            Planned::Step(_) | Planned::End(_) => None,
+            Planned::Step(_) | Planned::End(_) | Planned::Settle(_) => None,
         };
         let op = op.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
         let contract = opened_rule(self.model, self.over.of.rule().id())?;

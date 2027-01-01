@@ -9,7 +9,7 @@ use super::super::gave::OfCall;
 use super::super::handles::{Given, GivenOf, Why};
 use super::super::machine::opened_rule;
 use super::super::outcome::{Outcome, Typing};
-use super::super::plan::StepPlan;
+use super::super::plan::{Made, StepPlan};
 use super::super::precondition::CallIndex;
 use super::super::session::{Opening, Opens, Session};
 use super::super::theory::World;
@@ -27,11 +27,56 @@ impl<'m, W: World<'m>> Session<'m, W> {
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) -> (Vec<Taking<'m, W>>, CallAsked<'m, W>) {
+        self.take_end_between(
+            plan,
+            &plan.calls,
+            plan.served_rule,
+            end,
+            (Moment::Before, Moment::After),
+            cursor,
+            w,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameterizes take_end across arbitrary stage moments"
+    )]
+    pub(super) fn take_end_between(
+        &mut self,
+        plan: &StepPlan<'m>,
+        stage_calls: &[Made<'m>],
+        served_rule: Option<RuleId>,
+        end: EndStep<'m>,
+        (start, end_at): (Moment, Moment),
+        cursor: &mut CallStop<'m, W>,
+        w: &mut W,
+    ) -> (Vec<Taking<'m, W>>, CallAsked<'m, W>) {
         if let Some((cut, _)) = end.cut() {
             return match cut {
-                CutStep::Machine(step) => self.take_step(plan, step, Some(end), cursor, w),
+                CutStep::Machine(step) => self.take_step_between(
+                    plan,
+                    stage_calls,
+                    served_rule,
+                    step,
+                    Some(end),
+                    (start, end_at),
+                    None,
+                    false,
+                    cursor,
+                    w,
+                ),
                 CutStep::Lone(lone) => {
-                    let (taking, asked) = self.take_lone(plan, lone, Some(end), cursor, w);
+                    let (taking, asked) = self.take_lone_between(
+                        plan,
+                        stage_calls,
+                        served_rule,
+                        lone,
+                        Some(end),
+                        (start, end_at),
+                        cursor,
+                        w,
+                    );
                     (vec![taking], asked)
                 }
             };
@@ -40,10 +85,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut calls = Vec::new();
         let goal = Opening {
             gave_of: OfCall::first(),
-            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+            ..(self.head()).over(Opens::Goal, (start, Some(end_at)))
         };
         self.framed(goal, Vec::new(), |session| {
-            session.finish_end(end, Moment::Before, (&mut parts, &mut calls), cursor, w);
+            session.finish_end_between(end, (start, end_at), (&mut parts, &mut calls), cursor, w);
         });
         for (of, part) in parts {
             let given = Given::new(of, None, self.model);
@@ -61,25 +106,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (vec![taking], asked)
     }
 
-    /// Finishes an end step of a lifespan from `before_end` to `Moment::After`:
+    /// Finishes an end step of a lifespan from `before_end` to `end_at`:
     /// every machine in the lifespan lands in an initial state, and start-outcome
     /// rules (`:=` / `:∈`) set their targets.
-    pub(super) fn finish_end(
+    pub(super) fn finish_end_between(
         &mut self,
         end: EndStep<'m>,
-        before_end: Moment,
+        (before_end, end_at): (Moment, Moment),
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) {
-        let moments = (before_end, Moment::After);
+        let moments = (before_end, end_at);
         match cursor {
             CallStop::All => {
                 for machine in end.machines() {
-                    let first = self.one_initial_at(machine, Moment::After, w);
+                    let first = self.one_initial_at(machine, end_at, w);
                     parts.push((GivenOf::Step, first));
                     if machine.collection().is_some() {
-                        let all = self.in_initial_at(machine, Moment::After, w);
+                        let all = self.in_initial_at(machine, end_at, w);
                         parts.push((GivenOf::Step, all));
                     }
                 }
@@ -95,6 +140,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             bound: Vec::new(),
                             moments,
                             gave_of: OfCall::first(),
+                            instance: None,
                         });
                         let frame = self
                             .head()

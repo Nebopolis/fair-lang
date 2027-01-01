@@ -49,6 +49,7 @@ opaque record Store {
   forms: map[Slot, Form],
   faults: map[Slot, list[Reported]]
 } where ∀ slot ∈ Slot · lookup(names, slot) ≠ none ⇒ slot.arena ∈ Arena.written
+  via met_by { answer = Store { origins = {}, names = {}, forms = {}, faults = {} } }
   op copy(self, source: Store, slot: Slot) → Slot writes self
     rule a_copy_keeps_the_name_and_the_origin must then (
       result.arena := slot.arena

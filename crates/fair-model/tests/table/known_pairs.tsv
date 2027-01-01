@@ -1,15 +1,8 @@
 # Pairs of which the checker does not say what the guide says: how, and the pair.
-false-but-silent	const_free_unmet
 false-but-silent	cross_folder_pub_rule
-false-but-silent	effect_result_empty
-false-but-silent	op_stream_answer
 false-but-silent	store_file_same_path
-guide-unclear	copy_other_value
 guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
-guide-unclear	grade_may_rule
-guide-unclear	hole_unmet_contract
-guide-unclear	op_input_stream
 guide-unclear	op_variant_never_given
 true-but-breaks	time_deadline_otherwise_stay
 true-but-undecided	time_last

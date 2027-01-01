@@ -1,0 +1,11 @@
+# fair
+use std.sets { with_entry, without_keys }
+# Sets the copy to the value that arrived.
+effect replace[T](copy: T, sent: T) writes copy
+  rule r_replaced must then copy' := sent
+# Puts the item under its key in the copy, replacing any older item with that key.
+effect take[K, V](copy: map[K, V], key: K, item: V) writes copy
+  rule r_taken must then copy' := with_entry(copy, key, item)
+# Removes the entry with the key from the copy.
+effect forget[K, V](copy: map[K, V], key: K) writes copy
+  rule r_forgotten must then copy' := without_keys(copy, { key })

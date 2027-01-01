@@ -375,6 +375,26 @@ impl Reach {
         }
     }
 
+    /// If `self` and `other` can touch a common place, returns `Some(place)` with
+    /// a concrete place where they meet, or `Some(None)` when both reach every
+    /// place. Returns `None` when either side is empty or they are disjoint.
+    #[must_use]
+    pub fn meeting(&self, other: &Reach) -> Option<Option<Place>> {
+        match (&self.0, &other.0) {
+            (ReachOf::Places(one), _) if one.is_empty() => None,
+            (_, ReachOf::Places(two)) if two.is_empty() => None,
+            (ReachOf::Everything(_), ReachOf::Everything(_)) => Some(None),
+            (ReachOf::Everything(_), ReachOf::Places(two)) => Some(two.iter().next().cloned()),
+            (ReachOf::Places(one), ReachOf::Everything(_)) => Some(one.iter().next().cloned()),
+            (ReachOf::Places(one), ReachOf::Places(two)) => one.iter().find_map(|a| {
+                two.iter().find_map(|b| {
+                    a.meets(b)
+                        .then(|| Some(if a.holds(b) { b.clone() } else { a.clone() }))
+                })
+            }),
+        }
+    }
+
     /// Whether this frame covers a write to `place`: `Written` where a place in
     /// it holds `place` (at or below it), `Open` where it reaches every place,
     /// and `Kept` otherwise.

@@ -130,9 +130,9 @@ section text_a_writer_wrote
 record WrittenIds { over: text?, now: text? }
 pub opaque record WrittenText { fair: DesignChange, ids: WrittenIds? }
 pub enum Taken = edit { edit: Edit } | refused { why: Untaken }
-pub enum Untaken =
-  | unread { paths: (set[path] where self ≠ {}) }
-  | unminted { keys: (set[NodeKey] where self ≠ {}) }
+pub type NonEmptyKeys = set[NodeKey] where self ≠ {}
+  via met_by { answer = { "00000000" } }
+pub enum Untaken = unread { paths: (set[path] where self ≠ {}) } | unminted { keys: NonEmptyKeys }
 
 fn unminted_keys(design: Design, written: WrittenText) → set[NodeKey] ∈ set[NodeKey] where (
   written.ids = none ⇒ self = {}
