@@ -471,11 +471,7 @@ impl<'a> Elab<'_, 'a> {
         let carried = |op: &OpId| self.types.tables().0.sigs().of(*op).ok()?.result;
         let results: Vec<_> = ops.iter().map(carried).collect();
         let first = results.iter().flatten().next().copied()?;
-        let ty = if results
-            .iter()
-            .flatten()
-            .any(|res| res.is_stream())
-        {
+        let ty = if results.iter().flatten().any(|res| res.is_stream()) {
             let what = "the result of this op is a stream, so `answer` has no single value";
             let span = self.types.tables().0.names().files().span(at);
             let why = Reported::new(error_code!(TypesCode::Form), span, what.into());
@@ -899,6 +895,22 @@ impl<'a> Elab<'_, 'a> {
         self.draft.outcomes = is_of_call.then(|| stated.outcomes());
         let then = self.scoped(names, facts.clone(), |elab| elab.check(stated, truth));
         self.draft.outcomes = None;
+        if head.grade().breaks().is_none() && self.cause(&[then]).is_none() {
+            let states_outcome = self.draft.build.has_outcomes()
+                || !self.draft.becomes_any.is_empty()
+                || (is_of_call && self.draft.build.has_made_call_in_outcome(then));
+            if !states_outcome {
+                let what = "a `may` rule states one of several outcomes of a call with `:=` or \
+                            `:∈` under an effect, a writing definition, or on an op: anywhere \
+                            else it asks nothing";
+                let span = self.types.tables().0.names().files().span(job.at);
+                self.draft.build.note_error(Reported::new(
+                    error_code!(TypesCode::Form),
+                    span,
+                    what.into(),
+                ));
+            }
+        }
         self.writes(then, &facts);
         RuleParts {
             rule,

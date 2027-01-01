@@ -23,6 +23,7 @@ use crate::forms::{
 use crate::handles::{
     BodyState, KeptLocal, KeptPat, KeptTerm, Obligation, Terms, place_of, resting,
 };
+use crate::ops::Logic;
 
 #[derive(Clone, Debug)]
 pub(crate) struct TermSlot {
@@ -132,6 +133,41 @@ impl Build {
     /// right says, or a membership, whose left is any value of the type.
     pub fn states(&mut self, term: Built) {
         self.outcomes.insert(term);
+    }
+
+    /// Whether the body states at least one outcome (`:=`).
+    #[must_use]
+    pub fn has_outcomes(&self) -> bool {
+        !self.outcomes.is_empty()
+    }
+
+    /// Whether `root` has a step-making call at an outcome position: the whole
+    /// term, a side of `∧`, the right of `⇒`, or the body of a `match` arm, at
+    /// any depth of those alone (peeling narrowings and coercions).
+    #[must_use]
+    pub fn has_made_call_in_outcome(&self, root: Built) -> bool {
+        let mut open = vec![root];
+        while let Some(id) = open.pop() {
+            let kind = &self.terms.get(id.0).kind;
+            if let Some(inner) = kind.same_value() {
+                open.push(inner);
+                continue;
+            }
+            match kind {
+                Form::Call(callee, ..) if callee.makes_step() => return true,
+                Form::Op(Operation::Logic(Logic::And, [left, right])) => {
+                    open.extend([*right, *left]);
+                }
+                Form::Op(Operation::Logic(Logic::Implies, [_, right])) => {
+                    open.push(*right);
+                }
+                Form::Match(_, arms) => {
+                    open.extend(arms.iter().map(|arm| arm.value));
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Allocates a term of `kind` and `ty` at `at`. A non-error term whose type

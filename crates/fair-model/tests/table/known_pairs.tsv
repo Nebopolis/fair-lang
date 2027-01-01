@@ -14,7 +14,6 @@ guide-unclear	effect_reads_omitted
 guide-unclear	effect_reads_unused
 guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
-guide-unclear	grade_may_rule
 guide-unclear	machine_on_sum
 guide-unclear	op_variant_never_given
 guide-unclear	proto_reserved

@@ -73,6 +73,7 @@ kind	unshown-answer	Right in the new core: what is stated of a function with no 
 kind	lone-step	Right in the new core: an effect no step calls, an op that rules alone serve and a definition that writes are each asked as a step of their own (LANGUAGE.md section 14, Steps no machine takes): that their rules can all hold, and that they keep the rules and the types of what they write. Where one rests on an error, it is not asked, and that names the error. The old core asked no such thing. A row that counts the same code of a machine's step holds that too.
 kind	no-step	Right in the new core: a step rule for which the design states no step is `steps.undecided`, and the message says what to state (LANGUAGE.md section 13, Scope). The old core asked it of any two states, and one it could meet between some two of them passed.
 kind	stated-outcome	Right in the new core: the rules of a call state what it leaves and what it gives, and the check looks for no other outcome (LANGUAGE.md section 14, Stated outcomes). Here a rule limits a place or a result and none states it, or what the rules state breaks another rule. The old core searched for an outcome that fits. A row that counts the same code of another kind counts these too.
+kind	may-outcome	Right in the new core: a `may` rule that states no outcome is `types.form` (LANGUAGE.md section 13, Grades). The old core let it pass without asking anything.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -166,6 +167,7 @@ interfaces__a_definition_calls_its_providers_ops_through_this__01	+	error[types.
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[names.no_row]	4	new-case
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[types.writes]	2	new-case
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[steps.breaks]	1	definition-calls
+interfaces__a_definition_with_no_body_and_only_may_rules_keeps_no_rule_of_its_op__01	+	error[types.form]	3	may-outcome
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[names.no_row]	11	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[types.writes]	4	new-case
 interfaces__a_definition_with_only_doer_rules_is_asked_its_ops_rules_and_frames_order_by_doer__01	+	error[steps.breaks]	3	lone-step

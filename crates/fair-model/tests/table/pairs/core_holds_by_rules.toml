@@ -1,5 +1,5 @@
 of = "core.holds_by rules"
-says = "`via holds_by` names a `may` rule, which shows nothing."
+says = "`via holds_by` names a `should` rule, which shows nothing."
 guide = "14, The rules that show a goal"
 
 [both]
@@ -7,7 +7,7 @@ guide = "14, The rules that show a goal"
 # fair
 fn inc(x: int) → int = x + 1
   rule r_must must then result > x
-  rule r_may may then result > x
+  rule r_should should then result > x
 """
 
 [right]
@@ -23,5 +23,5 @@ fn inc2(x: int) → int = inc(inc(x))
 # fair
 fn inc2(x: int) → int = inc(inc(x))
   rule r_grows must then result > x
-    via holds_by { rules = { inc.r_may } }
+    via holds_by { rules = { inc.r_should } }
 """
