@@ -69,6 +69,15 @@ pub trait Bodied: Kind {
         Self: Sized;
 }
 
+/// A type declaration whose refinements may be answered by `via met_by`: a
+/// `record` or a `type` alias.
+pub trait RefinedType: Kind {
+    /// Every refinement stated directly on `of`.
+    fn own_refines(of: Declared<'_, Self>) -> BTreeSet<RefineId>
+    where
+        Self: Sized;
+}
+
 /// A declaration a call is of, which a `clock.limit` may bound: an op or an effect.
 pub trait Limitable: Kind {}
 
@@ -787,30 +796,46 @@ impl Declared<'_, kind::Interface> {
     }
 }
 
-impl<'m> Declared<'m, kind::Record> {
-    /// Whether this record layout carries `etc` (open fields).
+impl<'m, K: RefinedType> Declared<'m, K> {
+    /// The value `via met_by` on this declaration states, where it is valid.
     #[must_use]
-    pub fn has_etc(&self) -> bool {
-        let layout = LaidOut::found(self.model.signed().names().layouts(), self.id());
-        layout
-            .and_then(|res| res.as_ref().ok())
-            .is_some_and(fair_names::layout::Layout::is_open)
+    pub fn met_by(&self) -> Option<fair_terms::TermRef<'m>> {
+        self.check_met_by()?.ok()
     }
 
-    /// Every refinement stated by this record's invariant or directly on its
-    /// own fields.
-    fn own_refines(&self) -> BTreeSet<RefineId> {
-        let signed = self.model.signed();
+    /// The `via met_by` on this declaration that states no answer of it, and why.
+    #[must_use]
+    pub fn misanswered(&self) -> Option<(AttrRef<'m>, Misanswered)> {
+        self.check_met_by()?.err()
+    }
+
+    fn check_met_by(&self) -> Option<Result<fair_terms::TermRef<'m>, (AttrRef<'m>, Misanswered)>> {
+        let (mark, answer) = stated_answer_on(self)?;
+        let refines = K::own_refines(*self);
+        if refines.is_empty() {
+            return Some(Err((mark, Misanswered::Unstated)));
+        }
+        let gives = answer?;
+        if answer_assumes_refines(self.model, gives, &refines) {
+            return Some(Err((mark, Misanswered::OfItself)));
+        }
+        Some(Ok(gives))
+    }
+}
+
+impl RefinedType for kind::Record {
+    fn own_refines(of: Declared<'_, Self>) -> BTreeSet<RefineId> {
+        let signed = of.model.signed();
         let shapes = signed.shapes();
         let mut refines = BTreeSet::new();
-        if let Some(inv) = shapes.invariant(self.id()) {
+        if let Some(inv) = shapes.invariant(of.id()) {
             refines.insert(inv);
         }
         let sigs = signed.sigs();
         for field in signed
             .names()
             .symbols()
-            .under::<FieldId>(FieldOwner::Record(self.id()))
+            .under::<FieldId>(FieldOwner::Record(of.id()))
         {
             if let Ok(&ty) = sigs.of(*field) {
                 let owner = field.symbol();
@@ -824,72 +849,32 @@ impl<'m> Declared<'m, kind::Record> {
         }
         refines
     }
-
-    /// The value `via met_by` on this record states, where it is valid.
-    #[must_use]
-    pub fn met_by(&self) -> Option<fair_terms::TermRef<'m>> {
-        let (_, answer) = stated_answer_on(self)?;
-        let gives = answer?;
-        let refines = self.own_refines();
-        (!refines.is_empty() && !answer_assumes_refines(self.model, gives, &refines))
-            .then_some(gives)
-    }
-
-    /// The `via met_by` on this record that states no answer of it, and why.
-    #[must_use]
-    pub fn misanswered(&self) -> Option<(AttrRef<'m>, Misanswered)> {
-        let (mark, answer) = stated_answer_on(self)?;
-        let refines = self.own_refines();
-        let why = if refines.is_empty() {
-            Misanswered::Unstated
-        } else if answer_assumes_refines(self.model, answer?, &refines) {
-            Misanswered::OfItself
-        } else {
-            return None;
-        };
-        Some((mark, why))
-    }
 }
 
-impl<'m> Declared<'m, kind::Alias> {
-    /// Every refinement stated directly on this type alias.
-    fn own_refines(&self) -> BTreeSet<RefineId> {
-        let signed = self.model.signed();
-        let Ok(&ty) = signed.sigs().of(self.id()) else {
+impl RefinedType for kind::Alias {
+    fn own_refines(of: Declared<'_, Self>) -> BTreeSet<RefineId> {
+        let signed = of.model.signed();
+        let Ok(&ty) = signed.sigs().of(of.id()) else {
             return BTreeSet::new();
         };
         let shapes = signed.shapes();
-        let owner = self.sym();
+        let owner = of.sym();
         signed
             .asks_of_each(ty)
             .into_iter()
             .filter(|&r| shapes.refine_owner(r) == owner)
             .collect()
     }
+}
 
-    /// The value `via met_by` on this type alias states, where it is valid.
+impl Declared<'_, kind::Record> {
+    /// Whether this record layout carries `etc` (open fields).
     #[must_use]
-    pub fn met_by(&self) -> Option<fair_terms::TermRef<'m>> {
-        let (_, answer) = stated_answer_on(self)?;
-        let gives = answer?;
-        let refines = self.own_refines();
-        (!refines.is_empty() && !answer_assumes_refines(self.model, gives, &refines))
-            .then_some(gives)
-    }
-
-    /// The `via met_by` on this type alias that states no answer of it, and why.
-    #[must_use]
-    pub fn misanswered(&self) -> Option<(AttrRef<'m>, Misanswered)> {
-        let (mark, answer) = stated_answer_on(self)?;
-        let refines = self.own_refines();
-        let why = if refines.is_empty() {
-            Misanswered::Unstated
-        } else if answer_assumes_refines(self.model, answer?, &refines) {
-            Misanswered::OfItself
-        } else {
-            return None;
-        };
-        Some((mark, why))
+    pub fn has_etc(&self) -> bool {
+        let layout = LaidOut::found(self.model.signed().names().layouts(), self.id());
+        layout
+            .and_then(|res| res.as_ref().ok())
+            .is_some_and(fair_names::layout::Layout::is_open)
     }
 }
 
@@ -909,14 +894,13 @@ impl<'m> Declared<'m, kind::Const> {
         )
     }
 
-    /// Whether `answer` reads this `const`.
+    /// Whether `answer` reads this `const`, directly or through the bodies it
+    /// calls.
     fn is_read_by(&self, answer: fair_terms::TermRef<'m>) -> bool {
         let id = self.id();
-        answer
-            .descendants()
+        terms_read_by(self.model, answer)
             .into_iter()
             .any(|term| matches!(term.form(), Form::Atom(Atom::Const(found)) if found == id))
-            || self.model.given_reads([answer], true).contains(&self.sym())
     }
 
     /// The value `via met_by` on this free `const` states, where it is valid.
@@ -968,9 +952,80 @@ fn stated_answer_on<'m, K: Kind>(
     Some((mark, answer))
 }
 
-/// Whether `answer` assumes any of `refines` by reading a state place, a free
-/// or hole `const`, or a call to a function with no body whose type carries one
-/// of `refines`.
+/// Every term in `answer` and in the bodies (and stated answers or rules of
+/// open ones) of functions, ops, definitions, and `const`s it reads at any
+/// depth.
+fn terms_read_by<'m>(
+    model: &'m Modelled,
+    answer: fair_terms::TermRef<'m>,
+) -> Vec<fair_terms::TermRef<'m>> {
+    let sigs = model.signed().sigs();
+    let bodies = model.bodies();
+    let mut stack = vec![answer];
+    let mut seen = BTreeSet::new();
+    let mut all = Vec::new();
+    while let Some(root) = stack.pop() {
+        for term in root.descendants() {
+            all.push(term);
+            match term.form() {
+                Form::Call(callee, ..) => {
+                    let Some(by) = callee.read_by(sigs) else {
+                        continue;
+                    };
+                    let sym = Sym::from(by);
+                    if !seen.insert(sym) {
+                        continue;
+                    }
+                    if let Some(callable) = by.callable() {
+                        if let Some(opened) = bodies.sound(callable) {
+                            stack.extend(opened.roots());
+                        }
+                        if model.is_open(callable) {
+                            let decl = model.handle::<kind::CallableDecl>(callable);
+                            if let Some((_, Some(gives))) = decl.stated_answer() {
+                                stack.push(gives);
+                            }
+                        }
+                    }
+                    if model.is_left_open(sym) {
+                        for (rule, _) in model.promised(by) {
+                            if let Some(opened) = bodies.sound(rule) {
+                                stack.extend(opened.roots());
+                            }
+                        }
+                    }
+                }
+                Form::Atom(Atom::Const(konst)) => {
+                    let sym = konst.symbol();
+                    if !seen.insert(sym) {
+                        continue;
+                    }
+                    if let Some(opened) = bodies.sound(Valued::Const(konst)) {
+                        stack.push(opened.root());
+                    }
+                    let decl = model.handle::<kind::Const>(konst);
+                    if let Some((_, Some(gives))) = stated_answer_on(&decl) {
+                        stack.push(gives);
+                    }
+                }
+                Form::Atom(Atom::Value(line)) => {
+                    let sym = line.symbol();
+                    if seen.insert(sym)
+                        && let Some(opened) = bodies.sound(Valued::Line(line))
+                    {
+                        stack.push(opened.root());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    all
+}
+
+/// Whether `answer` assumes any of `refines`, directly or through the bodies
+/// it calls, by reading a state place, a free or hole `const`, or a call to a
+/// function or op with no body whose type carries one of `refines`.
 fn answer_assumes_refines(
     model: &Modelled,
     answer: fair_terms::TermRef<'_>,
@@ -979,7 +1034,7 @@ fn answer_assumes_refines(
     let signed = model.signed();
     let sigs = signed.sigs();
     let touches = |ty: TyId| signed.asks_of_each(ty).iter().any(|r| refines.contains(r));
-    for term in answer.descendants() {
+    for term in terms_read_by(model, answer) {
         match term.form() {
             Form::Held(_) if touches(term.ty()) => return true,
             Form::Atom(Atom::Const(konst))
@@ -1280,6 +1335,13 @@ impl<'m> RefinedDecl<'m> {
     #[must_use]
     pub fn can_state_an_answer(self) -> bool {
         self.answered_on().is_some() && self.met_by().is_none()
+    }
+
+    /// Whether this refinement is written inline on a declaration that cannot
+    /// carry `via met_by` itself (such as a parameter, `var`, or enum variant).
+    #[must_use]
+    pub fn is_inline(self) -> bool {
+        self.answered_on().is_none()
     }
 }
 

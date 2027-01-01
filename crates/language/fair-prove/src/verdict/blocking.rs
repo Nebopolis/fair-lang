@@ -332,10 +332,23 @@ impl<'m> Blocker<'m> {
         }
     }
 
+    /// Whether stating an answer (`via met_by`, `interim`, or naming the type)
+    /// may settle a contract or refinement this blocks.
+    const fn may_be_answered(&self) -> bool {
+        self.is_of_work()
+            || matches!(
+                self,
+                Blocker::Unwitnessed
+                    | Blocker::Unlowered(_)
+                    | Blocker::Unmeant(_)
+                    | Blocker::Uncomputed(_)
+            )
+    }
+
     /// What to write so that a contract it blocks, of which no answer is stated, can be decided:
     /// nothing where an answer makes no difference.
     pub(crate) fn hint_of_an_answer(&self) -> &'static str {
-        if self.is_of_work() || matches!(self, Blocker::Unwitnessed) {
+        if self.may_be_answered() {
             "; state an answer that meets it, by `via met_by { answer = … }` under it"
         } else {
             ""
@@ -345,8 +358,18 @@ impl<'m> Blocker<'m> {
     /// What to write so that a hole contract it blocks can be decided: nothing where an
     /// `interim` makes no difference.
     pub(crate) fn hint_of_an_interim(&self) -> &'static str {
-        if self.is_of_work() {
+        if self.may_be_answered() {
             "; name a value that meets it with `interim`"
+        } else {
+            ""
+        }
+    }
+
+    /// What to write so that an inline refinement it blocks can be decided: nothing where
+    /// naming the type and stating an answer makes no difference.
+    pub(crate) fn hint_of_a_named_type(&self) -> &'static str {
+        if self.may_be_answered() {
+            "; give the type a name with `type` and state an answer on it by `via met_by { answer = … }`"
         } else {
             ""
         }

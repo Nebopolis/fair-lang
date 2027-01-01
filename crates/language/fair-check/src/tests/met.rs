@@ -412,6 +412,16 @@ rule uses_hole must then hole_val > 0
             "type odd = int where self > 0 ∧ self < 0\n  via met_by { answer = v }\nvar v: odd\n",
             "the answer rests on it",
         ),
+        (
+            "circular type via fn body",
+            "type odd = int where self > 0 ∧ self < 0\n  via met_by { answer = g(0) }\nvar v: odd\nfn g(n: int) → odd = v\n",
+            "the answer rests on it",
+        ),
+        (
+            "circular const via fn body",
+            "const k: int ∈ int where self > 0\n  via met_by { answer = g(0) }\nfn g(n: int) → int = k\n",
+            "the answer rests on it",
+        ),
     ] {
         let found = told(text);
         assert!(
@@ -421,4 +431,15 @@ rule uses_hole must then hole_val > 0
             "{label}: expected attrs.no_answer ({why}), got {found:?}"
         );
     }
+
+    // An undecided inline refinement hints to name the type and state an answer on it.
+    let inline = told("fn f(n: (int where ∀ x ∈ int · x + self ≥ x)) → int = n\n");
+    let [(code, words)] = inline.as_slice() else {
+        panic!("one undecided inline refinement, not {inline:?}");
+    };
+    assert_eq!(code, "steps.undecided", "{words}");
+    assert!(
+        words.contains("give the type a name") && words.contains("via met_by"),
+        "{words}"
+    );
 }

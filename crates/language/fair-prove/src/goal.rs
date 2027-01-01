@@ -367,6 +367,12 @@ impl<'m> CanGive<'m> {
         matches!(self.target, ValueOf::Valued(of) if of.is_hole() && of.interim().is_none())
     }
 
+    /// Whether this asks about an inline refinement that cannot carry `via met_by`
+    /// where written and would need a named `type` declaration first.
+    pub(crate) fn is_inline_refinement(&self) -> bool {
+        matches!(self.target, ValueOf::Refined(of) if of.is_inline())
+    }
+
     /// What a break of it says, before the name of what it is asked of.
     pub(crate) fn unmet(&self) -> &'static str {
         if self.states_an_answer() {

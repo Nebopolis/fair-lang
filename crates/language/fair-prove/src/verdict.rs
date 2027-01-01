@@ -187,6 +187,9 @@ impl<'m> Decided<'m> {
                 GoalForms::CanGive(asked) if asked.can_state_an_interim() => {
                     why.hint_of_an_interim()
                 }
+                GoalForms::CanGive(asked) if asked.is_inline_refinement() => {
+                    why.hint_of_a_named_type()
+                }
                 GoalForms::LeftWithin(_) | GoalForms::Step(StepGoal::StillMeets(_)) => {
                     why.hint_of_a_place()
                 }
