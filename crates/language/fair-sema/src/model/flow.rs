@@ -343,6 +343,12 @@ impl DataFlow {
         (self.servers(op)).any(|server| server.home().and_then(Home::component) == Some(component))
     }
 
+    /// Each component whose machines or rules serve `op`.
+    pub(crate) fn serving_components(&self, op: OpId) -> impl Iterator<Item = ComponentId> + '_ {
+        self.servers(op)
+            .filter_map(|server| server.home().and_then(Home::component))
+    }
+
     /// The flow of the layer `typed`, whose nodes carry `applied` and
     /// whose machines `machines` models, over the flow of what `base`
     /// stands on.

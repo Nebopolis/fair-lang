@@ -60,13 +60,9 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     StepsCode::DECLARED,
     FlowsCode::DECLARED,
     CompositionCode::DECLARED,
-    SecretsCode::DECLARED,
-    WorldCode::DECLARED,
     LevelsCode::DECLARED,
     RefinementCode::DECLARED,
     JourneysCode::DECLARED,
-    ProcessCode::DECLARED,
-    FramesCode::DECLARED,
     WaitsCode::DECLARED,
     LoadCode::DECLARED,
     CostCode::DECLARED,
@@ -129,7 +125,7 @@ pub(crate) enum CheckerCode {
     /// A goal the checker could not ask, or a value it read of a form its
     /// type rules out: a fault of its own lowering, of the solver or of its
     /// reading, which no design change answers.
-    #[codes(code = "fault", severity = Warning)]
+    #[codes(code = "fault", severity = Error)]
     Fault,
 }
 
@@ -287,52 +283,8 @@ pub(crate) enum CompositionCode {
     Undecided,
 }
 
-/// The codes of the `secrets` kind, std.secret's: where a secret may go.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "secrets")]
-pub(crate) enum SecretsCode {
-    /// A secret a flow carries out of the component it stays in.
-    #[codes(code = "leak", severity = Error)]
-    Leak,
-    /// A secret a log entry holds.
-    #[codes(code = "logged", severity = Error)]
-    Logged,
-    /// A value that says where a secret may go, or what a log holds, which
-    /// did not compute, so where the secret goes was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `world` kind, std.observed's: what a fact or an
-/// observed value names as the outside, and the version a fact holds from.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "world")]
-pub(crate) enum WorldCode {
-    /// A fact or observed value whose `of` names no outside.
-    #[codes(code = "outside", severity = Error)]
-    Outside,
-    /// A rule that is a fact of the outside and says only what the design defines.
-    #[codes(code = "own", severity = Error)]
-    Own,
-    /// A fact that holds from a later version than the design assumes.
-    #[codes(code = "version", severity = Error)]
-    Version,
-    /// An observed value that names its source by both `by` and `of`.
-    #[codes(code = "by", severity = Warning)]
-    By,
-    /// A project component or node writes a path owned by an outside component (`world.owns`).
-    #[codes(code = "clobbers", severity = Error)]
-    Clobbers,
-    /// Two `must` guarantees in a `world` folder share an occasion with no disjoint `when` guard.
-    #[codes(code = "overlap", severity = Warning)]
-    Overlap,
-    /// A value of a fact, an observed value or an outside, which did not
-    /// compute, so it was not checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `levels` kind (`std.world.level`): disallowed forms or cross-level references.
+/// The codes of the `levels` kind (`std.world.level`): disallowed forms,
+/// cross-level references, or overlapping world-level guarantees.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "levels")]
 pub(crate) enum LevelsCode {
@@ -342,6 +294,9 @@ pub(crate) enum LevelsCode {
     /// A `world` folder referencing a non-outside component from a lower level.
     #[codes(code = "reach", severity = Error)]
     Reach,
+    /// Two `must` guarantees in a `world` folder share an occasion with no disjoint `when` guard.
+    #[codes(code = "overlap", severity = Warning)]
+    Overlap,
     /// A folder's level that did not compute, so the folder was read as detail.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
@@ -380,38 +335,11 @@ pub(crate) enum JourneysCode {
     Undecided,
 }
 
-/// The codes of the `process` kind, std.process's: an op made by exec ends
-/// its machine's step and machine.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "process")]
-pub(crate) enum ProcessCode {
-    /// A step by exec that does not end its machine, or a call that follows it.
-    #[codes(code = "exec", severity = Error)]
-    Exec,
-}
-
-/// The codes of the `frames` kind, std.store's: a framed component's step
-/// writes only what its frame names.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "frames")]
-pub(crate) enum FramesCode {
-    /// A step that writes what its frame omits.
-    #[codes(code = "writes", severity = Error)]
-    Writes,
-    /// A frame that did not compute, so the component's writes were not
-    /// checked.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `waits` kind, std.time's: a responsive component's step
-/// makes no call that waits, and an op's server answers within the op's limit.
+/// The codes of the `waits` kind, std.clock's: an op's server answers within
+/// the op's limit.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "waits")]
 pub(crate) enum WaitsCode {
-    /// A responsive step that calls something that waits.
-    #[codes(code = "blocks", severity = Error)]
-    Blocks,
     /// A call of an op that its server may answer after the op's limit.
     #[codes(code = "late", severity = Error)]
     Late,

@@ -84,7 +84,7 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     if let Some(log_kept) = model.vocab().log_kept() {
         let kept_field = model.handle::<kind::Field>(log_kept);
         for (log, at, why) in model.unread_log_keepings() {
-            let what = crate::world::of_on(kept_field, log);
+            let what = crate::unread::of_on(kept_field, log);
             if let Some(unread) = Unread::of(Looking::Steps, what, &why) {
                 out.say((at, Subject::WHOLE), &unread);
             }

@@ -220,14 +220,8 @@ pub struct Vocab {
     pub(crate) met_by_answer: FieldId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
-    /// The optional channel field of `observed`.
-    pub(crate) observed_by: Option<FieldId>,
-    /// The optional source field of `observed`.
-    pub(crate) observed_of: Option<FieldId>,
     /// The optional mark of a component that is the outside.
     pub(crate) outside: Option<RecordId>,
-    /// The optional version field of `outside`.
-    pub(crate) outside_version: Option<FieldId>,
     /// The optional mark of a world fact (`std.observed.fact`).
     pub(crate) fact: Option<RecordId>,
     /// The optional mark of a component refining a higher-level component (`std.world.part_of`).
@@ -372,10 +366,7 @@ impl Vocab {
             met_by: InterpRole::met_by(&interp),
             met_by_answer: InterpRole::met_by_answer(&interp),
             observed: ModelRole::observed(&model),
-            observed_by: ModelRole::observed_by(&model),
-            observed_of: ModelRole::observed_of(&model),
             outside: ModelRole::outside(&model),
-            outside_version: ModelRole::outside_version(&model),
             fact: ModelRole::fact(&model),
             component_refines: ModelRole::component_refines(&model),
             refines_of: ModelRole::refines_of(&model),
@@ -487,22 +478,10 @@ impl Vocab {
         Some((self.edge_from?, self.edge_to?))
     }
 
-    /// The `std.store.log` record, where the library marks it.
-    #[must_use]
-    pub const fn log(&self) -> Option<RecordId> {
-        self.log
-    }
-
     /// The `kept` field of `std.store.log`, where the library marks it.
     #[must_use]
     pub const fn log_kept(&self) -> Option<FieldId> {
         self.log_kept
-    }
-
-    /// The `std.observed.fact` record, where the library marks it.
-    #[must_use]
-    pub const fn fact(&self) -> Option<RecordId> {
-        self.fact
     }
 
     /// The `std.world.part_of` record and its `of` field, where the library marks them.

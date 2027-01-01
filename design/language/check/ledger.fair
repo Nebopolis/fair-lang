@@ -251,7 +251,7 @@ fn code_fixed(word: text, code: text, severity: Severity) → Code = Code {
   weight = Weight.fixed { severity }
 }
 
-const fault_code: Code = code_fixed("checker", "fault", Severity.warning)
+const fault_code: Code = code_fixed("checker", "fault", Severity.error)
 const unasked_code: Code = code_fixed("steps", "unasked", Severity.warning)
 const stated_code: Code = code_fixed("steps", "stated", Severity.gap)
 const stated_undecided_code: Code = code_fixed("steps", "stated_undecided", Severity.error)

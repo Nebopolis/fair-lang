@@ -8,17 +8,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elaborated::HasTerms;
-use crate::form::{Does, EffectParts};
+use crate::form::{Does, EffectParts, KeptRule, stands::RuleStands};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
-use fair_base::NodePath;
 use fair_lang_base::{Diagnosed, Diags};
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    Callable, Doer, FnId, Group, Holder, MachineId, ParamId, RuleId, Sym, ValueId, VariantId,
+    Callable, Doer, FnId, Group, Holder, MachineId, OpId, ParamId, RuleId, Sym, ValueId, VariantId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, Provided, ReadsAll, StepMade, TermId, TermRef, Terms};
+use fair_terms::{
+    Becomes, CallRef, Callee, Form, Operation, Passed, Provided, ReadsAll, StepMade, TermId,
+    TermRef, Terms,
+};
 use fair_types::OpPlace;
 use fair_types::kind::TyId;
 
@@ -87,6 +89,7 @@ pub(crate) struct StopsIn {
 pub struct Footprint {
     reads: Reach,
     writes: Reach,
+    stated: Reach,
     declared_writes: Reach,
     rules: Vec<RuleId>,
     allows: Vec<RuleId>,
@@ -146,6 +149,13 @@ impl Footprint {
         &self.writes
     }
 
+    /// The places that some rule of it (`must`, `should` or `may`), or a call it
+    /// makes, states in some state.
+    #[must_use]
+    pub const fn stated(&self) -> &Reach {
+        &self.stated
+    }
+
     /// The places its own `writes` line declares, before its `do` list's calls
     /// are joined and without splitting record places into fields.
     #[must_use]
@@ -177,25 +187,6 @@ impl Footprint {
     #[must_use]
     pub(crate) fn lists_calls(&self) -> bool {
         !self.does.is_empty()
-    }
-}
-
-/// What a call waits on without bound.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Waiting {
-    through: Option<NodePath>,
-}
-
-impl Waiting {
-    pub(super) const fn through_path(through: Option<NodePath>) -> Waiting {
-        Waiting { through }
-    }
-
-    /// What the call reaches that waits, none where what it calls waits
-    /// itself.
-    #[must_use]
-    pub const fn through(&self) -> Option<&NodePath> {
-        self.through.as_ref()
     }
 }
 
@@ -508,13 +499,56 @@ impl Effects {
         (reads, writes)
     }
 
+    /// The places stated in some state by a call of `callee`: its own stated
+    /// places, and for a provider's definition, those of its op's contract too.
+    pub(crate) fn call_stated(&self, sigs: fair_types::Signatures<'_>, callee: Callee) -> Reach {
+        let mut stated = self.signature(callee).stated.clone();
+        if let Some((op, Some(_))) = callee.stepped_on_value(sigs)
+            && let Some(contract) = self.try_signature(Provided::Contract(op).callee(true))
+        {
+            stated.join(contract.stated.clone());
+        }
+        stated
+    }
+
+    /// The places stated in some state by `rules`, read in `doer`, including
+    /// calls those rules make.
+    pub(crate) fn stated_by_rules<L: HasTerms + ?Sized>(
+        &self,
+        layer: &L,
+        doer: &Place,
+        rules: impl IntoIterator<Item = RuleId>,
+    ) -> Reach {
+        let mut stated = Reach::NOTHING;
+        let mut sites = Vec::new();
+        for rule in rules {
+            stated_in_rule(
+                layer,
+                rule.symbol(),
+                doer,
+                rule,
+                true,
+                &mut stated,
+                &mut sites,
+            );
+        }
+        let sigs = layer.signed().sigs();
+        for site in &sites {
+            let callee_stated = self.call_stated(sigs, site.callee);
+            stated.join(site.carry(&callee_stated, true));
+        }
+        stated
+    }
+
     /// The signatures of `layer`'s own functions, effects and ops, whose
     /// calls of std's read those of what `base` stands on.
     pub(crate) fn of<L: HasTerms>(layer: &L, applied: &Applied, base: &StageGround) -> Self {
         let mut effects = Effects::start(base, |std| &std.model().effects);
         let symbols = layer.signed().names().symbols();
+        let sigs = layer.signed().sigs();
         let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
         let mut allows: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
+        let mut contract_rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
         for (_, viewed) in layer.bodies().each::<RuleId>() {
             let rule = viewed.parts();
             // One graded `may` allows a value and promises none.
@@ -524,9 +558,19 @@ impl Effects {
             };
             if let Some(stands) = rule.parts.callee() {
                 of.entry(stands).or_default().push(rule.parts.rule);
+            } else if matches!(rule.parts.stands(), RuleStands::Design) {
+                for op in rule.parts.ops() {
+                    if is_contract_rule(layer, viewed, op) {
+                        let made = sigs.of(op).is_ok_and(fair_types::OpSig::made);
+                        contract_rules
+                            .entry(Provided::Contract(op).callee(made))
+                            .or_default()
+                            .push(rule.parts.rule);
+                    }
+                }
             }
         }
-        let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, layer.signed().sigs()));
+        let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, sigs));
         let mut drafts: Vec<(Callee, Drafted)> = callees
             .map(|callee| (callee, Drafted::of(layer, callee).finish(true)))
             .collect();
@@ -534,36 +578,21 @@ impl Effects {
             if let Some(stated) = Drafted::stated(layer, applied, *callee, rules.get(callee)) {
                 *drafted = stated.finish(true);
             }
+            let all_rules = rules
+                .get(callee)
+                .into_iter()
+                .flatten()
+                .chain(allows.get(callee).into_iter().flatten())
+                .chain(contract_rules.get(callee).into_iter().flatten())
+                .copied();
+            seed_stated(layer, applied, *callee, drafted, all_rules);
         }
-        let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
-            .map(|(at, (id, _))| (*id, at))
-            .collect();
-        loop {
-            let mut grew = false;
-            for at in 0..drafts.len() {
-                for nth in 0..drafts[at].1.sites.len() {
-                    let site = &drafts[at].1.sites[nth];
-                    let (reads, writes) = index.get(&site.callee).map_or_else(
-                        || {
-                            let std = effects.signature(site.callee);
-                            (&std.reads, &std.writes)
-                        },
-                        |own| (&drafts[*own].1.reads, &drafts[*own].1.writes),
-                    );
-                    let (reads, writes) = (site.carry(reads, false), site.carry(writes, true));
-                    let caller = &mut drafts[at].1;
-                    grew |= caller.reads.join(reads);
-                    grew |= caller.writes.join(writes);
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
+        propagate_drafts(&effects, sigs, &mut drafts);
         let own = drafts.into_iter().map(|(id, drafted)| {
             let signature = Footprint {
                 reads: drafted.reads,
                 writes: drafted.writes,
+                stated: drafted.stated,
                 declared_writes: drafted.declared_writes,
                 rules: rules.remove(&id).unwrap_or_default(),
                 allows: allows.remove(&id).unwrap_or_default(),
@@ -574,6 +603,111 @@ impl Effects {
         });
         *effects.0.own_mut() = EffectTable { own: own.collect() };
         effects
+    }
+}
+
+/// Seeds `drafted.stated` and `drafted.rule_sites` from `callee`'s own rules and `step_of`.
+fn seed_stated<L: HasTerms>(
+    layer: &L,
+    applied: &Applied,
+    callee: Callee,
+    drafted: &mut Drafted,
+    all_rules: impl Iterator<Item = RuleId>,
+) {
+    if !callee.makes_step() {
+        return;
+    }
+    let makes_calls = drafted.does.is_empty();
+    for rule in all_rules {
+        stated_in_rule(
+            layer,
+            callee.symbol(),
+            &Place::doer(),
+            rule,
+            makes_calls,
+            &mut drafted.stated,
+            &mut drafted.rule_sites,
+        );
+    }
+    let sigs = layer.signed().sigs();
+    if let Some(step) = step_of(layer, applied, callee)
+        && let Some(effect) = callee.effect()
+        && let Ok(esig) = sigs.of(effect)
+        && let Some(&p0) = esig.params.first()
+        && let Ok(msig) = sigs.of(step.machine)
+        && let Ok(line) = &msig.line
+    {
+        drafted
+            .stated
+            .add(Place::at(Root::of_param(p0), &line.fields));
+    }
+}
+
+/// Propagates reads, writes, and stated places to fixpoint across `drafts`.
+fn propagate_drafts(
+    effects: &Effects,
+    sigs: fair_types::Signatures<'_>,
+    drafts: &mut [(Callee, Drafted)],
+) {
+    let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
+        .map(|(at, (id, _))| (*id, at))
+        .collect();
+    let stated_of = |callee: Callee, drafts: &[(Callee, Drafted)]| -> Reach {
+        let mut out = index.get(&callee).map_or_else(
+            || effects.signature(callee).stated.clone(),
+            |own| drafts[*own].1.stated.clone(),
+        );
+        if let Some((op, Some(_))) = callee.stepped_on_value(sigs) {
+            let contract = Provided::Contract(op).callee(true);
+            let extra = index.get(&contract).map_or_else(
+                || {
+                    effects
+                        .try_signature(contract)
+                        .map_or(Reach::NOTHING, |sig| sig.stated.clone())
+                },
+                |own| drafts[*own].1.stated.clone(),
+            );
+            out.join(extra);
+        }
+        out
+    };
+    loop {
+        let mut grew = false;
+        for at in 0..drafts.len() {
+            let track_stated = drafts[at].0.makes_step();
+            for nth in 0..drafts[at].1.sites.len() {
+                let site = &drafts[at].1.sites[nth];
+                let (reads, writes) = index.get(&site.callee).map_or_else(
+                    || {
+                        let std = effects.signature(site.callee);
+                        (&std.reads, &std.writes)
+                    },
+                    |own| (&drafts[*own].1.reads, &drafts[*own].1.writes),
+                );
+                let stated = track_stated.then(|| {
+                    let callee_stated = stated_of(site.callee, drafts);
+                    site.carry(&callee_stated, true)
+                });
+                let (reads, writes) = (site.carry(reads, false), site.carry(writes, true));
+                let caller = &mut drafts[at].1;
+                grew |= caller.reads.join(reads);
+                grew |= caller.writes.join(writes);
+                if let Some(stated) = stated {
+                    grew |= caller.stated.join(stated);
+                }
+            }
+            if track_stated {
+                for nth in 0..drafts[at].1.rule_sites.len() {
+                    let site = &drafts[at].1.rule_sites[nth];
+                    let callee_stated = stated_of(site.callee, drafts);
+                    let stated = site.carry(&callee_stated, true);
+                    grew |= drafts[at].1.stated.join(stated);
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
     }
 }
 
@@ -718,8 +852,10 @@ struct Drafted {
     reads: Reach,
     after: Reach,
     writes: Reach,
+    stated: Reach,
     declared_writes: Reach,
     sites: Vec<Site>,
+    rule_sites: Vec<Site>,
     does: Vec<CallSite>,
 }
 
@@ -731,8 +867,10 @@ impl Drafted {
             reads,
             after: Reach::NOTHING,
             writes,
+            stated: Reach::NOTHING,
             declared_writes,
             sites: Vec::new(),
+            rule_sites: Vec::new(),
             does: Vec::new(),
         }
     }
@@ -1349,6 +1487,12 @@ impl CallSite {
         }
     }
 
+    /// Whether this entry is `unwind`.
+    #[must_use]
+    pub(crate) const fn is_unwind(&self) -> bool {
+        matches!(self.0, CallSiteOf::Unwind)
+    }
+
     /// The call's callee and term, or why an unwind or a failed entry of the
     /// list of `effect` may touch every place.
     ///
@@ -1375,5 +1519,151 @@ impl CallSite {
             .as_call()
             .ok_or_else(|| ReachesAll::failed(owner))?;
         Ok((callee, call))
+    }
+}
+
+/// Whether `viewed` is a contract rule of `op`: stands at design level outside any
+/// component, names `op`, reads no state, and makes no call except on `this`.
+pub(crate) fn is_contract_rule<L: HasTerms + ?Sized>(
+    layer: &L,
+    viewed: Viewed<'_, KeptRule>,
+    op: OpId,
+) -> bool {
+    let signed = layer.signed();
+    let parts = &viewed.parts().parts;
+    let mut terms = parts.when.into_iter().chain([parts.then]);
+    let this = parts.this.local().map(|id| viewed.built().local(id));
+    let is_on_this = |call: CallRef<'_>| {
+        let on = call.args().next();
+        on.is_some_and(|on| this.is_some_and(|this| on.is_read_of(this)))
+    };
+    matches!(parts.stands(), RuleStands::Design)
+        && signed.names().symbols().component_of(parts.rule).is_none()
+        && parts.ops().any(|one| one == op)
+        && !terms.any(|term| {
+            let term = viewed.built().term(term);
+            let calls = term.calls_made(signed).into_iter();
+            term.reads_state()
+                || calls
+                    .into_iter()
+                    .any(|(call, made, _)| made && !is_on_this(call))
+        })
+}
+
+/// Collects places stated by outcomes (`:=` / `:∈`) in `rule`'s `then`, and step-making
+/// calls named in `then` when `makes_calls` holds.
+fn stated_in_rule<L: HasTerms + ?Sized>(
+    layer: &L,
+    owner: Sym,
+    doer: &Place,
+    rule: RuleId,
+    makes_calls: bool,
+    stated: &mut Reach,
+    sites: &mut Vec<Site>,
+) {
+    let Some(contract) = layer.bodies().sound(rule) else {
+        return;
+    };
+    let mut seen_fns = BTreeSet::new();
+    stated_in_term(
+        layer,
+        (owner, doer),
+        contract.then(),
+        makes_calls,
+        stated,
+        sites,
+        &mut seen_fns,
+    );
+}
+
+/// The primed place `term` names after peeling narrowing, non-value coercions, and fields.
+fn stated_place_of(term: TermRef<'_>, doer: &Place) -> Option<Place> {
+    if let Some((place, _)) = term.place_after() {
+        return Place::of(&place, doer);
+    }
+    match term.form() {
+        Form::Narrowed(inner) => stated_place_of(inner, doer),
+        Form::Op(Operation::Coerce(how, inner)) if !how.changes_value() => {
+            stated_place_of(inner, doer)
+        }
+        Form::Op(Operation::Field(field, base)) => {
+            Some(stated_place_of(base, doer)?.under(&[field]))
+        }
+        _ => None,
+    }
+}
+
+fn peel_written(mut term: TermRef<'_>) -> TermRef<'_> {
+    loop {
+        match term.form() {
+            Form::Narrowed(inner) => term = inner,
+            Form::Op(Operation::Coerce(how, inner)) if !how.changes_value() => term = inner,
+            _ => return term,
+        }
+    }
+}
+
+fn stated_in_term<L: HasTerms + ?Sized>(
+    layer: &L,
+    (owner, doer): (Sym, &Place),
+    term: TermRef<'_>,
+    makes_calls: bool,
+    stated: &mut Reach,
+    sites: &mut Vec<Site>,
+    seen_fns: &mut BTreeSet<FnId>,
+) {
+    for one in term.descendants() {
+        let Some((left, becomes)) = one.outcome() else {
+            continue;
+        };
+        if let Becomes::Any(of_ty) = becomes
+            && !layer.signed().asks(of_ty).is_empty()
+        {
+            continue;
+        }
+        if let Some(place) = stated_place_of(left, doer) {
+            stated.add(place);
+        } else if let Form::Call(Callee::Fn(of), _, args) = peel_written(left).form()
+            && matches!(layer.vocab().given_fn(of), Some(GivenFn::Arguments))
+        {
+            for arg in args {
+                if let Some(place) = stated_place_of(arg, doer) {
+                    stated.add(place);
+                }
+            }
+        }
+    }
+    if !makes_calls {
+        return;
+    }
+    for (call, made, _) in term.calls_made(layer.signed()) {
+        if !made {
+            continue;
+        }
+        if call.callee.makes_step() {
+            if let Some(site) = Site::read(layer, (owner, doer), call) {
+                sites.push(site);
+            }
+        } else if let Callee::Fn(of) = call.callee
+            && seen_fns.insert(of)
+            && let Some(body) = layer.bodies().sound(Callable::Fn(of))
+            && let Some(outer) = Site::read(layer, (owner, doer), call)
+        {
+            let mut inner_stated = Reach::NOTHING;
+            let mut inner_sites = Vec::new();
+            stated_in_term(
+                layer,
+                (of.symbol(), &Place::doer()),
+                body.root(),
+                true,
+                &mut inner_stated,
+                &mut inner_sites,
+                seen_fns,
+            );
+            stated.join(outer.carry(&inner_stated, true));
+            for inner in inner_sites {
+                sites.push(inner.through(&outer));
+            }
+        }
     }
 }

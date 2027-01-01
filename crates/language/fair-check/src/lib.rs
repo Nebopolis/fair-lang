@@ -46,7 +46,6 @@ mod surface;
 mod unread;
 mod views;
 mod within;
-mod world;
 
 #[cfg(test)]
 mod tests;

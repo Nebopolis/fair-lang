@@ -9,7 +9,7 @@ use fair_names::layout::LaidOut;
 use fair_names::symbols::{Generic, Group as _, VariantId};
 use fair_syntax::NodeRef;
 use fair_terms::Logic;
-use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
+use fair_types::kind::{Base, RefTy, RefValue, TyForm, TyId, kinds};
 use fair_types::num::Shared;
 use fair_types::provide::Provisions;
 use fair_value::{CheckerFault, Interim, NoValue, Value};
@@ -424,7 +424,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Each | Kin::Provides(_) | Kin::None => known(true),
             Kin::Never => known(false),
             Kin::Whole => self.is_whole(value, w),
-            Kin::Unsaid => Err(Why::from(NoValue::Unread(ty))),
+            Kin::Unsaid => match (value.whole(), self.model.signed().types().kind(ty)) {
+                (Some(node @ Value::Node(_)), TyForm::Ref(RefTy::Kind(_) | RefTy::Name(_))) => {
+                    known(node.is_of(self.model.signed(), ty)?)
+                }
+                _ => Err(Why::from(NoValue::Unread(ty))),
+            },
             Kin::Absent => {
                 let present = self.optional_is(value, own, w)?;
                 Self::negate_truth(present, truth_ty, w)
@@ -914,7 +919,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Kin::Each => self.fitted_to(value, asked, w)?,
             Kin::Provides(by) => self.provided_value(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
-            Kin::Unsaid => return Err(Why::from(NoValue::Unread(asked))),
+            Kin::Unsaid => match (types.kind(had), types.kind(asked)) {
+                (TyForm::Ref(_), TyForm::Ref(_)) => value.retyped(asked),
+                _ => return Err(Why::from(NoValue::Unread(asked))),
+            },
             Kin::Whole => self.folded(
                 [value],
                 asked,

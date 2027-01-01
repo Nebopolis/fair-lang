@@ -29,16 +29,15 @@ impl Times {
 }
 
 /// What one call of an effect or op reaches, asked once for each callee: the bodies its calls
-/// are written in, and what it waits on.
+/// are written in, and the `clock.blocking` effects it waits on.
 #[derive(Clone, Default, Debug)]
 pub(super) struct Reached {
     /// Each body, with how many calls reach it. A body is waited for where no `process.detached`
     /// or `clock.blocking` effect is on the path to it.
     pub(super) bodies: BTreeMap<BodyKey, Times>,
-    /// Each op or effect it waits on, in the order reached, with whether it blocks and how many
-    /// calls wait on it: an op answers, a `clock.blocking` effect is one call that each call of
-    /// it waits for. A detached op or effect is not waited for, nor is what it calls.
-    pub(super) waits: Vec<(Sym, bool, u32)>,
+    /// Each `clock.blocking` effect it waits on, in the order reached, with how many calls wait
+    /// on it. A detached effect is not waited for, nor is what it calls.
+    pub(super) blocks: Vec<(Sym, u32)>,
 }
 
 impl Reached {
@@ -68,10 +67,10 @@ impl Reached {
         if !waited {
             return;
         }
-        for &(waits, blocks, times) in &inside.waits {
-            match (self.waits.iter_mut()).find(|(w, b, _)| (*w, *b) == (waits, blocks)) {
-                Some(known) => known.2 = known.2.saturating_add(times),
-                None => self.waits.push((waits, blocks, times)),
+        for &(effect, times) in &inside.blocks {
+            match self.blocks.iter_mut().find(|(e, _)| *e == effect) {
+                Some(known) => known.1 = known.1.saturating_add(times),
+                None => self.blocks.push((effect, times)),
             }
         }
     }
@@ -117,10 +116,7 @@ impl<'a> Reaching<'a> {
 
     fn walk(&mut self, callee: Callee) -> Reached {
         let mut reached = Reached::default();
-        if let Some(op) = callee.served() {
-            if !self.detached(callee) {
-                reached.waits.push((op.symbol(), false, 1));
-            }
+        if callee.served().is_some() {
             return reached;
         }
         let sigs = self.typed.signed().sigs();
@@ -148,7 +144,7 @@ impl<'a> Reaching<'a> {
             reached.body(BodyKey::Rule(*rule), waited);
         }
         if blocking && !cut {
-            reached.waits.push((doer.symbol(), true, 1));
+            reached.blocks.push((doer.symbol(), 1));
         }
         for made in self.nested(callee) {
             let inside = self.of(made);

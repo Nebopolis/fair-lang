@@ -15,18 +15,9 @@ pub enum ModelFn {
     OpsOf,
     /// Every flow of the design.
     Flows,
-    /// Every component of the design.
-    #[role(optional)]
-    Components,
-    /// Every machine of the design.
-    #[role(optional)]
-    Machines,
     /// The components that refine a given component.
     #[role(optional)]
     RefinedBy,
-    /// Every rule carrying `observed.fact`.
-    #[role(optional)]
-    WorldFacts,
     /// The values the design declares of a record type.
     #[role(optional)]
     Declared,
@@ -42,6 +33,45 @@ pub enum ModelFn {
     NameOf,
     /// The lines a view's layout writes of a list of values.
     ViewLines,
+    /// Nodes of a kind inside a declaration.
+    #[role(optional)]
+    Inside,
+    /// Immediate enclosing declaration of a node.
+    #[role(optional)]
+    OwnerOf,
+    /// Folders and `extra.*` modules imported by a folder.
+    #[role(optional)]
+    ImportsOf,
+    /// Transition cases and served-op rules of a machine or component.
+    #[role(optional)]
+    StepsOf,
+    /// Step-making callees called by a step, rule, effect, op, or definition, in order.
+    #[role(optional)]
+    CallsOf,
+    /// Places read by a step, rule, effect, function, op, or definition.
+    #[role(optional)]
+    ReadsOf,
+    /// Places written by a step, rule, effect, op, or definition.
+    #[role(optional)]
+    WritesOf,
+    /// Whether a transition case ends its machine (`exit` or terminal state).
+    #[role(optional)]
+    EndsMachine,
+    /// Components whose machines or rules serve an op.
+    #[role(optional)]
+    ServedBy,
+    /// Functions, ops, consts, and rules in words with no body or value that a node rests on.
+    #[role(optional)]
+    OpenIn,
+    /// Records and fields carried forward along a flow.
+    #[role(optional)]
+    CarriedTo,
+    /// Records and fields answered back along a flow.
+    #[role(optional)]
+    CarriedBack,
+    /// Records and fields held at any depth in a declaration.
+    #[role(optional)]
+    HeldIn,
 }
 
 /// The functions of std that read when an occasion last took place.
@@ -119,18 +149,9 @@ pub enum ModelRole {
     /// The mark of a fact the world decides.
     #[role(record, optional)]
     Observed,
-    /// The channel a fact the world decides arrives through.
-    #[role(field, optional)]
-    ObservedBy,
-    /// What a fact or an observed value names as the outside.
-    #[role(field, optional)]
-    ObservedOf,
     /// The mark of a component that is the outside.
     #[role(record, optional)]
     Outside,
-    /// The version of the outside a component stands for.
-    #[role(field, optional)]
-    OutsideVersion,
     /// The mark of a world fact about an outside component (`std.observed.fact`).
     #[role(record, optional)]
     Fact,

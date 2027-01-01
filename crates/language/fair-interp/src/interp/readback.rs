@@ -1035,7 +1035,11 @@ fn evaluate_taking<'r, 'm, W: World<'m>>(
     called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W>>>,
 ) -> Taking<'m> {
     w.vocabulary().assume();
+    eval.give_stays(w);
     let mut parts = vec![(TakingPart::Event, event, None)];
+    for stay in eval.stays.clone() {
+        parts.push((TakingPart::Event, stay, None));
+    }
     for one in called {
         let part = TakingPart::CallRule(model.handle(one.rule));
         let truth = eval.called_truth(one, w);

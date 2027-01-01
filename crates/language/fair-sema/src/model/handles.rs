@@ -2754,52 +2754,6 @@ impl<'m> Declared<'m, kind::Machine> {
     }
 }
 
-impl<'m> Declared<'m, kind::Component> {
-    /// Each step of its machines.
-    pub(crate) fn steps(&self) -> impl Iterator<Item = StepRef<'m>> + use<'m> {
-        let model = self.model;
-        let machines =
-            (model.flows().component(self.id())).map_or(&[][..], |row| &row.machines[..]);
-        let found: Vec<StepRef<'m>> = (machines.iter())
-            .filter_map(|machine| model.machines().get(*machine)?.ok())
-            .flat_map(|of| {
-                let machine = MachineRef::of(model, of);
-                machine.steps().collect::<Vec<_>>()
-            })
-            .collect();
-        found.into_iter()
-    }
-
-    /// Each call its steps make, and each that a rule of an op it serves makes at the top,
-    /// with where it is written and what it writes there.
-    #[must_use]
-    pub fn component_calls(&self) -> Vec<(CalleeRef<'m>, NodeRef, ReachAt<'m>)> {
-        let model: &'m Modelled = self.model;
-        let component = self.id();
-        let mut out: Vec<_> = self.steps().flat_map(|step| step.calls()).collect();
-        let symbols = model.signed().names().symbols();
-        for (rule, viewed) in model.bodies().every::<RuleId>() {
-            let parts = viewed.parts();
-            let served = parts
-                .parts
-                .ops()
-                .any(|op| model.flows().served_in(op, component));
-            let home = symbols.component_of(rule);
-            if !served || home != Some(component) || parts.parts.doer().is_some() {
-                continue;
-            }
-            for term in parts.parts.when.into_iter().chain([parts.parts.then]) {
-                let (calls, _) = viewed.built().term(term).step_effects(model.signed());
-                for call in calls {
-                    let callee = CalleeRef::of(model, call.callee);
-                    out.push((callee, call.term.at(), callee.writes()));
-                }
-            }
-        }
-        out
-    }
-}
-
 impl Modelled {
     /// Each rule of the own layer the steps check asks in any state.
     pub fn unheld_rules(&self) -> impl Iterator<Item = Declared<'_, kind::Rule>> {

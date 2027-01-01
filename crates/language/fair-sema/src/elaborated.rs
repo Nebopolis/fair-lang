@@ -693,6 +693,9 @@ pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
         || terms
             .fields_read()
             .any(|field| signed.roles().node_role(field).is_some())
+        || terms
+            .types_written()
+            .any(|ty| signed.types().ty(ty).asks_kinds())
 }
 
 fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Vocab) -> RuleReads {

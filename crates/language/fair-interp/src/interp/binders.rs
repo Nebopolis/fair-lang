@@ -525,6 +525,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let ty = t.ty();
+        if self.in_may.is_some() {
+            let mut err = None;
+            for (head, bound) in frames {
+                let res = self.framed(head, bound, |s| match filter {
+                    Some(filter) => {
+                        let taken = s.meant(filter, w);
+                        s.joined(Logic::And, taken, |s, w| s.meant(body, w), ty, w)
+                    }
+                    None => s.meant(body, w),
+                });
+                if let Err(why) = res {
+                    err.get_or_insert(why);
+                }
+            }
+            if let Some(why) = err {
+                return Err(why);
+            }
+            return Ok(known_of(Value::Truth(true), ty));
+        }
         let mut any = Ok(known_of(Value::Truth(false), ty));
         for (head, bound) in frames {
             let member = |s: &mut Self, w: &mut W| {
@@ -2242,6 +2261,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         common: &Common,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if let Some(done) = self.note_outcome(t, w) {
+            return done;
+        }
         let at = t.at();
         let holds = match of {
             MemberIn::Collection(held, _) => {
@@ -4343,6 +4365,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
             fn whole(&mut self, plain: Plain) -> Result<BTreeSet<Value>, Why> {
                 let layouts = self.session.model.signed().names().layouts();
                 Ok(BTreeSet::from([Value::of_plain(plain, layouts)?]))
+            }
+
+            fn kind(
+                &mut self,
+                kinds: &[fair_names::language::NodeKind],
+            ) -> Result<BTreeSet<Value>, Why> {
+                let symbols = self.session.model.signed().names().symbols();
+                let mut found = BTreeSet::new();
+                for sym in symbols.design_ids() {
+                    let holder = fair_names::symbols::Holder::Decl(sym);
+                    if holder.kind().is_some_and(|k| kinds.contains(&k)) {
+                        found.insert(Value::Node(holder));
+                    }
+                }
+                for line in symbols.lines() {
+                    let holder = fair_names::symbols::Holder::Line(line);
+                    if holder.kind().is_some_and(|k| kinds.contains(&k)) {
+                        found.insert(Value::Node(holder));
+                    }
+                }
+                Ok(found)
             }
 
             fn combine(&mut self, parts: Vec<BTreeSet<Value>>) -> BTreeSet<Value> {

@@ -24,7 +24,7 @@ use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::lone::Lone;
-use fair_sema::model::place::{Place, Reach};
+use fair_sema::model::place::{Place, Reach, Root};
 use fair_sema::model::rests::GoalOf;
 use fair_sema::model::start::GivenIn;
 use fair_sema::term::Contract;
@@ -1376,6 +1376,20 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) turns: Vec<Turn<W::Truth>>,
     /// The rules of the call whose question is read, which say what it leaves.
     pub(super) telling: Option<Telling<'m, W>>,
+    /// Each place stated at a moment during this step, with the whole reach truth where it is stated.
+    pub(super) stated_places: Vec<(Atom, W::Truth)>,
+    /// Static fact per moment: places that some rule ending at that moment states in some state.
+    pub(super) moment_stated: HashMap<Moment, Reach>,
+    /// `(moment, root)` pairs for which no stay sentence may be given.
+    pub(super) no_stay: HashSet<(Moment, Root)>,
+    /// Moments for which no stay sentence may be given for any root.
+    pub(super) no_stay_all: HashSet<Moment>,
+    /// Whether a `may` rule is currently being read to collect stated places, with its call depth.
+    pub(super) in_may: Option<usize>,
+    /// Atoms whose stay sentence has already been emitted (one per place and moment).
+    pub(super) emitted_stays: HashSet<Atom>,
+    /// Stay sentences assumed so far, checked by readback.
+    pub(super) stays: Vec<W::Truth>,
     /// Each two calls that the rules of one body name, whose order is said by
     /// no `do` list and changes what the body leaves.
     pub(super) unordered: Vec<Unordered<'m, W>>,
@@ -1501,6 +1515,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             given: StepGiven::Before,
             turns: Vec::new(),
             telling: None,
+            stated_places: Vec::new(),
+            moment_stated: HashMap::new(),
+            no_stay: HashSet::new(),
+            no_stay_all: HashSet::new(),
+            in_may: None,
+            emitted_stays: HashSet::new(),
+            stays: Vec::new(),
             unordered: Vec::new(),
             gave_reads: 0,
             named_rules: Vec::new(),
@@ -1880,6 +1901,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// given, and ties what each call of the step gave to the call: done
     /// before each question the domain asks.
     pub fn give_laws(&mut self, w: &mut W) {
+        self.give_stays(w);
         self.told = w.told();
         self.tie_gaves(w);
         self.laws_given(w);

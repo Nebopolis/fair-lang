@@ -1,4 +1,5 @@
 # fair
+use std.model { imports_of }
 use std.world { declared }
 record deliverable { path: path given deliverable_path }
 record grouping { ...deliverable, public: set[NAME] = {} given grouping_public }
@@ -13,10 +14,8 @@ record check {
   args: list[text] = [] given check_args
 }
   given check
-fn folders → set[KIND[folder]]
-  given folders
-fn imports(f: KIND[folder]) → set[KIND[folder]]
-  given imports
+fn folders → set[KIND[folder]] = each f ∈ KIND[folder] · f
+fn imports(f: KIND[folder]) → set[KIND[folder]] = imports_of(f)
 fn group_of(f: KIND[folder]) → KIND[folder]?
   given group_of
 fn member_of(f: KIND[folder]) → KIND[folder]?

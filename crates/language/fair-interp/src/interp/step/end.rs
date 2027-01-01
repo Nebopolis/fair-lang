@@ -212,6 +212,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             to: Moment::After,
             otherwise,
             typing: Typing::WrittenAgain,
+            ever_stated: self.model.stated_by_rules(
+                &fair_sema::model::place::Place::doer(),
+                end.says().iter().chain(end.allows()).copied(),
+            ),
         };
         let mut beside = |s: &mut Self, w: &mut W| {
             end.machines()

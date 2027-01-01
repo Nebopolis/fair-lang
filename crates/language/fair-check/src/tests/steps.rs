@@ -1831,6 +1831,144 @@ fn a_unique_field_is_a_condition_of_one_collection_that_each_value_is_asked() {
 }
 
 #[test]
+fn a_provider_must_keep_a_place_where_its_op_contract_states_nothing() {
+    let base = "interface Store\n\
+        \x20 op touch(ready: bool, v: int) writes v\n\
+        rule r_touch must when Store.touch ∧ ready then v' := 1\n\
+        record box { n: int }\n\
+        \x20 provides Store\n\
+        \x20   op touch writes v\n";
+    let bad = format!(
+        "{base}      rule r_set must when ready then v' := 1\n\
+         \x20     rule r_bad must when ¬ ready then v' := 2\n"
+    );
+    let found = error_codes(&bad);
+    assert!(
+        found.iter().any(|c| c == "steps.breaks"),
+        "expected provider writing unstated place to break: {found:?}"
+    );
+    let good = format!("{base}      rule r_good must when ready then v' := 1\n");
+    assert_eq!(error_codes(&good), Vec::<String>::new());
+
+    // A provider whose op has only a `may` contract rule must also keep the place
+    // in states where the `may` rule does not state it.
+    let may_bad = "interface StoreMay\n\
+        \x20 op touch(ready: bool, v: int) writes v\n\
+        rule r_touch may when StoreMay.touch ∧ ready then v' := 1\n\
+        record box { n: int }\n\
+        \x20 provides StoreMay\n\
+        \x20   op touch writes v\n\
+        \x20     rule r_bad must when ¬ ready then v' := 2\n";
+    let found_may = error_codes(may_bad);
+    assert!(
+        found_may.iter().any(|c| c == "steps.breaks"),
+        "expected provider breaking may-only op contract stay: {found_may:?}"
+    );
+}
+
+#[test]
+fn a_caller_of_an_interface_op_takes_stay_where_contract_states_nothing() {
+    let text = "enum phase = idle | done\n\
+        enum ev = go\n\
+        interface Store\n\
+        \x20 op touch(ready: bool, v: int) writes v\n\
+        rule r_touch must when Store.touch ∧ ready then v' := 1\n\
+        var s: Store\n\
+        var note: int\n\
+        var ready: bool\n\
+        var at: phase\n\
+        machine m over at on ev initial idle terminal done\n\
+        \x20 idle on go → done do s.touch(ready, note)\n\
+        rule r_keep must then note ≠ 2\n";
+    assert_eq!(error_codes(text), Vec::<String>::new());
+}
+
+#[test]
+fn call_outcomes_with_any_may_and_served_op_refusal_settle_from_rules() {
+    let set_any = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect put writes note\n  rule r_any must then note' :∈ int\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do put\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(set_any), ["steps.breaks"]);
+
+    let set_may = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect put writes note\n  rule r_must must then note' ≠ 3\n  rule r_may may then note' := 1\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do put\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(set_may), ["steps.breaks"]);
+
+    let served_refuse = "use std.observed\n\
+        interface Api\n  op Put(int) → bool\n\
+        component caller\n  via observed.outside\n\
+        component srv\n  var note: int\n\
+        \x20 rule r_put must when Api.Put ∧ input = 1 then note' := 1 ∧ answer := true\n\
+        \x20 rule r_ref must when Api.Put ∧ input ≠ 1 then answer := false\n\
+        flow caller → srv { Api.Put }\n\
+        rule r must then srv.note ≠ 2\n";
+    assert_eq!(error_codes(served_refuse), Vec::<String>::new());
+}
+
+#[test]
+fn bare_calls_supply_arbitrary_arguments_for_omitted_parameters() {
+    // Bare `do give` where `give(v: int)` writes `v` breaks `note ≠ 2` for `v = 2`,
+    // and keeps `note > 0` when `v` has a refined parameter type `int where self > 0`.
+    let breaks = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect give(v: int) writes note\n  rule r_set must then note' := v\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do give\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(breaks), ["steps.breaks"]);
+
+    let holds = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        type pos = int where self > 0\n\
+        effect give(v: pos) writes note\n  rule r_set must then note' := v\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do give\n\
+        rule r must then note > 0\n";
+    assert_eq!(error_codes(holds), Vec::<String>::new());
+
+    // Bare call named inside a rule of another effect also gets an arbitrary argument.
+    let named_breaks = "enum phase = idle | done\nenum ev = go\nvar at: phase\nvar note: int\n\
+        effect give(v: int) writes note\n  rule r_set must then note' := v\n\
+        effect run writes note\n  rule r_run must then give\n\
+        machine m over at on ev initial idle terminal done\n  idle on go → done do run\n\
+        rule r must then note ≠ 2\n";
+    assert_eq!(error_codes(named_breaks), ["steps.breaks"]);
+}
+
+#[test]
+fn an_unread_rule_does_not_force_a_place_to_stay() {
+    // A `may` rule whose named-call chain exceeds MAX_NAMED_DEPTH (8) cannot be
+    // read all the way down, so `note` must not be forced to stay as it was.
+    let text = "enum phase = idle | done\n\
+        enum ev = go\n\
+        var at: phase\n\
+        var flag: bool\n\
+        var note: int\n\
+        effect e10 writes note\n  rule r10 must then note' := 2\n\
+        effect e9 writes note\n  rule r9 must then e10\n\
+        effect e8 writes note\n  rule r8 must then e9\n\
+        effect e7 writes note\n  rule r7 must then e8\n\
+        effect e6 writes note\n  rule r6 must then e7\n\
+        effect e5 writes note\n  rule r5 must then e6\n\
+        effect e4 writes note\n  rule r4 must then e5\n\
+        effect e3 writes note\n  rule r3 must then e4\n\
+        effect e2 writes note\n  rule r2 must then e3\n\
+        effect e1 writes note\n  rule r1 must then e2\n\
+        effect put writes note\n\
+        \x20 rule r_must must when ¬ flag then note' := 1\n\
+        \x20 rule r_may may when flag then e1\n\
+        machine m over at on ev initial idle terminal done\n\
+        \x20 idle on go → done do put\n\
+        \x20 rule r must when go ∧ note ≠ 2 then note' ≠ 2\n";
+    let results = found(text);
+    assert!(
+        results
+            .iter()
+            .any(|(code, node)| code.to_string() == "steps.breaks" && node == "r"),
+        "expected unread deep may-call chain not to force note' = note: {results:?}"
+    );
+}
+
+#[test]
 fn reading_a_stream_op_input_or_answer_as_one_value_is_a_form_error() {
     let base = "use std.observed\n\
         component client\n  via observed.outside\n";
@@ -1882,4 +2020,188 @@ fn reading_a_stream_op_input_or_answer_as_one_value_is_a_form_error() {
          flow client → server {{ Svc.Pipe }}\n"
     );
     assert_eq!(error_codes(&unread_stream), Vec::<String>::new());
+}
+
+#[test]
+fn a_step_calling_an_op_over_a_flow_assumes_the_servers_serving_rules() {
+    let base = |val: &str, rule: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             interface Ops\n  \
+               op Put(int) → bool\n\
+             component worker\n  \
+               var work: job\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do Ops.Put(1)\n\
+             component server\n  \
+               rule r_serve must when Ops.Put then p' := {val} ∧ answer := true\n\
+             flow worker → server {{ Ops.Put }}\n\
+             {rule}\n"
+        )
+    };
+    let on_event = "rule r must when go then p' = 1";
+    assert_eq!(error_codes(&base("1", on_event)), Vec::<String>::new());
+    assert!(
+        error_codes(&base("2", on_event)).contains(&"steps.breaks".to_owned()),
+        "expected steps.breaks for p' := 2"
+    );
+    let changes = "rule r must when p' ≠ p then p' = 1";
+    assert_eq!(error_codes(&base("1", changes)), Vec::<String>::new());
+    let guarded = "rule r must when go ∧ p = 0 then p' ≠ 2";
+    assert_eq!(error_codes(&base("1", guarded)), Vec::<String>::new());
+    assert!(
+        error_codes(&base("2", guarded)).contains(&"steps.breaks".to_owned()),
+        "expected steps.breaks for guarded p' := 2"
+    );
+}
+
+#[test]
+fn a_flow_op_carried_to_two_servers_joins_their_writes_without_assuming_rules() {
+    let text = "\
+enum phase = idle | busy
+enum event = go
+var p: int
+record job { state: phase }
+interface Ops
+  op Put(int) → bool
+component worker
+  var work: job
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+component server_a
+  rule r_first must when Ops.Put then p' := 1 ∧ answer := true
+component server_b
+  rule r_second must when Ops.Put then p' := 2 ∧ answer := true
+flow worker → server_a { Ops.Put }
+flow worker → server_b { Ops.Put }
+rule r must when go then p' = p
+";
+    let codes = error_codes(text);
+    assert!(
+        codes.contains(&"steps.undecided".to_owned()),
+        "two servers writing p must not let p' = p pass: {codes:?}"
+    );
+}
+
+#[test]
+fn a_flow_op_taken_by_two_machine_transitions_joins_writes_of_both() {
+    let text = "\
+enum phase = idle | busy
+enum lamp = lit | dark
+enum event = go
+var p: int
+var q: int
+record job { state: phase }
+record beacon { state: lamp }
+interface Ops
+  op Put(int) → bool
+component worker
+  var work: job
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+component peer
+  var front: beacon
+  effect set_p writes p
+    rule r_p must then p' := 1
+  effect set_q writes q
+    rule r_q must then q' := 1
+  machine serving over front.state initial lit
+    lit on Ops.Put → dark do set_p gives true
+    dark on Ops.Put → lit do set_q gives true
+flow worker → peer { Ops.Put }
+rule r must when go then q' = q
+";
+    let codes = error_codes(text);
+    assert!(
+        codes.contains(&"steps.undecided".to_owned()),
+        "second transition writing q must not let q' = q pass: {codes:?}"
+    );
+}
+
+#[test]
+fn a_call_over_a_flow_keeps_a_place_only_where_its_server_leaves_it() {
+    let text = |server: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum lamp = lit | dark\n\
+             enum event = go\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             record beacon {{ state: lamp }}\n\
+             interface Ops\n  \
+               op Put(int) → bool\n\
+             component worker\n  \
+               var work: job\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do Ops.Put(1)\n\
+             component server\n{server}\
+             flow worker → server {{ Ops.Put }}\n\
+             rule r must when go ∧ p = 7 then p' = 7\n"
+        )
+    };
+    let rule = "rule r_serve must when Ops.Put then (input > 1 ⇒ p' := 1) ∧ answer := true\n";
+    assert_eq!(
+        error_codes(&text(&format!("  {rule}"))),
+        Vec::<String>::new()
+    );
+    // A rule that may state it, and a call that the serving step makes, leave it open.
+    let may = format!("  {rule}  rule r_may may when Ops.Put then p' := 2\n");
+    let does = format!(
+        "  var front: beacon\n  effect touch writes p\n  \
+         machine serving over front.state initial lit\n    \
+           lit on Ops.Put → dark do touch\n    \
+           dark on Ops.Put → lit\n    {rule}"
+    );
+    for open in [may, does] {
+        let codes = error_codes(&text(&open));
+        assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+    }
+}
+
+#[test]
+fn a_write_refinement_is_checked_in_its_step_with_call_results_and_arguments() {
+    let from_result = |val: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type few = int where self ≠ 2\n\
+             var p: few\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               effect pick → int\n    \
+                 rule r_pick must then result := {val}\n  \
+               effect put writes p do pick()\n    \
+                 rule r_set must then p' := pick().result\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do put\n"
+        )
+    };
+    assert_eq!(error_codes(&from_result("1")), Vec::<String>::new());
+    assert_eq!(error_codes(&from_result("2")), ["steps.breaks"]);
+
+    let via_param = |when_true: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type few = int where self ≠ 2\n\
+             var p: few\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               var flag: bool\n  \
+               effect pick → int writes flag\n    \
+                 rule r_flip must then flag' := (¬flag)\n    \
+                 rule r_res must then result := (match flag | true → {when_true} | false → 1)\n  \
+               effect put_v(v: int) writes p\n    \
+                 rule r_set must then p' := v\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do pick, pick, put_v(pick().result)\n"
+        )
+    };
+    assert_eq!(error_codes(&via_param("1")), Vec::<String>::new());
+    assert_eq!(error_codes(&via_param("2")), ["steps.breaks"]);
 }

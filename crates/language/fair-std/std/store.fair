@@ -1,6 +1,7 @@
 # fair
 use std.observed { observed }
 use std.clock { blocking }
+use std.model { steps_of, writes_of }
 use std.world { declared }
 enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
@@ -33,7 +34,7 @@ record dir[K = no_holes] {
 fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
 record log {
-  entry: KIND[`record` ∪ `enum`] given log_entry,
+  entry: KIND[`record` ∪ `enum`],
   by: member[entry]? = none,
   most: int,
   line_most: int? = none,
@@ -58,10 +59,15 @@ effect advance(c: cursor, to: int) writes c.at
   rule q_stays must when to ≤ c.at then c.at' := c.at
 record written_as { type: TYPE }
   via attr { on = { field, `record` } }
-record frame { writes: set[NAME[file ∪ dir ∪ log]] = {} given frame_writes }
-  given frame
+record frame { writes: set[NAME[file ∪ dir ∪ log]] = {} }
   via attr { on = { `component` } }
-const frames: check_kind = _ {}
+rule frame_writes must then (
+  ∀ c ∈ KIND[`component`] · (
+    match attr_of(c, frame)
+    | none → true
+    | @f → (∀ s ∈ steps_of(c) · ∀ w ∈ writes_of(s) · w ∈ NAME[file ∪ dir ∪ log] ⇒ w ∈ f.writes)
+  )
+)
 effect write[T, K](f: file[T, K]) writes f
   via blocking
   rule s_once_never_rewritten must then ¬ (f.written = `once` ∧ written(f))

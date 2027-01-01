@@ -655,10 +655,7 @@ impl<'m> Rates<'m> {
     /// What `line` brings its receiver to hold at once, or none where it
     /// carries no waited op or its calls grow without bound.
     fn term(&mut self, line: LineRef<'m>) -> Result<Option<Term>, Gap> {
-        let ops: Vec<_> = line
-            .ops()
-            .filter(|op| op.waits().waiting().is_some())
-            .collect();
+        let ops: Vec<_> = line.ops().filter(Declared::waits).collect();
         if ops.is_empty() {
             return Ok(None);
         }

@@ -14,7 +14,7 @@ use crate::oblige::{About, Asked, GoalDraft, Meets};
 use crate::within::Subject;
 use crate::{
     attrs, compose, cost, flows, functions, journeys, levels, load, machines, model, owed,
-    refinement, routines, shapes, steps, surface, views, world,
+    refinement, routines, shapes, steps, surface, views,
 };
 
 /// Each value of a sound body against each refinement its place asks:
@@ -59,14 +59,8 @@ pub(crate) fn run<'m>(
     steps::ask(cx, &mut Asked::new::<StepsCode>(draft));
     compose::member_rules(cx, &mut Asked::new::<CompositionCode>(draft));
     Asked::new::<StepsCode>(draft).rest(cx);
-    world::frames(cx, &mut report);
-    world::waits(cx, &mut report);
     let (costs, handlers) = cost::check(cx, &mut report);
     load::check(cx, &handlers, &mut report);
-    world::execs(cx, &mut report);
-    world::check(cx, &mut report);
-    world::ownership(cx, &mut report);
-    world::secrets(cx, &mut report);
     levels::check(cx, &mut report);
     refinement::check(cx, &mut report);
     journeys::check(cx, &mut report);

@@ -34,6 +34,14 @@ impl Whose {
         }
     }
 
+    /// The machine whose instance it is, none for the doer.
+    pub(crate) const fn machine(self) -> Option<MachineId> {
+        match self {
+            Whose::Machine(machine) | Whose::AnyMember(machine) => Some(machine),
+            Whose::Doer => None,
+        }
+    }
+
     /// The type of the instance, `doer` being the type of the doer's.
     pub(crate) fn ty(self, sigs: Signatures<'_>, doer: Option<TyId>) -> Option<TyId> {
         match self {

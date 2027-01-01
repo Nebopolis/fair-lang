@@ -51,6 +51,16 @@ impl<'m> DesignStep<'m> {
         }
     }
 
+    /// Where the design writes this step.
+    #[must_use]
+    pub fn at(&self) -> NodeRef {
+        match *self {
+            DesignStep::Machine(step) => step.at(),
+            DesignStep::Lone(lone) => lone.at(),
+            DesignStep::End(end) => end.at(),
+        }
+    }
+
     /// The machine whose instance this step changes, if any.
     #[must_use]
     pub fn machine(&self) -> Option<MachineRef<'m>> {

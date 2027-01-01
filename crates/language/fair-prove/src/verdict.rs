@@ -10,7 +10,7 @@ use fair_sema::model::lines::Arrival;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_value::Culprit;
 
-use fair_interp::eval::Met;
+use fair_interp::eval::{Met, ModelBreak};
 use fair_interp::interp::case::{Ran, Stuck};
 use fair_interp::interp::handles::{AskedOf, CallCheck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
@@ -321,6 +321,46 @@ impl<'m> Decided<'m> {
         }
     }
 
+    /// Active bindings on an undecided model goal, if any, paired with its model.
+    #[must_use]
+    pub fn undecided_model_bindings(&self) -> Option<(&'m Modelled, &[(Name, ModelValue<'m>)])> {
+        let Verdict::Undecided(Blocker::Uncomputed(u)) = &self.verdict else {
+            return None;
+        };
+        let model = match &self.goal.0 {
+            GoalForms::OverModel(asked) => asked.rule.owner(),
+            GoalForms::OverDeclared(asked) => asked.at.rule().owner(),
+            _ => return None,
+        };
+        (!u.bindings.is_empty()).then_some((model, &u.bindings[..]))
+    }
+
+    /// For a breaking `OverModel` rule, each failing assignment paired with its
+    /// model and a single-break verdict.
+    #[must_use]
+    pub fn break_items(&self) -> Option<(&'m Modelled, Vec<(ModelBreak<'m>, Decided<'m>)>)> {
+        let Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(breaks))) = &self.verdict
+        else {
+            return None;
+        };
+        let GoalForms::OverModel(asked) = &self.goal.0 else {
+            return None;
+        };
+        let items = breaks
+            .iter()
+            .map(|one| {
+                let single = Decided::of(
+                    self.goal.clone(),
+                    Verdict::Concluded(Concluded::Breaks(Witness::ModelBreaks(Box::from([
+                        one.clone()
+                    ])))),
+                );
+                (one.clone(), single)
+            })
+            .collect();
+        Some((asked.rule.owner(), items))
+    }
+
     /// Whether it is asked whether some value meets what a function with no body states.
     #[must_use]
     pub const fn is_of_a_contract(&self) -> bool {
@@ -572,6 +612,7 @@ impl<'m> Witness<'m> {
 pub(crate) struct Uncomputed<'m> {
     why: ModelNoValue<'m>,
     of: What<'m>,
+    bindings: Box<[(Name, ModelValue<'m>)]>,
 }
 
 /// What of a goal evaluation did not compute.
@@ -589,10 +630,19 @@ impl<'m> Uncomputed<'m> {
     /// Evaluation's reason it did not compute `of`, or why the goal has no
     /// verdict: the error it rests on, or the checker's own fault.
     pub(crate) fn of(why: ModelNoValue<'m>, of: What<'m>) -> Result<Uncomputed<'m>, NoTerm<'m>> {
+        Self::of_bindings(why, of, Box::default())
+    }
+
+    /// As [`Self::of`], remembering the active model-rule bindings.
+    pub(crate) fn of_bindings(
+        why: ModelNoValue<'m>,
+        of: What<'m>,
+        bindings: Box<[(Name, ModelValue<'m>)]>,
+    ) -> Result<Uncomputed<'m>, NoTerm<'m>> {
         match why.culprit() {
             Culprit::Erred(error) => Err(NoTerm::Failed(error.clone())),
             Culprit::Checker(_) => Err(Fault::Checker(why.said()).into()),
-            Culprit::Range | Culprit::Open => Ok(Uncomputed { why, of }),
+            Culprit::Range | Culprit::Open => Ok(Uncomputed { why, of, bindings }),
         }
     }
 }
@@ -728,17 +778,24 @@ impl Witness<'_> {
                 out
             }
             Witness::Inputs(inputs, calls) => inputs_shown(inputs, calls),
-            Witness::Bound(names) => {
-                let mut each = CitedText::new();
-                for (at, (name, sym)) in names.iter().enumerate() {
-                    each = each.text(if at == 0 { " for " } else { ", " });
-                    each = (each.text(name.as_str()).text(" = ")).cite(sym.path());
-                }
-                each
-            }
+            Witness::ModelBreaks(breaks) => model_breaks_shown(breaks),
         };
         Phrase::Of(of)
     }
+}
+
+fn model_breaks_shown(breaks: &[ModelBreak<'_>]) -> CitedText<Cited> {
+    let mut out = CitedText::new();
+    for (nth, one) in breaks.iter().enumerate() {
+        if nth > 0 {
+            out = out.text("; ");
+        }
+        for (at, (name, value)) in one.bindings.iter().enumerate() {
+            out = out.text(if at == 0 { " for " } else { ", " });
+            out = out.text(name.as_str()).text(" = ").then(&value.said());
+        }
+    }
+    out
 }
 
 /// Formats the inputs and open-call reads for [`Witness::Inputs`].
@@ -1081,9 +1138,8 @@ pub(crate) enum Witness<'m> {
         /// Values read from the breaking start state.
         reads: ModelReads<'m>,
     },
-    /// Each name a tuple of declared values that breaks the goal binds,
-    /// with the value bound to it.
-    Bound(Box<[(Name, Declared<'m, Any>)]>),
+    /// Each failing assignment of a model rule, with its bound names and values.
+    ModelBreaks(Box<[ModelBreak<'m>]>),
     /// States or transition steps where a run within a bound is held.
     Stalls {
         /// The first place where a run is held, with why.

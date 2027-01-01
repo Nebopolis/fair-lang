@@ -578,7 +578,7 @@ impl ImpactGraph {
         let mut transition_parents: BTreeMap<NodeRef, Sym> = BTreeMap::new();
         for line in symbols.lines() {
             match line {
-                LineAt::Transition(at) => {
+                LineAt::Transition(at) | LineAt::Case(at, _) => {
                     if let Some(parent) = Holder::Line(line).parent(symbols) {
                         let node = NodeRef::from(at);
                         transition_parents.insert(node, parent);
@@ -789,7 +789,9 @@ impl ImpactGraph {
         let symbols = model.signed().names().symbols();
         match site.on {
             Holder::Decl(sym) => vec![sym],
-            Holder::Line(LineAt::Transition(_)) => site.on.parent(symbols).into_iter().collect(),
+            Holder::Line(LineAt::Transition(_) | LineAt::Case(..)) => {
+                site.on.parent(symbols).into_iter().collect()
+            }
             Holder::Line(LineAt::Flow(at)) => {
                 let targets = self.flow_line_targets_around(model.span(NodeRef::from(at)));
                 if targets.is_empty() {
@@ -1514,10 +1516,9 @@ fn holder_targets(
 ) -> Vec<Sym> {
     match holder {
         Holder::Decl(sym) => vec![sym],
-        Holder::Line(LineAt::Transition(at)) => Holder::Line(LineAt::Transition(at))
-            .parent(symbols)
-            .into_iter()
-            .collect(),
+        Holder::Line(line @ (LineAt::Transition(_) | LineAt::Case(..))) => {
+            Holder::Line(line).parent(symbols).into_iter().collect()
+        }
         Holder::Line(LineAt::Flow(at)) => {
             flow_targets_by_node.get(&at).cloned().unwrap_or_else(|| {
                 Holder::Line(LineAt::Flow(at))
