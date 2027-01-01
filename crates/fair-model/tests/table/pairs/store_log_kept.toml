@@ -1,6 +1,7 @@
 of = "store.log kept"
 says = "A log kept in `memory` does not keep its logged entries across a process restart."
 guide = "13, Scope; std.store (keeping)"
+unclear = "13 says that a start leaves a var or a field as it was where it is `store.kept`, and nothing of a log's `kept`"
 
 [both]
 "b.fair" = """

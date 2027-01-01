@@ -1,6 +1,7 @@
 of = "view.shown at"
 says = "A field carries `via view.shown` naming a view that does not include the field in its `shows`."
 guide = "std.view"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
 
 [both]
 "a.fair" = """

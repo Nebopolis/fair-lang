@@ -221,12 +221,11 @@ impl Cell<'_> {
             (Some(call), Writes::Now) => ("stay".to_owned(), call.clone()),
             (None, _) => {
                 let stays = place.stays.get(&stand).filter(|_| writes == Writes::Now);
-                let becomes = match stays.or_else(|| place.sets.get(&stand)) {
-                    Some(sets) => step.before.clone() + &sets.replace("{value}", value),
-                    None => {
-                        let sign = if step.is_any { ":∈" } else { ":=" };
-                        format!("{} {sign} {value}", self.read(Stand::Call, true)?)
-                    }
+                let becomes = if let Some(sets) = stays.or_else(|| place.sets.get(&stand)) {
+                    step.before.clone() + &sets.replace("{value}", value)
+                } else {
+                    let sign = if step.is_any { ":∈" } else { ":=" };
+                    format!("{} {sign} {value}", self.read(Stand::Call, true)?)
                 };
                 (busy, becomes)
             }

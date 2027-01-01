@@ -1,0 +1,29 @@
+of = "op: \"→\" TYPE {\"|\" VARIANT}, a second variant"
+says = "A step gives a second refusal that the op's result does not list."
+guide = "7, Contracts; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+component client
+  via observed.outside
+component server
+  rule r_ok must when Svc.Check ∧ input > 0 then answer := 1
+  rule r_bad must when Svc.Check ∧ input ≤ 0 then answer := late { by = 1 }
+flow client → server { Svc.Check }
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → int | refused | late { by: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Svc
+  op Check(int) → int | refused | gone { by: int }
+"""

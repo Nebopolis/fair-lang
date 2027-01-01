@@ -1,0 +1,30 @@
+of = "FREE: \"max\" RANGED KEY {KEY}"
+says = "A function with `∈ max x ∈ xs by` three keys gives any of the members that tie on all three."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+record item { a: int, b: int, c: int, v: int }
+fn pick → item? ∈ max x ∈ xs by x.a by x.b by x.c
+fn is_last(want: item) → bool = pick = want
+  rule r must then want = item { a = 1, b = 1, c = 2, v = 10 } ⇒ result
+"""
+
+[right]
+"a.fair" = """
+# fair
+const xs: set[item] = {
+  item { a = 1, b = 1, c = 2, v = 10 },
+  item { a = 1, b = 1, c = 1, v = 20 }
+}
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const xs: set[item] = {
+  item { a = 1, b = 1, c = 2, v = 10 },
+  item { a = 1, b = 1, c = 2, v = 20 }
+}
+"""

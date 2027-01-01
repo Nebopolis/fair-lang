@@ -1,0 +1,22 @@
+of = "KEY: third \"by\" (in max)"
+says = "A third `by` key in `max` takes the other of two members that tie on the first two."
+guide = "7, Keys and ties"
+
+[both]
+"b.fair" = """
+# fair
+record item { a: int, b: int, c: int }
+const xs: set[item] = { item { a = 1, b = 1, c = 20 }, item { a = 1, b = 1, c = 10 } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then (max x ∈ xs by x.a by x.b by x.c) = item { a = 1, b = 1, c = 20 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then (max x ∈ xs by x.a by x.b by x.c desc) = item { a = 1, b = 1, c = 20 }
+"""

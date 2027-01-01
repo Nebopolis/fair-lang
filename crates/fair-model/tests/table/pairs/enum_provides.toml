@@ -1,0 +1,29 @@
+of = "enum: provides"
+says = "An enum's definition of an op gives another value than the rule needs."
+guide = "6, Provisions; 12, Definitions"
+
+[both]
+"b.fair" = """
+# fair
+interface Sized
+  op size() → int
+const c: shade = dark
+fn size_of(x: Sized) → int = x.size()
+rule r must then size_of(c) = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum shade = light | dark
+  provides Sized
+    op size = match this | light → 1 | dark → 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum shade = light | dark
+  provides Sized
+    op size = match this | light → 2 | dark → 1
+"""

@@ -447,9 +447,12 @@ dependencies = [
  "fair-base",
  "fair-compare",
  "fair-core",
+ "fair-deliver",
  "fair-form",
  "fair-lang",
+ "fair-lang-base",
  "fair-os",
+ "fair-syntax",
  "serde",
 ]
 

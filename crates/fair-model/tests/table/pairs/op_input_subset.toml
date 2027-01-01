@@ -1,0 +1,35 @@
+of = "TTAIL: \".\" MEMBER \".\" MEMBER"
+says = "A call gives an op a variant that the subset its input names leaves out."
+guide = "6, Enums are sums; 12, Components, interfaces, ops and flows"
+
+[both]
+"sub/a.fair" = """
+# fair
+pub enum shade = light | dark | black
+  subset deep = dark | black
+  subset soft = light | dark
+"""
+"b.fair" = """
+# fair
+use sub
+record box { n: int }
+  provides Taker
+    op take = n
+const c: int = (box { n = 1 }).take(sub.shade.black)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use sub
+interface Taker
+  op take(sub.shade.deep) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use sub
+interface Taker
+  op take(sub.shade.soft) → int
+"""

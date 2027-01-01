@@ -1,0 +1,6 @@
+# Each part of the grammar that no design of the table has, and why.
+"CMP: \"before\"" = "the guide says that it is undecided"
+"TIGHT: \"□\"" = "the guide says that an operator within another is undecided"
+"TIGHT: \"◇\"" = "the guide says that an operator within another is undecided"
+"FIELD: [given] after \"=\"" = "only std's modules write `given`"
+"FIELD: given after \"=\"" = "only std's modules write `given`"

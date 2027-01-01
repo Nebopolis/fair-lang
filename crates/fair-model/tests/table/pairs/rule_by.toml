@@ -1,0 +1,21 @@
+of = "rule: \"by\" NAME"
+says = "The word after `by` is no way to discharge a rule."
+guide = "13, Rules"
+
+[both]
+"b.fair" = """
+# fair
+const x: int = 1
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must by check then x = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must by guess then x = 1
+"""

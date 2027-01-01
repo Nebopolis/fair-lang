@@ -119,6 +119,9 @@ pub(crate) struct Step {
     pub(crate) says: String,
     /// The guide's section and bullet that says what it does.
     pub(crate) guide: String,
+    /// Where the guide also reads another way, how.
+    #[serde(default)]
+    pub(crate) unclear: Option<String>,
     /// The whole design around it, with holes for the other parts.
     pub(crate) design: String,
     /// What a `when` names it by.

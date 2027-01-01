@@ -1,0 +1,26 @@
+of = "OP_INPUT: \"(\" EXPR \"where\" EXPR \")\" [TTAIL]"
+says = "A call gives an op a value that the refinement of its input's type leaves out."
+guide = "6, Refinements; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+record box { n: int }
+  provides Taker
+    op take = n
+const c: int = (box { n = 1 }).take(0)
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Taker
+  op take((int where self ≥ 0)?) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Taker
+  op take((int where self > 0)?) → int
+"""

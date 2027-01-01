@@ -1,5 +1,6 @@
 says = "A transition that calls an op carried by a flow to a machine of a second component."
 guide = "12, An op is served by its component: a transition that names the op takes it in the machine's step; 10, Do-lists"
+unclear = "10 says that a call assumes the callee's rules and frame, and 14 that no run decides what a machine does on an op that another machine's step calls. Neither says whether the machine may be where it takes no such op"
 occasion = "go"
 machine = "turning"
 does = "(and (idle now) (= next value))"

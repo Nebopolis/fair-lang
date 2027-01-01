@@ -295,8 +295,9 @@ If you changed a term form, an operator, a law or std, also hold the checker aga
 ```bash
 (cd lean && lake build)
 cargo test --workspace --test questions -- --ignored
+cargo test --workspace --test table -- --ignored
 ```
 
-CI runs both commands for every pull request, whatever you changed.
+CI runs all three commands for every pull request, whatever you changed.
 
 The lints in `Cargo.toml` refuse `unsafe`, `todo!` and dead code. `clippy.toml` refuses calls that belong to one crate, such as decoding JSON outside `fair-form`. When it stops you, call the crate that owns the job instead.

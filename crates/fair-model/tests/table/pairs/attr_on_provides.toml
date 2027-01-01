@@ -1,0 +1,30 @@
+of = "provides: part"
+says = "An attribute of a `provides` line gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+interface Sized
+  op size() → int
+record tag { n: int }
+  via attr { on = { provision } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides Sized
+    via tag { n = 1 }
+    op size = n
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  provides Sized
+    via tag { n = true }
+    op size = n
+"""

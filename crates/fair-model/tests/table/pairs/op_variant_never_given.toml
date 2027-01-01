@@ -1,6 +1,7 @@
 of = "op: \"→\" TYPE \"|\" VARIANT"
 says = "An op lists a result variant (`| refused`) that the serving component never gives."
 guide = "12, Components, interfaces, ops and flows"
+unclear = "7 says that an answer is a value of one of the arms, and not that each arm is given"
 
 [both]
 "b.fair" = """

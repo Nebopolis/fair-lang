@@ -35,6 +35,9 @@ The test reads the parts as it runs, so a change to one needs no build. Each lin
 | `false-for-another-reason` | that it is false, as no step writes what it reads, where one does |
 | `other-breaks` | that something else is false, which the design does not state wrongly |
 | `refused` | that it is no design to ask |
+| `guide-unclear` | something else than the part, which has `unclear` |
+
+`unclear` stands in a step or a pair where the guide can also be read another way, or does not say that the wrong design is wrong. It gives what the guide does say. So each other line is a fault of the checker, and each of these is a question to the language.
 
 ## Values
 
@@ -236,10 +239,12 @@ unit pound = 90penny
 
 `nothing.toml` lists each part with which a design says nothing that can be false, with the guide's words for it.
 
+Each part of the grammar stands in a design of the table. The test compares the designs with the grammar that the parser reads by, so a new form of the language fails it until a pair or a cell has the form. `grammar.toml` lists the parts that no design has, and why.
+
 ## Is a part right?
 
 1. Its formula comes from the guide, at the place `guide` names. Write it before you run the checker.
 2. Each of its designs is one the checker can ask. "No design to ask" is a fault of the part, or a gap of the language, and "something else breaks" is most often a second fault in the design.
 3. Read one of its designs whole, and say of it in words whether the statement is true. Z3 has to say the same.
 4. Where the checker then differs, look at the design by the guide. Where the guide is on your side, leave the part as it is. That cell is what the table is for.
-5. Where the guide does not say, write so in your report. Do not choose.
+5. Where the guide does not say, give the part `unclear`. Do not choose.

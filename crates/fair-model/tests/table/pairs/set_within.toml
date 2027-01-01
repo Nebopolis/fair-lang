@@ -1,0 +1,21 @@
+of = "CMP: \"⊆\""
+says = "A set has a member that the set it should lie in has not."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const xs: set[int] = { 1, 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then { 1 } ⊆ xs
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then { 1, 3 } ⊆ xs
+"""

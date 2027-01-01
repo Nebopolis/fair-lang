@@ -1,0 +1,29 @@
+of = "type: provides"
+says = "An alias's definition of an op gives another value than the rule needs."
+guide = "6, Provisions"
+
+[both]
+"b.fair" = """
+# fair
+interface Sized
+  op size() → int
+const r_rows: rows = [1, 2]
+fn size_of(x: Sized) → int = x.size()
+rule r must then size_of(r_rows) = 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+type rows = list[int]
+  provides Sized
+    op size = length(this)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type rows = list[int]
+  provides Sized
+    op size = length(this) + 1
+"""

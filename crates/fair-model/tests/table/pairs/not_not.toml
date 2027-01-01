@@ -1,0 +1,21 @@
+of = "TIGHT: \"¬\""
+says = "A statement denied twice is false."
+guide = "7, Prefix operators"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then ¬¬(x = 1)
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: int = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: int = 2
+"""

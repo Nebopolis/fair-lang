@@ -1,0 +1,21 @@
+of = "JUNCT: \"∨\", a fourth operand"
+says = "None of four statements joined with `∨` is true."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const x: int = 5
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then x = 1 ∨ x = 2 ∨ x = 3 ∨ x = 5
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x = 1 ∨ x = 2 ∨ x = 3 ∨ x = 4
+"""

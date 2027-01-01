@@ -1,0 +1,24 @@
+of = "method: TPARAMS, a third MPARAM"
+says = "An inherent op of a type parameter gives its third argument's type, and another is asked."
+guide = "6, Inherent ops"
+
+[both]
+"b.fair" = """
+# fair
+record box { n: int }
+  op pick[T](self, a: T, b: T) → T
+    | box { @n }, _, _ when n > 0 → a
+    | _, _, _ → b
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: int = (box { n = 1 }).pick(1, 2)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: int = (box { n = 1 }).pick("a", "b")
+"""

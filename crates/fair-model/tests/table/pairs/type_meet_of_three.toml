@@ -1,0 +1,32 @@
+of = "TMEET: a third operand of \"∩\""
+says = "A value that provides two interfaces is passed where a meet of three is asked."
+guide = "6, Interfaces as types"
+
+[both]
+"b.fair" = """
+# fair
+interface A
+  op fa() → int
+interface B
+  op fb() → int
+interface C
+  op fc() → int
+record part { n: int }
+  provides A
+    op fa = n
+  provides B
+    op fb = n
+const c: int = read_a(part { n = 1 })
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn read_a(x: A ∩ B) → int = x.fa()
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn read_a(x: A ∩ B ∩ C) → int = x.fa()
+"""

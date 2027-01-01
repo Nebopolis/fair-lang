@@ -9,7 +9,7 @@ use fair_base::{Plainly, Severity};
 use serde::Deserialize;
 
 use crate::parts::{self, file};
-use crate::{each, hold_to, load, std};
+use crate::{UNCLEAR, each, hold_to, load, std};
 
 /// A design, by the path of each of its files.
 type Files = BTreeMap<String, String>;
@@ -23,6 +23,9 @@ struct Pair {
     says: String,
     /// The guide's section and bullet that says so.
     guide: String,
+    /// Where the guide does not say that the wrong design is wrong, what it does say.
+    #[serde(default)]
+    unclear: Option<String>,
     /// Files of both.
     #[serde(default)]
     both: Files,
@@ -71,6 +74,13 @@ fn found(std: &fair_lang::Std, pair: &Pair, own: &Files) -> (Found, bool) {
     (found, has_error)
 }
 
+/// The text of each file of each pair.
+pub(crate) fn texts() -> Vec<String> {
+    let pairs = parts::each::<Pair>("pairs").into_values();
+    let files = pairs.flat_map(|pair| [pair.both, pair.right, pair.wrong]);
+    files.flat_map(Files::into_values).collect()
+}
+
 #[test]
 fn the_checker_tells_the_designs_of_each_pair_apart() {
     let pairs: Vec<(String, Pair)> = parts::each("pairs").into_iter().collect();
@@ -111,6 +121,7 @@ fn the_checker_tells_the_designs_of_each_pair_apart() {
             let _ = writeln!(report, "told\t{name}\t{new:?}");
             continue;
         };
+        let how = pair.unclear.as_ref().map_or(how, |_| UNCLEAR);
         let line = format!("{how}\t{name}");
         let _ = writeln!(report, "{line}\t{}\t{said}", pair.of);
         lines.insert(line);

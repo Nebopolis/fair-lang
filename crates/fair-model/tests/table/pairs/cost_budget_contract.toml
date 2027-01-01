@@ -1,6 +1,7 @@
 of = "cost.budget (a function with a contract and no body)"
 says = "A function that gives the length of a list, by its contract and with no body, has a budget that allows a constant number of rows."
 guide = "10, Budgets: a plain `cost.budget` allows no factor"
+unclear = "10 says that a call of a function with no body reads rows the check does not know, and not what the function's own budget is held to"
 
 [both]
 "b.fair" = """

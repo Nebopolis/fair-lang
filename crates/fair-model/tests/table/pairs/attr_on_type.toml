@@ -1,0 +1,26 @@
+of = "type: {part}"
+says = "An attribute stands on a type's alias, which is none of the kinds of node an attribute may sit on."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { `record`, `enum` } }
+record tag { n: int }
+  via attr { on = { `record`, `enum` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+type name = text
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type name = text
+  via mark
+  via tag { n = 1 }
+"""

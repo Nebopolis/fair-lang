@@ -1,0 +1,26 @@
+of = "PATTERN: \"-\" QUANTITY, \"..\" \"-\""
+says = "A pattern of a range below zero leaves the value out."
+guide = "10, Patterns"
+
+[both]
+"b.fair" = """
+# fair
+const d: duration = -3ms
+rule r must then is_near(d)
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn is_near(x: duration) → bool
+  | -5ms..-2ms → true
+  | _ → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn is_near(x: duration) → bool
+  | -5ms..-4ms → true
+  | _ → false
+"""

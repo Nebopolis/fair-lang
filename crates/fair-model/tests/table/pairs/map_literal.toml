@@ -1,0 +1,21 @@
+of = "PRIM: \"{\" EXPR \":\" EXPR {\",\" EXPR \":\" EXPR} \"}\""
+says = "A map written out holds another value under its third key than the rule needs."
+guide = "7, Maps"
+
+[both]
+"b.fair" = """
+# fair
+const m: map[text, int] = { "a": 1, "b": 2, "c": 3 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then lookup(m, "c") = 3
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then lookup(m, "c") = 2
+"""

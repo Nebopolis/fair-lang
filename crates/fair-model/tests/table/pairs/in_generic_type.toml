@@ -1,0 +1,22 @@
+of = "POST: \"[\" TYPE {\",\" TYPE} \"]\", a third argument"
+says = "A value is not of the record at the three types a test names."
+guide = "6, A test for a type"
+
+[both]
+"b.fair" = """
+# fair
+record triple[A, B, C] { a: A, b: B, c: C }
+const x: triple[int, text, int?] = triple { a = 1, b = "b", c = none }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then x ∈ triple[int, text, int?]
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x ∈ triple[int, text, int]
+"""

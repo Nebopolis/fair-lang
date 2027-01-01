@@ -1,0 +1,21 @@
+of = "type: TPARAMS"
+says = "A value is not of an alias at the type it is given."
+guide = "6, Type parameters"
+
+[both]
+"b.fair" = """
+# fair
+type two[T] = (T, T)
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: two[int] = (1, 2)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: two[text] = (1, 2)
+"""

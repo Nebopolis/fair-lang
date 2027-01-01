@@ -1,0 +1,30 @@
+of = "section: {part}, a second"
+says = "The second attribute of a section gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record mark {}
+  via attr { on = { `section` } }
+record tag { n: int }
+  via attr { on = { `section` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+section one
+  via mark
+  via tag { n = 1 }
+const x: int = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+section one
+  via mark
+  via tag { n = true }
+const x: int = 1
+"""

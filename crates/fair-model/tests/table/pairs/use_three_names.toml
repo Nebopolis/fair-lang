@@ -1,0 +1,26 @@
+of = "use: a third name in the braces"
+says = "A file uses the third name of a `use`, which the folder does not export."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+use sub { x, y, z }
+rule r must then x + y = z
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub const x: int = 1
+pub const y: int = 2
+pub const z: int = 3
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+pub const x: int = 1
+pub const y: int = 2
+const z: int = 3
+"""

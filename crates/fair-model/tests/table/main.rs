@@ -7,6 +7,7 @@
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
 mod cell;
+mod grammar;
 mod pairs;
 mod parts;
 
@@ -147,6 +148,9 @@ fn hold_to(list: &str, found: &BTreeSet<String>) {
     );
 }
 
+/// How the checker differs where the guide does not settle which of the two is right.
+const UNCLEAR: &str = "guide-unclear";
+
 /// The text of a script.
 struct Script<'a>(&'a str);
 
@@ -280,7 +284,10 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
         let (statement, step, place) = (cell.statement.0, cell.step.0, cell.place.0);
         let writes = design.writes.word();
         both.entry((statement, place)).or_default().insert(is_true);
-        let differs = said.differs(is_true);
+        let mut differs = said.differs(is_true);
+        if differs.is_some() && cell.step.1.unclear.is_some() {
+            differs = Some(UNCLEAR);
+        }
         *counts
             .entry(differs.unwrap_or("the same"))
             .or_insert(0_usize) += 1;

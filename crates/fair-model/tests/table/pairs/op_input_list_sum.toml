@@ -1,0 +1,26 @@
+of = "TTAIL: \"[\" TYPE \"]\" {\"∪\" TMEET}"
+says = "A call gives an op a value that is of no arm of a sum that starts with a list."
+guide = "6, Sums; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+record box { n: int }
+  provides Taker
+    op take = n
+const c: int = (box { n = 1 }).take("hi")
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Taker
+  op take(list[int] ∪ bool ∪ text) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Taker
+  op take(list[int] ∪ bool ∪ ratio) → int
+"""

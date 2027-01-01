@@ -1,0 +1,24 @@
+of = "type: [\"pub\"] method"
+says = "Another folder calls an opaque type's op that is not public."
+guide = "4, Folder interfaces; 6, Inherent ops"
+
+[both]
+"b.fair" = """
+# fair
+use sub
+fn same_of(a: sub.token, b: sub.token) → bool = a.same(b)
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub type token
+  pub op same(self, other: token) → bool = self = other
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+pub type token
+  op same(self, other: token) → bool = self = other
+"""

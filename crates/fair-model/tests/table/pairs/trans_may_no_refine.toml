@@ -1,6 +1,7 @@
 of = "trans: \"may\" (without refines)"
 says = "A `may` transition is optional, so a liveness rule requiring the target state to be reached is not guaranteed."
 guide = "11, Modal transitions; 14, Rules along a run"
+unclear = "11 says that the implementation may leave such a transition out, and 14 asks `◇` along the runs of the machine as it is written"
 
 [both]
 "b.fair" = """

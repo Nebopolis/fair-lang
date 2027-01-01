@@ -1,6 +1,7 @@
 of = "store.mount writable"
 says = "A step writes a file under a directory whose `store.mount` has `writable = false`."
 guide = "std.store"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
 
 [both]
 "a.fair" = """

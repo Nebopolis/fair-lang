@@ -1,6 +1,7 @@
 of = "GRADE: \"may\" (rule)"
 says = "A `may` rule is false."
 guide = "13, Grades"
+unclear = "13 says that `may` allows a behaviour, and not what a `may` rule asks of a state"
 
 [both]
 "b.fair" = """

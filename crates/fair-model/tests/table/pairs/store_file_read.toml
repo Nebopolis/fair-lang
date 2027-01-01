@@ -1,6 +1,7 @@
 of = "store.file read"
 says = "A step reads a file declared with `read = never`."
 guide = "std.store (read_mode)"
+unclear = "the module declares it, and neither its rules nor the guide say what breaks it"
 
 [both]
 "b.fair" = """

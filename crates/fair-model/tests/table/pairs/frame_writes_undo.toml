@@ -1,0 +1,31 @@
+of = "FRAME: \"writes\" QNAME {\",\" QNAME} \"undo\" QNAME"
+says = "An inherent op writes a field that the three its frame names leave out."
+guide = "6, Inherent ops; 10, Compensation"
+
+[both]
+"b.fair" = """
+# fair
+var log: int
+effect clear writes log
+  rule r_clear must then log' := 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { a: int, b: int, c: int, d: int }
+  op reset(self) writes self.a, self.b, self.c undo clear
+    rule r_a must then self.a' := 0
+    rule r_b must then self.b' := 0
+    rule r_c must then self.c' := 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { a: int, b: int, c: int, d: int }
+  op reset(self) writes self.a, self.b, self.d undo clear
+    rule r_a must then self.a' := 0
+    rule r_b must then self.b' := 0
+    rule r_c must then self.c' := 0
+"""

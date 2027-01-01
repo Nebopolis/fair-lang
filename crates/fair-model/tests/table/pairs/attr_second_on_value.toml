@@ -1,0 +1,29 @@
+of = "value: {part}, a second"
+says = "The second attribute of a declared value gives a field a value that is not of its type."
+guide = "8, Attributes; 9, Templates and declared values"
+
+[both]
+"b.fair" = """
+# fair
+record cfg { n: int }
+record mark {}
+  via attr { on = { `const` } }
+record tag { n: int }
+  via attr { on = { `const` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+cfg main { n = 1 }
+  via mark
+  via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+cfg main { n = 1 }
+  via mark
+  via tag { n = true }
+"""

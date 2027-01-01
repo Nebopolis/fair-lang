@@ -1,0 +1,31 @@
+of = "trans: part"
+says = "An attribute of a transition gives a field a value that is not of its type."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = idle | busy
+enum ev = go via observed.observed
+record job { state: phase }
+var w: job
+record tag { n: int }
+  via attr { on = { transition } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal busy
+  idle on go → busy
+    via tag { n = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+machine m over w.state on ev initial idle terminal busy
+  idle on go → busy
+    via tag { n = true }
+"""

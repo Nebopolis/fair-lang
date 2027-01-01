@@ -1,0 +1,41 @@
+of = "TTAIL: {\"∩\" TARM} {\"∪\" TMEET}"
+says = "A call gives an op a value that provides three of the four interfaces its input asks."
+guide = "6, Interfaces as types; 12, Components, interfaces, ops and flows"
+
+[both]
+"b.fair" = """
+# fair
+interface A
+  op fa() → int
+interface B
+  op fb() → int
+interface C
+  op fc() → int
+interface D
+  op fd() → int
+record part { n: int }
+  provides A
+    op fa = n
+  provides B
+    op fb = n
+  provides C
+    op fc = n
+record box { n: int }
+  provides Taker
+    op take = n
+const c: int = (box { n = 1 }).take(part { n = 1 })
+"""
+
+[right]
+"a.fair" = """
+# fair
+interface Taker
+  op take(A ∩ B ∩ C ∩ A ∪ int ∪ text) → int
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+interface Taker
+  op take(A ∩ B ∩ C ∩ D ∪ int ∪ text) → int
+"""

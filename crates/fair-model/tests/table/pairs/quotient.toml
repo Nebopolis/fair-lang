@@ -1,0 +1,21 @@
+of = "MUL: \"/\""
+says = "A quotient of two ints is exact, and no int."
+guide = "7, Expressions: `/` divides exactly and gives a ratio"
+
+[both]
+"b.fair" = """
+# fair
+const x: ratio = 3 / 2
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then x = 1.5
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then x = 1
+"""

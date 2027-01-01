@@ -1,0 +1,21 @@
+of = "MUL: \"∩\""
+says = "The members two sets share are not those the rule needs."
+guide = "7, Expressions"
+
+[both]
+"b.fair" = """
+# fair
+const xs: set[int] = { 1, 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then xs ∩ { 2, 3 } = { 2 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then xs ∩ { 2, 3 } = { 1, 2, 3 }
+"""
