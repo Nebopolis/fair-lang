@@ -15,7 +15,9 @@ use fair_syntax::{Grade, GradeWeight, NodeRef};
 
 use crate::model::handles::State;
 use crate::model::machine::{Asked, Event, OtherwiseAnswer};
-use fair_terms::{Arose, Callee, FormBound, Kept, Terms, Version, Viewed as ViewedTerms};
+use fair_terms::{
+    Arose, Callee, FormBound, Kept, ReadDepth, Terms, Version, Viewed as ViewedTerms,
+};
 use fair_types::StateSet;
 use fair_types::asks::RefineId;
 
@@ -194,6 +196,7 @@ pub struct KeptRule {
     /// The rule's elaborated parts.
     pub(crate) parts: RuleParts,
     pub(crate) reads: reads::RuleReads,
+    pub(crate) depth: ReadDepth,
 }
 
 /// The expressions of an effect's own line.

@@ -2116,6 +2116,13 @@ impl HeldText {
             TextRepr::HoledText(template) => Cow::Borrowed(&template.parts),
         }
     }
+
+    /// The names of the holes of a template, empty for a plain text.
+    pub fn holes(&self) -> impl Iterator<Item = &Name> {
+        self.holed()
+            .into_iter()
+            .flat_map(|template| template.parts.holes())
+    }
 }
 
 impl HoledText {

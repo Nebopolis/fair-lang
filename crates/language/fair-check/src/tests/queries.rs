@@ -157,6 +157,52 @@ rule r_calls must then (
 }
 
 #[test]
+fn folder_of_takes_of_sends_of_and_runs_over() {
+    let findings = check_files(&[(
+        "app/x.fair",
+        "\
+# fair
+use std.model { folder_of, runs_over, sends_of, steps_of, takes_of }
+enum st = idle | done
+enum ev = go | ping | pong
+  subset triggers = go | ping
+record box { s: st }
+interface Api
+  op Kick(int) → int
+component caller
+component worker
+  var b: box
+  var bare: st
+  effect notify writes bare
+    rule r_n must then send(ev.pong) ∧ bare' := st.done
+  machine m over b.s on ev initial idle terminal done otherwise stay
+    idle on go → done do send(ev.ping), notify
+  machine bare_m over bare on ev initial idle terminal done otherwise stay
+    idle on ping → done
+flow caller → worker { Api.Kick }
+rule r_kick must when Api.Kick then answer := input
+rule r_subset must when ev.triggers then worker.bare' = worker.bare
+rule r_queries must then (
+  folder_of(worker) = app
+  ∧ folder_of(app) = app
+  ∧ (∀ f ∈ flows · folder_of(f) = app)
+  ∧ runs_over(worker.m) = box
+  ∧ runs_over(worker.bare_m) = none
+  ∧ (∀ s ∈ steps_of(worker.m) · takes_of(s) = { ev.go } ∧ sends_of(s) = { ev.ping })
+  ∧ sends_of(worker.notify) = { ev.pong }
+  ∧ takes_of(r_kick) = { Api.Kick }
+  ∧ takes_of(r_subset) = { ev.go, ev.ping }
+)
+",
+    )]);
+    let model: Vec<_> = findings
+        .into_iter()
+        .filter(|(c, ..)| c.starts_with("model."))
+        .collect();
+    assert_eq!(model, Vec::new());
+}
+
+#[test]
 fn reads_of_and_writes_of_places() {
     let text = "\
 use std.model { inside, reads_of, writes_of }
@@ -302,6 +348,38 @@ rule r_flow must then (
 }
 
 #[test]
+fn carries_takes_of_and_sends_of() {
+    let text = "\
+use std.model { carries, inside, sends_of, steps_of, takes_of }
+enum st = idle | busy
+enum ev = req | ack | note
+record box { s: st }
+interface Api
+  op Fast(int) → int
+  op Slow(int) → int
+component client
+component worker
+  var b: box
+  effect emit_ack do send(ack)
+  machine m over b.s on ev initial idle otherwise stay
+    idle on req → busy do emit_ack
+    busy on Api.Fast → idle do send(note)
+  rule r_slow must when Api.Slow then answer := input
+flow client → worker { Api.Fast, etc }
+rule r_queries must then (
+  (∀ f ∈ flows · carries(f) = { Api.Fast, Api.Slow, ev.req, ev.ack, ev.note })
+  ∧ (∀ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) ⊆ { ev.req, Api.Fast })
+  ∧ (∃ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) = { ev.req } ∧ sends_of(t) = {})
+  ∧ (∃ t ∈ inside(worker.m, KIND[transition]) · takes_of(t) = { Api.Fast } ∧ sends_of(t) = { ev.note })
+  ∧ sends_of(worker.emit_ack) = { ev.ack }
+  ∧ takes_of(worker.r_slow) = { Api.Slow }
+  ∧ worker.r_slow ∈ steps_of(worker)
+)
+";
+    assert_eq!(model_findings(text), Vec::new());
+}
+
+#[test]
 fn version_after_and_path_overlaps() {
     let text = "\
 use std.observed { version_after }
@@ -392,4 +470,66 @@ flow worker → ext { Api.Send }
         "expected flow line and secret path in: {}",
         secret_break.1
     );
+}
+
+#[test]
+fn fields_of_defaults_holes_types_names_and_pairs() {
+    let text = "\
+use std.model {
+  fields_of,
+  has_default,
+  holes_of,
+  inside,
+  is_collection,
+  is_map,
+  is_optional,
+  precedes,
+  record_of,
+  written_name
+}
+use std.sets { pairs_of }
+record inner { x: int }
+record sample {
+  first: text,
+  opt: int? = 1,
+  tags: list[text],
+  meta: map[text, int]?,
+  sub: inner?
+}
+  via wire { case = camel }
+enum choice = a { p: int, q: text } | b
+const path_tpl: template[sample] = \"/items/{first}/{opt}\"
+rule r_queries must then (
+  length(fields_of(sample)) = 5
+  ∧ (∃ v ∈ inside(choice, KIND[variant]) · length(fields_of(v)) = 2)
+  ∧ holes_of(path_tpl) = { \"first\", \"opt\" }
+  ∧ pairs_of([1, 2, 3]) = [(1, 2), (1, 3), (2, 3)]
+  ∧ (
+    match (nth(fields_of(sample), 0), nth(fields_of(sample), 1))
+    | (@f0 ∈ KIND[field], @f1 ∈ KIND[field]) → (
+      ¬ has_default(f0)
+      ∧ has_default(f1)
+      ∧ written_name(f0) = \"first\"
+      ∧ precedes(f0, f1)
+      ∧ ¬ precedes(f1, f0)
+      ∧ ¬ is_optional(f0.type)
+      ∧ is_optional(f1.type)
+      ∧ ¬ is_collection(f0.type)
+      ∧ record_of(f0.type) = none
+    )
+    | _ → false
+  )
+  ∧ (
+    match (nth(fields_of(sample), 2), nth(fields_of(sample), 3), nth(fields_of(sample), 4))
+    | (@f2 ∈ KIND[field], @f3 ∈ KIND[field], @f4 ∈ KIND[field]) → (
+      is_collection(f2.type)
+      ∧ ¬ is_map(f2.type)
+      ∧ is_map(f3.type)
+      ∧ record_of(f4.type) = inner
+    )
+    | _ → false
+  )
+)
+";
+    assert_eq!(model_findings(text), Vec::new());
 }

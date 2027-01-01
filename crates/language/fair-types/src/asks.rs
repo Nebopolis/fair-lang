@@ -13,7 +13,8 @@ use fair_syntax::{CollectionKind, NodeRef};
 use crate::Signatures;
 use crate::fit::{Fit, Relation};
 use crate::kind::{
-    Holes, Leaf, Makes, NameTarget, RefTy, TyForm, TyId, TyLeaf, TyVar, TypeOf, Types, kinds,
+    Base, Holes, Leaf, Makes, NameTarget, RefTy, RefValue, TyForm, TyId, TyLeaf, TyVar, TypeOf,
+    Types, kinds,
 };
 use crate::provide::ProvisionTable;
 use crate::provide::heads::ProviderHead;
@@ -518,32 +519,160 @@ impl<'a> Records<'a> {
         is_one_form || Relation::new(types, self).apart(a, b).disjoint() != Ok(true)
     }
 
-    /// Whether some value of `a` may be one of `b` as it is, of two such types: a record is read
-    /// as another value where it is read as one it takes its fields from, and so is a value read
-    /// as one of an interface.
-    pub(crate) fn share_as_is(self, types: &Types, a: TyId, b: TyId) -> bool {
-        let is_met = |ty: TyId| matches!(types.bare(ty), TyForm::Met(_));
-        let relation = Relation::new(types, self);
-        let is_another = |had, asked| match relation.fit(had, asked) {
-            Fit::Fits(how) | Fit::Owed(how) => how.changes_value(),
-            Fit::No(_) | Fit::Open(_) | Fit::Error(_) => false,
-        };
-        let is_one_form = || types.parts_beside(a, b).is_some();
-        !(is_met(a) || is_met(b))
-            && self.share_a_value(types, a, b)
-            && (is_one_form() || !(is_another(a, b) || is_another(b, a)))
+    /// Whether every value of `had` is one of `asked` as it is.
+    fn reads_each_as_is(self, types: &Types, had: TyId, asked: TyId) -> bool {
+        matches!(
+            Relation::new(types, self).fit(had, asked),
+            Fit::Fits(how) if !how.changes_value()
+        )
     }
 
-    /// Each arm of `arms` that has others before it which may share a value with it, by its
-    /// place, with those. A type parameter is a type of its own beside other arms, no value of
-    /// which another has.
+    /// Whether some value of `a` may be one of `b` as it is: a record is read
+    /// as another value where it is read as one it takes its fields from, and a
+    /// provider's value where it is read as one of an interface. Two interfaces
+    /// may share a value as it is.
+    pub(crate) fn share_as_is(self, types: &Types, a: TyId, b: TyId) -> bool {
+        let (a, b) = (types.unrefined(a), types.unrefined(b));
+        if a == b {
+            return true;
+        }
+        match (types.kind(a), types.kind(b)) {
+            (TyForm::Optional(_), TyForm::Optional(_)) | (TyForm::Met(_), TyForm::Met(_)) => true,
+            (TyForm::Optional(kinds::Optional(inner)), _) => {
+                b == types.none_alone() || self.share_as_is(types, *inner, b)
+            }
+            (_, TyForm::Optional(kinds::Optional(inner))) => {
+                a == types.none_alone() || self.share_as_is(types, a, *inner)
+            }
+            (TyForm::Sum(kinds::Sum(arms)), _) => {
+                arms.iter().any(|arm| self.share_as_is(types, *arm, b))
+            }
+            (_, TyForm::Sum(kinds::Sum(arms))) => {
+                arms.iter().any(|arm| self.share_as_is(types, a, *arm))
+            }
+            (TyForm::Met(_), _) | (_, TyForm::Met(_)) => false,
+            _ => {
+                let relation = Relation::new(types, self);
+                let is_another = |had, asked| match relation.fit(had, asked) {
+                    Fit::Fits(how) | Fit::Owed(how) => how.changes_value(),
+                    Fit::No(_) | Fit::Open(_) | Fit::Error(_) => false,
+                };
+                let is_one_form = || types.parts_beside(a, b).is_some();
+                self.share_a_value(types, a, b)
+                    && (is_one_form() || !(is_another(a, b) || is_another(b, a)))
+            }
+        }
+    }
+
+    /// Whether the language's type test can tell if a value of `had` is one of
+    /// `asked` as it is, without asking what provides an interface value or
+    /// what a reference names.
+    fn tells_as_is(self, types: &Types, had: TyId, asked: TyId) -> bool {
+        let (had, asked) = (types.unrefined(had), types.unrefined(asked));
+        if had == asked {
+            return true;
+        }
+        match (types.kind(had), types.kind(asked)) {
+            (TyForm::Optional(kinds::Optional(held)), TyForm::Optional(kinds::Optional(of))) => {
+                self.tells_as_is(types, *held, *of)
+            }
+            (TyForm::Optional(kinds::Optional(held)), _) => self.tells_as_is(types, *held, asked),
+            (_, TyForm::Optional(kinds::Optional(of))) => self.tells_as_is(types, had, *of),
+            (TyForm::Sum(kinds::Sum(arms)), _) => {
+                arms.iter().all(|arm| self.tells_as_is(types, *arm, asked))
+            }
+            (_, TyForm::Sum(kinds::Sum(arms))) => {
+                arms.iter()
+                    .any(|arm| self.reads_each_as_is(types, had, *arm))
+                    || arms.iter().all(|arm| self.tells_as_is(types, had, *arm))
+            }
+            _ if !self.share_as_is(types, had, asked) => true,
+            (TyForm::Met(_), TyForm::Met(_)) | (TyForm::Ref(_), TyForm::Ref(_)) => {
+                self.reads_each_as_is(types, had, asked)
+                    || Relation::new(types, self).apart(had, asked).disjoint() == Ok(true)
+            }
+            (TyForm::Base(kinds::BaseOf(Base::Chars(_))), TyForm::Ref(asked))
+                if asked.value() == RefValue::Text =>
+            {
+                false
+            }
+            (TyForm::Enum(of), TyForm::Arm(kinds::ArmOf(variant)))
+                if self.sigs.symbols.enum_of(*variant) == Some(of.of) && !of.args.is_empty() =>
+            {
+                false
+            }
+            _ => match types.parts_beside(had, asked) {
+                Some(parts) => parts
+                    .into_iter()
+                    .all(|(one, other)| self.tells_as_is(types, one, other)),
+                None => true,
+            },
+        }
+    }
+
+    /// The order in which the arms of a sum are tried when placing a value:
+    /// an arm that takes values of another as they are, where no test tells
+    /// the first from the second, stands before it, and every other pair keeps
+    /// its order in `arms`.
+    pub(crate) fn arm_order(self, types: &Types, arms: &[TyId]) -> Vec<usize> {
+        let len = arms.len();
+        let is_param = |ty: TyId| matches!(types.bare(ty), TyForm::Param(_));
+        let mut after: Vec<Vec<usize>> = vec![Vec::new(); len];
+        let mut before_count: Vec<usize> = vec![0; len];
+        for wide in 0..len {
+            if is_param(arms[wide]) {
+                continue;
+            }
+            for narrow in 0..len {
+                if wide == narrow || is_param(arms[narrow]) {
+                    continue;
+                }
+                if self.share_as_is(types, arms[narrow], arms[wide])
+                    && !self.tells_as_is(types, arms[wide], arms[narrow])
+                    && self.tells_as_is(types, arms[narrow], arms[wide])
+                {
+                    after[wide].push(narrow);
+                    before_count[narrow] += 1;
+                }
+            }
+        }
+        let mut ready: BTreeSet<usize> = (0..len).filter(|&i| before_count[i] == 0).collect();
+        let mut order = Vec::with_capacity(len);
+        while let Some(next) = ready.pop_first() {
+            order.push(next);
+            for &dep in &after[next] {
+                before_count[dep] -= 1;
+                if before_count[dep] == 0 {
+                    ready.insert(dep);
+                }
+            }
+        }
+        if order.len() < len {
+            for nth in 0..len {
+                if !order.contains(&nth) {
+                    order.push(nth);
+                }
+            }
+        }
+        order
+    }
+
+    /// Each arm of `arms` that has others before it in [`Self::arm_order`]
+    /// which may share a value with it, by its place, with those. A type
+    /// parameter is a type of its own beside other arms, no value of which
+    /// another has.
     pub(crate) fn arms_before(self, types: &Types, arms: &[TyId]) -> BTreeMap<usize, Vec<TyId>> {
         let is_param = |ty: TyId| matches!(types.bare(ty), TyForm::Param(_));
+        let order = self.arm_order(types, arms);
         let mut shared = BTreeMap::new();
-        for (nth, arm) in arms.iter().enumerate().filter(|(_, arm)| !is_param(**arm)) {
-            let before = arms.iter().take(nth).copied().filter(|one| !is_param(*one));
-            let before: Vec<TyId> = before
-                .filter(|one| self.share_as_is(types, *arm, *one))
+        for (pos, &nth) in order.iter().enumerate() {
+            if is_param(arms[nth]) {
+                continue;
+            }
+            let before: Vec<TyId> = order[..pos]
+                .iter()
+                .map(|&idx| arms[idx])
+                .filter(|one| !is_param(*one) && self.share_as_is(types, arms[nth], *one))
                 .collect();
             if !before.is_empty() {
                 shared.insert(nth, before);

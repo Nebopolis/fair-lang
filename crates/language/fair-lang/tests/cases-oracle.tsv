@@ -42,6 +42,7 @@ kind	one-check	A state and an event no transition answers is the machines check'
 kind	path-keys	A store dir's path is a template over the record its `keys` field names, and a dir that names none takes `store.no_holes`, a record with no fields (LANGUAGE.md section 9). A template with holes over a record with no fields is `types.template`, as one over a type that is no record is, and the message names the `keys` field.
 kind	flow-item-form	A name on a flow's line that no flow carries, an op a step makes or a declaration that is no op, event or record, is a name used as another form than it is: the sema stage reports it as `types.form`, where the old core's check reported `flows.item`. The message is the same.
 kind	std-model-rules	The six checks of world.rs are std model rules (`model.breaks` / `model.undecided`) in place of `frames.writes`, `waits.blocks`, `process.exec`, `secrets.leak`, `secrets.logged`, `world.outside`, and `world.by`.
+kind	std-load-rules	The load check is a std model rule (`std.load.within_capacity`, `model.breaks` / `model.undecided`) in place of `load.over` and `load.unknown`.
 kind	undelivered-pair	A state and an event only guarded steps take is asked only where something delivers the event, the one input set of a machine's pair questions. Here nothing brings the event (`flows.unbrought`), so the pair is no question.
 kind	one-asker	A rule under a function is the function check's alone, asked of the function's inputs (LANGUAGE.md section 13): a rule under a function that reads the design's nodes is no longer also asked over the model.
 kind	checker-fault	A goal the solver faults on is the checker's own fault, a checker.fault error that joins no open item (LANGUAGE.md section 14). The old core said it was undecided.
@@ -747,11 +748,8 @@ rules__two_lists_written_out_under_two_conditions_hold__01	+	note[flows.unbrough
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__01	+	note[flows.unserved]	1	baseline
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	+	note[flows.unserved]	1	baseline
 rules__two_rules_of_one_effect_that_make_one_op_under_different_conditions_decide_the_step_goal__02	-	error[steps.undecided]	1	decided-now
+stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[model.breaks]	8	new-case
 stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[names.no_row]	24	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.clash]	4	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.global]	1	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.header]	1	new-case
-stdlib__a_callers_header_that_clashes_or_goes_in_no_request_is_a_finding__01	+	error[surface.unsent]	2	new-case
 stdlib__a_callers_headers_are_a_record_its_flow_to_a_service_carries__01	+	error[names.no_row]	9	new-case
 stdlib__a_commands_arguments_are_its_fields_written_as_options_by_place_or_as_a_group__01	+	error[names.no_row]	10	new-case
 stdlib__a_decimal_length_claim_breaks_at_ten__01	+	error[steps.breaks]	1	new-case
@@ -767,11 +765,9 @@ stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	error[flows.end]	1	ba
 stdlib__a_flow_end_that_is_no_component_is_a_finding__01	-	warning[flows.unraised]	1	baseline
 stdlib__a_flow_grants_its_ops_with_the_access_of_its_section_narrowed_by_its_own__01	+	error[names.unresolved]	1	unresolved-gap
 stdlib__a_flow_grants_its_ops_with_the_access_of_its_section_narrowed_by_its_own__01	+	note[flows.unserved]	2	baseline
+stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[model.breaks]	7	new-case
 stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[names.no_row]	7	new-case
 stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[names.unresolved]	1	new-case
-stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[surface.clash]	2	new-case
-stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[surface.global]	2	new-case
-stdlib__a_header_written_twice_in_one_request_or_out_of_its_place_is_a_finding__01	+	error[surface.header]	3	new-case
 stdlib__a_name_as_text_is_spelled_as_the_wire_says__01	+	error[names.no_row]	1	converted-lines
 stdlib__a_name_as_text_is_spelled_as_the_wire_says__01	+	error[steps.breaks]	1	break-moved
 stdlib__a_name_as_text_is_spelled_as_the_wire_says__01	-	error[names.no_row]	1	converted-lines
@@ -783,14 +779,12 @@ stdlib__a_read_of_a_file_gives_what_the_file_holds__01	-	error[types.field]	1	ba
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__01	+	error[names.no_row]	1	converted-lines
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__02	+	error[names.no_row]	1	keyed-via
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__02	-	error[names.sync]	4	baseline
+stdlib__a_result_variant_that_spreads_a_record_is_checked_as_the_fields_it_takes__01	+	error[model.breaks]	1	new-case
 stdlib__a_result_variant_that_spreads_a_record_is_checked_as_the_fields_it_takes__01	+	error[names.no_row]	3	new-case
-stdlib__a_result_variant_that_spreads_a_record_is_checked_as_the_fields_it_takes__01	+	error[surface.empty]	1	new-case
 stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[attrs.conflicts]	1	new-case
+stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[model.breaks]	6	new-case
 stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[names.no_row]	7	new-case
 stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[names.unresolved]	1	new-case
-stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[surface.body]	3	new-case
-stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[surface.empty]	1	new-case
-stdlib__a_route_that_writes_an_input_field_in_two_places_is_a_finding__01	+	error[surface.query]	2	new-case
 stdlib__a_routes_input_fields_are_its_holes_query_parameters_and_body__01	+	error[names.no_row]	9	new-case
 stdlib__a_second_path_the_check_does_not_know_is_under_a_known_path_as_evaluation_says__01	+	error[names.no_row]	5	new-case
 stdlib__a_second_path_the_check_does_not_know_is_under_a_known_path_as_evaluation_says__01	+	error[steps.breaks]	2	new-case
@@ -805,7 +799,6 @@ stdlib__a_template_takes_parameters_composes_and_applies__01	+	error[steps.undec
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[steps.breaks]	1	baseline
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[types.mismatch]	1	baseline
 stdlib__a_template_takes_parameters_composes_and_applies__01	-	error[types.template]	1	baseline
-stdlib__a_view_at_a_command_lays_out_its_lines_as_a_table_or_as_fields__01	+	error[model.undecided]	1	unasked
 stdlib__a_view_at_an_op_that_names_nothing_has_its_names_error_and_its_rules_unasked__01	+	error[model.undecided]	1	unasked
 stdlib__a_view_shows_the_fields_and_functions_of_the_record_it_is_of__01	+	error[model.undecided]	1	unasked
 stdlib__an_attribute_reads_as_a_value_and_names_a_parameter__01	+	error[types.mismatch]	1	baseline
@@ -824,16 +817,12 @@ stdlib__an_input_that_is_a_sum_is_narrowed_when_it_drops_an_arm__02	-	error[name
 stdlib__an_op_a_view_is_at_is_served__01	+	note[flows.unserved]	1	baseline
 stdlib__an_op_a_view_is_at_is_served__02	+	note[flows.unserved]	1	baseline
 stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[attrs.conflicts]	1	new-case
-stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[surface.env]	4	new-case
-stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[surface.order]	1	new-case
+stdlib__an_option_takes_an_environment_variables_value_where_it_is_not_written__02	+	error[model.breaks]	5	new-case
 stdlib__each_function_the_check_computes_meets_its_contract_and_laws__01	+	error[shapes.literal_rule]	2	literal-rule
 stdlib__the_types_of_an_optional_are_the_types_of_what_it_holds__01	-	error[steps.undecided]	1	decided-now
 stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[attrs.conflicts]	1	new-case
+stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[model.breaks]	8	new-case
 stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[names.no_row]	4	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.clash]	4	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.global]	1	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.order]	2	new-case
-stdlib__two_arguments_of_a_command_written_as_one_option_clash__01	+	error[surface.ungrouped]	1	new-case
 ties__a_file_written_atomic_needs_a_tied_function_that_renames_a_synced_temporary__01	+	error[parse.syntax]	1	removed-prose
 ties__a_file_written_atomic_needs_a_tied_function_that_renames_a_synced_temporary__01	-	error[names.no_row]	7	removed-prose
 ties__a_file_written_atomic_needs_a_tied_function_that_renames_a_synced_temporary__02	+	error[parse.syntax]	1	removed-prose
@@ -1136,6 +1125,18 @@ world__an_of_that_names_a_component_with_no_outside_mark_is_no_outside__01	+	err
 world__an_of_that_names_a_component_with_no_outside_mark_is_no_outside__01	-	error[world.outside]	1	std-model-rules
 world__an_op_made_by_exec_ends_the_machine__01	+	error[model.breaks]	2	std-model-rules
 world__an_op_made_by_exec_ends_the_machine__01	-	error[process.exec]	2	std-model-rules
+world__a_component_its_flows_bring_more_calls_than_it_holds_is_over_its_capacity__01	+	error[model.breaks]	1	std-load-rules
+world__a_component_its_flows_bring_more_calls_than_it_holds_is_over_its_capacity__01	-	error[load.over]	1	std-load-rules
+world__a_fan_out_carries_a_rate_downstream_and_puts_the_callee_over__01	+	error[model.breaks]	1	std-load-rules
+world__a_fan_out_carries_a_rate_downstream_and_puts_the_callee_over__01	-	error[load.over]	1	std-load-rules
+world__a_flow_whose_load_is_not_known_names_the_missing_factor__01	+	error[model.undecided]	1	std-load-rules
+world__a_flow_whose_load_is_not_known_names_the_missing_factor__01	-	warning[load.unknown]	1	std-load-rules
+world__a_hedged_flow_with_its_own_tighter_limit_is_held_to_both__01	+	error[model.breaks]	1	std-load-rules
+world__a_hedged_flow_with_its_own_tighter_limit_is_held_to_both__01	-	error[load.over]	1	std-load-rules
+world__a_retry_multiplies_the_calls_a_flow_brings__01	+	error[model.breaks]	1	std-load-rules
+world__a_retry_multiplies_the_calls_a_flow_brings__01	-	error[load.over]	1	std-load-rules
+world__an_op_with_no_limit_makes_the_load_unknown__01	+	error[model.undecided]	1	std-load-rules
+world__an_op_with_no_limit_makes_the_load_unknown__01	-	warning[load.unknown]	1	std-load-rules
 interfaces__a_definition_frame_checks_writes_under_input__01	+	note[open.silent]	2	silent
 interfaces__every_definition_keeps_its_ops_contract_and_writes_only_what_its_op_writes__01	+	note[open.silent]	2	silent
 reading__another_folder_reads_a_var_its_components_entry_lists__01	+	note[open.silent]	1	silent

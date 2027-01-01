@@ -1,18 +1,228 @@
 # fair
-record program { name: text, options: KIND[`record`]? = none given cli_program_options }
-  given cli_program
+use std.model {
+  fields_of,
+  has_default,
+  inside,
+  is_collection,
+  is_map,
+  is_optional,
+  precedes,
+  record_of,
+  written_name
+}
+use std.sets { pairs_of, union_all }
+use std.strings { join, split }
+record program { name: text, options: KIND[`record`]? = none }
   via attr { on = { `enum`, `interface` } }
-record word { name: text given cli_word_name }
-  given cli_word
+record word { name: text }
   via attr { on = { variant, `op` } }
 record positional {}
-  given cli_positional
   via attr { on = { field }, conflicts = { group } }
-record group { prefixed: bool = false given cli_group_prefixed }
-  given cli_group
+record group { prefixed: bool = false }
   via attr { on = { field }, conflicts = { positional, env } }
-record env { name: (text where self ≠ "") given cli_env_name }
-  given cli_env
+record env { name: (text where self ≠ "") }
   via attr { on = { field }, conflicts = { group } }
 record `exit` { code: (int where self ∈ 0 .. 255) }
   via attr { on = { variant } }
+record argument {
+  held_by: KIND[field],
+  field: KIND[field],
+  spelling: text,
+  positional: bool,
+  omittable: bool,
+  repeated: bool,
+  env_var: text?
+}
+fn words_of(name: text) → list[text] = split(name, "_")
+fn option_spelling(prefixes: list[text], name: text) → text = (
+  "--" ++ join(flatten(each part ∈ prefixes ++ [name] · words_of(part)), "-")
+)
+fn command_word(c: KIND[variant ∪ `op`]) → text = (
+  match attr_of(c, word)
+  | none → join(words_of(written_name(c)), "-")
+  | @w → w.name
+)
+fn commands_of(p: KIND[`enum` ∪ `interface`]) → set[KIND[variant ∪ `op`]] = (
+  match p
+  | @e ∈ KIND[`enum`] → inside(e, KIND[variant])
+  | @i ∈ KIND[`interface`] → ops_of(i)
+  | _ → {}
+)
+fn own_fields(c: KIND[variant ∪ `op`]) → list[KIND[field]] = (
+  match c
+  | @v ∈ KIND[variant] → fields_of(v)
+  | @o ∈ KIND[`op`] → (
+    match o.input
+    | none → []
+    | @t → (
+      match is_optional(t)
+      | true → []
+      | false → (match record_of(t) | none → [] | @r → fields_of(r))
+    )
+  )
+  | _ → []
+)
+fn leaf_argument(f: KIND[field], top: KIND[field]?, prefixes: list[text], opt: bool) → argument = (
+  argument {
+    held_by = match top | none → f | @h → h,
+    field = f,
+    spelling = option_spelling(prefixes, written_name(f)),
+    positional = attr_of(f, positional) ≠ none,
+    omittable = opt
+      ∨ is_optional(f.type)
+      ∨ is_collection(f.type)
+      ∨ has_default(f)
+      ∨ attr_of(f, env) ≠ none,
+    repeated = is_collection(f.type) ∨ is_map(f.type),
+    env_var = match attr_of(f, env) | none → none | @e → e.name
+  }
+)
+fn walk_field(
+  f: KIND[field],
+  top: KIND[field]?,
+  prefixes: list[text],
+  opt: bool,
+  seen: set[KIND[`record`]],
+  depth: (int where self ≥ 0)
+) → list[argument] = (
+  match attr_of(f, group)
+  | none → [leaf_argument(f, top, prefixes, opt)]
+  | @g → (
+    match record_of(f.type)
+    | none → [leaf_argument(f, top, prefixes, opt)]
+    | @r → (
+      match r ∉ seen ∧ depth > 0
+      | true → walk_fields(
+        fields_of(r),
+        match top | none → f | @h → h,
+        match g.prefixed | true → prefixes ++ [written_name(f)] | false → prefixes,
+        opt ∨ is_optional(f.type),
+        seen ∪ { r },
+        depth - 1
+      )
+      | false → [leaf_argument(f, top, prefixes, opt)]
+    )
+  )
+)
+fn walk_fields(
+  fs: list[KIND[field]],
+  top: KIND[field]?,
+  prefixes: list[text],
+  opt: bool,
+  seen: set[KIND[`record`]],
+  depth: (int where self ≥ 0)
+) → list[argument] = flatten(each f ∈ fs · walk_field(f, top, prefixes, opt, seen, depth))
+fn arguments_of(fs: list[KIND[field]]) → list[argument] = walk_fields(
+  fs,
+  none,
+  [],
+  false,
+  {},
+  length(each r ∈ KIND[`record`] · r)
+)
+fn program_options(p: KIND[`enum` ∪ `interface`]) → list[argument] = (
+  match attr_of(p, program)
+  | none → []
+  | @prog → (match prog.options | none → [] | @r → arguments_of(fields_of(r)))
+)
+fn program_options_records → set[KIND[`record`]] = union_all(
+  each p ∈ KIND[`enum` ∪ `interface`] · (
+    match attr_of(p, program)
+    | none → {}
+    | @prog → (match prog.options | none → {} | @r → { r })
+  )
+)
+fn command_arguments(c: KIND[variant ∪ `op`]) → list[argument] = arguments_of(own_fields(c))
+fn options(args: list[argument]) → list[argument] = each a ∈ args where ¬ a.positional · a
+fn positionals(args: list[argument]) → list[argument] = each a ∈ args where a.positional · a
+fn from_env(args: list[argument]) → list[argument] = each a ∈ args where a.env_var ≠ none · a
+fn command_pairs[T](opts: list[T], own: list[T]) → list[(T, T)] = (
+  pairs_of(own) ++ flatten(each o ∈ opts · each a ∈ own · (o, a))
+)
+fn grouped_fields → set[KIND[field]] = each f ∈ KIND[field] where attr_of(f, group) ≠ none · f
+rule group_holds_record must then ∀ f ∈ grouped_fields · record_of(f.type) ≠ none
+rule unique_command_words must then (
+  ∀ p ∈ KIND[`enum` ∪ `interface`] ·
+    attr_of(p, program) ≠ none ⇒ (
+      ∀ first ∈ commands_of(p) ·
+        ∀ second ∈ commands_of(p) ·
+          first ≠ second ∧ precedes(first, second) ⇒ command_word(first) ≠ command_word(second)
+    )
+)
+rule unique_program_options must then (
+  ∀ r ∈ program_options_records ·
+    ∀ two ∈ pairs_of(options(arguments_of(fields_of(r)))) · (
+      match two
+      | (argument { held_by = @first, etc }, argument { held_by = @second, etc }) → (
+        two.0.spelling ≠ two.1.spelling
+      )
+    )
+)
+rule unique_options must then (
+  ∀ p ∈ KIND[`enum` ∪ `interface`] ·
+    attr_of(p, program) ≠ none ⇒ (
+      ∀ c ∈ commands_of(p) ·
+        ∀ two ∈ command_pairs(options(program_options(p)), options(command_arguments(c))) · (
+          match two
+          | (argument { held_by = @first, etc }, argument { held_by = @second, etc }) → (
+            two.0.spelling ≠ two.1.spelling
+          )
+        )
+    )
+)
+rule positional_order must then (
+  ∀ p ∈ KIND[`enum` ∪ `interface`] ·
+    attr_of(p, program) ≠ none ⇒ (
+      ∀ c ∈ commands_of(p) ·
+        ∀ two ∈ pairs_of(positionals(command_arguments(c))) · (
+          match (two.1, two.0)
+          | (argument { field = @later, etc }, argument { field = @after, etc }) → (
+            ¬ two.0.omittable
+          )
+        )
+    )
+)
+rule no_positional_options must then (
+  ∀ r ∈ program_options_records ·
+    ∀ a ∈ arguments_of(fields_of(r)) · (
+      match a | argument { field = @f, etc } → ¬ a.positional
+    )
+)
+rule no_repeated_env must then (
+  (
+    ∀ r ∈ program_options_records ·
+      ∀ a ∈ from_env(arguments_of(fields_of(r))) · (
+        match a | argument { field = @f, etc } → ¬ a.repeated
+      )
+  )
+  ∧ (
+    ∀ p ∈ KIND[`enum` ∪ `interface`] ·
+      attr_of(p, program) ≠ none ⇒ (
+        ∀ c ∈ commands_of(p) ·
+          ∀ a ∈ from_env(command_arguments(c)) · (
+            match a | argument { field = @f, etc } → ¬ a.repeated
+          )
+      )
+  )
+)
+rule unique_program_env_vars must then (
+  ∀ r ∈ program_options_records ·
+    ∀ two ∈ pairs_of(from_env(arguments_of(fields_of(r)))) · (
+      match two
+      | (argument { held_by = @first, etc }, argument { held_by = @second, etc }) → (
+        two.0.env_var ≠ two.1.env_var
+      )
+    )
+)
+rule unique_env_vars must then (
+  ∀ p ∈ KIND[`enum` ∪ `interface`] ·
+    attr_of(p, program) ≠ none ⇒ (
+      ∀ c ∈ commands_of(p) ·
+        ∀ two ∈ command_pairs(from_env(program_options(p)), from_env(command_arguments(c))) · (
+          match two
+          | (argument { held_by = @first, etc }, argument { held_by = @second, etc }) → (
+            two.0.env_var ≠ two.1.env_var
+          )
+        )
+    )
+)

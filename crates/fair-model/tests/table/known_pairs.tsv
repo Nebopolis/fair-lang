@@ -1,5 +1,2 @@
 # Pairs of which the checker does not say what the guide says: how, and the pair.
 false-but-silent	store_file_same_path
-true-but-breaks	time_deadline_otherwise_stay
-true-but-undecided	time_last
-true-but-undecided	time_since

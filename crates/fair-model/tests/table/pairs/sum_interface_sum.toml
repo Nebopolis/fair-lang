@@ -1,0 +1,38 @@
+of = "TYPE: TMEET \"∪\" TMEET (sum inside a sum)"
+says = "A sum holding a wider interface inside a sum stands at the arm of the sum holding the included interface."
+guide = "6, Interfaces as types; 7, What the solver reads"
+
+[both]
+"a.fair" = """
+# fair
+interface Sized
+  op Size() → int
+interface Wider
+  ...Sized
+  op More() → int
+record box { a: int, b: int }
+  provides Sized
+    op Size = a
+  provides Wider
+    op Size = a
+    op More = b
+record named { p: list[Wider ∪ int], q: list[Sized ∪ int] }
+fn wide(x: box) → list[Wider ∪ int] = [x]
+fn less(x: list[Wider ∪ int]) → list[Sized ∪ int] = x
+fn into(x: list[Sized ∪ int]) → list[Wider ∪ int] ∪ list[Sized ∪ int] = x
+fn placed(x: list[Wider ∪ int]) → list[Wider ∪ int] ∪ list[Sized ∪ int] = x
+"""
+
+[right]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then result
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+fn same(x: box, ys: list[int]) → bool = into(less(wide(x))) = placed(wide(x))
+  rule r must when length(ys) = 40 then ¬ result
+"""

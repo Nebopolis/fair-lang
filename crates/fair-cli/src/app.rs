@@ -26,7 +26,7 @@ use fair_model::{
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
-use crate::cli::{CheckArgs, Cli, Command, OutputFrom, OutsideArgs};
+use crate::cli::{CheckArgs, Cli, Command, OutsideArgs};
 
 /// Exit status distinguishing pass, finding failure, and usage/load error.
 enum Outcome {
@@ -282,7 +282,6 @@ fn answer(
         Command::Map { dir, unproved } => run_map(designs, &dir, unproved, out, err),
         Command::Blind { dir, out: to } => run_blind(designs, &dir, &to, out),
         Command::Poke { dir, scope } => run_poke(designs, &dir, scope.as_deref(), out),
-        Command::View { view, output, dir } => run_view(designs, &dir, &view, &output, out),
         Command::Reference { topic } => {
             let std = load_std()?;
             let part = std.topic(topic.as_ref())?;
@@ -405,7 +404,6 @@ fn run_inspect(
         | Command::Blind { .. }
         | Command::Map { .. }
         | Command::Walk { .. }
-        | Command::View { .. }
         | Command::Reference { .. }
         | Command::Costs { .. }
         | Command::Version => unreachable!("handled in run"),
@@ -883,26 +881,6 @@ fn run_poke(
     let report = poking.reported(met.into_iter().flatten().collect());
     writeln!(out, "{report}")?;
     Ok(Outcome::Pass)
-}
-
-fn run_view(
-    designs: &Designs,
-    dir: &Path,
-    view: &fair_lang::NodeName,
-    output: &OutputFrom,
-    out: &mut dyn Write,
-) -> Result<Outcome, AppError> {
-    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let rendered = output.read()?;
-    let misfits = design.view_output(view, &rendered)?;
-    for misfit in &misfits {
-        writeln!(out, "{misfit}")?;
-    }
-    Ok(if misfits.is_empty() {
-        Outcome::Pass
-    } else {
-        Outcome::Fail
-    })
 }
 
 fn run_costs(

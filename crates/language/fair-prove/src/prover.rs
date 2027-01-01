@@ -19,7 +19,7 @@ use fair_interp::interp::session::{
 };
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Any, Declared, kind};
-use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
+use fair_sema::model::handles::{Branded, MachineRef, Own, Pair, State, StepRef, StepTaking};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
 use fair_sema::term::Contract;
@@ -2372,6 +2372,22 @@ impl<'a> Prover<'a> {
             self.with_solver(1, |solver| {
                 solver.on_machine(m, |w, mut s| {
                     Machine::new(w, &mut s, m).leaves_on(owned, event)
+                })
+            })
+        })
+    }
+
+    /// Whether `otherwise` can be taken on `pair` (no explicit taker covers it)
+    /// where `when`, if any, holds before the step.
+    pub(crate) fn untaken_where(
+        &self,
+        pair: Pair<'a>,
+        when: Option<TermRef<'a>>,
+    ) -> Concluding<'a> {
+        pair.branded(|m, owned| {
+            self.with_solver(1, |solver| {
+                solver.on_machine(m, |w, mut s| {
+                    Machine::new(w, &mut s, m).untaken_where(owned, when)
                 })
             })
         })

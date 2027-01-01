@@ -17,7 +17,7 @@ use crate::model::Modelled;
 use crate::model::handles::Graded;
 use crate::model::machine::{Across, Event, HeldWhen};
 use crate::term::{Contract, Viewed, Viewing};
-use fair_terms::{LocalRef, QuantifiedType, ReadBy, ReadDepth, TermRef};
+use fair_terms::{LocalRef, QuantifiedType, ReadBy, ReadDepth};
 
 /// What a rule is to the checks and the prover, read once from its parts.
 /// Only [`Bodies::route`] makes one, and every reader of which check asks
@@ -133,10 +133,7 @@ impl<'b> Route<'b> {
         };
         let depth = match self.rule.0 {
             Viewing::Unsound(_) => ReadDepth::State,
-            Viewing::Sound(contract) => {
-                let each = contract.when().into_iter().chain([contract.then()]);
-                each.map(TermRef::extent).max().unwrap_or(ReadDepth::State)
-            }
+            Viewing::Sound(_) => self.rule.parts().depth,
         };
         if parts.parts.ops().next().is_some() {
             AskingCheck::Op { depth, machine }

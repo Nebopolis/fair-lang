@@ -350,6 +350,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             return Ok(Meant::known(read?, part_ty));
         }
+        // Unwrapping a known optional or tuple keeps any nested template with a hole intact.
+        if let Some(whole) = value.whole() {
+            match (arm, part, whole) {
+                (ArmOf::Held, PartOf::Whole, held) if !matches!(held, Value::None) => {
+                    return Ok(Meant::known(Interim::from(held.clone()), part_ty));
+                }
+                (ArmOf::Tuple(_), PartOf::TupleSlot(slot), Value::Tuple(items)) => {
+                    if let Some(item) = items.get(slot) {
+                        return Ok(Meant::known(Interim::from(item.clone()), part_ty));
+                    }
+                }
+                _ => {}
+            }
+        }
         // A value made of parts not all known gives the part it was made of.
         if let Some(made) = value.made()
             && made.arm == arm
@@ -382,9 +396,23 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<Option<ArmOf>, Why> {
         let shape = self.shape(ty)?;
-        let (Shape::Data { arms, .. }, Some(whole)) = (&*shape, value.whole()) else {
+        let (Shape::Data { of, arms, .. }, Some(whole)) = (&*shape, value.whole()) else {
             return Ok(None);
         };
+        match (of, whole) {
+            (FamilyOf::Optional, Value::None) => return Ok(Some(ArmOf::Absent)),
+            (FamilyOf::Optional, _) => return Ok(Some(ArmOf::Held)),
+            (FamilyOf::Record(rec), Value::Record(found)) if found.of() == *rec => {
+                return Ok(Some(ArmOf::Record(*rec)));
+            }
+            (FamilyOf::Enum(_) | FamilyOf::Variant(_), Value::Variant(found)) => {
+                return Ok(Some(ArmOf::Variant(found.of())));
+            }
+            (FamilyOf::Tuple(arity), Value::Tuple(items)) if items.len() == *arity => {
+                return Ok(Some(ArmOf::Tuple(*arity)));
+            }
+            _ => {}
+        }
         let whole = whole.clone().leave()?;
         Ok(self.arm_of(&whole, arms, w)?.map(|(found, _)| found))
     }

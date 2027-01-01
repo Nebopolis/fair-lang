@@ -13,8 +13,7 @@ use crate::layer::Cx;
 use crate::oblige::{About, Asked, GoalDraft, Meets};
 use crate::within::Subject;
 use crate::{
-    attrs, compose, cost, flows, functions, journeys, levels, load, machines, model, owed,
-    refinement, routines, shapes, steps, surface, views,
+    attrs, compose, cost, flows, functions, machines, model, owed, routines, shapes, steps,
 };
 
 /// Each value of a sound body against each refinement its place asks:
@@ -59,18 +58,12 @@ pub(crate) fn run<'m>(
     steps::ask(cx, &mut Asked::new::<StepsCode>(draft));
     compose::member_rules(cx, &mut Asked::new::<CompositionCode>(draft));
     Asked::new::<StepsCode>(draft).rest(cx);
-    let (costs, handlers) = cost::check(cx, &mut report);
-    load::check(cx, &handlers, &mut report);
-    levels::check(cx, &mut report);
-    refinement::check(cx, &mut report);
-    journeys::check(cx, &mut report);
+    let costs = cost::check(cx, &mut report);
     compose::check(cx, &mut report);
     routines::check(cx, &mut report);
     routines::silent(cx, &mut report);
     shapes::check(cx, &mut report);
-    surface::check(cx, &mut report);
     owed::check(cx, &mut report);
-    views::check(cx, &mut report);
     if let Some(deliver) = design {
         deliver.check(&mut report);
     }

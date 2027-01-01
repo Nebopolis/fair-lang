@@ -262,8 +262,17 @@ flow server → disk {{ Disk.Fetch }}
     let step = (machine.steps())
         .find(|step| step.serves().next().is_some())
         .expect("a step serves the op");
-    let blocks = step.blocks().expect("the step's bodies read").len();
-    let crossings = step.crossings().expect("the step's bodies read").count();
+    let mut waits = fair_sema::model::WaitSets::default();
+    for effect in model.declared_by_design::<kind::Effect>() {
+        if effect.name().as_str() == "save" {
+            waits.waits_outside.insert(effect.sym());
+        }
+    }
+    let blocks = step.blocks(&waits).expect("the step's bodies read").len();
+    let crossings = step
+        .all_crossings()
+        .expect("the step's bodies read")
+        .count();
     (blocks, crossings)
 }
 
@@ -307,7 +316,13 @@ component server
         .expect("machine is modelled")
         .expect("machine has a model");
     let step = machine.steps().next().expect("the step");
-    let blocks = step.blocks().expect("the step's bodies read");
+    let mut waits = fair_sema::model::WaitSets::default();
+    for effect in model.declared_by_design::<kind::Effect>() {
+        if effect.name().as_str() == "persist" {
+            waits.waits_outside.insert(effect.sym());
+        }
+    }
+    let blocks = step.blocks(&waits).expect("the step's bodies read");
     blocks
         .into_iter()
         .map(|(_, through, times)| (through.map(|path| format!("{path:?}")), times.get()))
@@ -363,7 +378,7 @@ flow server → disk { Disk.Fetch, Disk.Store }
         .expect("machine is modelled")
         .expect("machine has a model");
     let step = machine.steps().next().expect("the step");
-    let crossings = step.crossings().expect("the step's bodies read");
+    let crossings = step.all_crossings().expect("the step's bodies read");
     assert_eq!(crossings.count(), 1);
     let sent: Vec<_> = (model.sends())
         .filter_map(|sent| sent.called())
@@ -402,7 +417,10 @@ flow server → disk { Disk.Fetch, Disk.Store }
         .expect("machine is modelled")
         .expect("machine has a model");
     let step = machine.steps().next().expect("the step");
-    let crossings: Vec<_> = step.crossings().expect("the step's bodies read").collect();
+    let crossings: Vec<_> = step
+        .all_crossings()
+        .expect("the step's bodies read")
+        .collect();
     assert_eq!(crossings.len(), 1);
     let receivers: Vec<_> = (crossings[0].0.arrivals())
         .map(|arrival| arrival.receiver().name().to_string())
@@ -445,7 +463,10 @@ flow server → disk { Disk.Fetch }
         .expect("machine is modelled")
         .expect("machine has a model");
     let step = machine.steps().next().expect("the step");
-    let crossings: Vec<_> = step.crossings().expect("the step's bodies read").collect();
+    let crossings: Vec<_> = step
+        .all_crossings()
+        .expect("the step's bodies read")
+        .collect();
     // One crossing, made twice, and not two crossings.
     assert_eq!(crossings.len(), 1);
     assert_eq!(crossings[0].1.get(), 2);

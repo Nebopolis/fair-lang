@@ -17,6 +17,7 @@ use super::lines::{Arrival, Crossing};
 use super::lone::Lone;
 use super::machine::Home;
 use super::place::{Place, Reach, ReachesAll};
+use super::reach::WaitSets;
 
 /// One step of a design that can change state or send items.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -136,12 +137,12 @@ impl<'m> DesignStep<'m> {
 
     /// Whether every event this step takes arrives only via an internal send.
     #[must_use]
-    pub fn is_sent_only(&self) -> bool {
+    pub fn is_sent_only(&self, waits: &WaitSets) -> bool {
         match *self {
-            DesignStep::Machine(step) => step.is_sent_only(),
+            DesignStep::Machine(step) => step.is_sent_only(waits),
             DesignStep::End(end) => matches!(
                 end.cut(),
-                Some((super::lifespan::CutStep::Machine(step), _)) if step.is_sent_only()
+                Some((super::lifespan::CutStep::Machine(step), _)) if step.is_sent_only(waits)
             ),
             DesignStep::Lone(_) => false,
         }
@@ -149,8 +150,8 @@ impl<'m> DesignStep<'m> {
 
     /// Whether any event this step takes arrives only via an internal send.
     #[must_use]
-    pub fn has_sent_event(&self) -> bool {
-        matches!(self, DesignStep::Machine(step) if step.events().any(|ev| step.machine().is_sent_event(ev.id())))
+    pub fn has_sent_event(&self, waits: &WaitSets) -> bool {
+        matches!(self, DesignStep::Machine(step) if step.events().any(|ev| step.machine().is_sent_event(ev.id(), waits)))
     }
 
     /// This step in words, citing its machine/op/lifespan.
@@ -315,7 +316,7 @@ impl<'m> DesignStep<'m> {
         match *self {
             DesignStep::Machine(step) => {
                 let multi_event = step.on_events().is_ok_and(|evs| evs.len() > 1);
-                let crossings: Vec<_> = step.crossings()?.map(|(c, _)| c).collect();
+                let crossings: Vec<_> = step.all_crossings()?.map(|(c, _)| c).collect();
                 Ok(sends_from_crossings(&crossings, multi_event))
             }
             DesignStep::Lone(lone) => Ok(lone
@@ -448,7 +449,11 @@ impl Modelled {
     ///
     /// # Errors
     /// A body of a step holds an error.
-    pub fn settle_steps(&self, reads: &Reach) -> Result<SettleSteps<'_>, &Reported> {
+    pub fn settle_steps(
+        &self,
+        reads: &Reach,
+        waits: &WaitSets,
+    ) -> Result<SettleSteps<'_>, &Reported> {
         let mut receivers: Vec<MachineRef<'_>> = self
             .modelled_machines()
             .filter(|m| m.steps().any(|s| s.writes_any(reads)))
@@ -490,13 +495,13 @@ impl Modelled {
         let mut between = Reach::NOTHING;
         for step in all {
             match step {
-                DesignStep::Machine(m) if m.is_sent_only() => {
+                DesignStep::Machine(m) if m.is_sent_only(waits) => {
                     if !receivers.contains(&m.machine()) {
                         between.join(step.between_writes());
                     }
                     continue;
                 }
-                DesignStep::End(_) if step.is_sent_only() => continue,
+                DesignStep::End(_) if step.is_sent_only(waits) => continue,
                 _ => {}
             }
             if step.writes_any(reads)

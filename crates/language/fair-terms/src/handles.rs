@@ -154,6 +154,8 @@ pub struct PureBodyDeps {
     pub atoms: Vec<Atom>,
     /// Record or variant fields whose default body this body constructs.
     pub defaults: Vec<FieldId>,
+    /// Types whose values or refinements this body tests or ranges over.
+    pub types: Vec<TyId>,
 }
 
 /// What one term reads that another body gives.
@@ -252,10 +254,8 @@ impl PureBodyDeps {
                 BodyRead::Call(_) => return None,
                 BodyRead::Named(atom) => self.atoms.push(atom),
                 BodyRead::Default(field) => self.defaults.push(field),
-                BodyRead::Each(_)
-                | BodyRead::Tested(_)
-                | BodyRead::Filled(..)
-                | BodyRead::ByName(_) => {}
+                BodyRead::Each(ty) | BodyRead::Tested(ty) => self.types.push(ty),
+                BodyRead::Filled(..) | BodyRead::ByName(_) => {}
             }
         }
         Some(())
@@ -422,6 +422,13 @@ impl Terms {
         let mut deps = PureBodyDeps::default();
         for id in self.arena.ids() {
             deps.add(&self.arena.get(id).kind)?;
+        }
+        for id in self.pats.ids() {
+            match &self.pats.get(id).kind {
+                Pat::Error(_) => return None,
+                Pat::Test(Test::InType(_, ty), _) => deps.types.push(*ty),
+                _ => {}
+            }
         }
         Some(deps)
     }
@@ -1531,13 +1538,30 @@ impl<'b> TermRef<'b> {
             .any(|t| matches!(t.raw_kind(), Form::Undecided(Undecided::Hole { .. })))
     }
 
-    /// What `self` names of callees, consts and defaults where it reads its locals and
-    /// nothing else that may change or is left open, as [`Terms::pure_deps`] says of a body.
+    /// What `self` names of callees, consts, defaults and tested types where it reads its
+    /// locals and nothing else that may change or is left open, as [`Terms::pure_deps`] says
+    /// of a body.
     #[must_use]
     pub fn pure_deps(self) -> Option<PureBodyDeps> {
         let mut deps = PureBodyDeps::default();
         for id in crate::anti_theatre::post_order(self.body, self.id) {
-            deps.add(&self.body.arena.get(id.0).kind)?;
+            let kind = &self.body.arena.get(id.0).kind;
+            deps.add(kind)?;
+            let mut pats: Vec<PatId> = match kind {
+                Form::Takes(pairs) => pairs.iter().map(|&(_, p)| p).collect(),
+                Form::Match(_, arms) => arms
+                    .iter()
+                    .flat_map(|arm| arm.pats.iter().copied())
+                    .collect(),
+                _ => Vec::new(),
+            };
+            while let Some(pid) = pats.pop() {
+                match &self.body.pats.get(pid.0).kind {
+                    Pat::Error(_) => return None,
+                    Pat::Test(Test::InType(_, ty), _) => deps.types.push(*ty),
+                    other => pats.extend(Parts::<PatId>::all_parts(other)),
+                }
+            }
         }
         Some(deps)
     }

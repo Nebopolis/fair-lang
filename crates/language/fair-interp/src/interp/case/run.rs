@@ -630,11 +630,11 @@ impl<'m> Runs<'m> {
     }
 
     /// How `event` may come to it.
-    fn comes(&self, event: Event) -> Comes<'m> {
+    fn comes(&self, event: Event, waits: &fair_sema::model::WaitSets) -> Comes<'m> {
         let mut known = self.comes.borrow_mut();
         let comes = known
             .entry(event)
-            .or_insert_with(|| self.machine.comes(event));
+            .or_insert_with(|| self.machine.comes(event, waits));
         comes.clone()
     }
 }
@@ -1116,7 +1116,7 @@ impl<'m> Cases<'_, 'm> {
         let place = |id| (all.iter()).position(|one| one.machine.declared().id() == id);
         let to = place(machine.declared().id());
         let comes = event.zip(to.and_then(|to| all.get(to)));
-        let by = match comes.map(|(event, to)| to.comes(event)) {
+        let by = match comes.map(|(event, to)| to.comes(event, self.within.waits())) {
             Some(Comes::Freely) => return Ok(None),
             Some(Comes::Unsaid) | None => {
                 self.running(Running::doubts);
@@ -1164,7 +1164,7 @@ impl<'m> Cases<'_, 'm> {
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<BTreeSet<usize>, Said> {
         let mut called = BTreeSet::new();
-        for (one, _) in step.crossings().map_err(|_| self.no_answer(None))? {
+        for (one, _) in step.all_crossings().map_err(|_| self.no_answer(None))? {
             if !one.is_send() {
                 let each = machines.iter();
                 let each = each.filter(|(_, machine)| one.reaches(*machine));
@@ -1185,7 +1185,7 @@ impl<'m> Cases<'_, 'm> {
         s: &mut OverStep<'m, StepRef<'m>>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<(), Said> {
-        let crossings = step.crossings().map_err(|_| self.no_answer(None))?;
+        let crossings = step.all_crossings().map_err(|_| self.no_answer(None))?;
         let mut lands: BTreeMap<NodeRef, Vec<usize>> = BTreeMap::new();
         for (crossing, _) in crossings {
             let to = machines

@@ -1,26 +1,239 @@
 # fair
+use std.model {
+  fields_of,
+  holes_of,
+  inside,
+  is_map,
+  is_optional,
+  owner_of,
+  precedes,
+  record_of,
+  written_name
+}
+use std.sets { pairs_of, union_all }
+use std.strings { lower, replaced }
 record bodiless {}
-  given http_bodiless
   via attr { on = { variant } }
 enum method = get via bodiless | put | post | patch | delete via bodiless
 record service { base: path }
-  given http_service
   via attr { on = { `interface` } }
-record headers { from: KIND[`record`] given http_headers_from }
-  given http_headers
+record headers { from: KIND[`record`] }
   via attr { on = { `interface`, `flow` } }
-record route { method: method given http_route_method, path: template given http_route_path }
-  given http_route
+record route { method: method, path: template }
   via attr { on = { `op` } }
 record query {}
-  given http_query
   via attr { on = { field }, conflicts = { body, header } }
-record header { name: text? = none given http_header_name }
-  given http_header
+record header { name: text? = none }
   via attr { on = { field }, conflicts = { query, body } }
 record body {}
-  given http_body
   via attr { on = { field }, conflicts = { query, header } }
-record status { code: (int where self ∈ 100 .. 599) given http_status_code }
-  given http_status
+record status { code: (int where self ∈ 100 .. 599) }
   via attr { on = { variant } }
+enum placement = in_path | in_query | in_header | in_body | in_rest
+fn header_key(written: text) → text = replaced(lower(written), "_", "-")
+fn header_name(f: KIND[field]) → text = header_key(
+  match attr_of(f, header)
+  | none → written_name(f)
+  | @h → (match h.name | none → written_name(f) | @n → n)
+)
+fn placement_of(f: KIND[field], holes: set[text], unmarked: placement) → placement = (
+  match (
+    attr_of(f, query) ≠ none,
+    attr_of(f, body) ≠ none,
+    written_name(f) ∈ holes,
+    attr_of(f, header) ≠ none
+  )
+  | (true, _, _, _) → placement.in_query
+  | (_, true, _, _) → placement.in_body
+  | (_, _, true, _) → placement.in_path
+  | (_, _, _, true) → placement.in_header
+  | _ → unmarked
+)
+fn is_structured(f: KIND[field]) → bool = record_of(f.type) ≠ none ∨ is_map(f.type)
+fn input_record(o: KIND[`op`]) → KIND[`record`]? = (
+  match o.input
+  | none → none
+  | @t → (match is_optional(t) | true → none | false → record_of(t))
+)
+fn input_fields(o: KIND[`op`]) → list[KIND[field]] = (
+  match input_record(o) | none → [] | @r → fields_of(r)
+)
+fn route_holes(o: KIND[`op`]) → set[text] = (
+  match attr_of(o, route) | none → {} | @r → holes_of(r.path)
+)
+fn input_headers(o: KIND[`op`]) → list[KIND[field]] = (
+  each f ∈ input_fields(o)
+  where placement_of(f, route_holes(o), placement.in_rest) = placement.in_header
+  · f
+)
+fn query_fields(o: KIND[`op`]) → list[KIND[field]] = (
+  each f ∈ input_fields(o)
+  where placement_of(f, route_holes(o), placement.in_rest) = placement.in_query
+  · f
+)
+fn body_fields(o: KIND[`op`]) → list[KIND[field]] = (
+  each f ∈ input_fields(o)
+  where placement_of(f, route_holes(o), placement.in_rest) ∈ {
+    placement.in_body,
+    placement.in_rest
+  }
+  · f
+)
+fn record_headers(r: KIND[`record`]) → list[KIND[field]] = (
+  each f ∈ fields_of(r) where placement_of(f, {}, placement.in_header) = placement.in_header · f
+)
+fn marked_headers(r: KIND[`record`]) → list[KIND[field]] = (
+  each f ∈ fields_of(r) where attr_of(f, header) ≠ none · f
+)
+fn headers_sent(holder: KIND[`interface` ∪ `flow`]) → bool = (
+  match holder
+  | @i ∈ KIND[`interface`] → attr_of(i, service) ≠ none
+  | @fl ∈ KIND[`flow`] → (∃ item ∈ fl.items · item ∈ KIND[`op`] ∧ attr_of(item, route) ≠ none)
+  | _ → false
+)
+fn service_headers(o: KIND[`op`]) → list[KIND[field]] = (
+  match owner_of(o)
+  | none → []
+  | @i → (
+    match i ∈ KIND[`interface`] ∧ attr_of(i, service) ≠ none
+    | false → []
+    | true → (match attr_of(i, headers) | none → [] | @h → record_headers(h.from))
+  )
+)
+fn headers_records → set[KIND[`record`]] = union_all(
+  each holder ∈ KIND[`interface` ∪ `flow`] · (
+    match attr_of(holder, headers) | none → {} | @h → { h.from }
+  )
+)
+fn route_input_records → set[KIND[`record`]] = union_all(
+  each o ∈ KIND[`op`] where attr_of(o, route) ≠ none · (
+    match input_record(o) | none → {} | @r → { r }
+  )
+)
+fn routes_of_record(r: KIND[`record`]) → set[KIND[`op`]] = (
+  each o ∈ KIND[`op`] where attr_of(o, route) ≠ none ∧ input_record(o) = r · o
+)
+fn method_sends_body(m: method) → bool = attr_of(m, bodiless) = none
+fn status_sends_body(code: int) → bool = ¬ (100 ≤ code ∧ code < 200) ∧ code ≠ 204 ∧ code ≠ 304
+rule headers_are_sent must then (
+  ∀ holder ∈ KIND[`interface` ∪ `flow`] ·
+    attr_of(holder, headers) ≠ none ⇒ headers_sent(holder)
+)
+rule headers_fields_are_headers must then (
+  ∀ r ∈ headers_records ·
+    ∀ f ∈ fields_of(r) · placement_of(f, {}, placement.in_header) = placement.in_header
+)
+rule flat_headers must then (
+  (∀ r ∈ headers_records · ∀ f ∈ record_headers(r) · ¬ is_structured(f))
+  ∧ (
+    ∀ o ∈ KIND[`op`] ·
+      attr_of(o, route) ≠ none ⇒ (∀ f ∈ input_headers(o) · ¬ is_structured(f))
+  )
+)
+rule flat_queries must then (
+  ∀ o ∈ KIND[`op`] · attr_of(o, route) ≠ none ⇒ (∀ f ∈ query_fields(o) · ¬ is_structured(f))
+)
+rule query_not_in_path must then (
+  ∀ o ∈ KIND[`op`] ·
+    attr_of(o, route) ≠ none ⇒ (
+      ∀ f ∈ query_fields(o) · written_name(f) ∉ route_holes(o)
+    )
+)
+rule whole_body_alone must then (
+  ∀ o ∈ KIND[`op`] ·
+    attr_of(o, route) ≠ none ⇒ (
+      (
+        ∀ two ∈ pairs_of(body_fields(o)) · (
+          match two
+          | (@first, @second) → attr_of(first, body) = none ∧ attr_of(second, body) = none
+        )
+      )
+      ∧ (
+        ∀ v ∈ inside(o, KIND[variant]) ·
+          ∀ two ∈ pairs_of(fields_of(v)) · (
+            match two
+            | (@first, @second) → attr_of(first, body) = none ∧ attr_of(second, body) = none
+          )
+      )
+    )
+)
+rule bodiless_method_has_no_body must then (
+  ∀ o ∈ KIND[`op`] · (
+    match attr_of(o, route)
+    | none → true
+    | @r → (∀ f ∈ body_fields(o) · method_sends_body(r.method))
+  )
+)
+rule empty_status_has_no_fields must then (
+  ∀ v ∈ KIND[variant] · (
+    match attr_of(v, status)
+    | none → true
+    | @s → (¬ status_sends_body(s.code) ⇒ fields_of(v) = [])
+  )
+)
+rule unique_headers must then (
+  (
+    ∀ r ∈ headers_records ·
+      ∀ two ∈ pairs_of(record_headers(r)) · (
+        match two | (@first, @second) → header_name(first) ≠ header_name(second)
+      )
+  )
+  ∧ (
+    ∀ r ∈ route_input_records ·
+      ∀ two ∈ pairs_of(marked_headers(r)) · (
+        match two
+        | (@first, @second) → (
+          (
+            ∃ o ∈ routes_of_record(r)
+            · placement_of(first, route_holes(o), placement.in_rest) = placement.in_header
+            ∧ placement_of(second, route_holes(o), placement.in_rest) = placement.in_header
+          )
+          ⇒ header_name(first) ≠ header_name(second)
+        )
+      )
+  )
+  ∧ (
+    ∀ o ∈ KIND[`op`] ·
+      attr_of(o, route) ≠ none ⇒ (
+        ∀ first ∈ service_headers(o) ·
+          ∀ second ∈ input_headers(o) · header_name(first) ≠ header_name(second)
+      )
+  )
+  ∧ (
+    ∀ fl ∈ flows · (
+      match attr_of(fl, headers)
+      | none → true
+      | @h → (
+        ∀ item ∈ fl.items · (
+          match item
+          | @o ∈ KIND[`op`] → (
+            attr_of(o, route) ≠ none ⇒ (
+              ∀ first ∈ service_headers(o) ++ input_headers(o) ·
+                ∀ second ∈ record_headers(h.from) · header_name(first) ≠ header_name(second)
+            )
+          )
+          | _ → true
+        )
+      )
+    )
+  )
+  ∧ (
+    ∀ fl2 ∈ flows · (
+      match attr_of(fl2, headers)
+      | none → true
+      | @h2 → (
+        ∀ fl1 ∈ flows ·
+          fl1 ≠ fl2 ∧ fl1.from = fl2.from ∧ precedes(fl1, fl2) ⇒ (
+            match attr_of(fl1, headers)
+            | none → true
+            | @h1 → (
+              (∃ item ∈ fl1.items ∩ fl2.items · item ∈ KIND[`op`] ∧ attr_of(item, route) ≠ none) ⇒ (
+                ∀ first ∈ record_headers(h1.from) ·
+                  ∀ second ∈ record_headers(h2.from) · header_name(first) ≠ header_name(second)
+              )
+            )
+          )
+      )
+    )
+  )
+)

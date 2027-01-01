@@ -15,7 +15,6 @@
 | | [`fair costs`](#ask-why) | Lists the functions that have a cost budget, costliest first |
 | | [`fair untyped`](#ask-why) | Counts the expressions that have no type |
 | Work with a program | [`fair write-traces`](#fair-write-traces-dir-out) | Writes example runs of the state machines |
-| | [`fair view`](#fair-view-view-output) | Compares the output of a program with a layout the design declares |
 | Compare and test the design | [`fair same`](#fair-same-dir---base-dir) | Says which changed nodes still mean the same as before |
 | | [`fair poke`](#fair-poke-dir-scope) | Makes small changes and lists those that no rule notices |
 | | [`fair blind`](#fair-blind-dir-out) | Writes a copy of the design with meaningless names |
@@ -55,7 +54,7 @@ cd ~/fair-scratch
 
 `DIR` is the folder that holds the `.fair` files, not the project folder above it. Without `DIR`, a command reads the folder `design` below the current folder. If you give the project folder by mistake, the error names the design folder inside it.
 
-`show`, `refs`, `render`, `interface`, `grants`, `explain`, `profile` and `view` take the folder as `--dir DIR`. Every other command that reads a design takes `DIR` as its first word.
+`show`, `refs`, `render`, `interface`, `grants`, `explain` and `profile` take the folder as `--dir DIR`. Every other command that reads a design takes `DIR` as its first word.
 
 `check`, `poke`, `walk`, `costs` and `shape` take a second word, the scope. It picks one part of the design: a folder, a section or a node.
 
@@ -194,15 +193,6 @@ The message of the hole counts the nodes that use the value, and those of them t
 ```console
 $ fair write-traces examples/door/design all.jsonl
 wrote 5 events into all.jsonl
-```
-
-### `fair view VIEW OUTPUT`
-
-A view is a layout that the design declares for the output of a program. `OUTPUT` is a file that holds the output, or `-` for standard input. `view` takes `--dir`. It prints each line that does not fit and exits 1, or prints nothing and exits 0.
-
-```console
-$ fair view listed examples/notes/listed-wrong.txt --dir examples/notes/design
-line 2: the value of `words` does not start at its column
 ```
 
 ## Compare and test the design
@@ -445,7 +435,7 @@ If the message says that the rule holds up to a size, you can accept a check up 
 
 If the code is `machines.end_undecided`, a run of the machine may stay in the states that the message names. If that is right, write `via rests { at = { STATE } }` under the machine. If it is not, add a transition that leaves the state whatever the machine holds.
 
-An error whose message starts with `not checked`, such as `levels.undecided` or `journeys.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
+An error whose message starts with `not checked`, such as `deliver.undecided` or `steps.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
 
 ### Check a trace your own program wrote
 

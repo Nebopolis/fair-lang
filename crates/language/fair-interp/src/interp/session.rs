@@ -1330,7 +1330,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> std::ops::DerefMut for Interpreting<'
 pub struct Session<'m, W: World<'m>> {
     /// The interpretation it is opened in: its natives, deliverables and
     /// law table.
-    pub(super) within: &'m Interpreted,
+    pub(crate) within: &'m Interpreted,
     /// The model `within` interprets.
     pub(crate) model: &'m Modelled,
     /// The laws the goal may rest on: none for an evaluation, which gives

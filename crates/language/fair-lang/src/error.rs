@@ -33,10 +33,6 @@ pub(crate) enum Failed {
     NoPart(PartKey),
     /// The node is no component.
     NotComponent(NodeAt),
-    /// The node is no view laid out at a command.
-    NotLaidOut(NodeAt),
-    /// The view's value holds a form its layout's reader does not read.
-    UnreadLayout(NodeAt, fair_sema::model::view::UnreadLayout),
     /// The check's ledger holds no row of the rule.
     NoRows(Labelled),
     /// The design before a change holds a node its ids table has no row of.
@@ -115,8 +111,6 @@ fair_base::error!(Error(Failed): crate::FindingCites {
     Failed::NoRegion(words) => ["`", text(words), "` names no node or folder of the design"],
     Failed::NoPart(part) => ["the design holds no ", text(part)],
     Failed::NotComponent(node) => [cite(&node.key), " is no component"],
-    Failed::NotLaidOut(node) => [cite(&node.key), " is no view laid out at a command"],
-    Failed::UnreadLayout(node, why) => ["the layout of ", cite(&node.key), " does not read: ", text(why)],
     Failed::BaseNotKeyed => ["the design before the change holds a node with no row in its ids table: run fmt on it first"],
     Failed::RowsInDoubt(of) => [
         "the design ", text(of.words()),

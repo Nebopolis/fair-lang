@@ -12,7 +12,7 @@ The examples go from the smallest to the largest. Each one works on its own, so 
 | [door](#door-a-state-machine-and-its-traces) | A state machine and the traces a program writes | `fair check --traces` |
 | [login](#login-an-answer-within-a-time) | An answer within a time | `fair check` |
 | [statement](#statement-a-read-that-stays-small) | A read that stays small | `fair check` and `fair costs` |
-| [notes](#notes-what-is-open-and-who-may-call-what) | What is still open, who may call what, and what a command prints | `fair check` and `fair view` |
+| [notes](#notes-what-is-open-and-who-may-call-what) | What is still open and who may call what | `fair check` |
 | [todo](#todo-a-whole-small-project) | A whole small project | `fair check` |
 
 ## Before you start
@@ -344,14 +344,14 @@ fn is_gone(removed_for: duration) → bool = removed_for > keep_removed
 
 view.view listed {
   of = note,
-  at = command { program = "notes", words = ["list"], layout = view.line_layout.table },
+  at = command { program = "notes", words = ["list"] },
   shows = [title, words]
 }
 ```
 
 - An `op` is a call that an interface offers. The `flow` line lets `web` call `List` and `Remove` on `store`.
 - The `?` is a hole, a value that is not decided yet. The choice is between 1 day and 30 days. `interim 30d` is what the code does until somebody decides.
-- `view.view` states which columns the command `notes list` prints.
+- `view.view` states which fields the command `notes list` shows.
 
 ```console
 $ cd notes
@@ -391,24 +391,6 @@ summary: 1 errors, 0 warnings, 2 notes in 2 .fair files
 ```
 
 You may leave the choice open, but the code has to do something in the meantime. The error asks you to say what. Name an interim value, or decide and write `= 30d` in place of the hole.
-
-### Compare printed output with a view
-
-`fair view listed listed.txt` compares the text in `listed.txt` with the view `listed`. The `notes` folder has two samples of what `notes list` could print. In the second one, a title is too long for its column:
-
-```console
-$ cat listed.txt
-title      words
-some note  12
-$ fair view listed listed.txt
-$ cat listed-wrong.txt
-title      words
-some note long12
-$ fair view listed listed-wrong.txt
-line 2: the value of `words` does not start at its column
-```
-
-`fair view` prints nothing and exits with code 0 when the output fits the view. For the second file it names the line and exits with code 1.
 
 ### Check one folder
 
