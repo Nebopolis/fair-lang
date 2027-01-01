@@ -376,6 +376,19 @@ impl<'a, S> Reader<'a, S> {
         ty
     }
 
+    /// The type the path `path` names, recorded at `node`.
+    pub(crate) fn read_path(&mut self, path: &PathAt, node: NodeRef, ctx: Ctx) -> TyId {
+        if let Some(known) = self.signed.typing.sigs.written(node) {
+            return known;
+        }
+        let ty = self.applied(Some(path.clone()), &[], node, ctx);
+        self.signed
+            .typing
+            .sigs
+            .write(node, ty, self.files.span(node));
+        ty
+    }
+
     /// The type the expression kept at `id` of the file of `ctx` writes.
     pub(crate) fn read_at(&mut self, id: Id<Expr>, ctx: Ctx) -> TyId {
         let files = self.files;

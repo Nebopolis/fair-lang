@@ -2164,7 +2164,7 @@ answers! {
     EffectHead { reads: some_paths, writes: some_paths, undo: some_path, calls: calls, }
     ForEach { name: name, of: path, }
     MachineHead {
-        owner: some_path, over: path, on: some_expr,
+        owner: some_path, over: path, on: some_path,
         initial: name, terminal: some_names,
     }
     Target { calls: calls, gives: some_expr, }

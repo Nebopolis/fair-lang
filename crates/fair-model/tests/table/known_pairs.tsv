@@ -9,7 +9,6 @@ guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
 guide-unclear	grade_may_rule
 guide-unclear	hole_unmet_contract
-guide-unclear	machine_on_sum
 guide-unclear	op_input_stream
 guide-unclear	op_variant_never_given
 true-but-breaks	time_deadline_otherwise_stay

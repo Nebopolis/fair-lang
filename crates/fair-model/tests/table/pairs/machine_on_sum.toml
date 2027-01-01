@@ -1,33 +1,39 @@
-of = "machine: \"on\" TYPE (a sum of enums)"
-says = "A rule of a machine that takes the events of two enums says that a step leaves another value than it does."
-guide = "11, the grammar of `machine`: `\"on\" TYPE`, and a sum of two enums is a type"
-unclear = "11 has a type after `on`, and then calls a machine's events the variants of an enum"
+of = "machine: \"on\" QNAME (a sum of enums)"
+says = "A machine takes the events of one enum, not a sum of two."
+guide = "11, The header: `on` names one event enum, not a sum"
 
 [both]
 "b.fair" = """
 # fair
 use std.observed
 enum phase = idle | busy
-enum asks = go via observed.observed
-enum tells = ping via observed.observed
 record job { state: phase }
 var work: job
 var x: int
 effect put writes x
   rule r_set must then x' := 1
-machine turning over work.state on asks ∪ tells initial idle terminal busy
-  idle on go → busy do put
-  idle on ping → stay
 """
 
 [right]
 "a.fair" = """
 # fair
+use std.observed
+enum ev = go via observed.observed | ping via observed.observed
+machine turning over work.state on ev initial idle terminal busy
+  idle on go → busy do put
+  idle on ping → stay
 rule r for turning must when go then x' = 1
 """
 
 [wrong]
 "a.fair" = """
 # fair
-rule r for turning must when go then x' = 2
+use std.observed
+enum asks = go via observed.observed
+enum tells = ping via observed.observed
+type ev = asks ∪ tells
+machine turning over work.state on ev initial idle terminal busy
+  idle on go → busy do put
+  idle on ping → stay
+rule r for turning must when go then x' = 1
 """

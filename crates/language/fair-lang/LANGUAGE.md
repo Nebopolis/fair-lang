@@ -428,7 +428,7 @@ Cases: `behaviour__a_case_the_cases_above_it_cover_is_shadowed`, `behaviour__a_g
 ## 11. Machines
 
 ```
-machine = "machine" NAME ["of" QNAME] "over" QNAME ["on" TYPE] "initial" NAME
+machine = "machine" NAME ["of" QNAME] "over" QNAME ["on" QNAME] "initial" NAME
           ["terminal" NAME {"," NAME}] ["otherwise" ("refuse" ["," "stay"] | "stay")] ["for" NAME "∈" QNAME]
           NL {trans | rule | part}
 trans   = QNAME {"," QNAME} "on" PATTERN {"," PATTERN} ["when" IMPL] (TARGET | NL tcase {tcase}) NL {part}
@@ -438,7 +438,7 @@ DO      = "do" ("unwind" | CALL) {"," ("unwind" | CALL)}
 CALL    = QNAME ["(" [EXPR {"," EXPR}] ")"]: an effect in scope, or an op a flow carries from the machine's component
 ```
 
-- **The header.** `over job.state` names the record's state field. `on` names the event enum and may be omitted when the machine serves interface ops only: a transition on an event of a machine whose line has no `on` is a `types.form` error. `initial` names the first state, and `terminal` the states no transition leaves. `for j ∈ fleet.jobs` runs one machine per element and binds `j` in the machine. Its `over` and `for` paths resolve against its component's vars (section 12). `over attempt.state` names a var of a record type, and that var is the machine's instance: the machine's fields and the var's fields are one place, so `n` in the machine and `attempt.n` anywhere are the same value. A machine over a record's field, `over launch_attempt.state`, runs over an instance of its own.
+- **The header.** `over job.state` names the record's state field. `on` names one event enum (not a sum; write one enum with the variants of both) and may be omitted when the machine serves interface ops only: a transition on an event of a machine whose line has no `on` is a `types.form` error. `initial` names the first state, and `terminal` the states no transition leaves. `for j ∈ fleet.jobs` runs one machine per element and binds `j` in the machine. Its `over` and `for` paths resolve against its component's vars (section 12). `over attempt.state` names a var of a record type, and that var is the machine's instance: the machine's fields and the var's fields are one place, so `n` in the machine and `attempt.n` anywhere are the same value. A machine over a record's field, `over launch_attempt.state`, runs over an instance of its own.
 - **The owner.** A machine indented under a component belongs to it. A top-level machine written `machine NAME of COMPONENT` belongs to the component it names, which may sit in another file. A machine with neither belongs to its folder's implicit component, whose vars are the folder's top-level vars. No flow names the implicit component, so a send or a timer brings its events.
 - **State names.** A state that shares its name with a node the machine's file sees is a names error.
 - **Rules of a machine.** A rule indented under a machine, or written `rule NAME for MACHINE`, reads its bare names in the machine's scope, and the step check holds the machine to it. A machine under a component is named through it, `for server.job_lifecycle`. A top-level rule with neither reads its folder's names alone, so a folder may hold machines over different records.
