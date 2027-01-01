@@ -842,6 +842,8 @@ pub(crate) struct DraftBody {
     /// Each `:∈` waiting for its type to close so that a type asking something of its values
     /// is refused.
     pub(crate) becomes_any: Vec<(Built, NodeRef, OpenTy)>,
+    /// Whether name expressions (`KIND[rule]`) must respect cross-folder visibility (`via holds_by`).
+    pub(crate) visible_names: bool,
     pub(crate) instance: Option<Built>,
     pub(crate) each: BTreeMap<EachId, BuiltLocal>,
     pub(crate) events: Events,
@@ -884,6 +886,7 @@ impl DraftBody {
             bound_at: BTreeMap::new(),
             outcomes: None,
             becomes_any: Vec::new(),
+            visible_names: false,
             instance: None,
             each: BTreeMap::new(),
             events: Events::No,

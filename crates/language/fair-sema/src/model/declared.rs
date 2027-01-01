@@ -505,12 +505,14 @@ impl<'m, K: Kind> Declared<'m, K> {
     }
 
     /// The rules `via holds_by` on it says show it: none where it carries none, and
-    /// none that [`Self::misnamed`] gives.
+    /// none that [`Self::misnamed`] gives or that its folder does not see.
     #[must_use]
     pub fn holds_by(&self) -> Vec<Declared<'m, kind::Rule>> {
+        let from = self.module().sym();
+        let symbols = self.model.signed().names().symbols();
         let named = self.named_reasons().into_iter();
         named
-            .filter(|rule| self.misnames(*rule).is_none())
+            .filter(|rule| symbols.seen_from(rule.sym(), from) && self.misnames(*rule).is_none())
             .collect()
     }
 

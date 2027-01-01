@@ -19,9 +19,10 @@ use std::rc::Rc;
 use fair_base::{Cited, CitedText};
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{FieldId, RuleId, Sym};
+use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{
-    Comes, HeldRule, Kept as KeptBy, MachineRef, MemberRule, State, StepRef, Stepping,
+    Comes, Graded as _, HeldRule, Kept as KeptBy, MachineRef, MemberRule, State, StepRef, Stepping,
 };
 use fair_sema::model::machine::Event;
 use fair_sema::model::place::{Place, Root};
@@ -37,7 +38,7 @@ use crate::eval::{Evaluator, GivenHolds, Vocabulary};
 use crate::interp::atom::{Atom, AtomOf};
 use crate::interp::handles::{CallAt, Entity};
 use crate::interp::recorded::Stood;
-use crate::interp::session::{Across, Interpreting, Session, Trusted};
+use crate::interp::session::{Across, Asker, Interpreting, Session, Trusted};
 use crate::moment::Moment;
 
 /// What is asked of the runs of a machine.
@@ -59,6 +60,17 @@ pub enum OfRuns<'q, 'm> {
 }
 
 impl<'m> OfRuns<'_, 'm> {
+    /// Who asks this run goal.
+    pub(super) fn asker(&self, model: &Modelled) -> Asker {
+        match self {
+            OfRuns::Step(goal) => Asker::Folder(goal.rule().module().id()),
+            OfRuns::Member(goal) => Asker::Folder(goal.rule().module().id()),
+            OfRuns::Along(contract, _) => Asker::of(model, contract.then().body().owner()),
+            OfRuns::Takes(step, _) => Asker::Folder(step.machine().declared().module().id()),
+            OfRuns::Ends(machine, _) => Asker::Folder(machine.declared().module().id()),
+        }
+    }
+
     /// The machine whose runs it is asked of.
     fn machine(&self) -> MachineRef<'m> {
         match self {
@@ -934,7 +946,7 @@ impl<'m> Cases<'_, 'm> {
         Interpreting<'m, Evaluator<'m, InRun<'m>>>,
         Evaluator<'m, InRun<'m>>,
     ) {
-        let s = Interpreting::over(self.within, Trusted::All);
+        let s = Interpreting::over(self.within, self.asker(), Trusted::All);
         let w = Evaluator::new(InRun(self.case.clone()));
         (s.at_case(Some(self.case.clone())), w)
     }

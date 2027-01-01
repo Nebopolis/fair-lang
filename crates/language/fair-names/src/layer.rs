@@ -787,6 +787,13 @@ impl DeclaredFiles {
         self.known.met_by == Some(of)
     }
 
+    /// Whether `of` is the mark that names rules showing what it stands on,
+    /// std's `holds_by`, whose names must be exported where they cross folders.
+    #[must_use]
+    pub fn is_holds_by_mark(&self, of: RecordId) -> bool {
+        self.known.holds_by == Some(of)
+    }
+
     /// Whether `of` is the mark of a field that no two members of a collection of its record
     /// share the value of, std's `unique`.
     #[must_use]

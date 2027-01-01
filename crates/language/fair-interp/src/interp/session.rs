@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use fair_lang_base::FileId;
 use fair_syntax::NodeRef;
 
 use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
@@ -16,8 +17,8 @@ use crate::eval::FRAMES;
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AnswerId, Callable, ConstId, Doer, Generic, Group as _, InterfaceId, OpId, RecordId, RuleId,
-    Sym, TypeParamId, ValueId,
+    AnswerId, Callable, ConstId, Doer, Generic, Group as _, InterfaceId, ModuleId, OpId, RecordId,
+    RuleId, Sym, Symbols, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
@@ -1439,6 +1440,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) courses: Vec<Course>,
     /// What the goal shows, where another goal may rest on that.
     pub(super) shows: Option<GoalOf>,
+    /// Who asks the goal, which decides which rules of other folders it may see.
+    pub(super) asker: Asker,
     /// Each op of an interface whose promise a call was not given, as the goal may not
     /// rest on it: the promise may rule out the value the call has.
     pub(super) held_back: BTreeSet<OpId>,
@@ -1453,6 +1456,45 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) case: Option<Case<'m>>,
     /// The step's plan, where it stands across a step.
     plan: Option<Rc<StepPlan<'m>>>,
+}
+
+/// Who asks a goal, deciding which rules of other folders it may see.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Asker {
+    /// A goal of this folder: sees its own rules, `pub` rules of other folders,
+    /// rules under exported declarations, and std's rules.
+    Folder(ModuleId),
+    /// An evaluation (which takes no laws), or std asking of itself.
+    Everything,
+}
+
+impl Asker {
+    /// The folder `sym` is declared in.
+    #[must_use]
+    pub fn of(model: &Modelled, sym: impl Into<Sym>) -> Asker {
+        let symbols = model.signed().names().symbols();
+        ModuleId::of(symbols.module_of(sym)).map_or(Asker::Everything, Asker::Folder)
+    }
+
+    /// The folder `file` belongs to.
+    #[must_use]
+    pub fn of_file(model: &Modelled, file: FileId) -> Asker {
+        model
+            .signed()
+            .names()
+            .module_of_file(file)
+            .map_or(Asker::Everything, Asker::Folder)
+    }
+
+    /// Whether this asker sees `sym`: in `Folder(m)`, `symbols.seen_from(sym, m.symbol())`;
+    /// in `Everything`, every symbol.
+    #[must_use]
+    pub fn sees(self, symbols: &Symbols, sym: Sym) -> bool {
+        match self {
+            Asker::Folder(module) => symbols.seen_from(sym, module.symbol()),
+            Asker::Everything => true,
+        }
+    }
 }
 
 /// A handle given when opening a session is of another model than the
@@ -1472,6 +1514,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         handle_model: Option<&'m Modelled>,
         instance: Place,
         laws: Option<Trusted>,
+        asker: Asker,
         over: impl FnOnce(&'m Modelled) -> Over,
     ) -> Result<Self, OtherModel> {
         if handle_model.is_some_and(|model| !within.owns(model)) {
@@ -1481,6 +1524,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             within,
             instance,
             laws,
+            asker,
             over(within.model()),
         ))
     }
@@ -1490,6 +1534,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         within: &'m Interpreted,
         instance: Place,
         laws: Option<Trusted>,
+        asker: Asker,
         over: Over,
     ) -> Self {
         let session = Session {
@@ -1541,6 +1586,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             unsaid: BTreeSet::new(),
             courses: Vec::new(),
             shows: None,
+            asker,
             held_back: BTreeSet::new(),
             promised_apart: RefCell::new(BTreeMap::new()),
             diverted: None,
@@ -1592,10 +1638,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
 impl<'m, W: World<'m>> Interpreting<'m, W> {
     /// A session over the design `within` interprets, resting on the laws
-    /// `laws` names.
+    /// `laws` names, for a goal asked by `asker`.
     #[must_use]
-    pub fn over(within: &'m Interpreted, laws: Trusted) -> Interpreting<'m, W> {
-        Self::open_checked(within, Place::doer(), Some(laws), OverDesign(()))
+    pub fn over(within: &'m Interpreted, asker: Asker, laws: Trusted) -> Interpreting<'m, W> {
+        Self::open_checked(within, Place::doer(), Some(laws), asker, OverDesign(()))
     }
 
     /// The same, for what a type asks of a value given in `given`: the names
@@ -1604,19 +1650,26 @@ impl<'m, W: World<'m>> Interpreting<'m, W> {
     pub fn where_given(
         within: &'m Interpreted,
         given: &GivenIn<'m>,
+        asker: Asker,
         laws: Trusted,
     ) -> Interpreting<'m, W> {
-        Self::open_checked(within, given.instance(), Some(laws), OverDesign(()))
+        Self::open_checked(within, given.instance(), Some(laws), asker, OverDesign(()))
     }
 
     /// A session over the design that gives no law: an evaluation's.
     pub(crate) fn evaluating(within: &'m Interpreted) -> Interpreting<'m, W> {
-        Self::open_checked(within, Place::doer(), None, OverDesign(()))
+        Self::open_checked(
+            within,
+            Place::doer(),
+            None,
+            Asker::Everything,
+            OverDesign(()),
+        )
     }
 
     /// The same, over the instance `instance`.
     pub(crate) fn evaluating_over(within: &'m Interpreted, instance: Place) -> Self {
-        Self::open_checked(within, instance, None, OverDesign(()))
+        Self::open_checked(within, instance, None, Asker::Everything, OverDesign(()))
     }
 }
 
@@ -1633,11 +1686,13 @@ impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
         laws: Trusted,
     ) -> Result<Self, OtherModel> {
         let machine_ref = machine.machine();
+        let asker = Asker::Folder(machine_ref.declared().module().id());
         Self::open(
             within,
             Some(machine_ref.model()),
             machine_ref.doer(),
             Some(laws),
+            asker,
             |_| OverMachine(machine),
         )
     }
@@ -1651,11 +1706,13 @@ impl<'m, W: World<'m>, H: Stepping<'m>> Interpreting<'m, W, Across<'m, H>> {
     /// [`OtherModel`] where `of` is of another model than `within` interprets.
     pub fn across(within: &'m Interpreted, of: H, laws: Trusted) -> Result<Self, OtherModel> {
         let step = Stepping::step(&of);
+        let asker = Asker::Folder(Stepping::module(&of).id());
         Self::open(
             within,
             Some(step.machine().model()),
             step.machine().doer(),
             Some(laws),
+            asker,
             |model| {
                 let plan = Rc::new(StepPlan::of(model, step));
                 Across { of, plan }
@@ -1683,7 +1740,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let Some(call) = within.model().lone_call(answer.id()) else {
             return Ok(None);
         };
-        Self::across_lone(within, (call, of), laws).map(Some)
+        let asker = Asker::Folder(answer.module().id());
+        Self::across_lone(within, (call, of), asker, laws).map(Some)
     }
 
     /// A session across `step`, which no machine takes, that `of` is asked of.
@@ -1693,13 +1751,21 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     pub fn across_lone(
         within: &'m Interpreted,
         (step, of): (Lone<'m>, H),
+        asker: Asker,
         laws: Trusted,
     ) -> Result<Self, OtherModel> {
         let handle_model = Some(step.model());
-        Self::open(within, handle_model, Place::doer(), Some(laws), |model| {
-            let plan = Rc::new(StepPlan::of_lone(model, step));
-            Across { of, plan }
-        })
+        Self::open(
+            within,
+            handle_model,
+            Place::doer(),
+            Some(laws),
+            asker,
+            |model| {
+                let plan = Rc::new(StepPlan::of_lone(model, step));
+                Across { of, plan }
+            },
+        )
     }
 
     /// A session across `step`, an end step of a lifespan, that `of` is asked of.
@@ -1712,13 +1778,14 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         within: &'m Interpreted,
         (step, of): (fair_sema::model::lifespan::EndStep<'m>, H),
         ask_stated: bool,
+        asker: Asker,
         laws: Trusted,
     ) -> Result<Self, OtherModel> {
         let handle_model = Some(step.model());
         let instance = step
             .cut_machine()
             .map_or_else(Place::doer, |machine| machine.doer());
-        Self::open(within, handle_model, instance, Some(laws), |model| {
+        Self::open(within, handle_model, instance, Some(laws), asker, |model| {
             let sets = if ask_stated
                 && !step
                     .stated()
@@ -1756,8 +1823,9 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Settle<'m>>> {
         laws: Trusted,
     ) -> Result<Self, OtherModel> {
         let handle_model = Some(settle.rule.owner());
+        let asker = Asker::Folder(settle.rule.module().id());
         let instance = settle.root.doer();
-        Self::open(within, handle_model, instance, Some(laws), |model| {
+        Self::open(within, handle_model, instance, Some(laws), asker, |model| {
             let plan = Rc::new(StepPlan::of_settle(model, &settle));
             Across { of: settle, plan }
         })
@@ -1773,9 +1841,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Over: Clone,
     {
         let root = self.env.root().instance.place.clone();
-        let mut alike = Interpreting::open_checked(self.within, root, None, self.over.clone())
-            .of_a_goal()
-            .at_case(self.case.clone());
+        let mut alike =
+            Interpreting::open_checked(self.within, root, None, self.asker, self.over.clone())
+                .of_a_goal()
+                .at_case(self.case.clone());
         alike.read_by(self.bodies.as_ref());
         alike
     }
@@ -2236,6 +2305,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 !self.head().mentions || matches!(of, ReadBy::Op(op) if self.is_promised_apart(op))
             }
         }
+    }
+
+    /// Who asks the goal of this session.
+    pub(super) const fn asker(&self) -> Asker {
+        self.asker
+    }
+
+    /// Whether the goal's asker sees `sym`.
+    pub(super) fn sees_sym(&self, sym: Sym) -> bool {
+        self.asker.sees(self.model.signed().names().symbols(), sym)
+    }
+
+    /// Whether the goal's asker sees `rule`.
+    pub(super) fn sees_rule(&self, rule: RuleId) -> bool {
+        self.sees_sym(rule.symbol())
     }
 
     /// Whether the goal may be given a law, which rests on what an interface promises
@@ -2775,7 +2859,7 @@ mod tests {
     use crate::eval::{DesignStated, Eval, Evaluator, Met};
     use crate::interp::interpreted::Interpreted;
     use crate::interp::readback::FoundModel;
-    use crate::interp::session::{Interpreting, OtherModel, Trusted};
+    use crate::interp::session::{Asker, Interpreting, OtherModel, Trusted};
     use crate::interp::theory::Theory;
 
     struct EmptyModel;
@@ -2846,7 +2930,9 @@ mod tests {
         };
         assert_eq!(eval_why.into_raw(), NoValue::Error(body_error.clone()));
 
-        let session = Interpreting::<Evaluator<'_, DesignStated>, _>::over(&within, Trusted::All);
+        let asker = Asker::of(within.model(), ob.owner().sym());
+        let session =
+            Interpreting::<Evaluator<'_, DesignStated>, _>::over(&within, asker, Trusted::All);
         let mut model = EmptyModel;
         let readback_met = session.readback(&mut model).meets(ob);
         let Met::NotComputed(readback_why) = readback_met else {

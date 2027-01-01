@@ -397,3 +397,93 @@ fn a_condition_on_an_answer_is_no_reason_for_another() {
     let given = of(" = n - 1");
     assert!(given.is_empty(), "{given:?}");
 }
+
+#[test]
+fn a_goal_takes_no_private_rule_of_another_folder_by_itself_or_via_holds_by() {
+    let check_files = |files: &[(&str, &str)]| -> Vec<(String, String)> {
+        let design = Design::load_files(files);
+        let checked = design.checked();
+        checked
+            .findings()
+            .map(|shown| {
+                (
+                    shown.code().to_string(),
+                    Plainly(&shown.message()).to_string(),
+                )
+            })
+            .collect()
+    };
+
+    // Standalone rule: private is not assumed across folders, pub rule is.
+    let use_pick = "fn use_pick(x: int) → int = sub.pick(x)\n  rule r_use must then result > 0\n";
+    let priv_sub = "pub fn pick(x: int) → int\nrule r_pos must then ∀ x ∈ int · pick(x) > 0\n";
+    let pub_sub = "pub fn pick(x: int) → int\npub rule r_pos must then ∀ x ∈ int · pick(x) > 0\n";
+    let priv_out = check_files(&[("sub/a.fair", priv_sub), ("b.fair", use_pick)]);
+    assert_eq!(
+        priv_out.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+        ["steps.breaks"],
+        "{priv_out:?}"
+    );
+    assert_eq!(
+        check_files(&[("sub/a.fair", pub_sub), ("b.fair", use_pick)]),
+        []
+    );
+
+    // When the callee has a weaker contract, a private standalone rule neither proves
+    // the caller's stronger claim nor suppresses its counterexample.
+    let contracted_priv = "pub fn pick(x: int) → int\n  rule r_ge must then result ≥ 0\n\
+                           rule r_pos must then ∀ x ∈ int · pick(x) > 0\n";
+    let contracted_pub = "pub fn pick(x: int) → int\n  rule r_ge must then result ≥ 0\n\
+                          pub rule r_pos must then ∀ x ∈ int · pick(x) > 0\n";
+    let breaks_out = check_files(&[("sub/a.fair", contracted_priv), ("b.fair", use_pick)]);
+    assert_eq!(
+        breaks_out
+            .iter()
+            .map(|(c, _)| c.as_str())
+            .collect::<Vec<_>>(),
+        ["steps.breaks"],
+        "{breaks_out:?}"
+    );
+    assert_eq!(
+        check_files(&[("sub/a.fair", contracted_pub), ("b.fair", use_pick)]),
+        []
+    );
+
+    // A rule under a `pub` declaration is exported with it and usable across folders.
+    let under_pub_sub = "pub fn pick(x: int) → int\n  rule r_pos must then result > 0\n";
+    assert_eq!(
+        check_files(&[("sub/a.fair", under_pub_sub), ("b.fair", use_pick)]),
+        []
+    );
+
+    // `via holds_by` naming a private rule of another folder is a private-name error at that name.
+    let sub_fn = "fn helper(x: int) → int = x + 1\n  rule r_priv must then result > x\n\
+                  pub fn bump(x: int) → int = helper(x)\n  rule r_pub must then result > x\n\
+                  rule r_alone must then ∀ x ∈ int · bump(x) > x\n";
+    let holds_priv = "fn caller(x: int) → int = sub.bump(x)\n  \
+                      rule r_call must then result > x\n    \
+                      via holds_by { rules = { sub.helper.r_priv } }\n";
+    let holds_alone = "fn caller(x: int) → int = sub.bump(x)\n  \
+                       rule r_call must then result > x\n    \
+                       via holds_by { rules = { sub.r_alone } }\n";
+    let holds_pub = "fn caller(x: int) → int = sub.bump(x)\n  \
+                     rule r_call must then result > x\n    \
+                     via holds_by { rules = { sub.bump.r_pub } }\n";
+    let err = check_files(&[("sub/a.fair", sub_fn), ("b.fair", holds_priv)]);
+    assert!(
+        err.iter()
+            .any(|(c, w)| c == "names.private" && w.contains("is not exported")),
+        "expected private-name error at `via holds_by`, got {err:?}"
+    );
+    let err_alone = check_files(&[("sub/a.fair", sub_fn), ("b.fair", holds_alone)]);
+    assert!(
+        err_alone
+            .iter()
+            .any(|(c, w)| c == "names.private" && w.contains("is not exported")),
+        "expected private-name error at `via holds_by` for standalone rule, got {err_alone:?}"
+    );
+    assert_eq!(
+        check_files(&[("sub/a.fair", sub_fn), ("b.fair", holds_pub)]),
+        []
+    );
+}

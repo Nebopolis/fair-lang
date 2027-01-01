@@ -1065,7 +1065,7 @@ impl<'a> Elab<'_, 'a> {
             let ty = self.types.peel_refined(ty);
             self.types.tables().1.ty(ty).asks_a_name()
         });
-        let steps = if asks_a_name {
+        let steps = if asks_a_name && !self.draft.visible_names {
             self.types.tables().0.names().selected(path, Wants::Any)
         } else {
             self.types.tables().0.names().steps(path, Wants::Any)
