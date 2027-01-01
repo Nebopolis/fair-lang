@@ -862,6 +862,12 @@ impl Symbol {
         self.vis.is_exported()
     }
 
+    /// Whether an imported project declares it.
+    #[must_use]
+    pub const fn is_imported(&self) -> bool {
+        matches!(self.realm, Realm::Import)
+    }
+
     /// Whose it is.
     #[must_use]
     pub(crate) const fn realm(&self) -> Realm {

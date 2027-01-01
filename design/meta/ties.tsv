@@ -269,6 +269,7 @@
 0hcbhh9j	k9fnwmfc:src/elab.rs	Elab::function_parts	carries	worker	42d6ccdb.bdac9f56
 0hcbhh9j	k9fnwmfc:src/elab.rs	Elab::method_parts	carries	worker	42d6ccdb.34cca7e5
 0hcbhh9j	k9fnwmfc:src/elab.rs	finish_body	carries	worker	42d6ccdb.292ea939
+0hhe66yf	brwbsx4t:src/model.rs	ask	carries	worker
 0hvek76h	z0ys07xq:src/places.rs	Scratch	carries	worker	71eadb9d.2eef8d2f
 0hvek76h	z0ys07xq:src/places.rs	Scratch::path	carries	worker	71eadb9d.ce8f9ce2
 0hx0t4ae	4wycjk5d:src/outline.rs	NodeSpans	carries	worker	6ddc3afa.10c6e5b5
@@ -10840,6 +10841,7 @@ jzwnphjm	s8an18b8:src/model/declared.rs	OneKind::KIND	carries	worker	f4bcbf1a.32
 jzwnphjm	s8an18b8:src/model/declared.rs	SubKind	carries	worker	f4bcbf1a.58f3c709
 jzwnphjm	s8an18b8:src/model/declared.rs	handle_groups::from	carries	worker	f4bcbf1a.10e0f257
 jzwnphjm	s8an18b8:src/model/declared.rs	handle_kinds::KIND	carries	worker	f4bcbf1a.8056a489
+jzwnphjm	s8an18b8:src/model/declared.rs	Declared::is_imported	carries	worker
 k00s508n	a4v9xr0s:src/format.rs	<Printout as Print>::print	carries	worker	176745f7.5ee6fb21
 k00xkd91	k9fnwmfc:src/build.rs	Elab::build_record	carries	worker	aeb376d1.00fe94d6
 k00xkd91	k9fnwmfc:src/build.rs	Elab::build_variant	carries	worker	aeb376d1.1edfa6e0
@@ -12929,6 +12931,7 @@ qaajv1c7	6x2qb4ms:src/symbols.rs	Symbols::unread	carries	worker	65851683.d8f2e1d
 qaajv1c7	6x2qb4ms:src/symbols.rs	VariantOwner	carries	worker	65851683.06b4ddaf
 qaajv1c7	6x2qb4ms:src/symbols.rs	impl_owned::owner_in	carries	worker	65851683.fc657fa0
 qaajv1c7	6x2qb4ms:src/symbols.rs	kinds::above	carries	worker	65851683.e4ed600c
+qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::is_imported	carries	worker
 qammvjxs	46e774mr:src/digest.rs	<Digest as crate::Word>::word	carries	worker	656a1368.6da5e692
 qammvjxs	46e774mr:src/digest.rs	<Digest as fair_form::Format>::Fault	carries	worker	656a1368.3470d7e7
 qammvjxs	46e774mr:src/digest.rs	Digest	carries	worker	656a1368.d9f07395
