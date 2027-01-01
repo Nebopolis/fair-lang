@@ -646,13 +646,13 @@ component worker
   var state: State
   machine m of worker over state on Ev initial idle
     idle on Jobs.submit
-      | urgent → active do mark_restarting
-      | else → queued
+      | urgent → active do mark_restarting gives true
+      | else → queued gives false
     idle on tick → stay
     active on tick → idle
-    active on Jobs.submit → stay
+    active on Jobs.submit → stay gives false
     queued on tick → idle
-    queued on Jobs.submit → stay
+    queued on Jobs.submit → stay gives false
   rule r_urgent_active for m must when Jobs.submit ∧ urgent ∧ state = idle then state' := active ∧ current_claim.marked' := true
   rule r_normal_queued for m must when Jobs.submit ∧ ¬urgent ∧ state = idle then state' := queued
 
@@ -930,5 +930,152 @@ fn real_cmp(x: int, y: int) → bool = x = y # trailing prose
         comments.len(),
         2,
         "expected exactly 2 prose_comment errors (not the string literal or header): {comments:?}"
+    );
+}
+
+#[test]
+fn unstated_writes_report_open_silent_once_at_owner() {
+    let text = "\
+use std.observed { observed }
+var a: int
+var b: int
+effect empty_eff
+effect partial writes a, b
+  rule r_a must then a' := a + 1
+effect leaf_open writes b
+effect calls_open writes a, b do leaf_open
+  rule r_a must then a' := a + 1
+interface Boxed
+  op Put(int) writes this
+record holder { x: int, y: int }
+  provides Boxed
+    op Put writes x, y
+      rule r_x must then x' := input
+record ext_holder { x: int }
+  provides Boxed
+    op Put writes x
+      via observed { by = system }
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let silent: Vec<_> = checked
+        .findings()
+        .filter(|shown| shown.code() == OpenCode::Silent.declared())
+        .map(|shown| Plainly(&shown.message()).to_string())
+        .collect();
+    assert_eq!(
+        silent.len(),
+        4,
+        "expected empty_eff, partial(b), leaf_open(b), holder.Put(y): {silent:#?}"
+    );
+    assert!(silent.iter().any(|m| m.contains("empty_eff")));
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("partial") && m.contains("`a.b`"))
+    );
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("leaf_open") && m.contains("`a.b`"))
+    );
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("holder") && m.contains("`a.holder.y`"))
+    );
+    assert!(
+        !silent.iter().any(|m| m.contains("calls_open")),
+        "callee write must not be re-asked at caller: {silent:#?}"
+    );
+    assert!(
+        !silent.iter().any(|m| m.contains("ext_holder")),
+        "observed provider definition must not be asked: {silent:#?}"
+    );
+}
+
+#[test]
+fn ungiven_op_result_arms_report_open_silent_only_when_servers_state_answers() {
+    let text = "\
+use std.observed
+interface Svc
+  op Missing(int) → bool | refused
+  op Covered(int) → bool | refused
+  op MatchBoth(int) → bool | refused
+  op OpenFn(int) → bool | refused
+  op AnySum(int) → bool | refused
+  op Unserved(int) → bool | refused
+  op External(int) → bool | refused
+  op MixedExternal(int) → bool | refused
+  op MachineBoth(int) → bool | refused
+  op MachineOnlyBool(int) → bool | refused
+  op SilentTransition(int) → bool
+  op SilentRule(int) → int
+fn decide(x: int) → bool | refused
+  via observed.observed { by = observed.by.system }
+enum st = idle | busy
+record r { s: st }
+component client
+  via observed.outside
+component ext
+  via observed.outside
+component rule_server
+  var seen: int
+  rule r_missing must when Svc.Missing then answer := (input > 0)
+  rule r_mixed must when Svc.MixedExternal then answer := true
+  rule r_cov_ok must when Svc.Covered ∧ input > 0 then answer := true
+  rule r_cov_bad must when Svc.Covered ∧ input ≤ 0 then answer := refused
+  rule r_match must when Svc.MatchBoth then answer := (match input > 0 | true → true | false → refused)
+  rule r_open must when Svc.OpenFn then answer := decide(input)
+  rule r_any must when Svc.AnySum then answer :∈ bool | refused
+  rule r_silent must when Svc.SilentRule then seen' := input
+component mach_server
+  var m_state: r
+  var m2_state: r
+  var m3_state: r
+  machine m1 over m_state.s initial idle otherwise refuse
+    idle on Svc.MachineBoth → busy gives true
+  machine m2 over m2_state.s initial idle
+    idle on Svc.MachineOnlyBool → busy gives true
+    busy on Svc.MachineOnlyBool → idle gives false
+  machine m3 over m3_state.s initial idle terminal busy
+    idle on Svc.SilentTransition → busy
+flow client → rule_server {
+  Svc.Missing, Svc.MixedExternal, Svc.Covered, Svc.MatchBoth, Svc.OpenFn, Svc.AnySum, Svc.SilentRule
+}
+flow client → mach_server { Svc.MachineBoth, Svc.MachineOnlyBool, Svc.SilentTransition }
+flow client → ext { Svc.External, Svc.MixedExternal }
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let silent: Vec<_> = checked
+        .findings()
+        .filter(|shown| shown.code() == OpenCode::Silent.declared())
+        .map(|shown| Plainly(&shown.message()).to_string())
+        .collect();
+    assert_eq!(
+        silent.len(),
+        4,
+        "expected Svc.Missing(refused), Svc.MachineOnlyBool(refused), Svc.SilentTransition, and Svc.SilentRule: {silent:#?}"
+    );
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("Svc.Missing") && m.contains("refused"))
+    );
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("Svc.MachineOnlyBool") && m.contains("refused"))
+    );
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("Svc.SilentTransition") && m.contains("states no answer"))
+    );
+    assert!(
+        silent
+            .iter()
+            .any(|m| m.contains("Svc.SilentRule") && m.contains("states no answer"))
     );
 }

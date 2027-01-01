@@ -184,8 +184,17 @@ impl<'m> Lone<'m> {
 
     /// Whether this lone step is an op served by rules with no machine.
     #[must_use]
-    pub(super) const fn is_served_op(&self) -> bool {
+    pub const fn is_served_op(&self) -> bool {
         matches!(self.of.of, LoneOf::Served(_))
+    }
+
+    /// Whether this lone step's home component is outside the design.
+    #[must_use]
+    pub fn is_outside(&self) -> bool {
+        self.of
+            .home
+            .and_then(Home::component)
+            .is_some_and(|c| Declared::<kind::Component>::of(self.model, c.symbol()).is_outside())
     }
 
     /// Whether this lone step may write any place in `reads`.

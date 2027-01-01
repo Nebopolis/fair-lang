@@ -90,6 +90,7 @@ pub struct Footprint {
     reads: Reach,
     writes: Reach,
     stated: Reach,
+    callee_writes: Reach,
     declared_writes: Reach,
     rules: Vec<RuleId>,
     allows: Vec<RuleId>,
@@ -154,6 +155,13 @@ impl Footprint {
     #[must_use]
     pub const fn stated(&self) -> &Reach {
         &self.stated
+    }
+
+    /// The places written by any call it makes, through its `do` list or its
+    /// rules when it has none.
+    #[must_use]
+    pub const fn callee_writes(&self) -> &Reach {
+        &self.callee_writes
     }
 
     /// The places its own `writes` line declares, before its `do` list's calls
@@ -593,6 +601,7 @@ impl Effects {
                 reads: drafted.reads,
                 writes: drafted.writes,
                 stated: drafted.stated,
+                callee_writes: drafted.callee_writes,
                 declared_writes: drafted.declared_writes,
                 rules: rules.remove(&id).unwrap_or_default(),
                 allows: allows.remove(&id).unwrap_or_default(),
@@ -708,6 +717,26 @@ fn propagate_drafts(
         if !grew {
             break;
         }
+    }
+    for at in 0..drafts.len() {
+        if !drafts[at].0.makes_step() {
+            continue;
+        }
+        let owner = drafts[at].0.symbol();
+        let mut by_calls = Reach::NOTHING;
+        for one in &drafts[at].1.does {
+            if let Err(why) = one.reach(owner) {
+                by_calls.everything(why);
+            }
+        }
+        for site in drafts[at].1.sites.iter().chain(&drafts[at].1.rule_sites) {
+            let writes = index.get(&site.callee).map_or_else(
+                || &effects.signature(site.callee).writes,
+                |own| &drafts[*own].1.writes,
+            );
+            by_calls.join(site.carry(writes, true));
+        }
+        drafts[at].1.callee_writes = by_calls;
     }
 }
 
@@ -853,6 +882,7 @@ struct Drafted {
     after: Reach,
     writes: Reach,
     stated: Reach,
+    callee_writes: Reach,
     declared_writes: Reach,
     sites: Vec<Site>,
     rule_sites: Vec<Site>,
@@ -868,6 +898,7 @@ impl Drafted {
             after: Reach::NOTHING,
             writes,
             stated: Reach::NOTHING,
+            callee_writes: Reach::NOTHING,
             declared_writes,
             sites: Vec::new(),
             rule_sites: Vec::new(),
