@@ -1,0 +1,16 @@
+of = "core.met_by: on function with body"
+says = "`via met_by` sits on a function that already has a body, so it answers nothing."
+guide = "14, An answer that meets a contract"
+
+[right]
+"a.fair" = """
+# fair
+fn above(x: int) → int = x + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn above(x: int) → int = x + 1
+  via met_by { answer = x + 1 }
+"""

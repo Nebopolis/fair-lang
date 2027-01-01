@@ -1,0 +1,23 @@
+of = "attr: missing field"
+says = "An attribute in effect has a required field that neither the node nor its folder gives."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record tag { a: int, b: int }
+  via attr { on = { `record`, folder } }
+record item { x: int }
+  via tag { a = 1 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+via tag { a = 1, b = 2 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+"""

@@ -1,0 +1,36 @@
+of = "core.rests at"
+says = "A machine's `via rests` does not name a state a run can be stuck in with no way on."
+guide = "11, Ends"
+
+[both]
+"a.fair" = """
+# fair
+enum phase = start | idle | done
+enum ev = begin | finish
+record job { state: phase, ready: bool }
+var w: job
+effect clear(j: job) writes j.ready
+  rule r_clear must then j.ready' := false
+"""
+
+[right]
+"b.fair" = """
+# fair
+machine m over w.state on ev initial start terminal done otherwise stay
+  via rests { at = { idle } }
+  start on begin → idle do clear(w)
+  idle on finish
+    | ready → done
+    | else → stay
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+machine m over w.state on ev initial start terminal done otherwise stay
+  via rests { at = { start } }
+  start on begin → idle do clear(w)
+  idle on finish
+    | ready → done
+    | else → stay
+"""

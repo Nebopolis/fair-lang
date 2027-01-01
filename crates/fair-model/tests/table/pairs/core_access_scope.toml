@@ -1,0 +1,29 @@
+of = "core.access scope"
+says = "A flow's `access` sets `scope` wider than its folder's `access`."
+guide = "8, Attributes"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+via access { scope = own }
+component client
+  via observed.outside
+component server
+interface Api
+  op Ping()
+"""
+
+[right]
+"b.fair" = """
+# fair
+flow client → server { Api.Ping }
+  via access { scope = own }
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+flow client → server { Api.Ping }
+  via access { scope = all }
+"""

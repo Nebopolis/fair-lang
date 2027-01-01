@@ -1,0 +1,27 @@
+of = "attr: conflicts"
+says = "Two attributes share a node where one's `conflicts` names the other."
+guide = "8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record a {}
+  via attr { on = { `record` } }
+record item { x: int }
+  via a
+  via b
+"""
+
+[right]
+"a.fair" = """
+# fair
+record b {}
+  via attr { on = { `record` }, conflicts = {} }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record b {}
+  via attr { on = { `record` }, conflicts = { a } }
+"""

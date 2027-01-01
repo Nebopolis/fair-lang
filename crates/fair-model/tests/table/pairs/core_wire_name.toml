@@ -1,0 +1,21 @@
+of = "core.wire_name name"
+says = "`via wire_name` gives a spelling that disagrees with the text a rule requires of `name_of`."
+guide = "19, Attribute types"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then name_of(color.dark_red) = "crimson"
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum color = dark_red via wire_name { name = "crimson" } | light_blue
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum color = dark_red via wire_name { name = "scarlet" } | light_blue
+"""
