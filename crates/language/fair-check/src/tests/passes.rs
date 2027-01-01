@@ -228,23 +228,29 @@ fn a_crash_stops_a_step_between_the_calls_its_effects_make() {
 
 /// A writer that saves before it sends, whose copy a reader keeps, with `rules`.
 fn copied(does: &str, rules: &str) -> String {
-    // An effect no step calls reads no instance.
     let save = match does {
         "both" => {
-            "effect save writes n\n  rule saved must then n' := 1\n\
-             effect both writes n do save, tell\n"
+            "effect save writes kept\n  rule saved must then kept' := kept + 1\n\
+             effect both writes kept do save, tell\n"
         }
-        _ if does.contains("save") => "effect save writes n\n  rule saved must then n' := 1\n",
+        _ if does.contains("save") => {
+            "effect save writes kept\n  rule saved must then kept' := kept + 1\n"
+        }
         _ => "",
     };
     format!(
-        "use std.process\n\
-         enum phase = idle | busy\nenum ev = go | stop\n\
-         record item {{ state: phase, n: int }}\nvar kept: list[item]\n\
-         component writer\n{rules}component reader\n  var copy: list[item]\n\
-         flow writer → reader {{ item }}\n  via latest\n\
-         {save}effect tell\n  rule told must then send(kept)\n\
-         machine m of writer over item.state on ev initial idle\n\
+        "use std.copies\nuse std.process\nuse std.store\n\
+         enum phase = idle | busy\nenum recv_state = ready\nenum ev = go | stop\n\
+         enum msg = put {{ n: int }}\n\
+         store.file kept_file {{ path = \"kept.json\", holds = int }}\n\
+         var kept: int\n  via store.kept {{ in = kept_file }}\n\
+         component writer\n{rules}  var s: phase\n\
+         component reader\n  var s: recv_state\n  var copy: int\n\
+         \x20 machine rm over s on msg initial ready\n\
+         \x20   ready on put {{ @n }} → stay do copies.replace(copy, n)\n\
+         flow writer → reader {{ msg }}\n  via delivers\n\
+         {save}effect tell\n  rule told must then send(msg.put {{ n = kept }})\n\
+         machine m of writer over writer.s on ev initial idle\n\
          \x20 idle on go → busy do {does}\n  busy on stop → idle do tell\n\
          \x20 idle on stop → stay\n  busy on go → stay\n\
          rule catches_up must then ◇ (reader.copy = kept)\n"
@@ -256,9 +262,7 @@ fn a_crash_before_a_send_leaves_the_copy_behind() {
     let on_crash = "  via process.runs\n";
     let behind = |does, rules| {
         let found = found(&copied(does, rules));
-        found
-            .iter()
-            .any(|(_, words)| words.contains("sends no `a.item`"))
+        found.iter().any(|(code, _)| code == "steps.breaks")
     };
     assert!(!behind("save, tell", ""), "every whole step sends");
     assert!(behind("save", ""), "a step that never sends");

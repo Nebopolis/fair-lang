@@ -5,7 +5,6 @@ false-but-silent	effect_result_empty
 false-but-silent	exit_many_step_call
 false-but-silent	op_stream_answer
 false-but-silent	store_file_same_path
-guide-unclear	copy_other_value
 guide-unclear	effect_writes_unused
 guide-unclear	fn_observed_claim
 guide-unclear	grade_may_rule

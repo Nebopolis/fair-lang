@@ -1,0 +1,46 @@
+of = "rule: \"◇\" P (custom copy without std.copies)"
+says = "A design can keep a copy with its own effect and without `std.copies`, and `◇ (dst.c = v)` holds when that effect maintains it."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum phase = ready
+enum ev = go via observed.observed
+enum msg = put { x: int }
+component src
+  var s: phase
+  var v: int
+  effect inc writes v
+    rule r_inc must then v' := v + 1
+  machine m over s on ev initial ready
+    ready on go → stay do inc, send(msg.put { x = v })
+  rule r_copy must then ◇ (dst.c = v)
+flow src → dst { msg }
+  via delivers
+"""
+
+[right]
+"a.fair" = """
+# fair
+component dst
+  var s: phase
+  var c: int
+  effect mirror(x: int) writes c
+    rule r_mirror must then c' := x
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay do mirror(x)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component dst
+  var s: phase
+  var c: int
+  effect mirror(x: int) writes c
+    rule r_mirror must then c' := x + 1
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay do mirror(x)
+"""

@@ -15,7 +15,7 @@ use fair_interp::interp::handles::{CallCheck, Given};
 use fair_interp::interp::interpreted::{Interpreted, Told};
 use fair_interp::interp::readback::{Allowed, OneEach, OpenValues, ReadBack};
 use fair_interp::interp::session::{
-    Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
+    Bodies, Giving, Interpreting, OverDesign, OverMachine, Settle, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Any, Declared, kind};
@@ -2209,6 +2209,71 @@ impl<'a> Prover<'a> {
             self.with_solver(1, |solver| {
                 solver.on_machine(m, |w, mut s| {
                     Machine::new(w, &mut s, m).taken_where(owned, when)
+                })
+            })
+        })
+    }
+
+    /// Decides whether `settle` keeps `◇ P` across its root step and receiver hops.
+    pub(crate) fn keeps_settle(&self, settle: &Settle<'a>) -> Concluding<'a> {
+        let within = self.within;
+        let rules: Rc<[Declared<'a, kind::Rule>]> = settle.rule.holds_by().into();
+        let whole = self.limits.work_budget();
+        if !rules.is_empty() {
+            for bodies in [
+                Bodies::Named(Rc::clone(&rules)),
+                Bodies::NamedInTypes(Rc::clone(&rules)),
+                Bodies::But(Rc::clone(&rules)),
+            ] {
+                let res = self.solve_settle(
+                    within,
+                    settle,
+                    Some(&bodies),
+                    lower::Tells::Fitting,
+                    (whole / SHORT_SHARE).max(1),
+                );
+                if matches!(res, Ok(Concluded::Holds(_) | Concluded::Breaks(_))) {
+                    return res;
+                }
+            }
+        }
+        let mut last_err = None;
+        for (tells, part) in IN_FULL {
+            let res = self.solve_settle(within, settle, None, tells, (whole / part).max(1));
+            match res {
+                Ok(concluded) => return Ok(concluded),
+                Err(NoTerm::Failed(why)) => return Err(NoTerm::Failed(why)),
+                Err(NoTerm::Faulted(why)) => return Err(NoTerm::Faulted(why)),
+                Err(why) => {
+                    if tells == lower::Tells::Values || last_err.is_none() {
+                        last_err = Some(why);
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or(NoTerm::NO_TACTIC))
+    }
+
+    fn solve_settle(
+        &self,
+        within: &'a Interpreted,
+        settle: &Settle<'a>,
+        bodies: Option<&Bodies<'a>>,
+        tells: lower::Tells,
+        work: u64,
+    ) -> Concluding<'a> {
+        self.with_work(work, |by| {
+            let solver = BySolver {
+                bodies,
+                tells,
+                ..by
+            };
+            solver.rested(|s| {
+                s.solve(|w| {
+                    let mut session =
+                        Interpreting::across_settle(within, settle.clone(), s.trusted)?;
+                    session.read_by(s.bodies);
+                    lower::across::keeps_settled(w, &mut session)
                 })
             })
         })

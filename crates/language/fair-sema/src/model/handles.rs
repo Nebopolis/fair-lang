@@ -15,7 +15,6 @@ use fair_syntax::{GradeWeight, NodeRef};
 use crate::route::NotAsked;
 
 use crate::elaborated::HasTerms as _;
-use crate::flow::FlowItem;
 use crate::form::{BodyKey, Goes, KeptRule, StepOn};
 use crate::model::declared::kind;
 use crate::term::Viewed;
@@ -32,8 +31,8 @@ use super::effects::{CallReach, CallSite, Site, StopsIn};
 use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
-    Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, NamedStep, Naming, StateNth, Step,
-    StepBy, StepId, StepTake, TakerId, clock, stood,
+    Event, Guard, GuardOf, HeldWhen, Home, MachineModel, NamedStep, Naming, StateNth, Step, StepBy,
+    StepId, StepTake, TakerId, clock, stood,
 };
 use super::place::{Place, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
@@ -1036,6 +1035,29 @@ impl<'m> MachineRef<'m> {
         }
     }
 
+    /// Whether `event` can only arrive from an internal component's `send`
+    /// (currently sent by a machine, or carried solely by internal flows from
+    /// non-outside components in this folder with no `observed` or timer source).
+    #[must_use]
+    pub fn is_sent_event(&self, event: Event) -> bool {
+        if matches!(self.comes(event), Comes::Sent(_)) {
+            return true;
+        }
+        let Event::Variant(_) = event else {
+            return false;
+        };
+        let sources = self.declared().sources(event);
+        !sources.is_empty()
+            && sources.iter().all(|source| match source {
+                EventSource::Flow(line) => {
+                    let line = LineRef::of(self.model, *line);
+                    !line.is_from_outside() && !line.crosses()
+                }
+                EventSource::Send(_) => true,
+                EventSource::Observed | EventSource::Timer => false,
+            })
+    }
+
     /// The instance its bodies read by their bare names.
     #[must_use]
     pub fn doer(&self) -> Place {
@@ -1142,16 +1164,6 @@ impl<'m> MachineRef<'m> {
             owed.push(step);
         }
         owed.into_iter()
-    }
-
-    /// Whether the type of its instance holds `record`.
-    #[must_use]
-    pub(crate) fn instance_holds(&self, record: Declared<'_, kind::Record>) -> bool {
-        let layer = self.model;
-        let held = held_records(layer, record.id());
-        (self.of.instance)
-            .and_then(|ty| layer.signed().types().records_reached(ty).first().copied())
-            .is_some_and(|own| held.contains(&own))
     }
 
     /// What `f` gives of it under a fresh brand, which `R` cannot name.
@@ -1780,21 +1792,20 @@ impl<'m> StepRef<'m> {
         Ok(bodies)
     }
 
-    /// Whether a cut of this case step after `stops` completed calls makes a send of `record`.
-    pub(crate) fn sends_cut(
-        &self,
-        record: Declared<'_, kind::Record>,
-        stops: usize,
-    ) -> Result<bool, &'m Reported> {
+    /// The send and op-call crossings made by a cut of this case step after `stops` completed calls.
+    pub(crate) fn crossings_cut(&self, stops: usize) -> Vec<Crossing<'m>> {
         let model = self.machine.model;
+        let Some(home) = model.flows().home(self.machine.of.machine) else {
+            return Vec::new();
+        };
         let Some(case) = self.step.by.as_case() else {
-            return Ok(false);
+            return Vec::new();
         };
         let Some(line) = &self.step.line else {
-            return Ok(false);
+            return Vec::new();
         };
         let Some(body) = model.bodies().view(line.step) else {
-            return Ok(false);
+            return Vec::new();
         };
         let instance = self.machine.doer();
         let ours = (self.machine.of.machine.symbol(), &instance);
@@ -1813,9 +1824,9 @@ impl<'m> StepRef<'m> {
             }
         }
         let Some((ended_top, within)) = found else {
-            return Ok(false);
+            return Vec::new();
         };
-        let item = FlowItem::Data(record.id());
+        let mut rows = Vec::new();
         // Direct sends written in the transition's own `do` list before the cut.
         let top_cut = if within.is_empty() {
             ended_top
@@ -1834,8 +1845,8 @@ impl<'m> StepRef<'m> {
                         && usize::try_from(entry.call).unwrap_or(usize::MAX) < top_cut
                 }
             };
-            if made && SentRef::of(model, sent).sends(item)? {
-                return Ok(true);
+            if made {
+                rows.push(Crossing::of(*self, SentRef::of(model, sent), (home, true)));
             }
         }
         // Sends inside completed top-level callees and partially completed nested `do` lists.
@@ -1859,12 +1870,12 @@ impl<'m> StepRef<'m> {
         }
         for ((body, stop), _) in bodies {
             for (_, sent) in model.flows().written(body) {
-                if sent.made && self.comes_to(sent, stop) && SentRef::of(model, sent).sends(item)? {
-                    return Ok(true);
+                if sent.made && self.comes_to(sent, stop) {
+                    rows.push(Crossing::of(*self, SentRef::of(model, sent), (home, true)));
                 }
             }
         }
-        Ok(false)
+        rows
     }
 
     /// Each effect `via clock.blocking` its calls reach, at any depth, that no
@@ -1953,12 +1964,6 @@ impl<'m> StepRef<'m> {
         self.step.guard.as_ref()
     }
 
-    /// What it does to `place`.
-    #[must_use]
-    pub(crate) fn frame(&self, place: &Place) -> Frame {
-        self.step.frame(&self.machine.of.state, place)
-    }
-
     /// The rules that state what it does where it serves an op.
     pub fn serves(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
         self.on_served().filter(|rule| !rule.is_may())
@@ -2030,23 +2035,46 @@ impl<'m> StepRef<'m> {
         self.step.moves()
     }
 
-    /// Whether it changes `var` (either directly in its frame or by changing an
-    /// instance holding `element`).
+    /// Whether this step may change any place in `reads` (by its calls' writes,
+    /// its target state transition, or its collection member update).
     #[must_use]
-    pub fn changes_var(
-        &self,
-        var: Declared<'_, kind::Var>,
-        element: Declared<'_, kind::Record>,
-    ) -> bool {
-        !self.step.writes.changes(&var.place()).kept()
-            || self.machine.instance_holds(element) && self.changes_instance()
+    pub(super) fn writes_any(&self, reads: &Reach) -> bool {
+        if self.step.writes.meets(reads) {
+            return true;
+        }
+        if self.moves() && reads.touches(|place| place.meets(&self.machine.of.state)) {
+            return true;
+        }
+        if self.writes_member()
+            && let Some(each) = &self.machine.of.each
+            && reads.touches(|place| place.meets(each))
+        {
+            return true;
+        }
+        false
     }
 
-    /// Whether it changes its instance: it moves the state, or writes a
-    /// field of the instance its machine runs over.
+    /// Events of this step that are not solely brought by a send from another
+    /// machine: events the step can take on its own.
     #[must_use]
-    pub(crate) fn changes_instance(&self) -> bool {
-        self.moves() || !self.frame(&self.machine.doer()).kept()
+    pub fn own_events(&self) -> Vec<Event> {
+        self.step
+            .events()
+            .filter(|event| !self.machine.is_sent_event(*event))
+            .collect()
+    }
+
+    /// Whether every event this step takes is solely brought by a send from another machine.
+    #[must_use]
+    pub(super) fn is_sent_only(&self) -> bool {
+        let mut any = false;
+        for event in self.step.events() {
+            any = true;
+            if !self.machine.is_sent_event(event) {
+                return false;
+            }
+        }
+        any
     }
 
     /// Each pair it is a taker of, in the order of the pairs table.
@@ -2282,41 +2310,20 @@ impl<'m> StepRef<'m> {
         self.machine.of.each.is_some() && self.serves_op() && !self.writes_member()
     }
 
-    /// Whether it makes a send of `record`, among its crossings.
-    ///
-    /// # Errors
-    /// A send whose value does not read.
-    pub fn sends(&self, record: Declared<'_, kind::Record>) -> Result<bool, &'m Reported> {
-        let item = FlowItem::Data(record.id());
-        for (crossing, _) in self.crossings()? {
-            if crossing.row.sends(item)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// An unmade `send` of `record` written under a quantifier over a collection
+    /// An unmade `send` written under a quantifier over a collection
     /// in any body this step reaches, if any.
     ///
     /// # Errors
-    /// A body of the step or a send's value does not read.
-    pub fn unmade_send(
-        &self,
-        record: Declared<'_, kind::Record>,
-    ) -> Result<Option<UnmadeSend>, &'m Reported> {
+    /// A body of the step does not read.
+    pub(super) fn unmade_sends(&self) -> Result<Option<UnmadeSend>, &'m Reported> {
         let model = self.machine.model;
         let written = self.written_in()?;
-        let item = FlowItem::Data(record.id());
         for (body, stop) in written.into_keys() {
             for (_, sent) in model.flows().written(body) {
                 if sent.made || !self.comes_to(sent, stop) {
                     continue;
                 }
-                let Some(unmade) = &sent.unmade_send else {
-                    continue;
-                };
-                if SentRef::of(model, sent).sends(item)? {
+                if let Some(unmade) = &sent.unmade_send {
                     return Ok(Some(unmade.clone()));
                 }
             }

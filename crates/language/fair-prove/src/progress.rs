@@ -11,23 +11,36 @@
 //! - `when P then once Q` over one machine's states holds when no path
 //!   from the initial state reaches a state where P holds without passing
 //!   a state where Q holds;
-//! - `◇ (R.c = v)`, where `R.c` is a var of the component R and v a var
-//!   that holds records E, holds when a flow `via latest` carries E to R,
-//!   and every step that changes what v holds sends an E.
+//! - `◇ P` (with no `when`) holds when, from a state where `P` holds and
+//!   nothing is on the way, every step that changes what `P` reads or sends
+//!   toward it, followed by the receiver steps for each sent item in order,
+//!   leaves `P` true; under `via delivers { as = newest }`, `P` must hold
+//!   after the newest item alone regardless of what the receiver held.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_interp::eval::Eval;
+use fair_interp::interp::session::{SendAt, Settle, SettleHop, SkipHop};
 use fair_sema::model::declared::{Declared, kind};
-use fair_sema::model::handles::{Branded, MachineRef, Own, Per, State, StepRef};
-use fair_sema::model::machine::Asked;
+use fair_sema::model::handles::{Branded, MachineRef, Own, Per, State, StepRef, StepTaking};
+use fair_sema::model::lines::LineRef;
+use fair_sema::model::machine::{Asked, Event};
+use fair_sema::model::steps::DesignStep;
+use fair_sema::std_items::DeliveryMode;
 use fair_sema::term::Contract;
 use fair_terms::{RunClaim, TermRef};
 
 use crate::lower::{Concluding, NoTerm, Taken};
 use crate::prover::Prover;
 use crate::timeline::{Cut, Held, Walk};
-use crate::verdict::{Blocker, Concluded, Overrun, Stall, StallAt, StallsOmitted, Witness};
+use crate::verdict::{
+    Blocker, Concluded, Evidence, Overrun, SettlesStep, Stall, StallAt, StallsOmitted, Witness,
+};
+
+/// Maximum number of receiver hops in one settle chain before returning undecided.
+const MAX_SETTLE_HOPS: usize = 8;
+/// Maximum number of settle chains explored for one root step.
+const MAX_SETTLE_BRANCHES: usize = 64;
 
 /// The most stalling states one progress finding lists before stating how many it left out.
 const MOST_STALLS: usize = 16;
@@ -57,10 +70,11 @@ impl<'m> Runs<'_, 'm> {
         match contract.run_claim()? {
             RunClaim::Within { bound, target } => self.bounded(rule, contract, (bound, target)),
             RunClaim::Always(_) => None,
-            // `◇` with no `when` is decided by catching up.
+            // `◇ P` with no `when` settles when all sent items are taken,
+            // except single-machine liveness over one home (`small.rs`).
             RunClaim::Eventually(target) => {
                 let unasked = contract.when().is_none();
-                unasked.then(|| self.catches_up(target)).flatten()
+                unasked.then(|| self.settles(rule, target)).flatten()
             }
             RunClaim::Once(target) => self.once(rule, contract, target),
         }
@@ -292,77 +306,353 @@ impl<'m> Runs<'_, 'm> {
         })
     }
 
-    /// `◇ (R.c = v)`.
-    fn catches_up(&self, target: TermRef<'m>) -> Option<Concluding<'m>> {
+    /// `◇ P` (with no `when`): from a state where `P` holds and nothing is on
+    /// the way, every step that changes what `P` reads or sends toward it,
+    /// followed by receiver steps for each item sent in delivery order, leaves
+    /// `P` true.
+    fn settles(
+        &self,
+        rule: Declared<'m, kind::Rule>,
+        target: TermRef<'m>,
+    ) -> Option<Concluding<'m>> {
         let within = self.prover.within();
-        let (left, right) = target.equated()?;
-        let var = |side: TermRef<'m>| {
-            let path = side.place()?;
-            let var = within.model().place(&path)?.var()?;
-            path.is_whole().then(|| (var, var.component()))
+        let model = within.model();
+        let reads = rule.reads_term(target);
+        let (receivers, roots) = match model.settle_steps(&reads) {
+            Ok(found) => found,
+            Err(why) => return Some(Err(NoTerm::Failed(why.clone()))),
         };
-        let (left, right) = (var(left)?, var(right)?);
-        let (((_, Some(receiver)), (value, _)) | ((value, _), (_, Some(receiver)))) = (left, right)
-        else {
+
+        // Single-machine liveness (`machine m { rule r must then ◇ (state = shut) }`)
+        // over one home with no other writer falls through to `small.rs`.
+        if let Some(owner_machine) = Self::machine(rule)
+            && !model.reads_multiple_homes(&reads)
+            && !receivers.iter().any(|&m| m != owner_machine)
+            && !roots
+                .iter()
+                .any(|s| !matches!(s, DesignStep::Machine(st) if st.machine() == owner_machine))
+        {
             return None;
-        };
-        let [element] = value.named_records()[..] else {
-            return None;
-        };
-        let unsent = |step| {
-            Concluded::Breaks(Witness::Unsent {
-                record: element,
-                to: receiver,
-                step,
-            })
-        };
-        if !receiver.takes_latest(element) {
-            return Some(Ok(unsent(None)));
         }
-        // A step that surely sends none breaks it, whatever another holds.
-        let mut unread = None;
-        for machine in within.model().modelled_machines() {
-            for step in machine.steps() {
-                if !step.changes_var(value, element) {
-                    continue;
-                }
-                match step.sends(element) {
-                    Ok(true) => {}
-                    Ok(false) => match step.unmade_send(element) {
-                        Ok(Some(unmade)) => {
-                            return Some(Err(
-                                crate::verdict::Blocker::Unmeant(unmade.said()).into()
-                            ));
-                        }
-                        Ok(None) => {
-                            return Some(Ok(unsent(step.first_pair())));
-                        }
-                        Err(why) => unread = unread.or(Some(why)),
-                    },
-                    Err(why) => unread = unread.or(Some(why)),
-                }
+
+        let mut eval = Eval::over(within);
+        let mut evidence = Vec::new();
+        let mut undecided: Option<NoTerm<'m>> = None;
+
+        for root in roots {
+            match root.unmade_sends() {
+                Ok(Some(unmade)) => return Some(Err(Blocker::Unmeant(unmade.said()).into())),
+                Ok(None) => {}
+                Err(why) => return Some(Err(NoTerm::Failed(why.clone()))),
             }
-        }
-        for end in within.model().lifespan_ends() {
-            let Some((fair_sema::model::lifespan::CutStep::Machine(step), _)) = end.cut() else {
+            let Some(label) = settle_label(root) else {
                 continue;
             };
-            if !end.changes_var(value, element) {
-                continue;
-            }
-            match end.sends(element) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return Some(Ok(unsent(step.first_pair())));
+            let stage0_sends = match step_sends(root, &receivers, &mut eval) {
+                Ok(sends) => sends,
+                Err(why) => return Some(Err(why)),
+            };
+            let chains = match expand_chains(stage0_sends, &receivers, &mut eval) {
+                Ok(chains) => chains,
+                Err(why) => {
+                    undecided = undecided.or(Some(why));
+                    continue;
                 }
-                Err(why) => unread = unread.or(Some(why)),
+            };
+            for chain in chains {
+                let settle = Settle {
+                    rule,
+                    target,
+                    root,
+                    hops: chain.hops,
+                    assume_before: chain.assume_before,
+                };
+                match self.prover.keeps_settle(&settle) {
+                    Ok(Concluded::Holds(by)) => evidence.push(by),
+                    Ok(Concluded::Breaks(witness)) => {
+                        return Some(Ok(Concluded::Breaks(wrap_settles_witness(
+                            witness,
+                            label,
+                            chain.unpromised,
+                        ))));
+                    }
+                    Err(why) => undecided = undecided.or(Some(why)),
+                }
             }
         }
-        Some(match unread {
-            Some(why) => Err(NoTerm::Failed(why.clone())),
-            None => Ok(Concluded::computed(within.model(), true)),
-        })
+
+        if let Some(why) = undecided {
+            return Some(Err(why));
+        }
+        Some(Ok(if evidence.is_empty() {
+            Concluded::computed(model, true)
+        } else {
+            Concluded::Holds(Evidence::all(&evidence))
+        }))
     }
+}
+
+/// One `(event, flow, delivery)` arm of a `send` call.
+type SendVariant<'m> = (Event, Option<LineRef<'m>>, Option<DeliveryMode>);
+
+/// One send made by a stage toward one receiver machine, grouping alternative
+/// variants of the same send call.
+#[derive(Clone)]
+struct StageSend<'m> {
+    send_at: SendAt,
+    receiver: MachineRef<'m>,
+    variants: Vec<SendVariant<'m>>,
+    conditional: bool,
+}
+
+/// One fully expanded chain of receiver hops from a root step.
+struct ExpandedChain<'m> {
+    hops: Vec<SettleHop<'m>>,
+    assume_before: bool,
+    unpromised: Vec<LineRef<'m>>,
+}
+
+fn settle_label(root: DesignStep<'_>) -> Option<SettlesStep<'_>> {
+    match root {
+        DesignStep::Machine(step) => Some(SettlesStep::Pair(step.first_pair()?)),
+        DesignStep::Lone(lone) => Some(SettlesStep::Op(root.model().handle(lone.op()?))),
+        DesignStep::End(end) => Some(SettlesStep::End(root.model().handle(end.event()))),
+    }
+}
+
+fn wrap_settles_witness<'m>(
+    witness: Witness<'m>,
+    step: SettlesStep<'m>,
+    unpromised: Vec<LineRef<'m>>,
+) -> Witness<'m> {
+    let mut deduped = Vec::new();
+    for line in unpromised {
+        if !deduped.contains(&line) {
+            deduped.push(line);
+        }
+    }
+    let unpromised = deduped.into_boxed_slice();
+    match witness {
+        Witness::Step(reads) => Witness::Settles {
+            step,
+            unpromised,
+            reads,
+        },
+        Witness::Assuming(inner, assumed) => match *inner {
+            Witness::Step(reads) => Witness::Settles {
+                step,
+                unpromised,
+                reads,
+            }
+            .assuming(Some(assumed)),
+            other => Witness::Assuming(Box::new(other), assumed),
+        },
+        other => other,
+    }
+}
+
+fn step_sends<'m>(
+    step: DesignStep<'m>,
+    receivers: &[MachineRef<'m>],
+    eval: &mut Eval<'m>,
+) -> Result<Vec<StageSend<'m>>, NoTerm<'m>> {
+    let mut out = Vec::new();
+    for send in step.sends().map_err(|why| NoTerm::Failed(why.clone()))? {
+        let mut by_receiver: Vec<(MachineRef<'m>, Vec<SendVariant<'m>>)> = Vec::new();
+        for arrival in send.arrivals {
+            let Some(variant) = arrival.item_variant() else {
+                continue;
+            };
+            let event = Event::Variant(variant);
+            let line = arrival.line();
+            let delivery = match line {
+                Some(line) => eval.delivery(line).map_err(NoTerm::from)?,
+                None => Some(DeliveryMode::Ordered),
+            };
+            for &machine in receivers {
+                if !arrival.reaches_event(machine) {
+                    continue;
+                }
+                let entry =
+                    if let Some((_, list)) = by_receiver.iter_mut().find(|(m, _)| *m == machine) {
+                        list
+                    } else {
+                        by_receiver.push((machine, Vec::new()));
+                        let Some((_, list)) = by_receiver.last_mut() else {
+                            continue;
+                        };
+                        list
+                    };
+                if !entry.iter().any(|(ev, l, _)| *ev == event && *l == line) {
+                    entry.push((event, line, delivery));
+                }
+            }
+        }
+        for (receiver, variants) in by_receiver {
+            out.push(StageSend {
+                send_at: send.at,
+                receiver,
+                variants,
+                conditional: send.conditional,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn receiver_steps(machine: MachineRef<'_>, event: Event) -> Vec<StepRef<'_>> {
+    let mut steps = Vec::new();
+    for state in machine.states() {
+        for taker in state.on(event).takers() {
+            let step = taker.step();
+            if !steps.contains(&step) {
+                steps.push(step);
+            }
+        }
+    }
+    steps
+}
+
+fn needs_untaken(machine: MachineRef<'_>, event: Event) -> bool {
+    machine.states().any(|state| {
+        !state
+            .on(event)
+            .takers()
+            .any(|taker| matches!(taker.step().taking(), StepTaking::Always))
+    })
+}
+
+fn is_superseded_newest<'m>(send: &StageSend<'m>, queue: &[(usize, StageSend<'m>)]) -> bool {
+    send.variants.iter().all(|(_, line, delivery)| {
+        *delivery == Some(DeliveryMode::Newest)
+            && line.is_some_and(|l| {
+                queue.iter().any(|(_, later)| {
+                    !later.conditional
+                        && later.receiver == send.receiver
+                        && later
+                            .variants
+                            .iter()
+                            .any(|(_, ll, d)| *ll == Some(l) && *d == Some(DeliveryMode::Newest))
+                })
+            })
+    })
+}
+
+fn skipped_hop<'m>(
+    from_stage: usize,
+    send: &StageSend<'m>,
+    event: Event,
+    skip: SkipHop,
+) -> SettleHop<'m> {
+    SettleHop {
+        from_stage,
+        send_at: send.send_at,
+        receiver: send.receiver,
+        event,
+        step: None,
+        skip: Some(skip),
+    }
+}
+
+/// Expands all delivery and receiver-transition branches from `stage0_sends`.
+fn expand_chains<'m>(
+    stage0_sends: Vec<StageSend<'m>>,
+    receivers: &[MachineRef<'m>],
+    eval: &mut Eval<'m>,
+) -> Result<Vec<ExpandedChain<'m>>, NoTerm<'m>> {
+    let initial: Vec<(usize, StageSend<'m>)> = stage0_sends.into_iter().map(|s| (0, s)).collect();
+    let mut results = Vec::new();
+    let mut work = vec![(
+        Vec::<SettleHop<'m>>::new(),
+        true,
+        Vec::<LineRef<'m>>::new(),
+        initial,
+    )];
+
+    while let Some((hops, assume_before, unpromised, mut queue)) = work.pop() {
+        if results.len() + work.len() >= MAX_SETTLE_BRANCHES {
+            return Err(Blocker::Unmeant(
+                fair_base::CitedText::new()
+                    .text("too many send and receiver branches to settle in one check"),
+            )
+            .into());
+        }
+        if queue.is_empty() {
+            results.push(ExpandedChain {
+                hops,
+                assume_before,
+                unpromised,
+            });
+            continue;
+        }
+        if hops.len() >= MAX_SETTLE_HOPS {
+            return Err(Blocker::Unmeant(
+                fair_base::CitedText::new()
+                    .text("send chain exceeds the maximum depth for settling"),
+            )
+            .into());
+        }
+        let (from_stage, send) = queue.remove(0);
+        let stage_idx = 1 + hops.len();
+
+        if is_superseded_newest(&send, &queue) {
+            let mut next_hops = hops;
+            next_hops.push(skipped_hop(
+                from_stage,
+                &send,
+                send.variants[0].0,
+                SkipHop::Dropped,
+            ));
+            work.push((next_hops, false, unpromised, queue));
+            continue;
+        }
+
+        if send.conditional {
+            let mut next_hops = hops.clone();
+            next_hops.push(skipped_hop(
+                from_stage,
+                &send,
+                send.variants[0].0,
+                SkipHop::Unsent,
+            ));
+            work.push((next_hops, assume_before, unpromised.clone(), queue.clone()));
+        }
+
+        for &(event, line, delivery) in &send.variants {
+            let next_assume = assume_before && delivery != Some(DeliveryMode::Newest);
+            if delivery.is_none() {
+                let mut next_hops = hops.clone();
+                let mut next_unpromised = unpromised.clone();
+                next_unpromised.extend(line);
+                next_hops.push(skipped_hop(from_stage, &send, event, SkipHop::Dropped));
+                work.push((next_hops, next_assume, next_unpromised, queue.clone()));
+                continue;
+            }
+            if needs_untaken(send.receiver, event) {
+                let mut next_hops = hops.clone();
+                next_hops.push(skipped_hop(from_stage, &send, event, SkipHop::Untaken));
+                work.push((next_hops, next_assume, unpromised.clone(), queue.clone()));
+            }
+            for recv_step in receiver_steps(send.receiver, event) {
+                let mut next_hops = hops.clone();
+                next_hops.push(SettleHop {
+                    from_stage,
+                    send_at: send.send_at,
+                    receiver: send.receiver,
+                    event,
+                    step: Some(recv_step),
+                    skip: None,
+                });
+                let mut next_queue = queue.clone();
+                for cascading in step_sends(DesignStep::Machine(recv_step), receivers, eval)? {
+                    next_queue.push((stage_idx, cascading));
+                }
+                work.push((next_hops, next_assume, unpromised.clone(), next_queue));
+            }
+        }
+    }
+
+    Ok(results)
 }
 
 /// Builds the witness for a breaking bounded-progress rule from the collected

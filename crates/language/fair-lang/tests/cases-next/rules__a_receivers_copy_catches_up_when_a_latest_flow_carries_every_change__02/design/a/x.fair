@@ -1,18 +1,26 @@
 # fair
+use std.copies
 enum state = idle | busy
+enum recv_state = ready
 enum event = go | stop
-record item { state: state }
-var items: list[item]
+enum msg = put { v: int }
+var current: int
 component server
+  var s: state
 component sink
-  var copy: list[item]
-flow server → sink { item }
-  via latest
+  var rs: recv_state
+  var copy: int
+  machine rm over rs on msg initial ready
+    ready on put { @v } → stay do copies.replace(copy, v)
+flow server → sink { msg }
+  via delivers
+effect bump writes current
+  rule r_bumped must then current' := current + 1
 effect tell
-  rule r_told must then send(items)
-machine m over item.state on event initial idle
-  idle on go → busy do tell
-  busy on stop → idle
+  rule r_told must then send(msg.put { v = current })
+machine m of server over server.s on event initial idle
+  idle on go → busy do bump, tell
+  busy on stop → idle do bump
   idle on stop → stay
   busy on go → stay
-rule r_caught_up must then ◇ (sink.copy = items)
+rule r_caught_up must then ◇ (sink.copy = current)

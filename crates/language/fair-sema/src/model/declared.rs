@@ -24,7 +24,7 @@ use fair_names::symbols::{
 use fair_names::with_kinds;
 use fair_terms::{
     Arose, Atom, CallRef, Callee, Constructed, FieldSource, Form, Operation, Owed, PlaceRoot,
-    ReadBy, Terms,
+    ReadBy, TermRef, Terms,
 };
 use fair_types::OpSig;
 use fair_types::asks::{Ask, RefineId};
@@ -37,7 +37,7 @@ use super::effects::Waiting;
 use super::flow::HasFlows as _;
 use super::handles::{Blocking, Graded};
 use super::lines::AttrRef;
-use super::place::{Place, PlaceAt, Reach, ReachAt, Root};
+use super::place::{Place, PlaceAt, Reach, ReachAt};
 use super::reach::Reaching;
 use super::value::ModelValue;
 use super::{HasMachines as _, Modelled};
@@ -906,24 +906,6 @@ impl<'m> Declared<'m, kind::Var> {
             .symbols()
             .component_of(self.id())?;
         Some(Declared::of(self.model, component.symbol()))
-    }
-
-    /// The records its type names, through a map's key and value.
-    #[must_use]
-    pub fn named_records(&self) -> Vec<Declared<'m, kind::Record>> {
-        let model = self.model;
-        let Ok(ty) = model.signed().sigs().of(self.id()) else {
-            return Vec::new();
-        };
-        (model.signed().types().records_reached(*ty).into_iter())
-            .map(|record| Declared::of(model, record.symbol()))
-            .collect()
-    }
-
-    /// The var as a whole place.
-    #[must_use]
-    pub(crate) fn place(&self) -> Place {
-        Place::at(Root::of(StatePlace::Var(self.id())), &[])
     }
 }
 
@@ -2111,6 +2093,21 @@ impl<'m> Declared<'m, kind::Rule> {
     #[must_use]
     pub fn ranged(&self) -> Option<DeclaredRange<'m>> {
         self.route()?.ranged(self.id(), self.model)
+    }
+
+    /// The places `term` inside this rule reads, with `doer` as its machine's
+    /// instance (or bare doer).
+    #[must_use]
+    pub fn reads_term(&self, term: TermRef<'m>) -> Reach {
+        let doer = self
+            .machine()
+            .map_or_else(Place::doer, |m| Place::instance(self.model, m.id()));
+        let effects = &self.model.model().effects;
+        let reads = effects.reads_of(self.model, (self.id().symbol(), &doer), [term]);
+        if reads.places().is_none() && effects.name_no_place(self.model, vec![term]) {
+            return Reach::NOTHING;
+        }
+        reads
     }
 
     /// It under the function or definition whose every input the function

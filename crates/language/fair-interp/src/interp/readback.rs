@@ -31,7 +31,7 @@ use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
-    Session, SkolemPlan, Standing, Trusted,
+    Session, Settle, SkolemPlan, Standing, Trusted,
 };
 use super::suits::Condition;
 use super::theory::{Theory, World};
@@ -1069,6 +1069,16 @@ impl<'m, W: World<'m>, H: Kept<'m>> ReadBack<'_, 'm, W, Across<'m, H>> {
     /// Why the rule does not compute.
     pub fn breaks_kept(&mut self) -> Result<bool, ModelNoValue<'m>> {
         self.breaks(|eval, w| eval.keeps(w))
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Settle<'m>>> {
+    /// Whether the model's settle chain breaks `◇ P`.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_settled(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        self.breaks(|eval, w| eval.keeps_settled(w))
     }
 }
 

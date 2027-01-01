@@ -1,0 +1,44 @@
+of = "rule: \"◇\" P (receiver does nothing)"
+says = "A receiver machine that takes the sent event without updating its copy breaks `◇ (dst.c = v)`."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+enum phase = ready
+enum ev = go via observed.observed
+enum msg = put { x: int }
+component src
+  var s: phase
+  var v: int
+  effect inc writes v
+    rule r_inc must then v' := v + 1
+  machine m over s on ev initial ready
+    ready on go → stay do inc, send(msg.put { x = v })
+  rule r_copy must then ◇ (dst.c = v)
+flow src → dst { msg }
+  via delivers
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.copies
+component dst
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay do copies.replace(c, x)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component dst
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on put { @x } → stay
+"""

@@ -55,6 +55,17 @@ pub enum Keeping {
 
 impl LibraryEnum for Keeping {}
 
+/// What a flow promises of arrivals (`std.core.delivery_mode`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
+pub enum DeliveryMode {
+    /// Each item arrives once and in the order sent.
+    Ordered,
+    /// Only the newest item is sure to arrive; an older one may be lost.
+    Newest,
+}
+
+impl LibraryEnum for DeliveryMode {}
+
 /// The words of the core's vocabularies, for the load's mark check: the
 /// names, the built-in enums, the types, the nodes' records, fields and
 /// time unit, the computed functions, the functions that read the design and
@@ -76,6 +87,7 @@ pub const CORE_WORDS: &[Words] = &[
     CoreNative::WORDS,
     LineLayout::WORDS,
     Keeping::WORDS,
+    DeliveryMode::WORDS,
 ];
 
 /// An attribute type's mark and the fields of its record.
@@ -102,6 +114,14 @@ pub(crate) struct LifespanRoles {
     pub(crate) record: RecordId,
     pub(crate) ends: FieldId,
     pub(crate) cuts: FieldId,
+}
+
+/// The mark of a flow that promises how items arrive, with its field and enum cases.
+#[derive(Clone, Debug, Diagnosed)]
+pub(crate) struct DeliversRoles {
+    pub(crate) record: RecordId,
+    pub(crate) as_field: FieldId,
+    pub(crate) cases: Cases<DeliveryMode>,
 }
 
 /// The records a wire spells a member's name by.
@@ -179,8 +199,8 @@ pub struct Vocab {
     pub(crate) rests: RecordId,
     /// The states it names.
     pub(crate) rests_at: FieldId,
-    /// The mark of a flow that delivers the newest item of each key.
-    pub(crate) latest: RecordId,
+    /// The mark of a flow that promises how items arrive.
+    pub(crate) delivers: DeliversRoles,
     /// The records a wire spells a member's name by.
     pub(crate) wire: WireRoles,
     /// The mark of a function whose body holds for every value of its
@@ -317,6 +337,11 @@ impl Vocab {
             Err(StdError::Missing { .. }) => None,
             Err(why) => return Err(why),
         };
+        let delivers = DeliversRoles {
+            record: ModelRole::delivers(&model),
+            as_field: ModelRole::delivers_as(&model),
+            cases: std.library_cases::<DeliveryMode>()?,
+        };
         let wire = WireRoles {
             wire: InterpRole::wire(&interp),
             case: InterpRole::wire_case_field(&interp),
@@ -337,7 +362,7 @@ impl Vocab {
             lifespan,
             rests: ModelRole::rests(&model),
             rests_at: ModelRole::rests_at(&model),
-            latest: ModelRole::latest(&model),
+            delivers,
             wire,
             law: InterpRole::law(&interp),
             upto: InterpRole::upto(&interp),

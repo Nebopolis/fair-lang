@@ -42,7 +42,7 @@ fn an_attribute_on_a_folder_is_in_effect_on_a_flow_in_it() {
 #[test]
 fn an_attribute_on_a_kind_its_type_does_not_list_is_one_finding() {
     assert_eq!(
-        attrs("record r {}\n  via latest\n"),
+        attrs("record r {}\n  via delivers\n"),
         [AttrsCode::Place.declared()]
     );
 }

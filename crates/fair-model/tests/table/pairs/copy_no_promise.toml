@@ -1,0 +1,40 @@
+of = "core.delivers (flow with no promise)"
+says = "A flow with no `via delivers` attribute may drop items, breaking `◇ (dst.copy = items)` even when the receiver calls `copies.take`."
+guide = "12, Flows; 13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.sets { with_entry }
+enum phase = ready
+enum ev = add { k: int, v: int } via observed.observed
+enum sync = updated { k: int, v: int }
+component dst
+  var s: phase
+  var copy: map[int, int]
+  machine rm over s on sync initial ready
+    ready on updated { @k, @v } → stay do copies.take(copy, k, v)
+component src
+  var s: phase
+  var items: map[int, int]
+  effect put(k: int, v: int) writes items
+    rule r_put must then items' := with_entry(items, k, v)
+  machine m over s on ev initial ready
+    ready on add { @k, @v } → stay do put(k, v), send(sync.updated { k, v })
+  rule r_copy must then ◇ (dst.copy = items)
+"""
+
+[right]
+"a.fair" = """
+# fair
+flow src → dst { sync }
+  via delivers { as = ordered }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+flow src → dst { sync }
+"""

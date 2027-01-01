@@ -1,0 +1,56 @@
+of = "std.copies (take vs take + forget)"
+says = "When an item leaves the sender's map without telling the receiver, `take` alone breaks `◇ (dst.copy = items)` while `take` and `forget` hold."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.sets { with_entry, without_keys }
+enum phase = ready
+enum ev = add { k: int, v: int } via observed.observed | drop { k: int } via observed.observed
+component src
+  var s: phase
+  var items: map[int, int]
+  effect put(k: int, v: int) writes items
+    rule r_put must then items' := with_entry(items, k, v)
+  effect rem(k: int) writes items
+    rule r_rem must then items' := without_keys(items, { k })
+  rule r_copy must then ◇ (dst.copy = items)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.copies
+enum sync = updated { k: int, v: int } | removed { k: int }
+component dst
+  var s: phase
+  var copy: map[int, int]
+  machine rm over s on sync initial ready
+    ready on updated { @k, @v } → stay do copies.take(copy, k, v)
+    ready on removed { @k } → stay do copies.forget(copy, k)
+machine m of src over src.s on ev initial ready
+  ready on add { @k, @v } → stay do src.put(k, v), send(sync.updated { k, v })
+  ready on drop { @k } → stay do src.rem(k), send(sync.removed { k })
+flow src → dst { sync }
+  via delivers { as = ordered }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.copies
+enum sync = updated { k: int, v: int }
+component dst
+  var s: phase
+  var copy: map[int, int]
+  machine rm over s on sync initial ready
+    ready on updated { @k, @v } → stay do copies.take(copy, k, v)
+machine m of src over src.s on ev initial ready
+  ready on add { @k, @v } → stay do src.put(k, v), send(sync.updated { k, v })
+  ready on drop { @k } → stay do src.rem(k)
+flow src → dst { sync }
+  via delivers { as = ordered }
+"""

@@ -341,36 +341,30 @@ impl<'m> EndStep<'m> {
         }
     }
 
-    /// Whether this cut changes `var` before ending (directly or via an instance holding `element`).
+    /// Whether this end step or cut may change any place in `reads`.
+    ///
+    /// A clean end or cut resets places in `self.starts()`; it affects `reads`
+    /// when `writes_before` meets `reads` or when `starts` meets `reads` and
+    /// `reads` also touches a place outside `starts` (another lifespan or
+    /// persistent store).
     #[must_use]
-    pub fn changes_var(
-        &self,
-        var: Declared<'_, kind::Var>,
-        element: Declared<'_, kind::Record>,
-    ) -> bool {
-        if !self.end.writes_before.changes(&var.place()).kept() {
+    pub(super) fn writes_any(&self, reads: &Reach) -> bool {
+        if self.end.writes_before.meets(reads) {
             return true;
         }
-        let Some((CutStep::Machine(step), _)) = self.cut() else {
+        let starts = self.starts();
+        if !starts.meets(reads) {
             return false;
-        };
-        step.machine().instance_holds(element)
-            && !self
-                .end
-                .writes_before
-                .changes(&step.machine().doer())
-                .kept()
+        }
+        reads.touches(|place| starts.changes(place).kept())
     }
 
-    /// Whether a cut of a machine transition case makes a send of `record` before ending.
-    ///
-    /// # Errors
-    /// A body of the cut step or a send's value does not read.
-    pub fn sends(&self, record: Declared<'_, kind::Record>) -> Result<bool, &'m Reported> {
+    /// The send and op-call crossings made before a cut of a machine transition case.
+    pub(super) fn crossings(&self) -> Vec<super::lines::Crossing<'m>> {
         let Some((CutStep::Machine(step), stops)) = self.cut() else {
-            return Ok(false);
+            return Vec::new();
         };
-        step.sends_cut(record, stops)
+        step.crossings_cut(stops)
     }
 
     /// The failure a cut's underlying step holds, if any.

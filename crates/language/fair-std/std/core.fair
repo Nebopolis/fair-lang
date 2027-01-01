@@ -103,8 +103,10 @@ record stable {}
 enum scope = own | subject | descendants | all
 record access { scope: scope = own, unless: condition = false }
   via attr { on = { `flow`, `section`, folder } }
-record latest {}
-  given latest
+enum delivery_mode = ordered | newest
+  given delivery_mode
+record delivers { as: delivery_mode = ordered given delivers_as }
+  given delivers
   via attr { on = { `flow` } }
 record law {}
   given law
