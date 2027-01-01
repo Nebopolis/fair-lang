@@ -20,7 +20,7 @@ use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::{CoreNative, HistoryFn, ModelFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
-use fair_types::kind::TyId;
+use fair_types::kind::{Ty, TyId};
 use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
@@ -1775,7 +1775,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn held_things_at(&self, ty: TyId) -> Vec<(ValueId, TyId)> {
         let signed = self.model.signed();
         let arms: Vec<TyId> = (signed.types().ty(ty).arms_of().into_iter())
-            .map(|arm| arm.id())
+            .map(Ty::id)
             .collect();
         (self.model.held_things_of(ty))
             .filter_map(|id| Some((id, signed.sigs().value(id)?)))
