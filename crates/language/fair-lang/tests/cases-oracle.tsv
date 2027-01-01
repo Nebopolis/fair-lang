@@ -9,11 +9,9 @@ kind	prime-no-place	`'` is written on a value that names no place, a call's resu
 kind	stale-row	The case's ids table holds a row for a node the conversion left out, and the new core's check reports a row that names no node, as fmt drops it.
 kind	row-ambiguous	The new core's check reports what the ids follow finds: unnamed nodes of one kind with no row beside rows that name none of them, where the old core's expected findings list none.
 kind	contract-choice	A call of a function with no body gives any value its contract allows, and the solver confirms one that breaks the refinement the callee asks. The old core warned that what holds does not imply it.
-kind	effect-alone	The new core asks what an effect writes of the effect's own parameter types. The effect's parameter admits a value the caller's argument does not.
 kind	folder-rule-break	Right in the new core: the effect states a value for the folder's var that the folder rule forbids, and a machine of the folder calls it.
 kind	optional-read	The new core asks a guard before a value that may be none is read or passed where a value is asked. The old core narrowed a call's result by a guard on the same call and read an attribute's optional field.
 kind	unwritten-rule	A rule of the design that no step writes what it reads of holds from the first state on, and the new core holds it where values the evaluator confirms make it true. Here the effect at the folder's top writes the folder's own var, which the nearest name reads (amendment 16), and the rule reads the component's var of the same name, which no step writes.
-kind	write-ask	An effect's rule that states a primed place equal to a value owes the place's refinement of that value wherever the rule's other conjuncts hold. The new core reads the effect alone, with its primed places free, and finds a value before the call that breaks it. The old core asked the refinement only at the steps, under their guards.
 kind	hole-uncovered	Right in the new core: cases that leave out a value a hole admits are `matches.uncovered`, naming the value (LANGUAGE.md section 13). The old core said the cover was undecided.
 kind	unresolved-gap	A name the old core resolved that the new core does not: a field read bare in an effect no machine does, a std module not imported, a parameter read in an attribute's item. Each is a gap or a design written for the old rules, not yet decided.
 kind	doc-reach-rule	A value that names a node resolves whatever the node's visibility, and the `deliver` module's rule `d_public_covers` breaks on a public page that covers what its folder does not export. The old core reported the name unresolved.
@@ -341,7 +339,6 @@ rules__a_call_made_only_where_its_gate_holds_is_not_made_where_the_step_states_t
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[names.clash]	1	baseline
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[names.no_row]	6	converted-lines
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[names.unresolved]	2	held
-rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[types.refinement]	1	write-ask
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	note[flows.unbrought]	1	baseline
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[machines.undecided]	1	unasked
 rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	error[steps.undecided]	3	lone-step
@@ -385,7 +382,6 @@ rules__a_contract_on_a_result_reaches_the_fields_of_what_equals_it__01	+	warning
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[names.no_row]	3	converted-lines
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[names.unresolved]	1	baseline
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[steps.breaks]	1	baseline
-rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[types.refinement]	1	write-ask
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	note[flows.unbrought]	1	baseline
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[steps.undecided]	1	unasked
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	-	error[names.no_row]	4	converted-lines
@@ -479,7 +475,6 @@ rules__a_once_file_written_again_breaks_s_once_never_rewritten__01	-	error[steps
 rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	+	error[steps.breaks]	1	d1-decided
 rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	+	note[flows.unbrought]	1	baseline
 rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	-	error[steps.undecided]	1	d1-decided
-rules__a_payload_refinement_an_observed_result_and_either_event_are_held__01	+	error[types.refinement]	1	effect-alone
 rules__a_payload_refinement_an_observed_result_and_either_event_are_held__01	+	note[flows.unbrought]	1	baseline
 rules__a_records_invariant_holds_before_a_step_and_is_asked_after_one__01	+	error[steps.breaks]	1	held
 rules__a_records_invariant_holds_before_a_step_and_is_asked_after_one__01	+	note[flows.unbrought]	1	baseline
@@ -504,7 +499,6 @@ rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[nam
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[names.unresolved]	1	baseline
 # The two breaks are of `r_always_ok` and `r_twice_breaks`. No step of `m2` breaks: the `∀` of `r_both` makes `mark(left)` and `mark(right)`, and each gives a result of its own (LANGUAGE.md section 10, Results).
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[steps.breaks]	2	d1-decided
-rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[types.refinement]	2	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	note[flows.unbrought]	3	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[steps.undecided]	2	unasked
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	-	error[names.no_row]	9	converted-lines
@@ -562,7 +556,6 @@ rules__a_step_finding_names_its_step__01	+	error[names.no_row]	6	new-case
 rules__a_step_finding_names_its_step__01	+	error[steps.undecided]	1	new-case
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[names.no_row]	3	converted-lines
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[steps.breaks]	2	d1-decided
-rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[types.refinement]	2	d1-decided
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[names.no_row]	3	converted-lines
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	-	error[steps.breaks]	1	baseline
@@ -573,14 +566,12 @@ rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	+	error[
 rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_that_breaks_the_invariant_of_a_record_spread_is_found__01	-	error[steps.breaks]	1	held
 rules__a_step_that_calls_a_many_case_match_is_decided_by_the_case_it_takes__01	+	note[flows.unbrought]	1	new-case
-rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	error[types.refinement]	1	baseline
 rules__a_step_that_sets_an_int_past_its_refinement_breaks_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[names.no_row]	18	new-case
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[steps.undecided]	2	stated-outcome
 rules__a_step_whose_guards_read_a_flattened_list_and_a_filtered_one_decides_each_case__01	+	error[types.writes]	1	reads-exact
 rules__a_step_written_with_a_spread_states_the_other_fields_unchanged__01	+	note[flows.unbrought]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[steps.breaks]	2	call-precondition
-rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	error[types.refinement]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	+	note[flows.unbrought]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	-	error[steps.breaks]	1	baseline
 rules__a_steps_calls_each_start_from_the_state_the_last_left__01	-	error[steps.undecided]	1	decided-now
@@ -603,7 +594,6 @@ rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[names.unresolved]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.breaks]	5	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.form]	2	baseline
-rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[types.refinement]	4	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	note[flows.unbrought]	1	baseline
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	+	error[steps.undecided]	5	lone-step
 rules__a_value_is_asked_its_refinement_only_where_the_step_writes_it__01	-	error[names.no_row]	16	converted-lines

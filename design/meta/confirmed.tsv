@@ -18524,10 +18524,6 @@ k1v34afz	k9fnwmfc:src/expr.rs	Elab::type_as_value	e8c52f54
 
 k1v34afz	k9fnwmfc:src/lower.rs	Elab::lower_coerce	f6af1e2b
 
-k1v34afz	k9fnwmfc:src/ops.rs	Elab::writes	f8a61a91
-
-k1v34afz	k9fnwmfc:src/ops.rs	Elab::written	9cb2943d
-
 k1v34afz	k9fnwmfc:tests/std/elab.rs	a_value_asked_as_a_sum_keeps_the_arm_it_is	d3fa53a7
 
 k1z4efm0	szc3skfa:src/asks.rs	<ShapeTable as LayerEntries>::after	ff4588a8

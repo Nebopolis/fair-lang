@@ -25,6 +25,7 @@ use super::handles::{MachineRef, WrittenRefinement, asked_at, field_ty};
 use super::machine::{Event, Home, Within, is_near, primed, said_by};
 use super::place::{Place, PlaceAt, Reach};
 use super::rests::GoalOf;
+use crate::elaborated::HasTerms;
 use crate::flow::FlowItem;
 use crate::form::BodyKey;
 use crate::form::stands::RuleStands;
@@ -71,6 +72,46 @@ pub(crate) struct LoneStep {
     before: Vec<(RuleId, Option<MachineId>)>,
     /// What the type of a place it writes, or of one that holds it, asks.
     asks: Vec<(Place, TyId, Ask)>,
+}
+
+/// What a call over a flow does where it is served.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ServedCall {
+    /// The rules that say what it does.
+    pub rules: Vec<RuleId>,
+    /// Each place it may write.
+    pub writes: Reach,
+    /// The places that one of its rules states in some state.
+    pub stated: Reach,
+    /// The places that something else of the step may leave at another value: a rule graded
+    /// `may`, or a call that the step makes itself.
+    pub open: Reach,
+}
+
+impl Default for ServedCall {
+    fn default() -> Self {
+        ServedCall {
+            rules: Vec::new(),
+            writes: Reach::NOTHING,
+            stated: Reach::NOTHING,
+            open: Reach::NOTHING,
+        }
+    }
+}
+
+impl ServedCall {
+    /// Takes in a step whose rules, read in `doer`, are `says`, with those graded `may` in
+    /// `allows`.
+    fn take(&mut self, model: &Modelled, doer: &Place, says: &[RuleId], allows: &[RuleId]) {
+        let new = says.iter().filter(|rule| !self.rules.contains(rule));
+        let new: Vec<RuleId> = new.copied().collect();
+        self.stated
+            .join(model.stated_by_rules(doer, new.iter().copied()));
+        self.open
+            .join(model.stated_by_rules(doer, allows.iter().copied()));
+        self.rules.extend(new);
+    }
 }
 
 /// A step no machine takes: one call of an effect, an inherent op or a
@@ -245,6 +286,18 @@ impl<'m> Lone<'m> {
         self.of.home
     }
 
+    /// The component this step belongs to, if any.
+    #[must_use]
+    pub fn component(&self) -> Option<ComponentId> {
+        self.of.home.and_then(Home::component).or_else(|| {
+            self.model
+                .signed()
+                .names()
+                .symbols()
+                .component_of(self.declared().id())
+        })
+    }
+
     /// The places it writes.
     #[must_use]
     pub const fn writes(&self) -> &'m Reach {
@@ -365,6 +418,53 @@ impl Modelled {
             model: self,
             of: each.get(index)?,
         })
+    }
+
+    /// What a call of `op` over a flow from `from` does where it is served. It
+    /// writes what each component that such a flow carries `op` to writes, by
+    /// its rules alone or in a step of its machines that takes `op`. What it
+    /// states is known only where there is one such component.
+    #[must_use]
+    pub fn served_call(&self, from: Option<ComponentId>, op: OpId) -> ServedCall {
+        let mut dests: BTreeSet<ComponentId> = BTreeSet::new();
+        for (_, flow) in self.flow_lines().iter() {
+            if from.is_none_or(|caller| flow.from == caller) && flow.may_carry(FlowItem::Op(op)) {
+                dests.insert(flow.to);
+            }
+        }
+        let one_dest = dests.len() == 1;
+        let mut call = ServedCall::default();
+        for server in dests {
+            let home = Home::Component(server);
+            for lone in self.lone_steps() {
+                if matches!(lone.of.of, LoneOf::Served(one) if one == op)
+                    && lone.of.home == Some(home)
+                {
+                    call.writes.join(lone.of.writes.clone());
+                    if one_dest {
+                        call.take(self, &Place::doer(), lone.says(), lone.allows());
+                    }
+                }
+            }
+            let machines = self.model().flows.component(server);
+            for &machine in machines.iter().flat_map(|one| &one.machines) {
+                let Some(Ok(model)) = self.machine(machine) else {
+                    continue;
+                };
+                for step in model.steps().filter(|step| step.event_op() == Some(op)) {
+                    call.writes.join(step.writes().raw().clone());
+                    for (_, _, writes) in step.calls() {
+                        call.open.join(writes.raw().clone());
+                    }
+                    if one_dest && step.serves_op() {
+                        let says: Vec<RuleId> = step.serves().map(|rule| rule.id()).collect();
+                        let allows: Vec<RuleId> = step.allows().map(|rule| rule.id()).collect();
+                        call.take(self, &model.doer(), &says, &allows);
+                    }
+                }
+            }
+        }
+        call
     }
 
     /// The call of the definition `answer`, given any values its types admit;

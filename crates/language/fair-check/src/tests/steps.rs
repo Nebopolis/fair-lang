@@ -2021,3 +2021,187 @@ fn reading_a_stream_op_input_or_answer_as_one_value_is_a_form_error() {
     );
     assert_eq!(error_codes(&unread_stream), Vec::<String>::new());
 }
+
+#[test]
+fn a_step_calling_an_op_over_a_flow_assumes_the_servers_serving_rules() {
+    let base = |val: &str, rule: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             interface Ops\n  \
+               op Put(int) → bool\n\
+             component worker\n  \
+               var work: job\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do Ops.Put(1)\n\
+             component server\n  \
+               rule r_serve must when Ops.Put then p' := {val} ∧ answer := true\n\
+             flow worker → server {{ Ops.Put }}\n\
+             {rule}\n"
+        )
+    };
+    let on_event = "rule r must when go then p' = 1";
+    assert_eq!(error_codes(&base("1", on_event)), Vec::<String>::new());
+    assert!(
+        error_codes(&base("2", on_event)).contains(&"steps.breaks".to_owned()),
+        "expected steps.breaks for p' := 2"
+    );
+    let changes = "rule r must when p' ≠ p then p' = 1";
+    assert_eq!(error_codes(&base("1", changes)), Vec::<String>::new());
+    let guarded = "rule r must when go ∧ p = 0 then p' ≠ 2";
+    assert_eq!(error_codes(&base("1", guarded)), Vec::<String>::new());
+    assert!(
+        error_codes(&base("2", guarded)).contains(&"steps.breaks".to_owned()),
+        "expected steps.breaks for guarded p' := 2"
+    );
+}
+
+#[test]
+fn a_flow_op_carried_to_two_servers_joins_their_writes_without_assuming_rules() {
+    let text = "\
+enum phase = idle | busy
+enum event = go
+var p: int
+record job { state: phase }
+interface Ops
+  op Put(int) → bool
+component worker
+  var work: job
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+component server_a
+  rule r_first must when Ops.Put then p' := 1 ∧ answer := true
+component server_b
+  rule r_second must when Ops.Put then p' := 2 ∧ answer := true
+flow worker → server_a { Ops.Put }
+flow worker → server_b { Ops.Put }
+rule r must when go then p' = p
+";
+    let codes = error_codes(text);
+    assert!(
+        codes.contains(&"steps.undecided".to_owned()),
+        "two servers writing p must not let p' = p pass: {codes:?}"
+    );
+}
+
+#[test]
+fn a_flow_op_taken_by_two_machine_transitions_joins_writes_of_both() {
+    let text = "\
+enum phase = idle | busy
+enum lamp = lit | dark
+enum event = go
+var p: int
+var q: int
+record job { state: phase }
+record beacon { state: lamp }
+interface Ops
+  op Put(int) → bool
+component worker
+  var work: job
+  machine turning over work.state on event initial idle
+    idle on go → busy do Ops.Put(1)
+component peer
+  var front: beacon
+  effect set_p writes p
+    rule r_p must then p' := 1
+  effect set_q writes q
+    rule r_q must then q' := 1
+  machine serving over front.state initial lit
+    lit on Ops.Put → dark do set_p gives true
+    dark on Ops.Put → lit do set_q gives true
+flow worker → peer { Ops.Put }
+rule r must when go then q' = q
+";
+    let codes = error_codes(text);
+    assert!(
+        codes.contains(&"steps.undecided".to_owned()),
+        "second transition writing q must not let q' = q pass: {codes:?}"
+    );
+}
+
+#[test]
+fn a_call_over_a_flow_keeps_a_place_only_where_its_server_leaves_it() {
+    let text = |server: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum lamp = lit | dark\n\
+             enum event = go\n\
+             var p: int\n\
+             record job {{ state: phase }}\n\
+             record beacon {{ state: lamp }}\n\
+             interface Ops\n  \
+               op Put(int) → bool\n\
+             component worker\n  \
+               var work: job\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do Ops.Put(1)\n\
+             component server\n{server}\
+             flow worker → server {{ Ops.Put }}\n\
+             rule r must when go ∧ p = 7 then p' = 7\n"
+        )
+    };
+    let rule = "rule r_serve must when Ops.Put then (input > 1 ⇒ p' := 1) ∧ answer := true\n";
+    assert_eq!(
+        error_codes(&text(&format!("  {rule}"))),
+        Vec::<String>::new()
+    );
+    // A rule that may state it, and a call that the serving step makes, leave it open.
+    let may = format!("  {rule}  rule r_may may when Ops.Put then p' := 2\n");
+    let does = format!(
+        "  var front: beacon\n  effect touch writes p\n  \
+         machine serving over front.state initial lit\n    \
+           lit on Ops.Put → dark do touch\n    \
+           dark on Ops.Put → lit\n    {rule}"
+    );
+    for open in [may, does] {
+        let codes = error_codes(&text(&open));
+        assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+    }
+}
+
+#[test]
+fn a_write_refinement_is_checked_in_its_step_with_call_results_and_arguments() {
+    let from_result = |val: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type few = int where self ≠ 2\n\
+             var p: few\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               effect pick → int\n    \
+                 rule r_pick must then result := {val}\n  \
+               effect put writes p do pick()\n    \
+                 rule r_set must then p' := pick().result\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do put\n"
+        )
+    };
+    assert_eq!(error_codes(&from_result("1")), Vec::<String>::new());
+    assert_eq!(error_codes(&from_result("2")), ["steps.breaks"]);
+
+    let via_param = |when_true: &str| {
+        format!(
+            "enum phase = idle | busy\n\
+             enum event = go\n\
+             type few = int where self ≠ 2\n\
+             var p: few\n\
+             record job {{ state: phase }}\n\
+             component worker\n  \
+               var work: job\n  \
+               var flag: bool\n  \
+               effect pick → int writes flag\n    \
+                 rule r_flip must then flag' := (¬flag)\n    \
+                 rule r_res must then result := (match flag | true → {when_true} | false → 1)\n  \
+               effect put_v(v: int) writes p\n    \
+                 rule r_set must then p' := v\n  \
+               machine turning over work.state on event initial idle\n    \
+                 idle on go → busy do pick, pick, put_v(pick().result)\n"
+        )
+    };
+    assert_eq!(error_codes(&via_param("1")), Vec::<String>::new());
+    assert_eq!(error_codes(&via_param("2")), ["steps.breaks"]);
+}

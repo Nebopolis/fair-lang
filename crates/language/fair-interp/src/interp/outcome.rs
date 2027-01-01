@@ -11,11 +11,13 @@ use std::rc::Rc;
 
 use fair_names::symbols::{AnswerId, Callable, FieldId, Generic, OpId, RuleId};
 use fair_sema::model::effects::Site as EffectSite;
+use fair_sema::model::lone::ServedCall;
 use fair_sema::model::place::{Place, Reach as PlaceReach, Root};
 use fair_sema::std_items::GivenFn;
 use fair_syntax::NodeRef;
 use fair_terms::{
-    Becomes, Binder, Binding, Callee, Form, Logic, Operation, PlaceRoot, ReadBy, TermRef, Viewed,
+    Becomes, Binder, Binding, Callee, Form, Logic, Operation, PlaceRoot, ReadBy, StepMade, TermRef,
+    Viewed,
 };
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim, Value};
@@ -1490,7 +1492,39 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         places: &[Option<Atom>],
     ) -> PlaceReach {
-        self.carry_reach(callee, at, places, &self.model.call_stated(callee))
+        let mut stated = self.carry_reach(callee, at, places, &self.model.call_stated(callee));
+        if let Some(served) = self.served_call(callee) {
+            stated.join(served.stated);
+        }
+        stated
+    }
+
+    /// What a call of `callee` does where it is served, for an op that a flow carries.
+    pub(super) fn served_call(&self, callee: Callee) -> Option<ServedCall> {
+        let Callee::Made(StepMade::Op(op)) = callee else {
+            return None;
+        };
+        let from = self
+            .plan()
+            .and_then(|plan| plan.caller_component(self.model));
+        Some(self.model.served_call(from, op))
+    }
+
+    /// Notes what the call of `callee` leaves at `to`, made where `there` holds: the places that
+    /// one of its rules states in some state, and those of `writes` that it leaves open.
+    pub(super) fn note_call_ends(
+        &mut self,
+        to: Moment,
+        (callee, at, places): (Callee, NodeRef, &[Option<Atom>]),
+        writes: &PlaceReach,
+        there: &W::Truth,
+    ) {
+        let ever_stated = self.carried_stated(callee, at, places);
+        self.note_moment_stated(to, &ever_stated);
+        self.note_open_writes(to, writes, &ever_stated, there);
+        if let Some(served) = self.served_call(callee) {
+            self.note_unsettled(to, &served.open);
+        }
     }
 
     /// The `may` rule ids of `callee` (an effect's/definition's `allows`, or an op's `allowed_on_op`).
@@ -1576,8 +1610,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (callee, at, places): (Callee, NodeRef, &[Option<Atom>]),
         rules: impl IntoIterator<Item = RuleId>,
     ) {
-        let raw = self.model.stated_by_rules(&Place::doer(), rules);
-        let reach = self.carry_reach(callee, at, places, &raw);
+        let reach = if let Some(served) = self.served_call(callee) {
+            served.stated
+        } else {
+            let raw = self.model.stated_by_rules(&Place::doer(), rules);
+            self.carry_reach(callee, at, places, &raw)
+        };
         self.note_unsettled(moment, &reach);
     }
 
