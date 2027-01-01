@@ -5308,16 +5308,11 @@
 95ha2a45	s8an18b8:src/model/value.rs	ModelValue::said	carries	worker	f514ec01.2da51d56
 95ha2a45	s8an18b8:src/model/value.rs	ModelValue::text	carries	worker	f514ec01.24d395eb
 95ha2a45	s8an18b8:src/model/value.rs	ModelValue::truth	carries	worker	f514ec01.6ccde0f6
-966tt9ka	tg5w6s9t:src/ask.rs	Design::duplicate_store_files_in	carries	worker	0243b130.737894fb
-966tt9ka	tg5w6s9t:src/ask.rs	Design::duplicate_store_files_in::field_of	carries	worker	0243b130.26b6c72a
 966tt9ka	tg5w6s9t:src/ask.rs	Design::external_uses	carries	worker	0243b130.8b19651e
 966tt9ka	tg5w6s9t:src/ask.rs	Design::holds_part	carries	worker	0243b130.311ffb69
 966tt9ka	tg5w6s9t:src/ask.rs	Design::scope_hygiene	carries	worker	0243b130.3a46e5b0
 966tt9ka	tg5w6s9t:src/ask.rs	Design::unused_exports_in	carries	worker	0243b130.803edc5b
-966tt9ka	tg5w6s9t:src/ask.rs	DuplicateStoreFile	carries	worker	0243b130.5908a99a
 966tt9ka	tg5w6s9t:src/ask.rs	ScopeHygiene	carries	worker	0243b130.19a310b7
-966tt9ka	tg5w6s9t:src/ask.rs	join_store_steps	carries	worker	0243b130.0fb74c03
-966tt9ka	tg5w6s9t:src/ask.rs	read_store_step	carries	worker	0243b130.48cb9cb0
 967cacag	s8an18b8:src/model/mod.rs	Modelled::every_at_rest	carries	worker	da55eca7.7d62c287
 96f7mkh4	n7ntmxj9:src/interp/turns.rs	Session::argued	carries	worker	923e1298.84aa61a3
 96fcsab3	vmsscg2n:src/lib.rs	Bound	carries	worker	de258110.2d4e6bbc

@@ -1714,8 +1714,8 @@ impl<'a> Elab<'_, 'a> {
             }
             Some(_) | None => {
                 let what = "`'` reads what a var, an instance a machine runs over, what an \
-                            effect is given, a file, dir or log of the store, or a field of one \
-                            holds after the step, and this is none of them";
+                            effect is given, a declared value that holds state, or a field of \
+                            one holds after the step, and this is none of them";
                 self.fail(error_code!(TypesCode::Form), at, what, vec![term])
             }
         }

@@ -274,3 +274,47 @@ rule r_kept must then ∀ d ∈ world.declared(store.dir) where d.removed = stor
     // Both the transition step and the process crash after `store.remove(cache)` break `r_kept`.
     assert_eq!(found(text), breaking(&["r_kept", "r_kept"]));
 }
+
+#[test]
+fn two_declared_store_things_with_one_path_break_s_unique_path() {
+    let dup_files = "\
+use std.store
+store.dir root { path = \"/tmp\" }
+store.file a { path = \"/tmp/sheet\", holds = text }
+store.file b { path = \"sheet\", under = root, holds = text }
+";
+    let design = crate::tests::Design::load(dup_files);
+    let checked = design.checked();
+    let findings = checked
+        .findings()
+        .map(|f| fair_base::Plainly(&f.message()).to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
+    assert!(
+        findings[0].contains("std.store.s_unique_path")
+            && findings[0].contains("`a.a`")
+            && findings[0].contains("`a.b`")
+            && findings[0].contains("declare the thing once and share it with `pub`"),
+        "unexpected finding: {:?}",
+        findings[0]
+    );
+
+    let file_and_dir = "\
+use std.store
+store.dir d { path = \"/tmp/same\" }
+store.file f { path = \"/tmp/same\", holds = text }
+";
+    assert_eq!(
+        found(file_and_dir),
+        vec![(ModelCode::Breaks.declared(), "f".to_owned())]
+    );
+
+    let holed = "\
+use std.store
+record file_key { id: text }
+store.dir home { path = \"/tmp\" }
+store.file fixed { path = \"/tmp/fixed\", holds = text }
+store.file templated { path = \"{id}.json\", keys = file_key, under = home, holds = text }
+";
+    assert_eq!(found(holed), Vec::new());
+}

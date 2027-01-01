@@ -2005,7 +2005,7 @@
 76vfdnq6	fn	cli		reads_a_design	6f041afe
 76x7zwpc	fn	language/edits		stands_beside	cf43c022
 772z0bs7	case	language/base	ej5fzajs		115eaa9d
-777ed6dr	enum	language/check		Looking	fb780f04
+777ed6dr	enum	language/check		Looking	aac4bf27
 77c47f6y	rule	language/interp	a4xenatw	what_the_design_says_nothing_of_breaks_no_goal	e736767a
 77d12k5p	enum	language/base		RepoEntry	cfaa709c
 77dvtbcr	const	language/base		jobs_folder	a6ef4d9f
@@ -3896,7 +3896,7 @@ e0tfb86q	case	language/terms	a1jswzex		4bd7328a
 e0vvyk3q	rule	language/types	0rg05q5d	brings_in_no_variable	dceaff9f
 e0y2k46x	case	language/types	rj09xteg		15261c8f
 e0yx2k0n	case	language/lang_base	gh5s8jwk		b3f461cd
-e137eecy	const	language/check		plain_errors	8e229e21
+e137eecy	const	language/check		plain_errors	826ed04a
 e17764ba	case	language/types	vyy5rd95		45dcae63
 e1adshn9	fn	language/sema		at_rest	d4aa9672
 e1aqrnkt	fn	language/terms		tested_by_each	94aed368
@@ -6726,7 +6726,7 @@ r3vdk3k6	rule	language/base		r_a_dir_is_there_where_it_lists_a_file	ea508995
 r3vztwhb	type	language/solve		Work	7a7898ee
 r42ygbd2	op	language/prove	jxp35m6b	shows	77fd6119
 r42z9jpt	case	language/base	9z6j49f6		9634d37a
-r43vmrar	record	language		ScopeHygiene	ee637f2d
+r43vmrar	record	language		ScopeHygiene	95d52529
 r46jpq2m	section	language/terms		what_a_term_reads	a2facb69
 r4csxskn	const	language/check		stated_code	d0347cf3
 r4d181ye	fn	language/elab		std_parsed	d8c1cfa5

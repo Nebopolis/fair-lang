@@ -50,14 +50,14 @@ enum KeptBy {
 }
 
 /// The head of a rule's `then` that ranges over the values the design
-/// declares of a record type, which the model check decides for each tuple
-/// of them. Only [`Route::ranged`] makes one.
+/// declares of a record type (or union of record types), which the model check
+/// decides for each tuple of them. Only [`Route::ranged`] makes one.
 #[derive(Clone, Copy, Debug)]
 pub struct DeclaredRange<'b> {
     /// The rule.
     pub(crate) rule: RuleId,
-    /// The record whose declared values it ranges over.
-    pub(crate) record: Declared<'b, kind::Record>,
+    /// The model the rule belongs to.
+    pub(crate) model: &'b Modelled,
     /// Quantified head (`vars`, `ty`, `filter`, `body`).
     pub(crate) head: QuantifiedType<'b>,
 }
@@ -226,12 +226,8 @@ impl<'b> Route<'b> {
         let Viewing::Sound(contract) = self.rule.0 else {
             return None;
         };
-        let (record, head) = over_declared(contract.then(), model.signed(), model.vocab())?;
-        Some(DeclaredRange {
-            rule,
-            record: Declared::of(model, record.symbol()),
-            head,
-        })
+        let head = over_declared(contract.then(), model.signed(), model.vocab())?;
+        Some(DeclaredRange { rule, model, head })
     }
 
     /// Whether the steps check asks it in any state, where `held` says
@@ -324,15 +320,15 @@ impl<'b> Route<'b> {
 
 impl<'b> Graded<'b> for DeclaredRange<'b> {
     fn rule(&self) -> Declared<'b, kind::Rule> {
-        Declared::of(self.record.model, self.rule.symbol())
+        Declared::of(self.model, self.rule.symbol())
     }
 }
 
 impl<'b> DeclaredRange<'b> {
-    /// The record whose declared values this rule ranges over.
+    /// The model this ranged rule belongs to.
     #[must_use]
-    pub const fn record(&self) -> Declared<'b, kind::Record> {
-        self.record
+    pub const fn owner(&self) -> &'b Modelled {
+        self.model
     }
 
     /// The quantified head of this ranged rule.

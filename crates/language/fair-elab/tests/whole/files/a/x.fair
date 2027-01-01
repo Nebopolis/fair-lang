@@ -8,11 +8,9 @@ store.file sheet { path = "/tmp/sheet", holds = text, format = store.format.text
 store.file other_sheet { path = "/tmp/other", holds = text, format = store.format.text }
 store.dir folder { path = "/tmp/folder" }
 store.dir other_folder { path = "/tmp/other_folder" }
-store.log journal { entry = entry, most = 9 }
-store.log other_journal { entry = entry, most = 9 }
 var count_held: int
 var seen: set[int]
-effect put(n: int) writes sheet, folder, journal, count_held, seen do store.write(sheet)
+effect put(n: int) writes sheet, folder, count_held, seen do store.write(sheet)
   rule r_content must then store.content(sheet) = "x"
   rule r_read must then store.read(sheet) = "x"
   rule r_kind must then store.kind(sheet) = store.entry_kind.regular
@@ -21,7 +19,6 @@ effect put(n: int) writes sheet, folder, journal, count_held, seen do store.writ
   rule r_written must then store.written(sheet)
   rule r_entries must then store.entries(folder) = []
   rule r_folder_kind must then store.kind(folder) = store.entry_kind.directory
-  rule r_logged must then store.logged(journal, entry { n = 1 })
   rule r_path must then store.path_of(sheet) = "x"
   rule r_folder_path must then store.path_of(folder) = "x"
   rule r_held must then count_held = n

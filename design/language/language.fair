@@ -269,8 +269,7 @@ pub record ScopeHygiene {
   off_path: set[NodeKey],
   unreferenced: set[NodeKey],
   prose_logic: set[NodeKey],
-  unused_exports: set[NodeKey],
-  duplicate_store_files: set[NodeKey]
+  unused_exports: set[NodeKey]
 }
 
 pub record Deliverable { node: NodeKey, kind: text, path: path }

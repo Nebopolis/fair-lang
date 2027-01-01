@@ -435,3 +435,109 @@ effect pick_any writes x
         );
     }
 }
+
+/// A step whose effect writes a held value's `store.read` part outside its
+/// held type's refinement breaks the refinement, just like a var of that type.
+#[test]
+fn a_held_read_is_asked_its_held_types_refinement() {
+    let for_file = |says: &str| {
+        format!(
+            "\
+use std.store
+enum life_ev = ended
+record life {{}}
+  via attr {{ on = {{ folder }} }}
+  via lifespan {{ ends = life_ev.ended }}
+via life
+record level {{ n: (int where self ∈ 0..9) }}
+store.file f {{ path = \"/tmp/f\", holds = level }}
+enum phase = idle | busy
+enum event = go
+record job {{ state: phase }}
+component worker
+  var work: job
+  effect put writes f
+    rule r_set must then store.read(f') := {says}
+  machine turning over work.state on event initial idle
+    idle on go → busy do put
+"
+        )
+    };
+    let for_var = |says: &str| {
+        format!(
+            "\
+record level {{ n: (int where self ∈ 0..9) }}
+enum phase = idle | busy
+enum event = go
+record job {{ state: phase }}
+component worker
+  var work: job
+  var v: level
+  effect put writes v
+    rule r_set must then v' := {says}
+  machine turning over work.state on event initial idle
+    idle on go → busy do put
+"
+        )
+    };
+    let lone_file = |says: &str| {
+        format!(
+            "\
+use std.store
+enum life_ev = ended
+record life {{}}
+  via attr {{ on = {{ folder }} }}
+  via lifespan {{ ends = life_ev.ended }}
+via life
+record level {{ n: (int where self ∈ 0..9) }}
+store.file f {{ path = \"/tmp/f\", holds = level }}
+effect put writes f
+  rule r_set must then store.read(f') := {says}
+"
+        )
+    };
+    let good = "level { n = 5 }";
+    let bad = "level { n = 12 }";
+    assert_eq!(errors(&for_file(good)), Vec::<String>::new());
+    assert_eq!(errors(&lone_file(good)), Vec::<String>::new());
+    let var_bad = errors(&for_var(bad));
+    assert!(!var_bad.is_empty(), "var must fail");
+    assert_eq!(errors(&for_file(bad)), var_bad);
+    assert_eq!(errors(&lone_file(bad)), var_bad);
+
+    // Also check a step that assigns a field of `store.read(f')` directly (no record literal),
+    // exercising `field_ty`, `asked_at`, and `SaidAfter::may_break` on `Part::Read`.
+    let field_step = "\
+use std.store
+enum life_ev = ended
+record life {}
+  via attr { on = { folder } }
+  via lifespan { ends = life_ev.ended }
+via life
+record level { n: (int where self ∈ 0..9) }
+store.file f { path = \"/tmp/f\", holds = level }
+enum phase = idle | busy
+enum event = go
+record job { state: phase }
+component worker
+  var work: job
+  effect put writes f
+    rule r_set must then store.read(f').n := SAYS
+  machine turning over work.state on event initial idle
+    idle on go → busy do put";
+    let field_lone = "\
+use std.store
+enum life_ev = ended
+record life {}
+  via attr { on = { folder } }
+  via lifespan { ends = life_ev.ended }
+via life
+record level { n: (int where self ∈ 0..9) }
+store.file f { path = \"/tmp/f\", holds = level }
+effect put writes f
+  rule r_set must then store.read(f').n := SAYS";
+    keep_with_the_first_and_break_with_the_second(&[
+        (field_step.into(), ["5", "12"]),
+        (field_lone.into(), ["5", "12"]),
+    ]);
+}

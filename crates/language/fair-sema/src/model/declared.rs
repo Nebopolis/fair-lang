@@ -2344,13 +2344,16 @@ impl<'m> Declared<'m, kind::Rule> {
             .collect();
         let mut seen = BTreeSet::new();
         while let Some(term) = terms.pop() {
-            if term.reads_state() {
+            if term.reads_state() || self.model.calls_reads_held(term) {
                 return true;
             }
             for call in term.calls() {
                 let Some(callable) = call.callee.callable() else {
                     continue;
                 };
+                if matches!(callable, Callable::Fn(of) if self.model.reads_held(of)) {
+                    continue;
+                }
                 if seen.insert(callable)
                     && let Ok(Some(body)) = self.model.bodies().open(callable)
                 {
@@ -2688,9 +2691,9 @@ impl<'m> Declared<'m, kind::Rule> {
         let doer = self
             .machine()
             .map_or_else(Place::doer, |m| Place::instance(self.model, m.id()));
-        let effects = &self.model.model().effects;
-        let reads = effects.reads_of(self.model, (self.id().symbol(), &doer), [term]);
-        if reads.places().is_none() && effects.name_no_place(self.model, vec![term]) {
+        let (effects, held) = (&self.model.model().effects, &self.model.model().held);
+        let reads = effects.reads_of(self.model, held, (self.id().symbol(), &doer), [term]);
+        if reads.places().is_none() && effects.name_no_place(self.model, held, vec![term]) {
             return Reach::NOTHING;
         }
         reads

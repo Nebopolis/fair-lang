@@ -34,7 +34,7 @@ fn owes_an_interim(hole: Hole) → bool = (
   | _ → false
 )
 
-enum Looking = deliver | steps | waits
+enum Looking = deliver | waits
 
 section rulebook_what_each_check_finds
 
@@ -79,6 +79,7 @@ const plain_errors: set[text] = {
   "attrs.missing",
   "attrs.no_reason",
   "attrs.no_answer",
+  "attrs.reads_held",
   "types.law",
   "types.writes",
   "types.calls",
