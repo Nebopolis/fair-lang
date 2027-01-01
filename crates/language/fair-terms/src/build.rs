@@ -23,7 +23,6 @@ use crate::forms::{
 use crate::handles::{
     BodyState, KeptLocal, KeptPat, KeptTerm, Obligation, Terms, place_of, resting,
 };
-use crate::ops::Logic;
 
 #[derive(Clone, Debug)]
 pub(crate) struct TermSlot {
@@ -141,33 +140,15 @@ impl Build {
         !self.outcomes.is_empty()
     }
 
-    /// Whether `root` has a step-making call at an outcome position: the whole
-    /// term, a side of `∧`, the right of `⇒`, or the body of a `match` arm, at
-    /// any depth of those alone (peeling narrowings and coercions).
+    /// Whether any built term at an outcome position in `places` is a
+    /// step-making call.
     #[must_use]
-    pub fn has_made_call_in_outcome(&self, root: Built) -> bool {
-        let mut open = vec![root];
-        while let Some(id) = open.pop() {
-            let kind = &self.terms.get(id.0).kind;
-            if let Some(inner) = kind.same_value() {
-                open.push(inner);
-                continue;
-            }
-            match kind {
-                Form::Call(callee, ..) if callee.makes_step() => return true,
-                Form::Op(Operation::Logic(Logic::And, [left, right])) => {
-                    open.extend([*right, *left]);
-                }
-                Form::Op(Operation::Logic(Logic::Implies, [_, right])) => {
-                    open.push(*right);
-                }
-                Form::Match(_, arms) => {
-                    open.extend(arms.iter().map(|arm| arm.value));
-                }
-                _ => {}
-            }
-        }
-        false
+    pub fn has_made_call_at(&self, places: &[NodeRef]) -> bool {
+        self.terms.ids().any(|id| {
+            let term = self.terms.get(id);
+            places.contains(&term.at)
+                && matches!(term.kind, Form::Call(callee, ..) if callee.makes_step())
+        })
     }
 
     /// Allocates a term of `kind` and `ty` at `at`. A non-error term whose type

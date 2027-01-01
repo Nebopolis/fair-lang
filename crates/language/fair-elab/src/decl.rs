@@ -11,9 +11,9 @@ use fair_names::path_at::PathAt;
 use fair_names::scope::{Instance, Mixed, Named, Resolution};
 use fair_names::symbols::forms::FormLocal;
 use fair_names::symbols::{
-    AnswerId, Callable, ComponentId, Doer, EachId, EffectId, FieldId, Group as _, Holder,
-    InterfaceId, MachineId, MethodId, OpId, Provider, RecordId, Routine, RuleId, StandsIn, Sym,
-    TypeParamId, VarId, VariantId,
+    AliasId, AnswerId, Callable, ComponentId, ConstId, Doer, EachId, EffectId, FieldId, Group as _,
+    Holder, InterfaceId, MachineId, MethodId, OpId, Provider, RecordId, Routine, RuleId, StandsIn,
+    Sym, TypeParamId, VarId, VariantId,
 };
 use fair_sema::calls::{PreCalls, ReachedBy};
 use fair_sema::form::occasion::Occasion;
@@ -892,13 +892,16 @@ impl<'a> Elab<'_, 'a> {
             RuleStands::Function(_) => false,
             RuleStands::Machine(_) | RuleStands::Design => !ops.is_empty(),
         };
-        self.draft.outcomes = is_of_call.then(|| stated.outcomes());
+        let places = is_of_call.then(|| stated.outcomes());
+        self.draft.outcomes.clone_from(&places);
         let then = self.scoped(names, facts.clone(), |elab| elab.check(stated, truth));
         self.draft.outcomes = None;
         if head.grade().breaks().is_none() && self.cause(&[then]).is_none() {
             let states_outcome = self.draft.build.has_outcomes()
                 || !self.draft.becomes_any.is_empty()
-                || (is_of_call && self.draft.build.has_made_call_in_outcome(then));
+                || places
+                    .as_deref()
+                    .is_some_and(|places| self.draft.build.has_made_call_at(places));
             if !states_outcome {
                 let what = "a `may` rule states one of several outcomes of a call with `:=` or \
                             `:∈` under an effect, a writing definition, or on an op: anywhere \
@@ -1653,8 +1656,37 @@ impl<'a> Elab<'_, 'a> {
             None => Carried::default(),
         };
         let states_an_answer = self.types.tables().0.names().is_answer_mark(of);
-        let args = match gives.filter(|_| states_an_answer) {
-            Some(gives) => vec![gives],
+        let answer_ty = gives.or_else(|| {
+            if !states_an_answer {
+                return None;
+            }
+            if let Some(konst) = ConstId::of(job.owner) {
+                let ty = *self.types.tables().0.sigs().of(konst).ok()?;
+                return Some(self.types.lift(ty));
+            }
+            if let Some(alias) = AliasId::of(job.owner) {
+                let ty = *self.types.tables().0.sigs().of(alias).ok()?;
+                return Some(self.types.lift(ty));
+            }
+            if let Some(rec) = RecordId::of(job.owner) {
+                let params: Vec<TypeParamId> = self
+                    .types
+                    .tables()
+                    .0
+                    .names()
+                    .symbols()
+                    .under::<TypeParamId>(rec)
+                    .to_vec();
+                let args: Vec<OpenTy> = params
+                    .into_iter()
+                    .map(|param| self.types.open_mut().param(param))
+                    .collect();
+                return Some(self.types.open_mut().record(rec, args));
+            }
+            None
+        });
+        let args = match answer_ty.filter(|_| states_an_answer) {
+            Some(ty) => vec![ty],
             None => self.types.args_of(of),
         };
         let given = self.scoped(names, Vec::new(), |elab| {

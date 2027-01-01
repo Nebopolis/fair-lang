@@ -624,6 +624,20 @@ impl<'a> BySolver<'_, 'a> {
         let of = match goal.target {
             ValueOf::Callable(of) => of,
             ValueOf::Valued(of) => {
+                if let Some(interim) = of.interim() {
+                    let met = self.solve(|w| {
+                        let mut s: Interpreting<'a, _, OverDesign> =
+                            Interpreting::over(self.within, Trusted::Shown);
+                        s.leave_contracts();
+                        let asked = s.valued_answer_meets(of, interim, w.domain());
+                        w.decide(&mut s, asked, |_, _| {
+                            Ok(Witness::Choices(ModelReads::new()))
+                        })
+                    });
+                    if let Ok(Concluded::Holds(by)) = met {
+                        return Ok(Concluded::Holds(by));
+                    }
+                }
                 return self.can_satisfy(|s, w| s.may_hold_value(of, w));
             }
             ValueOf::Refined(of) => {
@@ -645,9 +659,7 @@ impl<'a> BySolver<'_, 'a> {
     }
 
     /// Whether some value meets `ask`, where the background givens alone are
-    /// consistent. Declarations without `via met_by` (free consts, holes, and
-    /// refined types) report a break only when no value can meet them; an
-    /// undecided witness search does not fail them.
+    /// consistent.
     fn can_satisfy(
         &self,
         ask: impl for<'e, 's> Fn(
@@ -655,17 +667,13 @@ impl<'a> BySolver<'_, 'a> {
             &mut Solving<'a, 'e, 's>,
         ) -> lower::Truth<'a, 's>,
     ) -> Concluding<'a> {
-        let said = match self.solve(|w| {
+        let said = self.solve(|w| {
             let mut s: Interpreting<'a, _, OverDesign> =
                 Interpreting::over(self.within, Trusted::Shown);
             s.leave_contracts();
             let asked = ask(&mut s, w.domain());
             w.satisfy(&mut s, asked, KeepsCalls::Kept, |_, _| Ok(()))
-        }) {
-            Ok(said) => said,
-            Err(NoTerm::Undecided(_)) => return Ok(Concluded::Holds(Evidence::Satisfied)),
-            Err(why) => return Err(why),
-        };
+        })?;
         match said {
             Satisfied::Can => Ok(Concluded::Holds(Evidence::Satisfied)),
             Satisfied::Cannot(_) => {
@@ -943,24 +951,48 @@ impl<'a> BySolver<'_, 'a> {
         })
     }
 
-    /// Whether the answer `via met_by` on a function states meets what `goal` asks of it at
-    /// each input.
+    /// Whether the answer `via met_by` states meets what `goal` asks of it.
     fn answer_meets(&self, goal: &CanGive<'a>) -> Concluding<'a> {
-        let Some(of) = goal.callable() else {
-            return Err(NoTerm::NO_TACTIC);
-        };
-        self.solve(|w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, self.trusted);
-            s.read_by(self.bodies);
-            let asked = s.answer_meets(of, goal.alone, w.domain());
-            w.decide(&mut s, asked, |read, _| {
-                let takes = read
-                    .answer_breaks_at(of, goal.alone)
-                    .map_err(|(said, reads)| Blocker::Unconfirmed(Loosely::Goal(said, reads)))?;
-                Ok(Witness::Choices(takes))
-            })
-        })
+        match goal.target {
+            ValueOf::Callable(of) => self.solve(|w| {
+                let mut s: Interpreting<'a, _, OverDesign> =
+                    Interpreting::over(self.within, self.trusted);
+                s.read_by(self.bodies);
+                let asked = s.answer_meets(of, goal.alone, w.domain());
+                w.decide(&mut s, asked, |read, _| {
+                    let takes =
+                        read.answer_breaks_at(of, goal.alone)
+                            .map_err(|(said, reads)| {
+                                Blocker::Unconfirmed(Loosely::Goal(said, reads))
+                            })?;
+                    Ok(Witness::Choices(takes))
+                })
+            }),
+            ValueOf::Valued(of) => {
+                let Some(answer) = of.met_by() else {
+                    return Err(NoTerm::NO_TACTIC);
+                };
+                self.solve(|w| {
+                    let mut s: Interpreting<'a, _, OverDesign> =
+                        Interpreting::over(self.within, self.trusted);
+                    s.read_by(self.bodies);
+                    let asked = s.valued_answer_meets(of, answer, w.domain());
+                    w.decide(&mut s, asked, |_, _| {
+                        Ok(Witness::Choices(ModelReads::new()))
+                    })
+                })
+            }
+            // The `answer` expression on `type` or `record` is typed against
+            // that type/record during elaboration, so `Meets` obligations check
+            // every refinement and record invariant on it.
+            ValueOf::Refined(of) => {
+                if of.met_by().is_some() {
+                    Ok(Concluded::Holds(Evidence::Satisfied))
+                } else {
+                    Err(NoTerm::NO_TACTIC)
+                }
+            }
+        }
     }
 
     /// Whether the case is taken on some pair, as its guard's answer says.

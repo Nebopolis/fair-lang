@@ -14,7 +14,7 @@ use fair_syntax::{FlowDecl, MadeLine, NodeId, Transition};
 use crate::marks::{Marks, Words};
 use crate::standard::StdError;
 use crate::symbols::{
-    AnswerId, AnyOp, ComponentId, Constant, EffectId, EnumId, FieldId, FnId, Group as _,
+    AliasId, AnswerId, AnyOp, ComponentId, Constant, EffectId, EnumId, FieldId, FnId, Group as _,
     InterfaceId, MachineId, ModuleId, ProvisionId, RecordId, RuleId, SectionId, SymbolKind,
     Symbols, UnitId, VarId, VariantId,
 };
@@ -267,6 +267,8 @@ nodes! {
     Folder(ModuleId),
     /// A unit.
     Unit(UnitId),
+    /// A type.
+    Type(AliasId),
 }
 
 #[cfg(test)]
@@ -278,7 +280,7 @@ mod tests {
         let kinds = NodeKind::declaration();
         assert_eq!(
             kinds,
-            "enum node_kind =\n  | `record`\n  | field\n  | `enum`\n  | variant\n  | `fn`\n  | `effect`\n  | `machine`\n  | transition\n  | `rule`\n  | `interface`\n  | `op`\n  | provision\n  | provided\n  | `flow`\n  | `component`\n  | `var`\n  | `const`\n  | `section`\n  | folder\n  | `unit`\n  given node_kind\n"
+            "enum node_kind =\n  | `record`\n  | field\n  | `enum`\n  | variant\n  | `fn`\n  | `effect`\n  | `machine`\n  | transition\n  | `rule`\n  | `interface`\n  | `op`\n  | provision\n  | provided\n  | `flow`\n  | `component`\n  | `var`\n  | `const`\n  | `section`\n  | folder\n  | `unit`\n  | `type`\n  given node_kind\n"
         );
         assert_eq!(
             Discharge::declaration(),

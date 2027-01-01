@@ -342,6 +342,16 @@ impl<'m> Blocker<'m> {
         }
     }
 
+    /// What to write so that a hole contract it blocks can be decided: nothing where an
+    /// `interim` makes no difference.
+    pub(crate) fn hint_of_an_interim(&self) -> &'static str {
+        if self.is_of_work() {
+            "; name a value that meets it with `interim`"
+        } else {
+            ""
+        }
+    }
+
     /// What to write so that whether a step leaves a place within its type, which it blocks,
     /// can be decided: nothing where the definitions the goal is asked by make no difference.
     pub(crate) fn hint_of_a_place(&self) -> &'static str {

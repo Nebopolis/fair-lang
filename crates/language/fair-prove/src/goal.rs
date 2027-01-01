@@ -346,12 +346,25 @@ impl<'m> CanGive<'m> {
 
     /// Whether the design states the answer that is asked about.
     pub(crate) fn states_an_answer(&self) -> bool {
-        self.callable().is_some_and(|of| of.met_by().is_some())
+        match self.target {
+            ValueOf::Callable(of) => of.met_by().is_some(),
+            ValueOf::Valued(of) => of.met_by().is_some(),
+            ValueOf::Refined(of) => of.met_by().is_some(),
+        }
     }
 
     /// Whether `via met_by` may be written on what it asks about (and is not yet).
     pub(crate) fn can_state_an_answer(&self) -> bool {
-        self.callable().is_some_and(|of| of.met_by().is_none())
+        match self.target {
+            ValueOf::Callable(of) => of.met_by().is_none(),
+            ValueOf::Valued(of) => of.can_state_an_answer(),
+            ValueOf::Refined(of) => of.can_state_an_answer(),
+        }
+    }
+
+    /// Whether this asks about a `?` hole with no `interim` yet.
+    pub(crate) fn can_state_an_interim(&self) -> bool {
+        matches!(self.target, ValueOf::Valued(of) if of.is_hole() && of.interim().is_none())
     }
 
     /// What a break of it says, before the name of what it is asked of.

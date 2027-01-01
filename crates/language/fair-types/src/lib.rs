@@ -28,8 +28,9 @@ use fair_names::scope::{Instance, Named, Resolution};
 use fair_names::standard::StdError;
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    AnswerId, ConstId, EnumId, FieldId, Generic, Group as _, Holder, InterfaceId, MachineId, OpId,
-    ParamId, RecordId, Sym, Symbols, TypeParamId, UnitId, ValueId, VariantId,
+    AnswerId, ConstId, EffectId, EnumId, FieldId, FnId, Generic, Group as _, Holder, InterfaceId,
+    MachineId, MethodId, OpId, ParamId, RecordId, Sym, Symbols, TypeParamId, UnitId, ValueId,
+    VarId, VariantId,
 };
 
 pub mod asks;
@@ -441,6 +442,60 @@ impl<'a> Signatures<'a> {
         V::stated(self, of).ok_or_else(|| self.symbols.unread(of))
     }
 
+    /// Each type that a value-bearing declaration states (`const`, `var`,
+    /// field, parameter, function/effect/method result, or op input/result).
+    #[must_use]
+    pub fn stated_types(self, sym: Sym) -> Vec<TyId> {
+        if let Some(id) = ConstId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = VarId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = FieldId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = ParamId::of(sym) {
+            return self.of(id).ok().copied().into_iter().collect();
+        }
+        if let Some(id) = FnId::of(sym) {
+            return self
+                .of(id)
+                .ok()
+                .and_then(|s| s.result)
+                .into_iter()
+                .collect();
+        }
+        if let Some(id) = EffectId::of(sym) {
+            return self
+                .of(id)
+                .ok()
+                .and_then(|s| s.result)
+                .into_iter()
+                .collect();
+        }
+        if let Some(id) = MethodId::of(sym) {
+            return self
+                .of(id)
+                .ok()
+                .and_then(|s| s.result)
+                .into_iter()
+                .collect();
+        }
+        if let Some(id) = OpId::of(sym) {
+            let Ok(sig) = self.of(id) else {
+                return Vec::new();
+            };
+            return sig
+                .inputs
+                .iter()
+                .map(|input| input.value.ty)
+                .chain(sig.result.map(|res| res.ty))
+                .collect();
+        }
+        Vec::new()
+    }
+
     /// What the names the lines of `machine` read bare read of its
     /// instance: a record's fields, none, or the error the instance rests
     /// on, which is its line's where that did not read, or its `over`
@@ -645,11 +700,10 @@ impl SignedFiles {
     }
 
     /// The one reader of types in the stage `S` over the layer.
-    fn reading<'a, S: read::ReadStage>(&'a mut self, files: &'a Files) -> Reader<'a, S> {
+    fn reading<'a, S>(&'a mut self, files: &'a Files) -> Reader<'a, S> {
         Reader {
             signed: self,
             files,
-            declared: S::DECLARED,
             stage: PhantomData,
         }
     }

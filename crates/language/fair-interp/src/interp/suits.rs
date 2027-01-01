@@ -493,6 +493,48 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.truth_or_failed(said, w)
     }
 
+    /// That `answer` meets the free set or hole contract of `of`.
+    pub fn valued_answer_meets(
+        &mut self,
+        of: ValuedDecl<'m>,
+        answer: TermRef<'m>,
+        w: &mut W,
+    ) -> W::Truth {
+        let sym = of.of().symbol();
+        self.shows = Some(GoalOf::Claim(sym));
+        let said = (|| {
+            let body = self
+                .model
+                .bodies()
+                .open(of.of())
+                .ok()
+                .flatten()
+                .ok_or(UNREAD)?;
+            let root = body.root();
+            let at = root.at();
+            let ty = root.ty();
+            let head = self.head().under(Opens::Law);
+            let gives = self.within((head, Vec::new()), Keeps::Reads, answer.at(), w, |s, w| {
+                s.meant(answer, w)
+            })?;
+            let limits = match undecided_limits(root) {
+                Some(limits) => {
+                    let resolved = self.resolved(ty);
+                    let is_type = |dom: &fair_terms::Domain<_>| matches!(dom, fair_terms::Domain::Type(t) if self.resolved(*t) == resolved);
+                    let domain = limits.domain.filter(|dom| !is_type(dom));
+                    let each: Result<Vec<_>, Why> = self
+                        .bounded(at, (gives, ty), (domain, limits.holds), w)
+                        .into_iter()
+                        .collect();
+                    truths::all(each?, w)
+                }
+                None => w.truth_of(true),
+            };
+            Ok(limits)
+        })();
+        self.truth_or_failed(said, w)
+    }
+
     /// That some value of the refined type or record `of` exists.
     pub fn may_inhabit(&mut self, of: RefinedDecl<'m>, w: &mut W) -> W::Truth {
         let (at, _, stated_by) = self.model.signed().shapes().refine_site(of.refine());

@@ -79,9 +79,6 @@ pub(crate) struct ShapeTable {
     pub(crate) apart: BTreeMap<(RecordId, CollectionKind), RefineId>,
     pub(crate) units: BTreeMap<UnitId, Result<Scaled, Reported>>,
     pub(crate) refines: Arena<Refine>,
-    /// Each refinement written on a declaration's type or record invariant in this layer,
-    /// with the type it refines (carrying that refinement).
-    pub(crate) declared_refines: BTreeMap<RefineId, TyId>,
     /// The provisions each type constructor states.
     pub(super) provisions: ProvisionTable,
 }
@@ -304,15 +301,6 @@ impl Shapes {
     pub fn refine_site(&self, id: RefineId) -> (NodeRef, ScopeId, Sym) {
         let refine = self.0.holding(id).refines.get(id);
         (refine.pred, refine.scope, refine.stated_by)
-    }
-
-    /// Each refinement written on a declaration's type or record invariant in
-    /// this design's layers, with the type carrying that refinement.
-    pub fn declared_refines(&self) -> impl Iterator<Item = (RefineId, TyId)> + '_ {
-        self.0
-            .kept()
-            .flat_map(|layer| layer.declared_refines.iter())
-            .map(|(id, ty)| (*id, *ty))
     }
 
     /// Each field that the refinement `id` says no two members of a collection share the
