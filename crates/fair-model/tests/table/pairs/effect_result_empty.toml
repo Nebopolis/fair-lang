@@ -1,0 +1,17 @@
+of = "effect: \"→\" TYPE (unmet)"
+says = "No value meets the type of an effect's result."
+guide = "10, Stated outcomes: a result that no rule states is any value of its type; 14, Contracts: some value has to meet it"
+
+[right]
+"a.fair" = """
+# fair
+type few = int where self > 0 ∧ self < 9
+effect one → few
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type few = int where self > 0 ∧ self < 0
+effect one → few
+"""

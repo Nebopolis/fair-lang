@@ -1,0 +1,26 @@
+of = "store.file path"
+says = "Two files have one path, and an effect leaves another text in each."
+guide = "std.store: a file is what lies at its path"
+
+[both]
+"b.fair" = """
+# fair
+use std.store
+store.file sheet { path = "/tmp/a", holds = text }
+effect put writes sheet, page
+  rule r_set must then store.content(sheet') := "x" ∧ store.content(page') := "y"
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+store.file page { path = "/tmp/b", holds = text }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+store.file page { path = "/tmp/a", holds = text }
+"""

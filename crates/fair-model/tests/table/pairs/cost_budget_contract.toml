@@ -1,0 +1,27 @@
+of = "cost.budget (a function with a contract and no body)"
+says = "A function that gives the length of a list, by its contract and with no body, has a budget that allows a constant number of rows."
+guide = "10, Budgets: a plain `cost.budget` allows no factor"
+
+[both]
+"b.fair" = """
+# fair
+use std.cost
+record card { id: int }
+record account { cards: list[card] }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.cost
+fn q(a: account) → int ∈ int where self = length(a.cards)
+  via cost.budget { within = account }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.cost
+fn q(a: account) → int ∈ int where self = length(a.cards)
+  via cost.budget
+"""

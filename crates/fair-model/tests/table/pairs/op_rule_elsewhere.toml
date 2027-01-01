@@ -1,0 +1,29 @@
+of = "rule: \"when\" OP (outside its component)"
+says = "A rule at the top of the folder says that an op leaves another value than the component that serves it does."
+guide = "13, Scope: a rule on an op no transition takes is held at the step of the op's component"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+interface Srv
+  op Put(k: int) → int
+component client
+  via observed.outside
+flow client → shop { Srv.Put }
+component shop
+  var n: int
+  rule r_put must when Srv.Put then n' := k ∧ answer := k
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must when Srv.Put then shop.n' = k
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must when Srv.Put then shop.n' = k + 1
+"""
