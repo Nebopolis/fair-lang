@@ -82,8 +82,9 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "surface")]
 pub(crate) enum SurfaceCode {
-    /// Two arguments of one command written as one option, or two headers
-    /// of one request written under one name.
+    /// Two commands of one program that take the same word, two arguments of
+    /// one command written as one option, or two headers of one request
+    /// written under one name.
     #[codes(code = "clash", severity = Error)]
     Clash,
     /// A field `via cli.group` whose type holds no record.
@@ -461,7 +462,8 @@ pub(crate) enum CostCode {
     /// caller stops waiting: a warning, and expected where it is tolerated.
     #[codes(code = "outlives", graded)]
     Outlives,
-    /// A command that calls a function with no body and no `cost.uses`.
+    /// A command that has no body and no `cost.uses` or `cost.runs`, or calls
+    /// a function or op whose reads are not known.
     #[codes(code = "unknown", severity = Error)]
     Unknown,
     /// A command whose body or budget has no meaning the check reads, a

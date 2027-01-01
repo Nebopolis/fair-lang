@@ -111,8 +111,13 @@ record Argument {
   repeated: bool,
   variable: text?
 }
+record CommandWord { command: text, word: text }
 enum CommandFault = clash | order | env
-record CommandLine { options: list[Argument], arguments: list[Argument] }
+record CommandLine {
+  commands: list[CommandWord],
+  options: list[Argument],
+  arguments: list[Argument]
+}
 
 fn command_faults(line: CommandLine) → set[CommandFault] = (
   each fault ∈ CommandFault where has_command_fault(line, fault) · fault
@@ -120,7 +125,8 @@ fn command_faults(line: CommandLine) → set[CommandFault] = (
 fn has_command_fault(line: CommandLine, fault: CommandFault) → bool = (
   match (fault, line.options ++ line.arguments)
   | (CommandFault.clash, @all) → (
-    ∃ a, b ∈ all · a ≠ b ∧ ¬ a.positional ∧ ¬ b.positional ∧ a.spelling = b.spelling
+    (∃ a, b ∈ all · a ≠ b ∧ ¬ a.positional ∧ ¬ b.positional ∧ a.spelling = b.spelling)
+    ∨ (∃ a, b ∈ line.commands · a ≠ b ∧ a.word = b.word)
   )
   | (CommandFault.order, _) → (
     ∃ a, b ∈ line.arguments

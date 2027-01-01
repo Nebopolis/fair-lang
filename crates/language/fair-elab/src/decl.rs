@@ -1527,7 +1527,6 @@ impl<'a> Elab<'_, 'a> {
         StepParts {
             at: job.at,
             machine,
-            grade: step.grade(),
             from: from.collect(),
             on: on.into(),
             when,

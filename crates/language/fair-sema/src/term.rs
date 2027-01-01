@@ -281,6 +281,12 @@ impl<'b> Opened<'b, EffectParts> {
             .collect()
     }
 
+    /// Each term its `reads` names.
+    pub fn reads(&self) -> impl Iterator<Item = TermRef<'b>> + use<'b> {
+        let terms = self.terms;
+        self.parts.reads.iter().map(move |term| terms.term(*term))
+    }
+
     /// Each term its `writes` names.
     pub fn writes(&self) -> impl Iterator<Item = TermRef<'b>> + use<'b> {
         let terms = self.terms;

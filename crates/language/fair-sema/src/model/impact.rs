@@ -870,9 +870,6 @@ impl ImpactGraph {
                 if let Ok(states) = sig.states() {
                     self.add_edge(Sym::from(states), sym);
                 }
-                if let Some(refines) = sig.refines {
-                    self.add_edge(Sym::from(refines), sym);
-                }
             } else if let Some(id) = AnswerId::of(sym)
                 && let Ok(sig) = sigs.of(id)
             {

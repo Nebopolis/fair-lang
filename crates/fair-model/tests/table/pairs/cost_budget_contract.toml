@@ -1,7 +1,6 @@
 of = "cost.budget (a function with a contract and no body)"
-says = "A function that gives the length of a list, by its contract and with no body, has a budget that allows a constant number of rows."
-guide = "10, Budgets: a plain `cost.budget` allows no factor"
-unclear = "10 says that a call of a function with no body reads rows the check does not know, and not what the function's own budget is held to"
+says = "A function with a contract and no body has a budget without stating its reads with `cost.uses`, so its reads are not known."
+guide = "10, Cost findings: a command with no body and no `cost.uses` is a `cost.unknown` error"
 
 [both]
 "b.fair" = """
@@ -16,7 +15,8 @@ record account { cards: list[card] }
 # fair
 use std.cost
 fn q(a: account) → int ∈ int where self = length(a.cards)
-  via cost.budget { within = account }
+  via cost.uses { n = 1 }
+  via cost.budget
 """
 
 [wrong]

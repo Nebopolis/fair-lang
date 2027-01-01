@@ -32,9 +32,8 @@ use super::effects::{CallReach, CallSite, Site, StopsIn};
 use super::flow::{EventSource, HasFlows as _, Sent, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
-    Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
-    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Unrefined, clock, process_events,
-    stood,
+    Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, NamedStep, Naming, StateNth, Step,
+    StepBy, StepId, StepTake, TakerId, clock, process_events, stood,
 };
 use super::place::{Place, PlaceAt, Reach, ReachAt, ReachesAll, Root};
 use super::reach::Times;
@@ -1172,57 +1171,6 @@ impl<'m> MachineRef<'m> {
         (self.of.rules.iter()).map(move |held| Declared::of(model, held.rule.symbol()))
     }
 
-    /// Each move that keeps it from refining `refined`, the moves of both compared by names.
-    #[must_use]
-    pub fn unrefined(&self, refined: MachineRef<'m>) -> Vec<(Unrefined, MachineMove<'m>)> {
-        let (own, theirs) = (self.moves(), refined.moves());
-        let by_key = |moves: &[MachineMove<'m>]| -> BTreeMap<MoveKey<'m>, MachineMove<'m>> {
-            moves.iter().map(|moved| (moved.key(), *moved)).collect()
-        };
-        let (kept, allowed) = (by_key(&own), by_key(&theirs));
-        let required = theirs.into_iter().filter(|moved| moved.is_must);
-        let unkept = required.filter_map(|moved| match kept.get(&moved.key()) {
-            None => Some((Unrefined::Dropped, moved)),
-            Some(mine) if !mine.is_must => Some((Unrefined::Weakened, *mine)),
-            Some(_) => None,
-        });
-        let added = (own.into_iter())
-            .filter(|moved| !allowed.contains_key(&moved.key()))
-            .map(|moved| (Unrefined::Added, moved));
-        unkept.chain(added).collect()
-    }
-
-    /// Each move of its cases, the first of those alike by names, and `must` where one of them
-    /// is.
-    fn moves(&self) -> Vec<MachineMove<'m>> {
-        let symbols = self.model.signed().names().symbols();
-        let mut each: Vec<MachineMove<'m>> = Vec::new();
-        let mut nth: BTreeMap<MoveKey<'m>, usize> = BTreeMap::new();
-        for step in self.steps().filter(StepRef::is_case) {
-            let Ok(to) = step.step.to.as_ref() else {
-                continue;
-            };
-            for state in step.step.leaves() {
-                for event in step.step.events() {
-                    let moved = MachineMove {
-                        state,
-                        event,
-                        to,
-                        at: step.step.at,
-                        is_must: step.is_must(),
-                        symbols,
-                    };
-                    let first = *nth.entry(moved.key()).or_insert(each.len());
-                    match each.get_mut(first) {
-                        Some(alike) => alike.is_must |= moved.is_must,
-                        None => each.push(moved),
-                    }
-                }
-            }
-        }
-        each
-    }
-
     /// Each case step that owes a shadow check: shadowed by an earlier case or
     /// standing under a condition that may fail, deduplicated by `(at, named)`.
     pub fn owed_cases(&self) -> impl Iterator<Item = StepRef<'m>> + use<'m> {
@@ -1761,20 +1709,6 @@ impl<'m> StepRef<'m> {
     #[must_use]
     pub fn is_case(&self) -> bool {
         self.step.by.is_case()
-    }
-
-    /// Whether its transition is graded `must`, so the implementation offers it: a `may` or
-    /// `should` transition allows it and requires nothing. A step no transition writes is `must`.
-    #[must_use]
-    pub fn is_must(&self) -> bool {
-        let Some(line) = self.step.line.as_ref() else {
-            return true;
-        };
-        let viewed = self.machine.model.bodies().view(line.step);
-        viewed.is_none_or(|viewed| {
-            (viewed.parts().grade.breaks())
-                .is_some_and(|w| fair_base::Severity::from(w) == fair_base::Severity::ERROR)
-        })
     }
 
     /// Whether its target refuses what it takes.
@@ -2769,13 +2703,6 @@ impl<'m> Declared<'m, kind::Machine> {
             .filter(|(_, flow)| home == Some(flow.to) && flow.states(item));
         found.extend(to.map(|(id, _)| EventSource::Flow(id)));
         found
-    }
-
-    /// The machine it refines, where it refines one.
-    #[must_use]
-    pub fn refines(&self) -> Option<Declared<'m, kind::Machine>> {
-        let sig = self.model.signed().sigs().of(self.id()).ok()?;
-        Some(Declared::of(self.model, sig.refines?.symbol()))
     }
 }
 

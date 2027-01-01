@@ -1,5 +1,5 @@
 //! Pairs of designs for what is said of no step and no place, such as a
-//! budget, a refined machine or an attribute. In one design all that it
+//! budget or an attribute. In one design all that it
 //! states is true. The other differs in one thing, and something is false.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -65,12 +65,12 @@ section machines
 pub component server
   pub var fleet: server_state
   var warnings: list[text]
-  pub machine job_lifecycle refines base_lifecycle over job.state on job_event initial queued terminal done, failed otherwise refuse, stay for j ∈ fleet.jobs
+  pub machine job_lifecycle over job.state on job_event initial queued terminal done, failed otherwise refuse, stay for j ∈ fleet.jobs
     via proto.refusal { code = failed_precondition }
     queued on scheduler_pass
       | can_start → running do start_session(j), Node.Start
       | else → stay do name_cause
-    may not_ended, parked on Jobs.Cancel, timeout { @after } when (
+    not_ended, parked on Jobs.Cancel, timeout { @after } when (
       after > 0
     ) → cancelled do end_with_result(j)
     cancelled on turn_result → stay
@@ -107,7 +107,7 @@ pub file marks_file {
   aside = ".corrupt"
 }
 dir design_merge_dir { path = "design-merge", under = state_dir, removed = with_job }
-store.mount state_mount { dir = state_dir, at = "/state", writable = true }
+store.file state_file { path = "state.json", under = state_dir, holds = job_state }
 log service_log { entry = service_line, by = key, most = 1000 }
 pub flag apply { type = bool, for = { build, install } }
 pub view picker_row {

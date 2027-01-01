@@ -92,7 +92,7 @@ pub struct DocFlowEdge {
     pub from: (NodeKey, String),
     /// Target item key and display name.
     pub to: (NodeKey, String),
-    /// Short relationship label (`refines`, `hosts`, `calls`, `uses`, `steps`).
+    /// Short relationship label (`hosts`, `calls`, `uses`, `steps`).
     pub label: String,
 }
 
@@ -475,16 +475,6 @@ impl Design {
                     from: (parent, self.doc_display_name(parent)),
                     to: (doc_machine.key, self.doc_display_name(doc_machine.key)),
                     label: "hosts".to_owned(),
-                });
-            }
-            if let Some(refines_path) = &doc_machine.spec.refines
-                && let Ok(target) = self.resolve(&NodeName::from(refines_path.clone()))
-                && actor_keys.contains(&target)
-            {
-                flow_set.insert(DocFlowEdge {
-                    from: (doc_machine.key, self.doc_display_name(doc_machine.key)),
-                    to: (target, self.doc_display_name(target)),
-                    label: "refines".to_owned(),
                 });
             }
         }

@@ -113,13 +113,14 @@ machine coarse over saved.state on event initial idle terminal done
   busy on halt → done
   done on tick, again → stay
   idle on halt → stay
-machine finer of person refines coarse over first_saved.state on event initial idle terminal done
+rule r_coarse for coarse must then true
+machine finer of person over first_saved.state on event initial idle terminal done
   idle on go → busy
 var other_saved: job
 var other_first: job
 machine coarse_two over other_saved.state on event initial busy terminal done
   busy on go → done
-machine finer_two of person refines coarse_two over other_first.state on event initial busy terminal done
+machine finer_two of person over other_first.state on event initial busy terminal done
   busy on go → done
 component worker
   var work: job
@@ -127,8 +128,8 @@ component worker
   machine turning over work.state on event initial idle terminal done, shut otherwise refuse, stay
     idle on go { @n } when n > 2 → busy do add(n), add(1)
       via mark { n = 1 }
-    should busy, idle on halt → shut
-    may busy on tick
+    busy, idle on halt → shut
+    busy on tick
       | work.n > 1 → done do add(2)
       | work.n > 0 → stay
       | else → refuse

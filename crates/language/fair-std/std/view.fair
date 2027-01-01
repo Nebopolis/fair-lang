@@ -17,8 +17,6 @@ record view[T] {
   filter: set[member[`of`]] = {}
 }
   given view
-record shown { at: set[NAME[view]] }
-  via attr { on = { field, `fn` } }
 rule v_paged_is_ordered must then ∀ v ∈ declared(view) · v.page ≠ none ⇒ v.by ≠ {}
 rule v_shows_each_once must then ∀ v ∈ declared(view) · sets.distinct(v.shows)
 fn lines[T](v: view[T], a: list[T]) → list[text]
