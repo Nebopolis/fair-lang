@@ -28,8 +28,6 @@ pub enum ModelRole =
   | blocking
   | kept
   | graph_edge
-  | cli
-  | http
   | views
   subset required = now | sends | the_one | attr | step_of | delivers | wire | law | unique | upto | holds_by | met_by | rests | views
 

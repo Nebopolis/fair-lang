@@ -1,4 +1,5 @@
 # fair
+use std.cli { command_word }
 use std.sets
 use std.world { declared }
 enum surface =
@@ -21,6 +22,8 @@ rule v_paged_is_ordered must then ∀ v ∈ declared(view) · v.page ≠ none �
 rule v_shows_each_once must then ∀ v ∈ declared(view) · sets.distinct(v.shows)
 fn lines[T](v: view[T], a: list[T]) → list[text]
   given view_lines
+fn variant_word(v: KIND[variant]) → text = command_word(v)
+  given view_variant_word
 fn layout_of[T](v: view[T]) → line_layout? = match v.at | command { @layout, etc } → layout | _ → none
 fn table_lines[T](v: view[T], a: list[T]) = (
   layout_of(v) = line_layout.table ⇒ length(lines(v, a)) = length(a) + 1

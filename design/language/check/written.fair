@@ -1,5 +1,4 @@
 # fair
-use std.sets
 use language.base { NonNeg }
 
 section written_levels
@@ -31,68 +30,3 @@ enum RuleShape = tautology | tautological_subexpression | literal_only
   pub op code(self) → text = (
     match self | RuleShape.literal_only → "shapes.literal_rule" | _ → "shapes.tautology"
   )
-
-section written_surfaces
-
-record Argument {
-  held_by: text,
-  field: text,
-  spelling: text,
-  positional: bool,
-  omittable_or_a_list: bool,
-  repeated: bool,
-  variable: text?
-}
-record CommandWord { command: text, word: text }
-enum CommandFault = clash | order | env
-record CommandLine {
-  commands: list[CommandWord],
-  options: list[Argument],
-  arguments: list[Argument]
-}
-
-fn command_faults(line: CommandLine) → set[CommandFault] = (
-  each fault ∈ CommandFault where has_command_fault(line, fault) · fault
-)
-fn has_command_fault(line: CommandLine, fault: CommandFault) → bool = (
-  match (fault, line.options ++ line.arguments)
-  | (CommandFault.clash, @all) → (
-    (∃ a, b ∈ all · a ≠ b ∧ ¬ a.positional ∧ ¬ b.positional ∧ a.spelling = b.spelling)
-    ∨ (∃ a, b ∈ line.commands · a ≠ b ∧ a.word = b.word)
-  )
-  | (CommandFault.order, _) → (
-    ∃ a, b ∈ line.arguments
-    · a.positional ∧ b.positional ∧ a.omittable_or_a_list ∧ sets.precedes(line.arguments, a, b)
-  )
-  | (CommandFault.env, @all) → (
-    (∃ a ∈ all · a.repeated ∧ a.variable ≠ none)
-    ∨ (∃ a, b ∈ all · a ≠ b ∧ a.variable ≠ none ∧ a.variable = b.variable)
-  )
-)
-
-enum HttpPlace = in_path | query | header | body | rest
-record RouteField { field: text, place: HttpPlace, structured: bool, also_in_path: bool }
-record Header { stated_by: text, field: text, name: text }
-record Route { fields: set[RouteField], headers_of_one_request: set[Header], sends_body: bool }
-enum RouteFault = query | header | body | clash
-
-fn route_faults(route: Route) → set[RouteFault] = (
-  each fault ∈ RouteFault where has_route_fault(route, fault) · fault
-)
-fn has_route_fault(route: Route, fault: RouteFault) → bool = (
-  match fault
-  | RouteFault.query → (
-    ∃ one ∈ route.fields · one.place = HttpPlace.query ∧ (one.structured ∨ one.also_in_path)
-  )
-  | RouteFault.header → (∃ one ∈ route.fields · one.place = HttpPlace.header ∧ one.structured)
-  | RouteFault.body → (
-    (∃ one ∈ route.fields · one.place ∈ { HttpPlace.body, HttpPlace.rest } ∧ ¬ route.sends_body)
-    ∨ (
-      ∃ one, other ∈ route.fields
-      · one ≠ other ∧ one.place = HttpPlace.body ∧ other.place ∈ { HttpPlace.body, HttpPlace.rest }
-    )
-  )
-  | RouteFault.clash → (
-    ∃ one, other ∈ route.headers_of_one_request · one ≠ other ∧ one.name = other.name
-  )
-)

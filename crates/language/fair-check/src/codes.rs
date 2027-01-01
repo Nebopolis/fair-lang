@@ -68,54 +68,8 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     CostCode::DECLARED,
     DeliverCode::DECLARED,
     ShapesCode::DECLARED,
-    SurfaceCode::DECLARED,
     CheckerCode::DECLARED,
 ];
-
-/// The codes of the `surface` kind: a command of a `cli.program`, an op
-/// `via http.route`, a record `via http.headers` or a result variant
-/// `via http.status` written so that a program or a client cannot read it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "surface")]
-pub(crate) enum SurfaceCode {
-    /// Two commands of one program that take the same word, two arguments of
-    /// one command written as one option, or two headers of one request
-    /// written under one name.
-    #[codes(code = "clash", severity = Error)]
-    Clash,
-    /// A field `via cli.group` whose type holds no record.
-    #[codes(code = "ungrouped", severity = Error)]
-    Ungrouped,
-    /// A positional argument after one that may be left out or is a list.
-    #[codes(code = "order", severity = Error)]
-    Order,
-    /// A positional argument among a program's options, or a field of a
-    /// record `via http.headers` that goes in the query or the body.
-    #[codes(code = "global", severity = Error)]
-    Global,
-    /// An argument `via cli.env` written once for each element or entry, or
-    /// two arguments of one command that take one environment variable.
-    #[codes(code = "env", severity = Error)]
-    Env,
-    /// A header whose type is a record or a map.
-    #[codes(code = "header", severity = Error)]
-    Header,
-    /// A query parameter that is also a hole of its route's path, or whose
-    /// type is a record or a map.
-    #[codes(code = "query", severity = Error)]
-    Query,
-    /// A field that is the whole body beside another field of that body, or
-    /// a field left for the body of a get or delete route.
-    #[codes(code = "body", severity = Error)]
-    Body,
-    /// A result variant that carries a field at a status that has no body.
-    #[codes(code = "empty", severity = Error)]
-    Empty,
-    /// An `http.headers` that no request carries: on an interface that is
-    /// no `http.service`, or on a flow that carries no op `via http.route`.
-    #[codes(code = "unsent", severity = Error)]
-    Unsent,
-}
 
 /// The codes of the `checker` kind: what the checker could not ask for a
 /// fault of its own.

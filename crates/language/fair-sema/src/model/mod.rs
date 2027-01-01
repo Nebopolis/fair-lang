@@ -24,7 +24,6 @@ pub mod rests;
 pub mod roles;
 pub mod start;
 pub mod steps;
-pub mod surface;
 pub mod told;
 pub mod value;
 pub mod view;

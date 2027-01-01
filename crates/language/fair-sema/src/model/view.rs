@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use fair_base::Name;
 use fair_lang_derive::OwnEnum;
 use fair_names::language::LibraryEnum;
-use fair_names::symbols::{FieldId, FnId, Group as _, RecordId, Sym, VariantId};
+use fair_names::symbols::{FieldId, FnId, Group as _, Sym, VariantId};
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, TermRef};
 use fair_types::kind::TyId;
@@ -166,16 +166,15 @@ impl ViewLayout {
 
     /// The text of `value` in a line: a text as it is, an int in decimal, a
     /// bool as `true` or `false`, `none` as no text, and a variant as `word`
-    /// gives the `cli.word` it carries, else as its name with `-` for `_`.
-    /// None where it has no text in a line, as a text that holds a line
-    /// break or a value of any other form.
+    /// spells it, else as its name with `-` for `_`. None where it has no text
+    /// in a line, as a text that holds a line break or a value of any other form.
     ///
     /// # Errors
     /// What `word` fails with.
     pub fn spelled<E>(
         model: &Modelled,
         value: &EvalValue,
-        word: impl FnOnce(VariantId, RecordId, FieldId) -> Result<Option<String>, E>,
+        word: impl FnOnce(VariantId, FnId) -> Result<Option<String>, E>,
     ) -> Result<Option<String>, E> {
         if let Some(text) = value.optional_text() {
             let text = text.unwrap_or_default();
@@ -190,8 +189,8 @@ impl ViewLayout {
         let Some(variant) = value.named().and_then(VariantId::of) else {
             return Ok(None);
         };
-        if let Some((mark, name)) = model.vocab().view.word
-            && let Some(word) = word(variant, mark, name)?
+        if let Some(spell) = model.vocab().view.variant_word
+            && let Some(word) = word(variant, spell)?
         {
             return Ok(Some(word));
         }

@@ -393,3 +393,65 @@ flow worker → ext { Api.Send }
         secret_break.1
     );
 }
+
+#[test]
+fn fields_of_defaults_holes_types_names_and_pairs() {
+    let text = "\
+use std.model {
+  fields_of,
+  has_default,
+  holes_of,
+  inside,
+  is_collection,
+  is_map,
+  is_optional,
+  precedes,
+  record_of,
+  written_name
+}
+use std.sets { pairs_of }
+record inner { x: int }
+record sample {
+  first: text,
+  opt: int? = 1,
+  tags: list[text],
+  meta: map[text, int]?,
+  sub: inner?
+}
+  via wire { case = camel }
+enum choice = a { p: int, q: text } | b
+const path_tpl: template[sample] = \"/items/{first}/{opt}\"
+rule r_queries must then (
+  length(fields_of(sample)) = 5
+  ∧ (∃ v ∈ inside(choice, KIND[variant]) · length(fields_of(v)) = 2)
+  ∧ holes_of(path_tpl) = { \"first\", \"opt\" }
+  ∧ pairs_of([1, 2, 3]) = [(1, 2), (1, 3), (2, 3)]
+  ∧ (
+    match (nth(fields_of(sample), 0), nth(fields_of(sample), 1))
+    | (@f0 ∈ KIND[field], @f1 ∈ KIND[field]) → (
+      ¬ has_default(f0)
+      ∧ has_default(f1)
+      ∧ written_name(f0) = \"first\"
+      ∧ precedes(f0, f1)
+      ∧ ¬ precedes(f1, f0)
+      ∧ ¬ is_optional(f0.type)
+      ∧ is_optional(f1.type)
+      ∧ ¬ is_collection(f0.type)
+      ∧ record_of(f0.type) = none
+    )
+    | _ → false
+  )
+  ∧ (
+    match (nth(fields_of(sample), 2), nth(fields_of(sample), 3), nth(fields_of(sample), 4))
+    | (@f2 ∈ KIND[field], @f3 ∈ KIND[field], @f4 ∈ KIND[field]) → (
+      is_collection(f2.type)
+      ∧ ¬ is_map(f2.type)
+      ∧ is_map(f3.type)
+      ∧ record_of(f4.type) = inner
+    )
+    | _ → false
+  )
+)
+";
+    assert_eq!(model_findings(text), Vec::new());
+}

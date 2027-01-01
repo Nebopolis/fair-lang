@@ -198,7 +198,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         member: &MemberPath,
         element: &fair_value::EvalValue,
-        (ty, at): (TyId, NodeRef),
+        at: NodeRef,
         w: &mut W,
     ) -> Result<Option<String>, Why> {
         let value = if let [step] = member.steps()
@@ -228,16 +228,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             value.clone()
         };
-        ViewLayout::spelled(self.model, &value, |variant, mark, name| {
-            let word = self.attr_of(Holder::Decl(variant.symbol()), mark, ty, w)?;
-            let word = (word.known_part())
-                .and_then(|word| word.whole_field(|field| field == name))
-                .cloned()
-                .map(Value::leave)
-                .transpose()?;
+        ViewLayout::spelled(self.model, &value, |variant, spell| {
+            let called = self.call_known(
+                fair_names::symbols::Callable::Fn(spell),
+                &[Interim::from(Value::Node(Holder::Decl(variant.symbol())))],
+                at,
+                w,
+            )?;
+            let Some(word) = called.known_part().and_then(Interim::whole) else {
+                return Ok(None);
+            };
             Ok(word
-                .as_ref()
-                .and_then(fair_value::EvalValue::optional_text)
+                .clone()
+                .leave()?
+                .optional_text()
                 .flatten()
                 .map(str::to_owned))
         })
@@ -356,7 +360,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let (Some(view), Some(elements)) = (arg(0), arg(1)) else {
                     return Err(unread());
                 };
-                let lines = self.view_lines(view, elements, (ty, at), w)?;
+                let lines = self.view_lines(view, elements, at, w)?;
                 Value::List(lines.ok_or_else(unread)?)
             }
             ModelFn::Inside => {
@@ -384,6 +388,68 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ModelFn::CarriedTo => query_set(layer.carried(node_arg()?, false))?,
             ModelFn::CarriedBack => query_set(layer.carried(node_arg()?, true))?,
             ModelFn::HeldIn => query_set(layer.held_in(node_arg()?))?,
+            ModelFn::FieldsOf => {
+                let fields = layer.fields_of(node_arg()?).map_err(|e| query_err(e, of))?;
+                Value::List(fields.into_iter().map(Value::Node).collect())
+            }
+            ModelFn::HasDefault => Value::Truth(
+                layer
+                    .has_default(node_arg()?)
+                    .map_err(|e| query_err(e, of))?,
+            ),
+            ModelFn::HolesOf => {
+                let Some(Value::Text(held)) = arg(0) else {
+                    return Err(unread());
+                };
+                Value::Set(
+                    held.holes()
+                        .map(|name| Value::text(name.as_str()))
+                        .collect(),
+                )
+            }
+            ModelFn::WrittenName => {
+                let name = layer
+                    .written_name(node_arg()?)
+                    .map_err(|e| query_err(e, of))?;
+                Value::text(name)
+            }
+            ModelFn::Precedes => {
+                let (Some(Value::Node(a)), Some(Value::Node(b))) = (arg(0), arg(1)) else {
+                    return Err(unread());
+                };
+                Value::Truth(layer.precedes(*a, *b))
+            }
+            ModelFn::IsOptional => {
+                let Some(Value::Type(named)) = arg(0) else {
+                    return Err(unread());
+                };
+                let named = self.resolved(*named);
+                Value::Truth(layer.is_optional(named).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::IsCollection => {
+                let Some(Value::Type(named)) = arg(0) else {
+                    return Err(unread());
+                };
+                let named = self.resolved(*named);
+                Value::Truth(layer.is_collection(named).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::IsMap => {
+                let Some(Value::Type(named)) = arg(0) else {
+                    return Err(unread());
+                };
+                let named = self.resolved(*named);
+                Value::Truth(layer.is_map(named).map_err(|e| query_err(e, of))?)
+            }
+            ModelFn::RecordOf => {
+                let Some(Value::Type(named)) = arg(0) else {
+                    return Err(unread());
+                };
+                let named = self.resolved(*named);
+                layer
+                    .record_of(named)
+                    .map_err(|e| query_err(e, of))?
+                    .map_or(Value::None, Value::Node)
+            }
         };
         Ok(known_of(value, ty))
     }
@@ -394,7 +460,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         view: &Value,
         elements: &Value,
-        (ty, at): (TyId, NodeRef),
+        at: NodeRef,
         w: &mut W,
     ) -> Result<Option<Box<[Value]>>, Why> {
         let view = ModelPartial::whole(ModelValue::new(self.model, view.clone().leave()?));
@@ -406,7 +472,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(None);
         };
         let lines = laid.lines(elements, |member, element| {
-            self.view_cell(member, element, (ty, at), w)
+            self.view_cell(member, element, at, w)
         })?;
         Ok(lines.map(|lines| lines.into_iter().map(Value::text).collect()))
     }

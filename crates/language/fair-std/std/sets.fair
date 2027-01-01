@@ -274,3 +274,6 @@ fn member_key[K, V](m: map[K, V], k: K) = lookup(m, k) ≠ none ⇒ k ∈ keys(m
   via law
 fn sum_floor(l: list[ratio]) = (∀ x ∈ l · 0 ≤ x) ⇒ 0 ≤ (sum x ∈ l · x)
   via law
+fn pairs_of[T](l: list[T]) → list[(T, T)]
+  | [] → []
+  | [@first, ...@rest] → (each second ∈ rest · (first, second)) ++ pairs_of(rest)
