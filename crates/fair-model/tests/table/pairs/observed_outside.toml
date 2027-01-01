@@ -1,0 +1,26 @@
+of = "observed.outside"
+says = "A component referenced by `observed.fact` lacks `via observed.outside`."
+guide = "14, World facts"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+fn read_n(x: int) → int
+rule r_nonneg must then ∀ x ∈ int · read_n(x) ≥ 0
+  via observed.fact { of = ext, source = "manual" }
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.observed
+component ext
+  via observed.outside
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component ext
+"""

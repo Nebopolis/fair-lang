@@ -1,0 +1,34 @@
+of = "clock.responsive"
+says = "A component marked `via clock.responsive` calls a blocking effect in a step."
+guide = "14, Cases (world__a_frame_and_a_responsive_component_rule_out_the_writes_and_waits_they_omit); reference kinds (waits.blocks)"
+
+[both]
+"a.fair" = """
+# fair
+use std.clock
+enum phase = idle | done
+enum ev = go
+record job { state: phase }
+var n: int
+effect work writes n
+  via clock.blocking
+  rule r_work must then n' := 1
+"""
+
+[right]
+"b.fair" = """
+# fair
+component ui
+  machine m over job.state on ev initial idle terminal done
+    idle on go → done do work
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.clock
+component ui
+  via clock.responsive
+  machine m over job.state on ev initial idle terminal done
+    idle on go → done do work
+"""

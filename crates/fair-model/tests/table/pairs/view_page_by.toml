@@ -1,0 +1,35 @@
+of = "view.view page and by"
+says = "A paged `view.view` omits ordering in `by`, breaking `v_paged_is_ordered`."
+guide = "std.view (v_paged_is_ordered)"
+
+[both]
+"a.fair" = """
+# fair
+record item { name: text, num: int }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"] },
+  shows = [name, num],
+  by = { name },
+  page = 10
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = item,
+  at = command { program = "tool", words = ["list"] },
+  shows = [name, num],
+  by = {},
+  page = 10
+}
+"""

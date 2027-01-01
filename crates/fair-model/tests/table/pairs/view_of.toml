@@ -1,0 +1,32 @@
+of = "view.view of"
+says = "A `view.view`'s `of` names a record that does not have the member listed in `shows`."
+guide = "19, Records and consts"
+
+[both]
+"a.fair" = """
+# fair
+record a { title: text }
+record b { other: text }
+"""
+
+[right]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = a,
+  at = command { program = "tool", words = ["list"] },
+  shows = [title]
+}
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.view
+view.view listed {
+  of = b,
+  at = command { program = "tool", words = ["list"] },
+  shows = [title]
+}
+"""

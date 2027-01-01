@@ -1,0 +1,26 @@
+of = "observed.fact: own design"
+says = "`observed.fact` is placed on a rule that speaks only of a function the design defines itself."
+guide = "13, Rules; 14, World facts"
+
+[both]
+"a.fair" = """
+# fair
+use std.observed
+component ext
+  via observed.outside
+fn inc(x: int) → int = x + 1
+"""
+
+[right]
+"b.fair" = """
+# fair
+rule r_grows must then ∀ x ∈ int · inc(x) > x
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+use std.observed
+rule r_grows must then ∀ x ∈ int · inc(x) > x
+  via observed.fact { of = ext, source = "manual" }
+"""
