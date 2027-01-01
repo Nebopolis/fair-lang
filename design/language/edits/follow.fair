@@ -568,6 +568,13 @@ fn kept_places(d: Keyed, base: Keyed) → map[NodeAt, NodeKey] = follow(
   none
 ).keys
 
+fn freed_key(d: Keyed, base: Keyed, key: NodeKey) → NodeKey? = (
+  match lookup(kept_places(d, base), place_of(d, key))
+  | none → none
+  | @was when was ∈ ids_of(d.table.rows) → none
+  | @was → was
+)
+
 fn nodes_of(files: DesignFiles) → set[NodeAt] ∈ set[NodeAt] where (
   (∀ at ∈ self · with_no_parent(at) ∈ nodes_written(files.fair))
   ∧ (∀ at ∈ nodes_written(files.fair) · ∃ one ∈ self · with_no_parent(one) = at)

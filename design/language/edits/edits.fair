@@ -177,14 +177,7 @@ pub opaque record Keyed {
       )
     }
   pub op put_back(self, base: Keyed) → map[NodeKey, NodeKey] = (
-    each k ∈ sets.keys(self.parts)
-    where k ∉ ids_of(base.table.rows)
-    · (
-      k,
-      match lookup(kept_places(self, base), place_of(self, k))
-      | none → none
-      | @was → (match was ∈ ids_of(self.table.rows) | true → none | false → was)
-    )
+    each k ∈ sets.keys(self.parts) where k ∉ ids_of(base.table.rows) · (k, freed_key(self, base, k))
   )
   pub op fmt(self, since: Keyed?, named: set[NodeKey]?) → Result[Formatted, Refusal] = (
     match self.unread = {} ∧ self.table.unread = []
