@@ -17,13 +17,23 @@ Z3 reads the formulas alone and says of each design whether the statement is tru
 cargo test -p fair-model --test table -- --nocapture --include-ignored
 ```
 
-It prints each design of which the checker and Z3 do not say the same. To see cells whole, name them by any of their words:
+It prints each design of which the checker and Z3 do not say the same, and holds them to `known_cells.tsv` and `known_pairs.tsv`. A difference those do not list fails the test, and so does one they list that is no more. So a change to the checker that mends a cell takes its line out.
+
+The run asks each cell that has the statement `state`, the step `transition` or the place `var`. `TABLE=all` asks every cell, which takes many times as long. To see cells whole, name them by any of their words:
 
 ```sh
 TABLE="state folder transition var" cargo test -p fair-model --test table -- --nocapture --include-ignored
 ```
 
-The test reads the parts as it runs, so a change to one needs no build.
+The test reads the parts as it runs, so a change to one needs no build. Each line of a list is the start of a line that the run prints, up to what the checker says. The first field of both is one of these:
+
+| Word | What the checker says |
+|---|---|
+| `false-but-silent` | nothing, of what is false |
+| `true-but-breaks` | that what is true breaks |
+| `false-but-undecided`, `true-but-undecided` | that it cannot tell |
+| `other-breaks` | that something else is false, which the design does not state wrongly |
+| `refused` | that it is no design to ask |
 
 ## Values
 

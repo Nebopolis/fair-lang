@@ -19,7 +19,7 @@ use std::time::Duration;
 use fair_base::{DesignFile, Plainly, Severity};
 use fair_form::{Format as _, Print, Printer, Whole};
 use fair_lang::{Checked, Declarations, Design, DesignText, Std, fixture};
-use fair_os::{Env, Processes, Run, Runner as _};
+use fair_os::{Disk, Env, Processes, Run, Runner as _};
 
 use cell::{Cell, Composed, NoDesign};
 use parts::{Parts, Stand};
@@ -76,12 +76,12 @@ impl Said {
     const fn differs(&self, is_true: bool) -> Option<&'static str> {
         match (is_true, self) {
             (true, Said::True) | (false, Said::False(_)) => None,
-            (true, Said::False(_)) => Some("true, and the checker says it breaks"),
-            (false, Said::True) => Some("false, and the checker says nothing"),
-            (true, Said::Undecided(_)) => Some("true, and not decided"),
-            (false, Said::Undecided(_)) => Some("false, and not decided"),
-            (_, Said::Other(_)) => Some("something else breaks"),
-            (_, Said::Refused(_)) => Some("no design to ask"),
+            (true, Said::False(_)) => Some("true-but-breaks"),
+            (false, Said::True) => Some("false-but-silent"),
+            (true, Said::Undecided(_)) => Some("true-but-undecided"),
+            (false, Said::Undecided(_)) => Some("false-but-undecided"),
+            (_, Said::Other(_)) => Some("other-breaks"),
+            (_, Said::Refused(_)) => Some("refused"),
         }
     }
 }
@@ -120,6 +120,27 @@ fn each<T: Sync, R: Send>(all: &[T], of: impl Fn(&T) -> R + Sync) -> Vec<R> {
     });
     let found = found.into_inner().expect("no worker fails");
     found.into_values().collect()
+}
+
+/// Holds the differences that were `found` to those that the file `list` has.
+///
+/// # Panics
+/// A difference that it has not, and one of it that is no more.
+fn hold_to(list: &str, found: &BTreeSet<String>) {
+    let read = Disk::read::<Whole>(&parts::folder().join(list)).expect("the list reads");
+    let Ok(Some(Whole(text))) = read.present() else {
+        panic!("{list} is there");
+    };
+    let known: BTreeSet<String> = (text.lines())
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    let new: Vec<_> = found.difference(&known).collect();
+    let gone: Vec<_> = known.difference(found).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "{list} says where the checker differs. It lacks {new:#?}, and these are no more: {gone:#?}"
+    );
 }
 
 /// The text of a script.
@@ -236,8 +257,11 @@ fn each_cell_has_designs_or_a_reason_for_none() {
 #[test]
 #[ignore = "it asks Z3, which has to be on PATH: CI installs it and runs the ignored tests"]
 fn the_checker_says_of_each_statement_whether_it_is_true() {
-    let parts = Parts::read();
-    let (cells, is_shown) = asked(&parts);
+    let (parts, asked) = (Parts::read(), Asked::read());
+    let is_shown = matches!(asked, Asked::Named(_));
+    let cells: Vec<Cell<'_>> = (parts.cells().into_iter())
+        .filter(|cell| asked.has(cell))
+        .collect();
     let (designs, cannot) = composed(&parts, &cells);
     let truths = truths(&designs);
     let std = std();
@@ -269,12 +293,12 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
             stands.push(cell.stand.word());
         }
     }
+    let mut lines = BTreeSet::new();
     for ((how, place, step, statement, writes), (stands, said)) in differing {
-        let _ = writeln!(
-            report,
-            "{how}\t{statement} {} {step} {place} {writes}\t{said:?}",
-            stands.join(",")
-        );
+        let stands = stands.join(",");
+        let line = format!("{how}\t{place}\t{step}\t{statement}\t{stands}\t{writes}");
+        let _ = writeln!(report, "{line}\t{said:?}");
+        lines.insert(line);
     }
     println!(
         "{report}{} cells, and no design has the parts of {cannot:#?}",
@@ -287,5 +311,8 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
             both.is_empty(),
             "each statement is true of a place and false of it: {both:?}"
         );
+    }
+    if asked == Asked::Plain {
+        hold_to("known_cells.tsv", &lines);
     }
 }

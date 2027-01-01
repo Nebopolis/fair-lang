@@ -9,7 +9,7 @@ use fair_base::{Plainly, Severity};
 use serde::Deserialize;
 
 use crate::parts::{self, file};
-use crate::{check, each, std};
+use crate::{check, each, hold_to, std};
 
 /// A design, by the path of each of its files.
 type Files = BTreeMap<String, String>;
@@ -85,7 +85,7 @@ fn the_checker_tells_the_designs_of_each_pair_apart() {
         )
     });
     let (mut report, mut of) = (String::new(), BTreeSet::new());
-    let mut told = 0;
+    let mut lines = BTreeSet::new();
     for ((name, pair), ((right, is_wrong), (wrong, _))) in pairs.iter().zip(said) {
         assert!(
             !pair.says.is_empty() && !pair.guide.is_empty(),
@@ -95,21 +95,30 @@ fn the_checker_tells_the_designs_of_each_pair_apart() {
         let new: Vec<_> = (wrong.iter())
             .filter(|(code, _)| !right.contains_key(*code))
             .collect();
-        let how = if is_wrong {
-            format!("true, and the checker finds {right:?}")
+        let (how, said) = if is_wrong {
+            let is_undecided = right.keys().all(|code| code.ends_with("undecided"));
+            let how = if is_undecided {
+                "true-but-undecided"
+            } else {
+                "true-but-breaks"
+            };
+            (how, format!("{right:?}"))
         } else if new.is_empty() {
-            "false, and the checker says nothing".to_owned()
+            ("false-but-silent", pair.says.clone())
         } else {
-            told += 1;
             let _ = writeln!(report, "told\t{name}\t{new:?}");
             continue;
         };
-        let _ = writeln!(report, "{how}\t{name}\t{}: {}", pair.of, pair.says);
+        let line = format!("{how}\t{name}");
+        let _ = writeln!(report, "{line}\t{}\t{said}", pair.of);
+        lines.insert(line);
     }
     println!(
-        "{report}{told} of {} pairs are told apart, of {} parts, and {} say nothing",
+        "{report}{} of {} pairs are told apart, of {} parts, and {} say nothing",
+        pairs.len() - lines.len(),
         pairs.len(),
         of.len(),
         nothings.nothing.len()
     );
+    hold_to("known_pairs.tsv", &lines);
 }
