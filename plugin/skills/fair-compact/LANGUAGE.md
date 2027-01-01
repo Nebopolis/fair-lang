@@ -743,7 +743,7 @@ std's names, each module's in the order it writes them:
 - `std.infra`: records `node`, `connection`, `runs_on`; enums `role`.
 - `std.language`: enums `node_kind`, `discharge`.
 - `std.latch`: records `notice`, `counted`; effects `raise`, `close`, `count`, `reset`.
-- `std.load`: records `rate`, `fan_out`, `retries`, `hedged`, `capacity`; functions `unstated_rate`, `unstated_limit`, `copies_of`, `tries_of`, `call_edges`, `emitted_by_called`, `emitted_by`, `steps_reaching`, `feeds_of`, `arrives_on`, `waited_ops`, `limit_of`, `held_for`, `flow_load`, `total_load`.
+- `std.load`: records `rate`, `fan_out`, `retries`, `hedged`, `capacity`; functions `unstated_rate`, `unstated_limit`, `copies_of`, `tries_of`, `call_edges`, `emitted_by_called`, `emitted_by`, `steps_reaching`, `feeds_of`, `arrives_on`, `waited_ops`, `held_for`, `flow_load`, `total_load`.
 - `std.lock`: records `lock`, `owned`; enums `lock_state`, `lock_event`; functions `held_path`; effects `acquire`, `release`; machines `locking`; components `kernel`.
 - `std.markdown`: records `piece`; functions `pieces`, `with_headings`, `is_headed_anew`, `is_heading`; components `markdown`.
 - `std.model`: functions `inside`, `owner_of`, `folder_of`, `imports_of`, `steps_of`, `takes_of`, `calls_of`, `sends_of`, `runs_over`, `reads_of`, `writes_of`, `ends_machine`, `served_by`, `open_in`, `carried_to`, `carried_back`, `held_in`, `carries`.
