@@ -223,6 +223,7 @@ pub(crate) struct EffectTable {
     pub(super) held_records: BTreeSet<RecordId>,
     pub(super) reads_held_fns: BTreeSet<FnId>,
     pub(super) canonical_held: BTreeMap<ValueId, ValueId>,
+    pub(super) shared_held_paths: Vec<(String, Vec<ValueId>)>,
 }
 
 impl NoIds for EffectTable {}
@@ -582,7 +583,12 @@ impl Effects {
             own.reads_held_fns =
                 super::held::marked_decls(layer, applied, vocab.reads_held, FnId::of);
         }
-        effects.0.own_mut().canonical_held = effects.canonical_held_map(layer, applied);
+        let (aliases, shared) = effects.canonical_held_map(layer, applied);
+        {
+            let own = effects.0.own_mut();
+            own.canonical_held = aliases;
+            own.shared_held_paths = shared;
+        }
         let symbols = layer.signed().names().symbols();
         let sigs = layer.signed().sigs();
         let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();

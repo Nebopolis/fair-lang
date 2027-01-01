@@ -569,6 +569,16 @@ impl Modelled {
         }
     }
 
+    /// Groups of declared held values sharing one static key path, with that path.
+    pub fn shared_held_paths(
+        &self,
+    ) -> impl Iterator<Item = (&str, Vec<Declared<'_, declared::kind::Value>>)> + '_ {
+        self.model
+            .effects
+            .shared_held_paths()
+            .map(|(path, ids)| (path, ids.iter().map(|&id| self.handle(id)).collect()))
+    }
+
     /// Whether `term` directly calls a `reads_held` function on a held-typed argument.
     #[must_use]
     pub fn calls_reads_held(&self, term: fair_terms::TermRef<'_>) -> bool {

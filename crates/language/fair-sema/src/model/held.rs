@@ -193,15 +193,24 @@ impl Effects {
         }
     }
 
+    /// Groups of declared held values sharing one static key path, with that path.
+    pub(crate) fn shared_held_paths(&self) -> impl Iterator<Item = (&str, &[ValueId])> + '_ {
+        self.0
+            .layers()
+            .flat_map(|l| l.shared_held_paths.iter())
+            .map(|(path, ids)| (path.as_str(), ids.as_slice()))
+    }
+
     /// Maps each declared held value whose concrete `held_key`/`held_parent` path is
-    /// statically known and shared with another to the least `ValueId` with that path.
+    /// statically known and shared with another to the least `ValueId` with that path,
+    /// and collects each shared `(path, ids)` group.
     pub(super) fn canonical_held_map<L: HasTerms + ?Sized>(
         &self,
         layer: &L,
         applied: &Applied,
-    ) -> BTreeMap<ValueId, ValueId> {
+    ) -> (BTreeMap<ValueId, ValueId>, Vec<(String, Vec<ValueId>)>) {
         let Some(key_mark) = layer.vocab().held_key else {
-            return BTreeMap::new();
+            return (BTreeMap::new(), Vec::new());
         };
         let parent_mark = layer.vocab().held_parent;
         let signed = layer.signed();
@@ -228,14 +237,19 @@ impl Effects {
             }
         }
         let mut aliases = BTreeMap::new();
-        for mut ids in by_path.into_values().filter(|ids| ids.len() > 1) {
+        let mut shared = Vec::new();
+        for (path, mut ids) in by_path {
+            if ids.len() < 2 {
+                continue;
+            }
             ids.sort_unstable();
             let canon = ids[0];
-            for id in ids.into_iter().skip(1) {
+            for &id in ids.iter().skip(1) {
                 aliases.insert(id, canon);
             }
+            shared.push((path, ids));
         }
-        aliases
+        (aliases, shared)
     }
 }
 
@@ -345,7 +359,7 @@ fn join_path(
     steps: &BTreeMap<ValueId, (String, Option<ValueId>, NodeRef)>,
 ) -> Option<String> {
     let (mut parts, mut cur, mut seen) = (Vec::new(), start, BTreeSet::new());
-    while seen.insert(cur) && parts.len() < 32 {
+    while seen.insert(cur) {
         let (step, parent, at) = steps.get(&cur)?;
         parts.push((step.as_str(), *at));
         match parent {
