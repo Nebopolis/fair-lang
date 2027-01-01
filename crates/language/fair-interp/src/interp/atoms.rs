@@ -66,7 +66,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             && !moment.is_before()
             && self.plan().is_some()
         {
-            let place = Place::at(root, &atom.fields);
+            let place = Place::at(root, &atom.parts);
             let before = self.moment_before(moment);
             let made = self.made_where(moment);
             let is_made = made.as_ref().map(|made| w.answered_truth(made));
@@ -88,8 +88,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let was = self.atom(&atom.at(before), ty, at, w)?;
                         let mut fields = Vec::with_capacity(each.len());
                         for field in each {
-                            let part = atom.with(field);
-                            let kept = Place::at(root, &part.fields);
+                            let part = atom.with_field(field);
+                            let kept = Place::at(root, &part.parts);
                             let value = match self.does_to(moment, &kept) {
                                 Frame::Kept => self.carried_field(was.clone(), field, ty, w)?,
                                 Frame::Written | Frame::Open(_) => {
@@ -156,7 +156,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Option<Meaning<'m, W>> {
-        let (root, moment) = atom.held_at().filter(|_| atom.fields.is_empty())?;
+        let (root, moment) = atom.held_at().filter(|_| atom.parts.is_empty())?;
         let of = moment.is_before().then(|| self.model.store_of(root))??;
         Some(self.declared_value(of.id(), ty, at, w))
     }
@@ -166,9 +166,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
     pub(super) fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
         let (root, _) = atom.held_at()?;
         let mut ty = root.ty(self.model.signed().sigs(), self.instance_ty())?;
-        for field in &atom.fields {
+        for part in &atom.parts {
+            let field = part.field()?;
             self.shape(ty).ok()?.fields()?;
-            ty = self.field_ty(*field, ty).ok()?;
+            ty = self.field_ty(field, ty).ok()?;
         }
         Some(ty)
     }
@@ -191,7 +192,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Ok(meant) = Meant::answer(value, ty, w) else {
             return;
         };
-        if let Some((parent, field)) = atom.parent()
+        if let Some((parent, part)) = atom.parent()
+            && let Some(field) = part.field()
             && let Some((whole, whole_ty)) = self.found_atom(&parent)
             && let Ok(whole) = Meant::answer(whole, whole_ty, w)
         {
@@ -203,7 +205,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let below: Vec<_> = (self.layers().rev())
             .flat_map(|layer| layer.atoms.iter())
             .filter_map(|(one, part, part_ty)| {
-                let (parent, field) = one.parent()?;
+                let (parent, step) = one.parent()?;
+                let field = step.field()?;
                 (parent == *atom).then(|| (field, part.clone(), *part_ty))
             })
             .collect();
@@ -290,7 +293,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<W::Value, Why> {
         let written = atom.held_at().filter(|_| self.is_left(atom));
         let is_settled = written.is_some_and(|(root, moment)| {
-            let place = Place::at(root, &atom.fields);
+            let place = Place::at(root, &atom.parts);
             let is_replaced = moment == Moment::After
                 && self.plan().is_some_and(|plan| {
                     plan.replaces
@@ -333,7 +336,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// not any value of its type.
     pub(super) fn is_left(&self, atom: &Atom) -> bool {
         let is_set = |(root, moment)| {
-            let place = Place::at(root, &atom.fields);
+            let place = Place::at(root, &atom.parts);
             self.plan().is_some_and(|plan| plan.sets(moment, &place))
         };
         atom.is_written() && !atom.held_at().is_some_and(is_set)
@@ -512,7 +515,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Err(_) => self.held_atom(local, moment)?,
             },
         };
-        Some(root.under(&path.fields))
+        Some(root.under_fields(&path.fields))
     }
 
     /// What the place `atom` holds, a value of the provider type `from`, as

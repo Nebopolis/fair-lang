@@ -559,11 +559,15 @@ impl<'m> Values<'m> {
 
     /// The type of what the place at `path` of `root` holds, through the
     /// fields of records.
-    pub(super) fn place_ty(&self, root: Root, path: &[FieldId]) -> Option<TyId> {
+    pub(super) fn place_ty(
+        &self,
+        root: Root,
+        path: &[fair_sema::model::place::Part],
+    ) -> Option<TyId> {
         let signed = self.model.signed();
         let whole = root.ty(signed.sigs(), None)?;
         path.iter()
-            .try_fold(whole, |ty, field| signed.field_ty(self.bare(ty), *field))
+            .try_fold(whole, |ty, part| signed.field_ty(self.bare(ty), part.field()?))
     }
 
     /// The fields of a record of `ty`, none for any other type.

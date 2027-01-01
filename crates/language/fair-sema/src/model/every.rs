@@ -215,10 +215,10 @@ fn fields_of(
     let fields: Vec<FieldId> = fields.collect();
     within.push(ty);
     for field in fields {
-        if let Some(of_field) = field_ty(model, ty, &[field]) {
+        if let Some(of_field) = field_ty(model, ty, &[super::place::Part::Field(field)]) {
             fields_of(
                 model,
-                (&place.under(&[field]), of_field),
+                (&place.under_fields(&[field]), of_field),
                 member,
                 within,
                 every,

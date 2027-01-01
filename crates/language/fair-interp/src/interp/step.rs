@@ -2498,9 +2498,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let of_one = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
             let mut held = one;
-            for field in machine.state().path() {
+            for part in machine.state().path() {
+                let field = part
+                    .field()
+                    .ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
                 let holder = held.ty;
-                held = s.carried_field(held, *field, holder, w)?;
+                held = s.carried_field(held, field, holder, w)?;
             }
             s.is_initial(machine, &held, w)
         };

@@ -659,7 +659,7 @@ fn seed_stated<L: HasTerms>(
     {
         drafted
             .stated
-            .add(Place::at(Root::of_param(p0), &line.fields));
+            .add(Place::at_fields(Root::of_param(p0), &line.fields));
     }
 }
 
@@ -1087,7 +1087,7 @@ impl Place {
     pub(crate) fn of_op(place: &OpPlace) -> Place {
         match place.input() {
             None => Place::at(Root::ANSWERING, &[]),
-            Some((index, fields)) => Place::at(Root::input(index), fields),
+            Some((index, fields)) => Place::at_fields(Root::input(index), fields),
         }
     }
 }
@@ -1365,7 +1365,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
                 match named {
                     Some(place) if !fields.is_empty() => {
                         for field in fields {
-                            into.add(place.under(&[field]));
+                            into.add(place.under_fields(&[field]));
                         }
                     }
                     Some(place) => {
@@ -1601,7 +1601,7 @@ fn stated_place_of(term: TermRef<'_>, doer: &Place) -> Option<Place> {
             stated_place_of(inner, doer)
         }
         Form::Op(Operation::Field(field, base)) => {
-            Some(stated_place_of(base, doer)?.under(&[field]))
+            Some(stated_place_of(base, doer)?.under_fields(&[field]))
         }
         _ => None,
     }

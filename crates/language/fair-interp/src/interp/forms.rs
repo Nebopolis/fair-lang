@@ -1489,7 +1489,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 if let Some(ty) = root.ty(self.model.signed().sigs(), None) {
                     return self.through(atom, ty, &path.fields, t, w);
                 }
-                self.atom(&atom.under(&path.fields), t.ty(), at, w)
+                self.atom(&atom.under_fields(&path.fields), t.ty(), at, w)
             }
             PlaceRoot::Local(declared) => {
                 let place = match self.stands(declared) {
@@ -1507,7 +1507,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         };
                     }
                 };
-                self.atom(&place.under(&path.fields), t.ty(), at, w)
+                self.atom(&place.under_fields(&path.fields), t.ty(), at, w)
             }
         }
     }
@@ -1528,13 +1528,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             // A field of a value that is no record is read directly.
             if self.fields_of(ty).is_err() {
                 let rest = path.get(nth..).unwrap_or_default();
-                return self.atom(&atom.under(rest), t.ty(), t.at(), w);
+                return self.atom(&atom.under_fields(rest), t.ty(), t.at(), w);
             }
             let declared = self.field_ty(*field, ty)?;
             if self.kept_through(&atom) {
                 self.atom(&atom, ty, t.at(), w)?;
             }
-            atom = atom.with(*field);
+            atom = atom.with_field(*field);
             ty = declared;
         }
         self.atom(&atom, ty, t.at(), w)
@@ -1545,7 +1545,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn kept_through(&self, atom: &Atom) -> bool {
         match atom.held_at() {
             Some((root, moment)) if !moment.is_before() => {
-                self.does_to(moment, &Place::at(root, &atom.fields)).kept()
+                self.does_to(moment, &Place::at(root, &atom.parts)).kept()
             }
             _ => true,
         }

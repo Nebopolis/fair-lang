@@ -1357,8 +1357,8 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
         {
             let mut cur = &line;
             let mut found = true;
-            for &field in &atom.fields {
-                if let Some(next) = cur.field(field) {
+            for part in &atom.parts {
+                if let Some(next) = part.field().and_then(|field| cur.field(field)) {
                     cur = next;
                 } else {
                     found = false;
@@ -1404,7 +1404,7 @@ impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
             let model = self.session.model;
             let atoms = self.session.layers().flat_map(|layer| layer.atoms.iter());
             let stored = atoms
-                .filter(|(atom, one, _)| one == value && atom.fields.is_empty())
+                .filter(|(atom, one, _)| one == value && atom.parts.is_empty())
                 .find_map(|(atom, ..)| model.store_of(atom.held_at()?.0));
             if let Some(of) = stored
                 && let Some(line) = self.declared(of.id().symbol())

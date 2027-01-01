@@ -204,9 +204,9 @@ impl Stands {
             Stands::Same
         } else if one.root != asked.root {
             Stands::Apart
-        } else if asked.fields.starts_with(&one.fields) {
+        } else if asked.parts.starts_with(&one.parts) {
             Stands::Whole
-        } else if one.fields.starts_with(&asked.fields) {
+        } else if one.parts.starts_with(&asked.parts) {
             Stands::Part
         } else {
             Stands::Apart
@@ -1059,9 +1059,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if let Some((whole, whole_ty)) = whole {
             let whole_ty = self.place_ty(&whole).unwrap_or(whole_ty);
             if let Some(mut value) = self.told_of(&whole, whole_ty, at, w)? {
-                for field in &atom.fields[whole.fields.len()..] {
+                for part in &atom.parts[whole.parts.len()..] {
+                    let Some(field) = part.field() else {
+                        return Ok((None, false));
+                    };
                     let holder = value.ty;
-                    value = self.read_field(value, *field, holder, w)?;
+                    value = self.read_field(value, field, holder, w)?;
                 }
                 return Ok((Some(self.value(value, w)?), true));
             }
@@ -1151,7 +1154,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     match becomes {
                         Becomes::Value(value) => match Stands::of(&of, atom) {
                             Stands::Same | Stands::Whole => {
-                                let path = &atom.fields[of.fields.len()..];
+                                let path = &atom.parts[of.parts.len()..];
                                 let val = s.stated_part(value, path, (ty, at), w);
                                 if let Some(val) = s.unless_circle(val)? {
                                     said.is_typed &= path.is_empty() && s.is_typed(value, ty);
@@ -1271,7 +1274,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut made = Vec::with_capacity(fields.len());
         for field in fields {
             let part_ty = self.field_ty(field, ty)?;
-            made.push((field, self.atom(&atom.with(field), part_ty, at, w)?));
+            made.push((field, self.atom(&atom.with_field(field), part_ty, at, w)?));
         }
         let whole = self.record_made(ty, made, w)?;
         Ok((Some(self.value(whole, w)?), true))
@@ -1282,14 +1285,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn stated_part(
         &mut self,
         of: TermRef<'m>,
-        path: &[FieldId],
+        path: &[fair_sema::model::place::Part],
         (ty, at): (TyId, NodeRef),
         w: &mut W,
     ) -> Result<W::Value, Why> {
         let mut value = self.meant(of, w)?;
-        for field in path {
+        for part in path {
+            let field = part
+                .field()
+                .ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
             let holder = value.ty;
-            value = self.read_field(value, *field, holder, w)?;
+            value = self.read_field(value, field, holder, w)?;
         }
         let value = self.narrowed(value, ty, at, w)?;
         self.value(value, w)
@@ -1356,7 +1362,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let holder = self.resolved(as_written(base).ty());
                 let types = self.model.signed().types();
                 types.ty(holder).laid_out_by()?;
-                Some(self.left_at(base)?.with(field))
+                Some(self.left_at(base)?.with_field(field))
             }
             Form::Primed(place) => {
                 let next = self.moments().1?;
@@ -1364,7 +1370,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), next)),
                     PlaceRoot::Local(local) => self.local_left(local, next)?,
                 };
-                Some(root.under(&place.fields))
+                Some(root.under_fields(&place.fields))
             }
             Form::Local(local) => match self.stands(local) {
                 Ok(LocalBound::Place(atom)) if atom.root.is_given() => Some(atom),
@@ -1827,7 +1833,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             return Ok(None);
         }
-        let place = Place::at(root, &atom.fields);
+        let place = Place::at(root, &atom.parts);
         if !self
             .moment_stated
             .get(&to)
@@ -1891,12 +1897,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 {
                     continue;
                 }
-                let place = Place::at(root, &atom.fields);
+                let place = Place::at(root, &atom.parts);
                 if self.has_stated_part(&atom, &place) {
                     if let Ok(fields) = self.fields_of(ty) {
                         for field in fields {
                             if let Ok(field_ty) = self.field_ty(field, ty) {
-                                let _ = self.atom(&atom.with(field), field_ty, at, w);
+                                let _ = self.atom(&atom.with_field(field), field_ty, at, w);
                             }
                         }
                     }
@@ -2072,7 +2078,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         .fields_of(ty)
                         .map_err(|_| Why::UnsettledContract(first_rule, atom.clone()))?;
                     for field in fields {
-                        work.push((atom.with(field), s.field_ty(field, ty)?));
+                        work.push((atom.with_field(field), s.field_ty(field, ty)?));
                     }
                     continue;
                 }
@@ -2108,7 +2114,7 @@ fn op_written_places<'m, W: World<'m>>(
                 sig.inputs.get(i).map(|p| p.value.ty),
             ),
         };
-        let atom = Atom::held(&Place::passed(passed), Moment::After).under(fields);
+        let atom = Atom::held(&Place::passed(passed), Moment::After).under_fields(fields);
         let Some(mut ty) = root_ty.map(|t| s.resolved(t)) else {
             return Err(Why::UnsettledContract(first_rule, atom));
         };

@@ -674,7 +674,7 @@ pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[Term
 pub(super) fn runs_for_each(layer: &(impl HasTerms + ?Sized), machine: MachineId) -> Option<Place> {
     let sig = layer.signed().sigs().of(machine).ok()?;
     let (place, fields) = sig.each.as_ref()?;
-    Some(Place::at(Root::of(*place), fields))
+    Some(Place::at_fields(Root::of(*place), fields))
 }
 
 /// What one machine's model is built from.
@@ -708,7 +708,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let root = line
             .root
             .map_or_else(|| Root::instance(Whose::of_machine(self.machine)), Root::of);
-        let state = Place::at(root, &line.fields);
+        let state = Place::at_fields(root, &line.fields);
         let sort = FiniteSort::of(files, layer, line.ty, at)?;
         let events = events.clone()?;
         let mut steps = Arena::new();

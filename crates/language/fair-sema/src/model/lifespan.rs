@@ -1385,7 +1385,7 @@ fn collect_end_refinements(
         ask_reads.add(if fields.is_empty() {
             place.clone()
         } else {
-            place.under(&fields)
+            place.under_fields(&fields)
         });
         if let Some(opened) = model.bodies().sound(ask.refine) {
             let ext = effects.reads_of(
@@ -1551,7 +1551,7 @@ impl<L: HasTerms + ?Sized> Kept<'_, L> {
             .and_then(|rec| signed.fields(rec)?.ok());
         let (mut set, mut keeps) = (Reach::NOTHING, false);
         for (field, ty) in fields.into_iter().flatten() {
-            let at = place.under(&[field]);
+            let at = place.under_fields(&[field]);
             if at != place {
                 keeps |= self.carries(field.symbol()) || self.unkept(at, Some(ty), &mut set);
             }

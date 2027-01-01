@@ -20,7 +20,7 @@ use crate::model::declared::kind;
 use crate::term::Viewed;
 use fair_names::layout::LaidOut;
 use fair_names::symbols::{
-    ConstId, FieldId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, VariantId,
+    ConstId, Group as _, MachineId, OpId, RecordId, RuleId, Sym, VariantId,
 };
 use fair_terms::{CallRef, Callee, Passed, TermId, TermRef, Terms, Viewed as ViewedTerms};
 use fair_types::StateSet;
@@ -2556,13 +2556,18 @@ impl Modelled {
 
 /// The type of the part `path` names of a value of `ty`, through the
 /// record each field is read of.
-pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
-    for field in path {
+pub(super) fn field_ty(
+    layer: &Modelled,
+    mut ty: TyId,
+    path: &[super::place::Part],
+) -> Option<TyId> {
+    for part in path {
+        let field = part.field()?;
         let record = layer.signed().types().ty(ty).laid_out_by()?;
         let laid = LaidOut::found(layer.signed().names().layouts(), record)?
             .as_ref()
             .ok()?;
-        ty = *layer.signed().sigs().of(laid.member(*field)?.member).ok()?;
+        ty = *layer.signed().sigs().of(laid.member(field)?.member).ok()?;
     }
     Some(ty)
 }
@@ -2574,7 +2579,10 @@ pub(super) type AskedAt = (Root, Vec<PartStep>, RefineId);
 /// Where `ask` is asked, of the place `place` whose type asks it. The type of
 /// a place that holds that one asks the same there.
 pub(super) fn asked_at(place: &Place, ask: &Ask) -> AskedAt {
-    let way = place.path().iter().copied().map(PartStep::Field);
+    let way = place
+        .path()
+        .iter()
+        .filter_map(|part| part.field().map(PartStep::Field));
     let way = way.chain(ask.path.iter().copied());
     (place.root(), way.collect(), ask.refine)
 }
@@ -2629,7 +2637,7 @@ pub(super) fn asked(
             continue;
         };
         for ask in layer.signed().asks(ty) {
-            if depth < path.len() && !place.under(&ask.fields_read()).holds(written) {
+            if depth < path.len() && !place.under_fields(&ask.fields_read()).holds(written) {
                 continue;
             }
             found.push((place.clone(), ty, ask));

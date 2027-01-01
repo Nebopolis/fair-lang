@@ -495,7 +495,7 @@ impl Modelled {
         let ty = |place: &Place| field_ty(self, place.root().ty(sigs, doer)?, place.path());
         for read in reads.places().into_iter().flatten() {
             for (place, _, ask) in asked(self, read, ty) {
-                out.add(place.under(&ask.fields_read()));
+                out.add(place.under_fields(&ask.fields_read()));
             }
         }
         out

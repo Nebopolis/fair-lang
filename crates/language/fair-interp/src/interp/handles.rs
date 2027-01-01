@@ -616,8 +616,8 @@ impl<'m> Entity<'m> {
     /// The collection it is, where its value is one: the last field it is
     /// read through, else the local or const it is.
     pub(crate) fn sized(&self) -> Factor {
-        if let Some(field) = self.atom.fields.last() {
-            return Factor::field(*field);
+        if let Some(field) = self.atom.parts.last().and_then(|part| part.field()) {
+            return Factor::field(field);
         }
         match self.atom.root {
             AtomOf::Local(sym) => Factor::input(sym),

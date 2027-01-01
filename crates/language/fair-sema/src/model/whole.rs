@@ -137,7 +137,14 @@ impl SaidAfter {
     pub(super) fn may_break(&self, place: &Place, ask: &Ask) -> bool {
         let (root, way, _) = asked_at(place, ask);
         self.0.iter().any(|(said, is_typed)| {
-            let path: Vec<_> = said.path().iter().copied().map(PartStep::Field).collect();
+            let Some(path) = said
+                .path()
+                .iter()
+                .map(|part| part.field().map(PartStep::Field))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return false;
+            };
             let is_within = way.starts_with(&path);
             said.root() == root
                 && if is_within {

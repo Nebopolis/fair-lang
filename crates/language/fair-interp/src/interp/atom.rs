@@ -12,7 +12,7 @@ use crate::moment::Moment;
 use fair_names::symbols::forms::FormLocal;
 use fair_names::symbols::{ConstId, FieldId, Group as _, OpId, Sym, Symbols, VarId};
 use fair_sema::model::machine::Event;
-use fair_sema::model::place::{Place, Root, said_through};
+use fair_sema::model::place::{Part, Place, Root, said_through};
 use fair_terms::Passed;
 
 /// The run a body is read in. A body a step reads more than once names a
@@ -111,11 +111,11 @@ impl AtomOf {
     }
 }
 
-/// One value, read of its root through its fields.
+/// One value, read of its root through its parts (fields or held reads).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Atom {
     pub(super) root: AtomOf,
-    pub(super) fields: Box<[FieldId]>,
+    pub(super) parts: Box<[Part]>,
 }
 
 impl Atom {
@@ -123,7 +123,7 @@ impl Atom {
     pub(super) fn of(root: AtomOf) -> Atom {
         Atom {
             root,
-            fields: Box::new([]),
+            parts: Box::new([]),
         }
     }
 
@@ -131,32 +131,51 @@ impl Atom {
     pub(super) fn held(place: &Place, moment: Moment) -> Atom {
         Atom {
             root: AtomOf::Held(place.root(), moment),
-            fields: place.path().into(),
+            parts: place.path().into(),
         }
+    }
+
+    /// Its part `part`.
+    pub(super) fn with(&self, part: Part) -> Atom {
+        self.under(&[part])
     }
 
     /// Its field `field`.
-    pub(super) fn with(&self, field: FieldId) -> Atom {
-        self.under(&[field])
+    pub(super) fn with_field(&self, field: FieldId) -> Atom {
+        self.with(Part::Field(field))
     }
 
-    /// Its fields `path`, in turn.
-    pub(super) fn under(&self, path: &[FieldId]) -> Atom {
-        let fields: Vec<FieldId> = self.fields.iter().chain(path).copied().collect();
+    /// Its parts `path`, in turn.
+    pub(super) fn under(&self, path: &[Part]) -> Atom {
+        let parts: Vec<Part> = self.parts.iter().chain(path).copied().collect();
         Atom {
             root: self.root.clone(),
-            fields: fields.into(),
+            parts: parts.into(),
         }
     }
 
-    /// The atom it is a field of, with that field.
-    pub(super) fn parent(&self) -> Option<(Atom, FieldId)> {
-        let (field, rest) = self.fields.split_last()?;
+    /// Its field steps `fields`, in turn.
+    pub(super) fn under_fields(&self, fields: &[FieldId]) -> Atom {
+        let parts: Vec<Part> = self
+            .parts
+            .iter()
+            .copied()
+            .chain(fields.iter().copied().map(Part::Field))
+            .collect();
+        Atom {
+            root: self.root.clone(),
+            parts: parts.into(),
+        }
+    }
+
+    /// The atom it is a part of, with that part.
+    pub(super) fn parent(&self) -> Option<(Atom, Part)> {
+        let (part, rest) = self.parts.split_last()?;
         let parent = Atom {
             root: self.root.clone(),
-            fields: rest.into(),
+            parts: rest.into(),
         };
-        Some((parent, *field))
+        Some((parent, *part))
     }
 
     /// The root and moment of a place's atom, none for any other.
@@ -181,11 +200,11 @@ impl Atom {
     /// The place it stands for at its moment, none for any other atom.
     pub(super) fn place(&self) -> Option<Place> {
         let (root, _) = self.held_at()?;
-        Some(Place::at(root, &self.fields))
+        Some(Place::at(root, &self.parts))
     }
 
-    /// Whether this atom reads `place`, a field under it, or an enclosing
-    /// record that contains it, at any moment.
+    /// Whether this atom reads `place`, a part under it, or an enclosing
+    /// record/thing that contains it, at any moment.
     pub(super) fn overlaps_place(&self, place: &Place) -> bool {
         let Some((root, _)) = self.held_at() else {
             return false;
@@ -194,7 +213,7 @@ impl Atom {
             return false;
         }
         let path = place.path();
-        self.fields.starts_with(path) || path.starts_with(&self.fields)
+        self.parts.starts_with(path) || path.starts_with(&self.parts)
     }
 
     /// What the same place holds at `moment`, where the atom is a place's:
@@ -206,14 +225,14 @@ impl Atom {
         };
         Atom {
             root,
-            fields: self.fields.clone(),
+            parts: self.parts.clone(),
         }
     }
 
     /// Whether nothing the goal states decides it: a whole input, or a
     /// choice of the design.
     pub(super) fn is_free(&self) -> bool {
-        self.fields.is_empty()
+        self.parts.is_empty()
             && matches!(
                 self.root,
                 AtomOf::Local(_) | AtomOf::Const(_) | AtomOf::OpArg(..) | AtomOf::CallArg(..)
@@ -228,7 +247,7 @@ impl Atom {
             AtomOf::OpArg(op, _) => Some(Event::Op(op)),
             _ => None,
         };
-        self.fields.is_empty() && by == Some(event)
+        self.parts.is_empty() && by == Some(event)
     }
 
     /// Whether it is what a place holds once a call of the step wrote it.
@@ -259,12 +278,12 @@ impl Atom {
     }
 
     /// What it stands for in a witness, each design name cited: its root
-    /// and the fields read of it, as a place says them, then the mark of
+    /// and the parts read of it, as a place says them, then the mark of
     /// its moment.
     pub(super) fn shown(&self, symbols: &Symbols) -> CitedText<Cited> {
         if let AtomOf::Held(root, moment) = self.root {
             return root
-                .said_fields(&self.fields, symbols)
+                .said_parts(&self.parts, symbols)
                 .text(&moment.to_string());
         }
         let of = CitedText::new();
@@ -291,7 +310,7 @@ impl Atom {
             AtomOf::Taken => of.text("the event taken"),
             AtomOf::Rank(..) => of.text("which call is read"),
         };
-        let fields = self.fields.iter().map(|field| field.symbol());
-        said_through(root, fields, symbols)
+        let parts = self.parts.iter().map(|part| part.symbol());
+        said_through(root, parts, symbols)
     }
 }

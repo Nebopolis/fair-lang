@@ -105,14 +105,54 @@ pub fn said_through(
     }
 }
 
-/// A root and the fields read of it in turn. A place holds each place
+/// One step along the path of a place or an atom: a record field, or what a
+/// `reads_held` function reads of a stored thing.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
+pub enum Part {
+    /// A field of a record.
+    Field(FieldId),
+    /// What a `reads_held` function reads of a held thing.
+    Read(FnId),
+}
+
+impl Part {
+    /// The field id, where this part is a record field.
+    #[must_use]
+    pub const fn field(self) -> Option<FieldId> {
+        match self {
+            Part::Field(id) => Some(id),
+            Part::Read(_) => None,
+        }
+    }
+
+    /// The function id, where this part is a held read.
+    #[must_use]
+    pub const fn read(self) -> Option<FnId> {
+        match self {
+            Part::Read(id) => Some(id),
+            Part::Field(_) => None,
+        }
+    }
+
+    /// The symbol of this part.
+    #[must_use]
+    pub fn symbol(self) -> Sym {
+        use fair_names::symbols::Group as _;
+        match self {
+            Part::Field(id) => id.symbol(),
+            Part::Read(id) => id.symbol(),
+        }
+    }
+}
+
+/// A root and the parts read of it in turn. A place holds each place
 /// whose path goes on from its own, so reading or writing it reads or
-/// writes all of them. A path that would read a field twice is cut, so
+/// writes all of them. A path that would read a part twice is cut, so
 /// a place stands for a region of what a step changes, never one value.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
 pub struct Place {
     root: Root,
-    path: Box<[FieldId]>,
+    path: Box<[Part]>,
     /// Whether only the value a call passes there is read, and not what the
     /// store holds under a file, dir or log it names.
     value_alone: bool,
@@ -150,7 +190,7 @@ impl Place {
     /// The instance `machine`, whose line is `line`, runs over.
     pub(crate) fn over(machine: MachineId, line: &MachineLine) -> Place {
         match line.runs_over() {
-            Some((root, to)) => Place::at(Root::of(root), to),
+            Some((root, to)) => Place::at_fields(Root::of(root), to),
             None => Place::at(Root::instance(Whose::of_machine(machine)), &[]),
         }
     }
@@ -161,11 +201,11 @@ impl Place {
     pub(crate) fn of(place: &PlaceRef<'_>, doer: &Place) -> Option<Place> {
         let (rooted, fields) = place.rooted()?;
         Some(match rooted {
-            Rooted::Held(held) => Place::at(Root::of(held), fields),
-            Rooted::Instance => doer.under(fields),
-            Rooted::Param(param) => Place::at(Root::of_param(param), fields),
-            Rooted::Answering => Place::at(Root::ANSWERING, fields),
-            Rooted::Input(index) => Place::at(Root::input(index), fields),
+            Rooted::Held(held) => Place::at_fields(Root::of(held), fields),
+            Rooted::Instance => doer.under_fields(fields),
+            Rooted::Param(param) => Place::at_fields(Root::of_param(param), fields),
+            Rooted::Answering => Place::at_fields(Root::ANSWERING, fields),
+            Rooted::Input(index) => Place::at_fields(Root::input(index), fields),
         })
     }
 
@@ -190,23 +230,30 @@ impl Place {
         Place::at(Root(root), &[])
     }
 
-    /// The place `path` under `root`. A path that reads a field a second
+    /// The place `path` under `root`. A path that reads a part a second
     /// time is cut before it, so the place holds the longer one and a
     /// recursive call adds no place without end.
     #[must_use]
-    pub fn at(root: Root, path: &[FieldId]) -> Place {
-        let mut kept: Vec<FieldId> = Vec::with_capacity(path.len());
-        for field in path {
-            if kept.contains(field) {
+    pub fn at(root: Root, path: &[Part]) -> Place {
+        let mut kept: Vec<Part> = Vec::with_capacity(path.len());
+        for part in path {
+            if kept.contains(part) {
                 break;
             }
-            kept.push(*field);
+            kept.push(*part);
         }
         Place {
             root,
             path: kept.into(),
             value_alone: false,
         }
+    }
+
+    /// The place along field steps `fields` under `root`.
+    #[must_use]
+    pub fn at_fields(root: Root, fields: &[FieldId]) -> Place {
+        let parts: Vec<Part> = fields.iter().copied().map(Part::Field).collect();
+        Place::at(root, &parts)
     }
 
     /// The place, where what reads it reads the value there alone. Only what a
@@ -239,8 +286,20 @@ impl Place {
 
     /// The place `path` under this one.
     #[must_use]
-    pub(crate) fn under(&self, path: &[FieldId]) -> Place {
-        let whole: Vec<FieldId> = self.path.iter().chain(path).copied().collect();
+    pub fn under(&self, path: &[Part]) -> Place {
+        let whole: Vec<Part> = self.path.iter().chain(path).copied().collect();
+        Place::at(self.root, &whole)
+    }
+
+    /// The place along field steps `fields` under this one.
+    #[must_use]
+    pub fn under_fields(&self, fields: &[FieldId]) -> Place {
+        let whole: Vec<Part> = self
+            .path
+            .iter()
+            .copied()
+            .chain(fields.iter().copied().map(Part::Field))
+            .collect();
         Place::at(self.root, &whole)
     }
 
@@ -256,9 +315,9 @@ impl Place {
         matches!(self.root.state_place(), Some(StatePlace::Store(_)))
     }
 
-    /// The fields read of the root, outermost first.
+    /// The parts read of the root, outermost first.
     #[must_use]
-    pub fn path(&self) -> &[FieldId] {
+    pub fn path(&self) -> &[Part] {
         &self.path
     }
 
@@ -652,18 +711,16 @@ impl Root {
             RootOf::Input(index) => of.text(&format!("input#{index}")),
         }
     }
-    /// What `self` followed by `fields` reads, as a message says it: a field of
+    /// What `self` followed by `parts` reads, as a message says it: a part of
     /// the machine's instance omits "the instance".
     #[must_use]
-    pub fn said_fields(self, fields: &[FieldId], symbols: &Symbols) -> CitedText<Cited> {
-        use fair_names::symbols::Group as _;
-
-        let root = if self.is_instance() && !self.is_any_member() && !fields.is_empty() {
+    pub fn said_parts(self, parts: &[Part], symbols: &Symbols) -> CitedText<Cited> {
+        let root = if self.is_instance() && !self.is_any_member() && !parts.is_empty() {
             CitedText::new()
         } else {
             self.said(symbols)
         };
-        said_through(root, fields.iter().map(|field| field.symbol()), symbols)
+        said_through(root, parts.iter().map(|part| part.symbol()), symbols)
     }
 }
 /// A [`Place`] bound to its [`Modelled`](crate::model::Modelled), so callers can
@@ -694,7 +751,7 @@ impl<'m> PlaceAt<'m> {
     #[must_use]
     pub fn said(&self) -> CitedText<Cited> {
         let symbols = self.model.signed().names().symbols();
-        self.place.root().said_fields(self.place.path(), symbols)
+        self.place.root().said_parts(self.place.path(), symbols)
     }
 
     /// The declared value whose store this place is of, none for another root.
