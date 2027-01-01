@@ -674,6 +674,22 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         })
     }
 
+    /// Asks the solver whether the choice `set` cannot take `state`, whatever
+    /// the choice is.
+    pub(crate) fn not_in(
+        mut self,
+        set: Own<'b, States<'m>>,
+        state: Own<'b, State<'m>>,
+    ) -> Concluding<'m> {
+        let is_in = self.x.s.in_set(set, state, self.x.w.domain());
+        let Solves { w, s } = &mut self.x;
+        let asked = w.domain().not(is_in);
+        w.decide(s, asked, |read, _| {
+            confirmed(read.in_set(set, state), true)?;
+            Ok(Witness::Choices(read.named()))
+        })
+    }
+
     /// Asks the solver whether one of the pair's steps is taken whatever
     /// holds on it.
     pub(crate) fn covered(self, pair: Own<'b, Pair<'m>>) -> Concluding<'m> {

@@ -8,7 +8,7 @@
 use crate::codes::MachinesCode;
 use crate::elaborated::HasTerms;
 use crate::form::stands::RuleStands;
-use crate::form::{Goes, KeptRule, RuleParts, StepLine, StepOn, StepParts, Valued};
+use crate::form::{Goes, KeptRule, RuleParts, StepLine, StepOn, StepParts};
 use crate::term::{Viewed, Viewing};
 use fair_base::Is;
 use fair_core_ids::{Layered, NoIds};
@@ -19,11 +19,10 @@ use fair_names::symbols::{
     ComponentId, EnumId, Group, MachineId, OpId, RuleId, SubsetId, Sym, VariantId,
 };
 use fair_syntax::{NodeRef, Otherwise};
-use fair_terms::{Domain, Form, HoleLimit, PatId, TermId, Terms, Undecided};
+use fair_terms::{PatId, TermId, Terms};
 use fair_types::kind::{TyId, Types};
 use fair_types::ways::Unlisted;
 use fair_types::{MachineLine, MachineSig, StateSet};
-use fair_value::ValueOf;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::applied::Applied;
@@ -703,8 +702,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let MachineSig { line, instance, .. } = sig;
         let instance = *instance;
         let each = runs_for_each(layer, self.machine);
-        let mut line = line.as_ref().map_err(Clone::clone)?.clone();
-        line.initial = line.initial.map(|set| narrow_choice(layer, set));
+        let line = line.as_ref().map_err(Clone::clone)?.clone();
         let root = line
             .root
             .map_or_else(|| Root::instance(Whose::of_machine(self.machine)), Root::of);
@@ -940,24 +938,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let holds: Vec<TermId> = parts.when.into_iter().chain(case.guard).collect();
             let mine = (owner, &instance);
             let calls = self.effects.calls(layer, viewed, mine, &case.does);
-            let from = parts
-                .from
-                .as_ref()
-                .map(|sets| {
-                    sets.iter()
-                        .cloned()
-                        .map(|set| narrow_choice(layer, set))
-                        .collect()
-                })
-                .map_err(Clone::clone);
-            let to = case
-                .to
-                .as_ref()
-                .map(|to| match to.state() {
-                    Some(set) => Goes::to_states(narrow_choice(layer, set.clone())),
-                    None => to.clone(),
-                })
-                .map_err(Clone::clone);
+            let to = case.to.clone();
             let tested: Vec<TermId> = holds
                 .iter()
                 .chain(&above)
@@ -986,7 +967,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                             step: line,
                             on: on.clone(),
                         }),
-                        from: from.clone(),
+                        from: parts.from.clone(),
                         on: taken.map(|events| events.into_iter().map(StepTake::same).collect()),
                         guard,
                         calls: calls.clone().into(),
@@ -1008,68 +989,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         }
         made
     }
-}
-
-/// Narrows a `StateSet::Choice` to the variants its const's hole bound or
-/// literal value admits, when those are statically known.
-fn narrow_choice<L: HasTerms + ?Sized>(layer: &L, set: StateSet) -> StateSet {
-    let StateSet::Choice(choice, options) = set else {
-        return set;
-    };
-    let Ok(Some(body)) = layer.bodies().open(Valued::Const(choice)) else {
-        return StateSet::Choice(choice, options);
-    };
-    let signed = layer.signed();
-    let root = body.root();
-    let allowed: Option<Vec<VariantId>> = match root.form() {
-        Form::Undecided(Undecided::Hole {
-            bound: Some(HoleLimit::In(Domain::Collection(members))),
-            ..
-        }) => members
-            .written(signed.names(), signed)
-            .and_then(|v| v.into_whole().ok())
-            .and_then(|v| match v {
-                ValueOf::Set(items) => items
-                    .iter()
-                    .map(|item| match item {
-                        ValueOf::Variant(v) => Some(v.of()),
-                        _ => None,
-                    })
-                    .collect(),
-                ValueOf::List(items) => items
-                    .iter()
-                    .map(|item| match item {
-                        ValueOf::Variant(v) => Some(v.of()),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => None,
-            }),
-        Form::Undecided(Undecided::Hole {
-            bound: Some(HoleLimit::In(Domain::Type(ty))),
-            ..
-        }) => signed
-            .records()
-            .ways(signed.types(), ty)
-            .ok()
-            .and_then(|ways| ways.enumerated().map(|(_, ids)| ids.to_vec())),
-        _ => root
-            .written(signed.names(), signed)
-            .and_then(|v| v.into_whole().ok())
-            .and_then(|v| match v {
-                ValueOf::Variant(v) => Some(vec![v.of()]),
-                _ => None,
-            }),
-    };
-    let Some(allowed) = allowed else {
-        return StateSet::Choice(choice, options);
-    };
-    let kept: Box<[VariantId]> = options
-        .iter()
-        .copied()
-        .filter(|id| allowed.contains(id))
-        .collect();
-    StateSet::Choice(choice, kept)
 }
 
 /// Why a machine's case states, events or targets, its initial state or its

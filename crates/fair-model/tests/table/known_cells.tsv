@@ -1318,6 +1318,7 @@ other-breaks	file_modified	else_case	state	machine	a
 other-breaks	file_modified	else_case	state	machine	b
 other-breaks	file_modified	first_call	state	machine	a
 other-breaks	file_modified	first_call	state	machine	b
+other-breaks	file_modified	from_open	state	machine	a
 other-breaks	file_modified	from_open	state	machine	b
 other-breaks	file_modified	from_several	state	machine	a
 other-breaks	file_modified	from_several	state	machine	b
@@ -2348,7 +2349,6 @@ true-but-undecided	file_kind	transition	state_implied	machine	a
 true-but-undecided	file_kind	transition	state_when	machine	a
 true-but-undecided	file_kind	when_cases	state	machine	a
 true-but-undecided	file_kind	when_guard	state	machine	a
-true-but-undecided	file_modified	from_open	state	machine	a
 true-but-undecided	file_modified	op_over_flow	state	machine	a
 true-but-undecided	file_modified	op_rules_beside	state	machine	a
 true-but-undecided	file_modified	op_rules_machine	state	machine	a

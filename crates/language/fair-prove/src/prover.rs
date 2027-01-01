@@ -1115,24 +1115,48 @@ impl<'a> BySolver<'_, 'a> {
     fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
         machine.branded(|m| {
             let guards = Guards::of(m, |step| self.prover.guard(m, step));
-            let mut used = Vec::new();
-            let ways = lower::ways_on(m, &guards, |state, takers| {
-                let mut said = self.on_machine(m, |w, mut s| {
-                    Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
-                });
-                if !matches!(said, Ok(Concluded::Holds(_))) {
-                    said = self.on_machine(m, |w, mut s| {
-                        Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
+            let mut choice_used = Vec::new();
+            let mut taken_used = Vec::new();
+            let mut may_choose = BTreeMap::new();
+            let ways = lower::ways_on(
+                m,
+                &guards,
+                |set, state| {
+                    let Some(choice) = set.choice() else {
+                        return set.contains(*state);
+                    };
+                    *may_choose.entry((choice, state.id())).or_insert_with(|| {
+                        let said = self.on_machine(m, |w, mut s| {
+                            Machine::new(w, &mut s, m).not_in(set, state)
+                        });
+                        match said {
+                            Ok(Concluded::Holds(by)) => {
+                                choice_used.push(by);
+                                false
+                            }
+                            _ => true,
+                        }
+                    })
+                },
+                |state, takers| {
+                    let mut said = self.on_machine(m, |w, mut s| {
+                        Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
                     });
-                }
-                let Ok(Concluded::Holds(by)) = said else {
-                    return false;
-                };
-                used.push(by);
-                true
-            })?;
+                    if !matches!(said, Ok(Concluded::Holds(_))) {
+                        said = self.on_machine(m, |w, mut s| {
+                            Machine::new(w, &mut s, m).some_event_takes(state, takers.clone())
+                        });
+                    }
+                    let Ok(Concluded::Holds(by)) = said else {
+                        return false;
+                    };
+                    taken_used.push(by);
+                    true
+                },
+            )?;
+            choice_used.extend(taken_used);
             match ways {
-                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&used))),
+                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&choice_used))),
                 WaysOn::NoneFrom(state) => Ok(Concluded::Breaks(Witness::Held(state))),
                 WaysOn::Untold(states) => {
                     *untold = states;
