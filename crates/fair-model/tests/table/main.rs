@@ -127,17 +127,17 @@ fn each<T: Sync, R: Send>(all: &[T], of: impl Fn(&T) -> R + Sync) -> Vec<R> {
     found.into_values().collect()
 }
 
-/// Holds the differences that were `found` to those that the file `list` has.
+/// Holds the differences that were `found` to those of the file `list` that were asked.
 ///
 /// # Panics
 /// A difference that it has not, and one of it that is no more.
-fn hold_to(list: &str, found: &BTreeSet<String>) {
+fn hold_to(list: &str, found: &BTreeSet<String>, is_asked: impl Fn(&str) -> bool) {
     let read = Disk::read::<Whole>(&parts::folder().join(list)).expect("the list reads");
     let Ok(Some(Whole(text))) = read.present() else {
         panic!("{list} is there");
     };
     let known: BTreeSet<String> = (text.lines())
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && is_asked(line))
         .map(str::to_owned)
         .collect();
     let new: Vec<_> = found.difference(&known).collect();
@@ -231,6 +231,32 @@ impl Asked {
     }
 }
 
+/// The share of the cells that this run asks the checker about, as the variable
+/// `TABLE_PART` says: `2/5` is the second of five.
+struct Share {
+    nth: usize,
+    of: usize,
+}
+
+impl Share {
+    fn read() -> Share {
+        let part = Env::read::<Whole>("TABLE_PART").present();
+        let Some(Whole(part)) = part.expect("the variable reads") else {
+            return Share { nth: 1, of: 1 };
+        };
+        let (nth, of) = part.split_once('/').expect("a part is as `2/5`");
+        let [nth, of] = [nth, of].map(|one| one.parse().expect("a part is as `2/5`"));
+        assert!((1..=of).contains(&nth), "{nth} is one of {of}");
+        Share { nth, of }
+    }
+
+    /// Whether it has the cells of these three names, in this order: place, step, statement.
+    fn has<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> bool {
+        let bytes = names.into_iter().flat_map(str::bytes);
+        bytes.map(usize::from).sum::<usize>() % self.of + 1 == self.nth
+    }
+}
+
 /// Each design of `cells`, and how many cells have none for each reason.
 ///
 /// # Panics
@@ -265,26 +291,31 @@ fn each_cell_has_designs_or_a_reason_for_none() {
 #[test]
 #[ignore = "it asks Z3, which has to be on PATH: CI installs it and runs the ignored tests"]
 fn the_checker_says_of_each_statement_whether_it_is_true() {
-    let (parts, asked) = (Parts::read(), Asked::read());
+    let (parts, asked, share) = (Parts::read(), Asked::read(), Share::read());
     let is_shown = matches!(asked, Asked::Named(_));
     let cells: Vec<Cell<'_>> = (parts.cells().into_iter())
         .filter(|cell| asked.has(cell))
         .collect();
     let (designs, cannot) = composed(&parts, &cells);
     let truths = truths(&designs);
+    let mut both: BTreeMap<(&str, &str), BTreeSet<bool>> = BTreeMap::new();
+    for ((cell, _), is_true) in designs.iter().zip(&truths) {
+        let of = (cell.statement.0, cell.place.0);
+        both.entry(of).or_default().insert(*is_true);
+    }
+    let mut mine: Vec<_> = designs.iter().zip(truths).collect();
+    mine.retain(|((cell, _), _)| share.has([cell.place.0, cell.step.0, cell.statement.0]));
     let std = std();
-    let found = each(&designs, |(cell, design)| {
+    let found = each(&mine, |((cell, design), _)| {
         let files = std::iter::once(("a.fair", design.text.as_str()));
         Said::of(&load(&std, files).check(Vec::new()), cell.stand)
     });
     let (mut report, mut counts) = (String::new(), BTreeMap::new());
-    let mut both: BTreeMap<(&str, &str), BTreeSet<bool>> = BTreeMap::new();
     let mut differing: BTreeMap<_, (Vec<&str>, Said)> = BTreeMap::new();
-    for (((cell, design), is_true), said) in designs.iter().zip(truths).zip(found) {
+    for (((cell, design), is_true), said) in mine.iter().zip(found) {
         let (statement, step, place) = (cell.statement.0, cell.step.0, cell.place.0);
         let writes = design.writes.word();
-        both.entry((statement, place)).or_default().insert(is_true);
-        let mut differs = said.differs(is_true);
+        let mut differs = said.differs(*is_true);
         if differs.is_some() && cell.step.1.unclear.is_some() {
             differs = Some(UNCLEAR);
         }
@@ -315,7 +346,7 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
         "{report}{} cells, and no design has the parts of {cannot:#?}",
         cells.len()
     );
-    println!("{} designs: {counts:#?}", designs.len());
+    println!("{} designs: {counts:#?}", mine.len());
     if !is_shown {
         both.retain(|_, truths| truths.len() < 2);
         assert!(
@@ -324,6 +355,8 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
         );
     }
     if asked == Asked::Plain {
-        hold_to("known_cells.tsv", &lines);
+        hold_to("known_cells.tsv", &lines, |line| {
+            share.has(line.split('\t').skip(1).take(3))
+        });
     }
 }

@@ -19,7 +19,7 @@ cargo test -p fair-model --test table -- --nocapture --include-ignored
 
 It prints each design of which the checker and Z3 do not say the same, and holds them to `known_cells.tsv` and `known_pairs.tsv`. A difference those do not list fails the test, and so does one they list that is no more. So a change to the checker that mends a cell takes its line out.
 
-The run asks each cell that has the statement `state`, the step `transition` or the place `var`. `TABLE=all` asks every cell, which takes many times as long. To see cells whole, name them by any of their words:
+The run asks each cell that has the statement `state`, the step `transition` or the place `var`. `TABLE=all` asks every cell, which takes many times as long. `TABLE_PART=2/5` asks the second of five parts of them, as CI does in five jobs at once. To see cells whole, name them by any of their words:
 
 ```sh
 TABLE="state folder transition var" cargo test -p fair-model --test table -- --nocapture --include-ignored
