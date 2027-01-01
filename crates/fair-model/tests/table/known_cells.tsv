@@ -294,8 +294,6 @@ false-but-silent	file_written	transition	state_when	folder,component,machine	b
 false-but-silent	file_written	when_cases	state	folder,component,machine	b
 false-but-silent	file_written	when_guard	state	folder,component,machine	b
 false-but-silent	file_written	written_twice	state	folder,component,machine	b
-false-but-silent	var	any_arguments	alias	type	a
-false-but-silent	var	any_arguments	type	type	a
 false-but-undecided	dir_entries	any_arguments	state	machine	a
 false-but-undecided	dir_entries	called_twice	state	machine	b
 false-but-undecided	dir_entries	component_effect	state	machine	b
@@ -524,7 +522,6 @@ false-but-undecided	log_logged	transition	state_when	folder,component,machine	b
 false-but-undecided	log_logged	when_cases	state	folder,component,machine	b
 false-but-undecided	log_logged	when_guard	state	folder,component,machine	b
 false-but-undecided	log_logged	written_twice	state	folder,component,machine	b
-false-but-undecided	of_reference	rule_calls_or	state	folder,component,machine	b
 false-for-another-reason	dir_entries	any_arguments	state	folder,component	a
 false-for-another-reason	dir_entries	called_twice	state	folder,component	b
 false-for-another-reason	dir_entries	component_effect	state	folder,component	b
@@ -936,6 +933,7 @@ guide-unclear	var	op_over_flow_machine	keeps	component,machine	b
 guide-unclear	var	op_over_flow_machine	keeps	folder,component,machine	now
 guide-unclear	var	op_over_flow_machine	keeps_if	component,machine	b
 guide-unclear	var	op_over_flow_machine	keeps_if	folder,component,machine	now
+guide-unclear	var	op_over_flow_machine	never	component,machine	b
 guide-unclear	var	op_over_flow_machine	never	folder,component,machine	a
 other-breaks	file_kind	any_arguments	state	machine	a
 other-breaks	file_kind	called_twice	state	machine	b
@@ -2122,4 +2120,3 @@ true-but-undecided	log_logged	when_cases	state	folder,component,machine	a
 true-but-undecided	log_logged	when_guard	state	folder,component,machine	a
 true-but-undecided	log_logged	writes_other	state	folder,component,machine	a
 true-but-undecided	log_logged	written_twice	state	folder,component,machine	a
-true-but-undecided	of_reference	to_open	state	folder,component,machine	a

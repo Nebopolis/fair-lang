@@ -5558,7 +5558,7 @@ k5gcmwvm	case	foundation/os	drd1b4nr		0898e3e9
 k5gw08m9	rule	language/core		r_a_value_under_a_binder_is_one_for_each_member	b2d6b3c0
 k5j61xzn	op	language/syntax	hgeeej7w	comments	354d60fb
 k5p9wvgr	case	language/syntax	hs3x1mkd		d6280e32
-k5q4wv9x	enum	language/terms		Arose	dd02d747
+k5q4wv9x	enum	language/terms		Arose	340ff1ef
 k603a8ne	case	foundation/os	xfn57x75		448ce6cd
 k622rej6	fn	language/types		owing	7bd0480e
 k65dg76y	transition	language/interp/stepping	4ta4ddqn		2deb8e7c

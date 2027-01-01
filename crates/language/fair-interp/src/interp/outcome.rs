@@ -1504,10 +1504,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Callee::Made(StepMade::Op(op)) = callee else {
             return None;
         };
-        let caller = self
+        let from = self
             .plan()
             .and_then(|plan| plan.caller_component(self.model));
-        Some(self.model.served_call(caller, op))
+        Some(self.model.served_call(from, op))
     }
 
     /// Notes what the call of `callee` leaves at `to`, made where `there` holds: the places that
@@ -1610,12 +1610,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (callee, at, places): (Callee, NodeRef, &[Option<Atom>]),
         rules: impl IntoIterator<Item = RuleId>,
     ) {
-        let reach = match self.served_call(callee) {
-            Some(served) => served.stated,
-            None => {
-                let raw = self.model.stated_by_rules(&Place::doer(), rules);
-                self.carry_reach(callee, at, places, &raw)
-            }
+        let reach = if let Some(served) = self.served_call(callee) {
+            served.stated
+        } else {
+            let raw = self.model.stated_by_rules(&Place::doer(), rules);
+            self.carry_reach(callee, at, places, &raw)
         };
         self.note_unsettled(moment, &reach);
     }
