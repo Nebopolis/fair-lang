@@ -468,11 +468,23 @@ impl<'a> Elab<'_, 'a> {
     }
 
     fn carried_answer(&mut self, ops: &[OpId], at: NodeRef) -> Option<(Name, BuiltLocal)> {
-        let carried = |op: &OpId| Some(self.types.tables().0.sigs().of(*op).ok()?.result?.ty);
-        let types: Vec<_> = ops.iter().map(carried).collect();
-        let first = types.iter().flatten().next().copied()?;
-        let ty = if types.iter().all(|ty| *ty == Some(first)) {
-            self.types.lift(first)
+        let carried = |op: &OpId| self.types.tables().0.sigs().of(*op).ok()?.result;
+        let results: Vec<_> = ops.iter().map(carried).collect();
+        let first = results.iter().flatten().next().copied()?;
+        let ty = if results
+            .iter()
+            .flatten()
+            .any(|res| res.is_stream())
+        {
+            let what = "the result of this op is a stream, so `answer` has no single value";
+            let span = self.types.tables().0.names().files().span(at);
+            let why = Reported::new(error_code!(TypesCode::Form), span, what.into());
+            self.types.open_mut().error(why)
+        } else if results
+            .iter()
+            .all(|res| res.is_some_and(|res| res.ty == first.ty))
+        {
+            self.types.lift(first.ty)
         } else {
             let what = "the ops this rule is of take or answer different types, so this has \
                         no one type here";
@@ -484,7 +496,7 @@ impl<'a> Elab<'_, 'a> {
     }
 
     fn carried_inputs(&mut self, ops: &[OpId], at: NodeRef) -> Vec<Option<(Name, BuiltLocal)>> {
-        let param_lists: Vec<Vec<(Name, TyId)>> = ops
+        let param_lists: Vec<Vec<(Name, fair_types::OpValue)>> = ops
             .iter()
             .map(|op| {
                 self.types
@@ -496,7 +508,7 @@ impl<'a> Elab<'_, 'a> {
                     .map_or_default(|sig| {
                         sig.inputs
                             .iter()
-                            .map(|param| (param.local_name(), param.value.ty))
+                            .map(|param| (param.local_name(), param.value))
                             .collect()
                     })
             })
@@ -514,9 +526,9 @@ impl<'a> Elab<'_, 'a> {
         };
         let mut bound = Vec::with_capacity(max_arity);
         for index in 0..max_arity {
-            let at_pos: Vec<Option<&(Name, TyId)>> =
+            let at_pos: Vec<Option<&(Name, fair_types::OpValue)>> =
                 param_lists.iter().map(|list| list.get(index)).collect();
-            let Some((first_name, first_ty)) = at_pos.iter().flatten().next().copied() else {
+            let Some((first_name, first_value)) = at_pos.iter().flatten().next().copied() else {
                 bound.push(None);
                 continue;
             };
@@ -528,11 +540,19 @@ impl<'a> Elab<'_, 'a> {
                 bound.push(None);
                 continue;
             }
-            let ty = if at_pos
+            let ty = if at_pos.iter().flatten().any(|(_, v)| v.is_stream()) {
+                let what = CitedText::new()
+                    .text("`")
+                    .text(first_name.as_str())
+                    .text("` is a stream, so it has no single value");
+                let span = self.types.tables().0.names().files().span(at);
+                let why = Reported::new(error_code!(TypesCode::Form), span, what.into());
+                self.types.open_mut().error(why)
+            } else if at_pos
                 .iter()
-                .all(|one| one.is_some_and(|(_, t)| *t == *first_ty))
+                .all(|one| one.is_some_and(|(_, v)| v.ty == first_value.ty))
             {
-                self.types.lift(*first_ty)
+                self.types.lift(first_value.ty)
             } else {
                 mismatch(self)
             };
@@ -1355,24 +1375,25 @@ impl<'a> Elab<'_, 'a> {
             let why = Reported::new(error_code!(TypesCode::Form), span, what.into());
             return self.broken(why, at, Vec::new());
         }
-        let carried = |op: &OpId| {
-            self.types
-                .tables()
-                .0
-                .sigs()
-                .of(*op)
-                .ok()
-                .and_then(|sig| sig.result.as_ref().map(|r| r.ty))
-        };
-        let types: Vec<_> = ops.iter().map(carried).collect();
-        let Some(first) = types.iter().flatten().next().copied() else {
+        let carried = |op: &OpId| self.types.tables().0.sigs().of(*op).ok()?.result;
+        let results: Vec<_> = ops.iter().map(carried).collect();
+        let Some(first) = results.iter().flatten().next().copied() else {
             let what = "`gives` states what an op answers, and this op answers nothing";
             let span = self.types.tables().0.names().files().span(at);
             let why = Reported::new(error_code!(TypesCode::Form), span, what.into());
             return self.broken(why, at, Vec::new());
         };
-        let expected = if types.iter().all(|ty| *ty == Some(first)) {
-            self.types.lift(first)
+        if results.iter().flatten().any(|res| res.is_stream()) {
+            let what = "`gives` states one value an op answers, and this op answers a stream";
+            let span = self.types.tables().0.names().files().span(at);
+            let why = Reported::new(error_code!(TypesCode::Form), span, what.into());
+            return self.broken(why, at, Vec::new());
+        }
+        let expected = if results
+            .iter()
+            .all(|res| res.is_some_and(|res| res.ty == first.ty))
+        {
+            self.types.lift(first.ty)
         } else {
             let what = "the ops this transition takes answer different types, so `gives` has \
                         no one type here";

@@ -530,7 +530,7 @@ impl<'b> BuiltRef<'b> {
         self,
         written: &Name,
         sigs: Signatures<'_>,
-    ) -> Option<Result<(TyId, Sym), Sym>> {
+    ) -> Option<Result<(TyId, Sym), crate::GaveMiss>> {
         let Form::Call(callee, ..) = self.raw() else {
             return None;
         };

@@ -73,6 +73,14 @@ pub struct OpValue {
     pub(crate) flow: Flow,
 }
 
+impl OpValue {
+    /// Whether this value is a `stream` rather than a single value.
+    #[must_use]
+    pub const fn is_stream(self) -> bool {
+        self.flow.streams()
+    }
+}
+
 /// What the signature of a declaration a value defines, in the shape its
 /// kind's [`SymbolFacts::Sig`](crate::SymbolFacts::Sig) names, says of
 /// that value.
