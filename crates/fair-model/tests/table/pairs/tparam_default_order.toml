@@ -1,0 +1,15 @@
+of = "TPARAMS: \"=\" TYPE"
+says = "A type parameter's default names a parameter declared after it."
+guide = "6, A type parameter's default"
+
+[right]
+"a.fair" = """
+# fair
+record pair[A = int, B = A] { a: A, b: B }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record pair[A = B, B = int] { a: A, b: B }
+"""

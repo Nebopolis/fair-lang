@@ -1,0 +1,28 @@
+of = "TMEET: TARM \"∩\" TARM"
+says = "A value that provides only one interface is passed where a meet of two interfaces is asked."
+guide = "6, Interfaces as types"
+
+[both]
+"b.fair" = """
+# fair
+interface A
+  op fa() → int
+interface B
+  op fb() → int
+record only_a { n: int }
+  provides A
+    op fa = n
+const c: int = read_a(only_a { n = 1 })
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn read_a(x: A) → int = x.fa()
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn read_a(x: A ∩ B) → int = x.fa()
+"""

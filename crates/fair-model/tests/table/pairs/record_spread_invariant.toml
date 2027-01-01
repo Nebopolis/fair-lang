@@ -1,0 +1,23 @@
+of = "SLOT: \"...\" TYPE"
+says = "A record that spreads another inherits its invariant, which a value breaks."
+guide = "6, Spreads"
+
+[both]
+"b.fair" = """
+# fair
+record any_x { x: int }
+record pos_x { x: int } where x > 0
+const w: wide = wide { x = 0, y = 1 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record wide { ...any_x, y: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record wide { ...pos_x, y: int }
+"""

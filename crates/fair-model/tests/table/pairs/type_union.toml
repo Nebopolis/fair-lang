@@ -1,0 +1,21 @@
+of = "TYPE: TMEET \"∪\" TMEET"
+says = "A value does not fit any arm of a sum type."
+guide = "6, Sums; 6, A value of a sum"
+
+[both]
+"b.fair" = """
+# fair
+const x: T = "hi"
+"""
+
+[right]
+"a.fair" = """
+# fair
+type T = int ∪ text
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type T = int ∪ bool
+"""

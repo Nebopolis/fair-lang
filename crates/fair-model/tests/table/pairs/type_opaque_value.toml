@@ -1,0 +1,21 @@
+of = "type: \"type\" NAME (no \"=\")"
+says = "An opaque `type` with no `=` does not take a literal of `text` as a transparent alias does."
+guide = "6, Types and values"
+
+[both]
+"b.fair" = """
+# fair
+const t: token = "abc"
+"""
+
+[right]
+"a.fair" = """
+# fair
+type token = text
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type token
+"""

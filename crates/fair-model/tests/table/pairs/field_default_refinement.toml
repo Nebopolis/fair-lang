@@ -1,0 +1,15 @@
+of = "FIELD: \"=\" VALUE"
+says = "A field's default value breaks the field's refinement."
+guide = "6, Defaults; 6, Refinements"
+
+[right]
+"a.fair" = """
+# fair
+record item { b: (int where self > 0) = 1 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record item { b: (int where self > 0) = 0 }
+"""

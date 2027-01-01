@@ -1,0 +1,23 @@
+of = "FIELD: \"pub\""
+says = "Another folder reads a field of a `pub opaque record` that is not marked `pub`."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then sub.b.k = 1
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+pub opaque record box { pub k: int }
+pub const b: box = box { k = 1 }
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+pub opaque record box { k: int }
+pub const b: box = box { k = 1 }
+"""

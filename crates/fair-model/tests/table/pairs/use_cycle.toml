@@ -1,0 +1,23 @@
+of = "use: \"use\" QNAME"
+says = "Two folders form a cycle in the import graph."
+guide = "4, Folder interfaces"
+
+[both]
+"a/a.fair" = """
+# fair
+use b { y }
+pub const x: int = y
+"""
+
+[right]
+"b/b.fair" = """
+# fair
+pub const y: int = 1
+"""
+
+[wrong]
+"b/b.fair" = """
+# fair
+use a { x }
+pub const y: int = 1
+"""

@@ -1,0 +1,24 @@
+of = "ITEM: \"...\" EXPR"
+says = "A value spread reads from a record that shares no declared spread relation with the constructed record."
+guide = "6, Spreads in a value"
+
+[both]
+"b.fair" = """
+# fair
+record first_rec { x: int }
+record second_rec { x: int }
+const va: first_rec = first_rec { x = 1 }
+const vb: second_rec = second_rec { x = 1 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+const c: first_rec = first_rec { ...va, x = 2 }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const c: first_rec = first_rec { ...vb, x = 2 }
+"""

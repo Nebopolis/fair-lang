@@ -1,0 +1,21 @@
+of = "record: \"where\" EXPR"
+says = "A record value breaks the record's `where` invariant."
+guide = "6, Record invariants"
+
+[both]
+"b.fair" = """
+# fair
+const p: pool = pool { held = 3, most = 2 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+record pool { held: int, most: int }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record pool { held: int, most: int } where held ≤ most
+"""
