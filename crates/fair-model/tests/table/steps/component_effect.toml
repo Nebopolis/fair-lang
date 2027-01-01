@@ -1,0 +1,32 @@
+says = "A transition that calls an effect belonging to another component."
+guide = "12, Components, interfaces, ops and flows: an effect under a component is named as `component.name` from elsewhere"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+sets_at = "folder"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component peer
+  effect put_far writes {path}
+    {set}
+    {at call}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do peer.put_far
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+over = "The other component's effect cannot name a per-instance machine's member."
+runs = "The other component's effect cannot name a per-instance machine's member."
+to = "The other component's effect writes the place, and not the transition's target."
