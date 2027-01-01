@@ -14,7 +14,6 @@ use crate::oblige::{About, Asked, GoalDraft, Meets};
 use crate::within::Subject;
 use crate::{
     attrs, compose, cost, flows, functions, machines, model, owed, routines, shapes, steps,
-    surface, views,
 };
 
 /// Each value of a sound body against each refinement its place asks:
@@ -64,9 +63,7 @@ pub(crate) fn run<'m>(
     routines::check(cx, &mut report);
     routines::silent(cx, &mut report);
     shapes::check(cx, &mut report);
-    surface::check(cx, &mut report);
     owed::check(cx, &mut report);
-    views::check(cx, &mut report);
     if let Some(deliver) = design {
         deliver.check(&mut report);
     }

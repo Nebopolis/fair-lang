@@ -623,6 +623,126 @@ impl Modelled {
         Ok(walk.found)
     }
 
+    /// Laid-out fields of a record or variant, in written order.
+    ///
+    /// # Errors
+    /// `node` is neither a record nor a variant, or its layout failed.
+    pub fn fields_of(&self, node: Holder) -> Result<Vec<Holder>, QueryErr> {
+        let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
+        let layouts = self.signed().names().layouts();
+        if let Some(record) = RecordId::of(sym) {
+            let Some(laid) = LaidOut::found(layouts, record) else {
+                return Ok(Vec::new());
+            };
+            return Ok(laid
+                .as_ref()?
+                .members()
+                .iter()
+                .map(|m| Holder::Decl(m.member.symbol()))
+                .collect());
+        }
+        let variant = VariantId::of(sym).ok_or(QueryErr::Invalid)?;
+        let Some(fields) = layouts.payload_fields(variant) else {
+            return Ok(Vec::new());
+        };
+        Ok(fields?.map(|f| Holder::Decl(f.symbol())).collect())
+    }
+
+    /// Whether the field `node` declares a default value.
+    ///
+    /// # Errors
+    /// `node` is not a field, or its default expression failed.
+    pub fn has_default(&self, node: Holder) -> Result<bool, QueryErr> {
+        let field = Sym::of_holder(node)
+            .and_then(FieldId::of)
+            .ok_or(QueryErr::Invalid)?;
+        Ok(self.bodies().open(Valued::Default(field))?.is_some())
+    }
+
+    /// The name of declaration `node` as written in the design.
+    ///
+    /// # Errors
+    /// `node` is not a declaration.
+    pub fn written_name(&self, node: Holder) -> Result<String, QueryErr> {
+        let sym = Sym::of_holder(node).ok_or(QueryErr::Invalid)?;
+        Ok(self
+            .signed()
+            .names()
+            .symbols()
+            .get(sym)
+            .name()
+            .as_str()
+            .to_owned())
+    }
+
+    /// Whether node `a` appears before node `b` in the design.
+    #[must_use]
+    pub fn precedes(&self, a: Holder, b: Holder) -> bool {
+        if a == b {
+            return false;
+        }
+        let key = |h: Holder| {
+            let span = self.holder_design_node(h).map(|n| self.span(n));
+            (span.map(|s| (s.file(), s.start())), h)
+        };
+        key(a) < key(b)
+    }
+
+    /// Whether `none` is a value of `ty`.
+    ///
+    /// # Errors
+    /// `ty` rests on a type error.
+    pub fn is_optional(&self, ty: TyId) -> Result<bool, QueryErr> {
+        let ty = self.signed().types().ty(ty);
+        if let Some(why) = ty.rests_on() {
+            return Err(why.into());
+        }
+        Ok(ty.holds_none())
+    }
+
+    /// Whether `ty` (beside `none` and refinements) is a list or set.
+    ///
+    /// # Errors
+    /// `ty` rests on a type error.
+    pub fn is_collection(&self, ty: TyId) -> Result<bool, QueryErr> {
+        let ty = self.signed().types().ty(ty);
+        if let Some(why) = ty.rests_on() {
+            return Err(why.into());
+        }
+        Ok(ty.without_none().element().is_some())
+    }
+
+    /// Whether `ty` (beside `none` and refinements) is a map.
+    ///
+    /// # Errors
+    /// `ty` rests on a type error.
+    pub fn is_map(&self, ty: TyId) -> Result<bool, QueryErr> {
+        let types = self.signed().types();
+        let ty = types.ty(ty);
+        if let Some(why) = ty.rests_on() {
+            return Err(why.into());
+        }
+        Ok(matches!(
+            types.kind(ty.without_none().unrefined().id()),
+            TyForm::Map(_)
+        ))
+    }
+
+    /// The record that lays out `ty` (beside `none` and refinements), if any.
+    ///
+    /// # Errors
+    /// `ty` rests on a type error.
+    pub fn record_of(&self, ty: TyId) -> Result<Option<Holder>, QueryErr> {
+        let ty = self.signed().types().ty(ty);
+        if let Some(why) = ty.rests_on() {
+            return Err(why.into());
+        }
+        Ok(ty
+            .without_none()
+            .laid_out_by()
+            .map(|r| Holder::Decl(r.symbol())))
+    }
+
     /// Every item (op, event variant, or record) that flow `node` may carry, expanding `etc`.
     ///
     /// # Errors

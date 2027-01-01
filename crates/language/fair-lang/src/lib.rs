@@ -69,8 +69,6 @@ mod notes;
 mod obligations;
 /// What kind of not-knowing an open item is.
 mod open;
-/// What a command wrote, read as text.
-mod output;
 /// What a small change of each line of a design meets.
 mod poke;
 /// Concrete expressions elaborated in a folder's scope, through a copy of the design.
@@ -150,9 +148,7 @@ pub use fair_deliver::{
 };
 pub use fair_names::codes::CheckCode;
 pub use fair_sema::model::fixed::{Unfixed, Unknown};
-pub use fair_sema::model::view::OutputMisfit;
 pub use fair_std::wire_marks;
-pub use output::CommandOutput;
 pub use untaken::Untaken;
 
 pub(crate) use fair_edit::Labelled;

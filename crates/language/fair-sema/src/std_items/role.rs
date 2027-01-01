@@ -28,8 +28,6 @@ pub enum ModelFn {
     AttrOf,
     /// The name of a member as the wire spells it.
     NameOf,
-    /// The lines a view's layout writes of a list of values.
-    ViewLines,
     /// Nodes of a kind inside a declaration.
     #[role(optional)]
     Inside,
@@ -81,6 +79,33 @@ pub enum ModelFn {
     /// Records and fields held at any depth in a declaration.
     #[role(optional)]
     HeldIn,
+    /// Laid-out fields of a record or variant, in written order.
+    #[role(optional)]
+    FieldsOf,
+    /// Whether a field declares a default value.
+    #[role(optional)]
+    HasDefault,
+    /// Hole names of a template.
+    #[role(optional)]
+    HolesOf,
+    /// Name of a declaration as written in the design.
+    #[role(optional)]
+    WrittenName,
+    /// Whether one node appears before another in the design.
+    #[role(optional)]
+    Precedes,
+    /// Whether `none` is a value of a type.
+    #[role(optional)]
+    IsOptional,
+    /// Whether a type (beside `none` and refinements) is a list or set.
+    #[role(optional)]
+    IsCollection,
+    /// Whether a type (beside `none` and refinements) is a map.
+    #[role(optional)]
+    IsMap,
+    /// The record that lays out a type (beside `none` and refinements), if any.
+    #[role(optional)]
+    RecordOf,
     /// Items (ops, events, and records) a flow may carry, expanding `etc`.
     #[role(optional)]
     Carries,
@@ -195,92 +220,6 @@ pub enum ModelRole {
     /// The node an edge of a graph leads to.
     #[role(field, optional)]
     EdgeTo,
-    /// The mark of an enum or interface whose variants or ops are a
-    /// program's commands.
-    #[role(record, optional)]
-    CliProgram,
-    /// The record whose fields every command of a program takes.
-    #[role(field, optional)]
-    CliProgramOptions,
-    /// The mark of a field that is an argument written by its place.
-    #[role(record, optional)]
-    CliPositional,
-    /// The mark of a field whose record's fields are the command's
-    /// arguments.
-    #[role(record, optional)]
-    CliGroup,
-    /// Whether a group's options are written with its field's name before
-    /// theirs.
-    #[role(field, optional)]
-    CliGroupPrefixed,
-    /// The mark of a field that takes an environment variable's value where
-    /// it is not written.
-    #[role(record, optional)]
-    CliEnv,
-    /// The name of the environment variable.
-    #[role(field, optional)]
-    CliEnvName,
-    /// The mark of an interface whose ops are served over HTTP.
-    #[role(record, optional)]
-    HttpService,
-    /// The mark of an interface or a flow whose calls carry a record's
-    /// fields as headers.
-    #[role(record, optional)]
-    HttpHeaders,
-    /// The record whose fields are those headers.
-    #[role(field, optional)]
-    HttpHeadersFrom,
-    /// The mark of an op served over HTTP at one route.
-    #[role(record, optional)]
-    HttpRoute,
-    /// The template a route's op is served at.
-    #[role(field, optional)]
-    HttpRoutePath,
-    /// The method a route's op is served by.
-    #[role(field, optional)]
-    HttpRouteMethod,
-    /// The mark of a method that sends no body.
-    #[role(record, optional)]
-    HttpBodiless,
-    /// The mark of a field that is a query parameter.
-    #[role(record, optional)]
-    HttpQuery,
-    /// The mark of a field that is a request header.
-    #[role(record, optional)]
-    HttpHeader,
-    /// The name a header is written under.
-    #[role(field, optional)]
-    HttpHeaderName,
-    /// The mark of a field whose value is the whole body.
-    #[role(record, optional)]
-    HttpBody,
-    /// The mark of a result variant that answers with a status.
-    #[role(record, optional)]
-    HttpStatus,
-    /// The status a result variant answers with.
-    #[role(field, optional)]
-    HttpStatusCode,
-    /// The mark of a view.
-    #[role(record)]
-    View,
-    /// The surface a view is at.
-    #[role(field)]
-    ViewAt,
-    /// The members a view shows.
-    #[role(field)]
-    ViewShows,
-    /// How a command writes the elements of its answer as lines.
-    #[role(field)]
-    ViewLayout,
-    /// The type a view shows the values of.
-    #[role(field)]
-    ViewOf,
-    /// The mark of a variant written on a command line as a word of its own.
-    #[role(record, optional)]
-    CliWord,
-    /// That word.
-    #[role(field, optional)]
-    CliWordName,
 }
 
 /// The core's functions std's natives compute, each by its word.

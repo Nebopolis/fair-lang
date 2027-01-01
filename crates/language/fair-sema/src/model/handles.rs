@@ -1634,15 +1634,31 @@ impl<'m> StepRef<'m> {
         }
     }
 
-    /// Whether its guard turns on its event alone: where it can hold at all, some
-    /// value of the event has it hold in each state its machine may be in.
+    /// Whether its guard turns on its event alone, and nothing that the event's
+    /// type (or the op's input types) asks rests on state, an open value, or a
+    /// function with no body: where it can hold at all, some value of the event
+    /// has it hold in each state its machine may be in.
     #[must_use]
     pub fn tests_its_event_alone(&self) -> bool {
         match self.step_guard() {
             Ok(StepGuard::Always) => true,
             Ok(StepGuard::Case(case)) => {
                 let model = self.machine.model;
-                model.turn_on_locals(case.holds().chain(case.fails()))
+                let signed = model.signed();
+                let mut types = Vec::new();
+                match case.on() {
+                    StepOn::Event(_) => {
+                        if let Ok(sig) = signed.sigs().of(self.machine.declared().id()) {
+                            types.extend(sig.on);
+                        }
+                    }
+                    StepOn::Op(served) => {
+                        if let Ok(sig) = signed.sigs().of(served.op) {
+                            types.extend(sig.inputs.iter().map(|input| input.value.ty));
+                        }
+                    }
+                }
+                model.turn_on_locals(case.holds().chain(case.fails()), types)
             }
             Ok(StepGuard::Untaken) | Err(_) => false,
         }

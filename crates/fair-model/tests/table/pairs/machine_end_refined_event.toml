@@ -1,0 +1,39 @@
+of = "machine: end with bodyless event refinement"
+says = "A guard over an event field refined by a function with no body cannot be proved a way on unless that function's contract admits an event that meets the guard."
+guide = "11, Ends"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+enum st = a | b | d
+type few = int where opens(self)
+  via met_by { answer = 0 }
+enum ev = told { n: int } | go { n: few }
+record box { s: st }
+component user
+  via observed.outside
+flow user → desk { told, go }
+component desk
+  var own: box
+  machine m over own.s on ev initial a terminal d otherwise stay
+    a on told → b
+    b on go { @n }
+      | n > 100 → d
+      | else → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn opens(n: int) → bool
+  rule opens_zero must when n = 0 then result
+  rule opens_big must when n > 100 then result
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn opens(n: int) → bool
+  rule opens_zero must when n = 0 then result
+"""

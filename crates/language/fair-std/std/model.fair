@@ -33,5 +33,23 @@ fn carried_back(f: KIND[`flow`]) → set[NAME]
   given carried_back
 fn held_in(n: NAME) → set[NAME]
   given held_in
+fn fields_of(n: KIND[`record` ∪ variant]) → list[KIND[field]]
+  given fields_of
+fn has_default(f: KIND[field]) → bool
+  given has_default
+fn holes_of(t: template) → set[text]
+  given holes_of
+fn written_name(n: NAME) → text
+  given written_name
+fn precedes(a: NAME, b: NAME) → bool
+  given precedes
+fn is_optional(t: TYPE) → bool
+  given is_optional
+fn is_collection(t: TYPE) → bool
+  given is_collection
+fn is_map(t: TYPE) → bool
+  given is_map
+fn record_of(t: TYPE) → KIND[`record`]?
+  given record_of
 fn carries(f: KIND[`flow`]) → set[NAME]
   given carries

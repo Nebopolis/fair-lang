@@ -402,28 +402,6 @@ rule r_a_part_that_leaves_inputs_out_leaves_the_whole_open must then (
     )
   )
 )
-rule r_an_argument_that_must_be_written_has_no_other_source must then (
-  ∀ field ∈ ArgumentField
-  · (
-    ¬ field.omittable()
-    ⇔ (
-      field
-      = ArgumentField {
-        form = field.form,
-        optional = false,
-        has_default = false,
-        in_optional_group = false,
-        has_variable = false
-      }
-      ∧ field.form ≠ FlatForm.listed
-    )
-  )
-)
-rule r_an_answer_with_no_content_has_no_body must then (
-  ∀ code ∈ { 199, 200, 204, 205, 304, 404 }
-  · Status { code }.sends_body() ⇔ code ∈ { 200, 205, 404 }
-)
-
 section laws_of_who_serves_and_who_ends
 
 rule r_no_op_a_transition_takes_is_served_by_a_rule must then (

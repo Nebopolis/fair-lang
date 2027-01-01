@@ -15,7 +15,6 @@ use fair_names::symbols::{EffectId, FieldId, FnId, Group as _, RecordId, VarId};
 use fair_terms::Op;
 
 use crate::form::AttrParts;
-use crate::model::view::LineLayout;
 use crate::term::{Viewed, Viewing};
 
 pub mod role;
@@ -85,7 +84,6 @@ pub const CORE_WORDS: &[Words] = &[
     ModelRole::WORDS,
     InterpRole::WORDS,
     CoreNative::WORDS,
-    LineLayout::WORDS,
     Keeping::WORDS,
     DeliveryMode::WORDS,
 ];
@@ -150,46 +148,6 @@ pub struct WireRoles {
     pub text: FieldId,
 }
 
-/// The marks of std.cli and std.http that say how a command and a route are
-/// written, each with the fields the surface check reads.
-#[derive(Clone, Copy, Debug, Diagnosed)]
-pub(crate) struct SurfaceRoles {
-    pub(crate) program: Option<RecordId>,
-    pub(crate) program_options: Option<FieldId>,
-    pub(crate) word: Option<RecordId>,
-    pub(crate) word_name: Option<FieldId>,
-    pub(crate) positional: Option<RecordId>,
-    pub(crate) group: Option<RecordId>,
-    pub(crate) group_prefixed: Option<FieldId>,
-    pub(crate) env: Option<RecordId>,
-    pub(crate) env_name: Option<FieldId>,
-    pub(crate) service: Option<RecordId>,
-    pub(crate) headers: Option<RecordId>,
-    pub(crate) headers_from: Option<FieldId>,
-    pub(crate) route: Option<RecordId>,
-    pub(crate) route_path: Option<FieldId>,
-    pub(crate) route_method: Option<FieldId>,
-    pub(crate) bodiless: Option<RecordId>,
-    pub(crate) query: Option<RecordId>,
-    pub(crate) header: Option<RecordId>,
-    pub(crate) header_name: Option<FieldId>,
-    pub(crate) body: Option<RecordId>,
-    pub(crate) status: Option<RecordId>,
-    pub(crate) status_code: Option<FieldId>,
-}
-
-/// The record of a view, the fields that state its layout, and the mark
-/// that gives a variant the word its lines spell it as.
-#[derive(Clone, Copy, Debug, Diagnosed)]
-pub(crate) struct ViewRoles {
-    pub(crate) record: RecordId,
-    pub(crate) of: FieldId,
-    pub(crate) at: FieldId,
-    pub(crate) shows: FieldId,
-    pub(crate) layout: FieldId,
-    pub(crate) word: Option<(RecordId, FieldId)>,
-}
-
 /// The declarations of std the checker reads by their roles, found once
 /// when std is declared and shared by every design over it. Each role is
 /// answered in one place.
@@ -252,44 +210,10 @@ pub struct Vocab {
     edge_from: Option<FieldId>,
     /// The optional target field of a graph edge.
     edge_to: Option<FieldId>,
-    /// The marks of std.cli and std.http that say how a command and a route
-    /// are written.
-    pub(crate) surface: SurfaceRoles,
-    /// The record of a view and the fields that state its layout.
-    pub(crate) view: ViewRoles,
     /// The functions of std the checker computes, by their marks.
     pub(crate) ops: Given<Op>,
     /// The functions the checker gives and how.
     pub(crate) gives: Gives,
-}
-
-impl SurfaceRoles {
-    fn of(model: &Given<ModelRole>) -> SurfaceRoles {
-        SurfaceRoles {
-            program: ModelRole::cli_program(model),
-            program_options: ModelRole::cli_program_options(model),
-            word: ModelRole::cli_word(model),
-            word_name: ModelRole::cli_word_name(model),
-            positional: ModelRole::cli_positional(model),
-            group: ModelRole::cli_group(model),
-            group_prefixed: ModelRole::cli_group_prefixed(model),
-            env: ModelRole::cli_env(model),
-            env_name: ModelRole::cli_env_name(model),
-            service: ModelRole::http_service(model),
-            headers: ModelRole::http_headers(model),
-            headers_from: ModelRole::http_headers_from(model),
-            route: ModelRole::http_route(model),
-            route_path: ModelRole::http_route_path(model),
-            route_method: ModelRole::http_route_method(model),
-            bodiless: ModelRole::http_bodiless(model),
-            query: ModelRole::http_query(model),
-            header: ModelRole::http_header(model),
-            header_name: ModelRole::http_header_name(model),
-            body: ModelRole::http_body(model),
-            status: ModelRole::http_status(model),
-            status_code: ModelRole::http_status_code(model),
-        }
-    }
 }
 
 impl Vocab {
@@ -379,15 +303,6 @@ impl Vocab {
             keeping,
             edge_from: ModelRole::edge_from(&model),
             edge_to: ModelRole::edge_to(&model),
-            surface: SurfaceRoles::of(&model),
-            view: ViewRoles {
-                record: ModelRole::view(&model),
-                of: ModelRole::view_of(&model),
-                at: ModelRole::view_at(&model),
-                shows: ModelRole::view_shows(&model),
-                layout: ModelRole::view_layout(&model),
-                word: ModelRole::cli_word(&model).zip(ModelRole::cli_word_name(&model)),
-            },
             ops,
             gives,
         })

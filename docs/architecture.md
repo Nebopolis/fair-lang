@@ -33,7 +33,7 @@ The arrows show the order of the work, and not which crate uses which. A few wor
 - A *question* is what a prover is asked about a goal: a claim, with everything that may be assumed. One goal can need several.
 - *Std* is the standard library, the `.fair` texts in `crates/language/fair-std/std/`. It goes through the same steps once, before any design, and does not load when it has a fault.
 
-The core language defines high-level concepts, and std provides each concrete mechanism. Rust gives no meaning to a concrete mechanism that std names: lifespans are the first example, where the core reads `std.core.lifespan` and `std.process` defines processes with it. What a mechanism means is said in std's `.fair`, Rust in std's own package may compute it, and a design takes std as correct, so a wrong answer of std's Rust is a bug in std. Cost, the command line, web interfaces, views and waits still get their meaning from Rust (ML-7981).
+The core language defines high-level concepts, and std provides each concrete mechanism. Rust gives no meaning to a concrete mechanism that std names: lifespans are the first example, where the core reads `std.core.lifespan` and `std.process` defines processes with it. What a mechanism means is said in std's `.fair`, Rust in std's own package may compute it, and a design takes std as correct, so a wrong answer of std's Rust is a bug in std. Cost and files still get their meaning from Rust (ML-7981).
 
 A fault in a design never stops the check. A line that does not parse keeps its place in the tree and holds its error, and the lines around it still parse. `fair_elab::design` puts later faults in the model, and the check reports them as findings.
 

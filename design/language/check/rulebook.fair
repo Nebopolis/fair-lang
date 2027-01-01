@@ -13,8 +13,6 @@ enum Seen =
   | hole { hole: Hole }
   | shape_pair { a: Shape, b: Shape, one_imports_the_other: bool }
   | formula { shapes: set[RuleShape] }
-  | command_line { line: CommandLine }
-  | route { route: Route }
   | unread { looking: Looking }
   | sent { sent: Sent }
   | carried_item { is_op: bool, is_taken: bool }
@@ -67,12 +65,6 @@ fn found_of(seen: Seen) → set[SaidCode] = (
     "shapes.duplicate"
   )
   | Seen.formula { @shapes } → (each shape ∈ shapes · (shape.code(), Severity.error))
-  | Seen.command_line { @line } → (
-    each fault ∈ command_faults(line) · ("surface." ++ name_of(fault), Severity.error)
-  )
-  | Seen.route { @route } → (
-    each fault ∈ route_faults(route) · ("surface." ++ name_of(fault), Severity.error)
-  )
   | Seen.unread { @looking } → errs(true, name_of(looking) ++ ".undecided")
   | Seen.sent { @sent } → send_found(sent)
   | Seen.carried_item { is_taken = true, etc } → {}
@@ -102,10 +94,6 @@ const plain_errors: set[text] = {
   "machines.terminal",
   "machines.shape",
   "flows.unnamed",
-  "surface.ungrouped",
-  "surface.global",
-  "surface.empty",
-  "surface.unsent",
   "shapes.degenerate_fn",
   "shapes.bool_table",
   "shapes.prose_comment",
