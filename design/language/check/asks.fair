@@ -1,6 +1,7 @@
 # fair
 use std.sets
 use language.base { NonNeg, Severity, Weight }
+use language.names { Realm }
 use language.prove { Claim, DesignError, Goal, GoalForm, ProverLimits }
 
 section asks_codes
@@ -87,6 +88,12 @@ fn is_filed(owed: Owed, obliged: Obliged) → bool = (
 fn is_left_undecided_as(owed: Owed, undecided: Code) → bool = (
   undecided_under(owed.goal.form) = undecided.spelled()
   ∧ undecided.weight = Weight.fixed { severity = Severity.error }
+)
+
+section asks_model
+
+fn is_asked_of_the_model(realm: Realm, over_declared: bool) → bool = (
+  realm ≠ Realm.import ∨ over_declared
 )
 
 section asks_machines

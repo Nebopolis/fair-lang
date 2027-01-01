@@ -374,6 +374,14 @@ impl<'m, K: Kind> Declared<'m, K> {
                 .exported()
     }
 
+    /// Whether a project that the design imports declares it.
+    #[must_use]
+    pub fn is_imported(&self) -> bool {
+        (self.model.signed().names().symbols())
+            .get(self.sym)
+            .is_imported()
+    }
+
     /// What kind of declaration it is.
     #[must_use]
     pub const fn kind(&self) -> SymbolKind {

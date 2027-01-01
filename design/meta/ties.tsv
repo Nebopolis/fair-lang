@@ -269,6 +269,7 @@
 0hcbhh9j	k9fnwmfc:src/elab.rs	Elab::function_parts	carries	worker	42d6ccdb.bdac9f56
 0hcbhh9j	k9fnwmfc:src/elab.rs	Elab::method_parts	carries	worker	42d6ccdb.34cca7e5
 0hcbhh9j	k9fnwmfc:src/elab.rs	finish_body	carries	worker	42d6ccdb.292ea939
+0hhe66yf	brwbsx4t:src/model.rs	ask	carries	worker
 0hvek76h	z0ys07xq:src/places.rs	Scratch	carries	worker	71eadb9d.2eef8d2f
 0hvek76h	z0ys07xq:src/places.rs	Scratch::path	carries	worker	71eadb9d.ce8f9ce2
 0hx0t4ae	4wycjk5d:src/outline.rs	NodeSpans	carries	worker	6ddc3afa.10c6e5b5
@@ -10802,6 +10803,7 @@ jzwnphjm	s8an18b8:src/model/declared.rs	Declared::carries	carries	worker	f4bcbf1
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::declared_name	carries	worker	f4bcbf1a.f57f7789
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::exported	carries	worker	f4bcbf1a.7d15f7fd
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::id	carries	worker	f4bcbf1a.f04a36ff
+jzwnphjm	s8an18b8:src/model/declared.rs	Declared::is_imported	carries	worker
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::kind	carries	worker	f4bcbf1a.17bd0090
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::member	carries	worker	f4bcbf1a.4c9b26b5
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::members	carries	worker	f4bcbf1a.5e6d7e14
@@ -12924,6 +12926,7 @@ qaajv1c7	6x2qb4ms:src/symbols.rs	Sym::id	carries	worker	65851683.738c8b0e
 qaajv1c7	6x2qb4ms:src/symbols.rs	Sym::kind	carries	worker	65851683.98d1bdf1
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol	carries	worker	65851683.06f65d80
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::exported	carries	worker	65851683.a413ed99
+qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::is_imported	carries	worker
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::name	carries	worker	65851683.ceafdfd4
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::realm	carries	worker	65851683.54b73810
 qaajv1c7	6x2qb4ms:src/symbols.rs	SymbolId	carries	worker	65851683.e886a8f8
