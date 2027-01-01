@@ -79,6 +79,11 @@ pub(crate) enum CheckRole {
     QuotaPer,
     /// Where the service states it.
     QuotaSource,
+    /// The mark of a call or command given up after a time (`clock.limit`).
+    #[role(record)]
+    Limit,
+    /// How long a caller waits before giving a call up (`clock.limit.most`).
+    LimitMost,
     /// The mark of a call whose calls do or do not stop when its caller stops waiting.
     #[role(record)]
     Cancel,

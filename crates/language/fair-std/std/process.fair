@@ -28,8 +28,9 @@ fn shell_quote(t: text) → text ∈ text where 0 ∈ utf8_bytes(t) ∨ shell_wo
 record own_group {}
   via attr { on = { `op`, `effect`, `fn` } }
 record detached {}
-  given detached
   via attr { on = { `op`, `effect`, `fn` } }
+fn is_detached(n: KIND[`op` ∪ `effect`]) → bool = attr_of(n, detached) ≠ none
+  via not_waited
 record holds_pipes {}
   via attr { on = { `interface`, `op`, `effect`, `fn` } }
 record exec {}

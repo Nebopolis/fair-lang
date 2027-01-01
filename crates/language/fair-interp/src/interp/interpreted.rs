@@ -7,15 +7,16 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use crate::eval::Eval;
+use crate::eval::{Eval, WaitError};
 use crate::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
 use crate::range::RangeValue;
 use fair_names::marks::Given;
 use fair_names::standard::StdError;
-use fair_names::symbols::{Callable, ConstId, Group as _, RecordId, RuleId, Sym, ValueId};
+use fair_names::symbols::{Callable, ConstId, Group as _, Holder, RecordId, RuleId, Sym, ValueId};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelPartial};
-use fair_sema::model::{Modelled, StdModel};
+use fair_sema::model::{Modelled, StdModel, WaitSets};
+use fair_sema::std_items::WaitMark;
 use fair_sema::std_items::role::CoreNative;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::{Again, Ask, Said, Tested};
@@ -57,6 +58,9 @@ pub struct Interpreted {
     said: Mutex<SaidOfTypes>,
     /// The refinements of each such type, each after those its condition rests on.
     in_turn: Mutex<HashMap<TyId, Arc<[Ask]>>>,
+    /// What the design's wait functions answer of its events, ops, and effects,
+    /// alongside any wait function failures.
+    waits: OnceLock<(WaitSets, Vec<WaitError>)>,
 }
 
 /// What a type says of a value of it, with the parts where that stops.
@@ -148,6 +152,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            waits: OnceLock::new(),
         })
     }
 
@@ -166,6 +171,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            waits: OnceLock::new(),
         }
     }
 
@@ -185,6 +191,7 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            waits: OnceLock::new(),
         }
     }
 
@@ -275,7 +282,63 @@ impl Interpreted {
             samples: Mutex::default(),
             said: Mutex::default(),
             in_turn: Mutex::default(),
+            waits: OnceLock::new(),
         }
+    }
+
+    /// What the design's wait functions answer of its events, ops, and effects, computed once.
+    #[must_use]
+    pub fn waits(&self) -> &WaitSets {
+        &self.waits_computed().0
+    }
+
+    /// Wait functions that did not compute for an op, effect, or event of the design.
+    #[must_use]
+    pub fn wait_errors(&self) -> &[WaitError] {
+        &self.waits_computed().1
+    }
+
+    fn waits_computed(&self) -> &(WaitSets, Vec<WaitError>) {
+        self.waits.get_or_init(|| {
+            let model = self.model();
+            let mut eval = Eval::over(self);
+            let mut sets = WaitSets::default();
+            let mut errors = Vec::new();
+            for v in model.every::<kind::Variant>() {
+                let sym = v.sym();
+                let args = [EvalValue::Node(Holder::Decl(sym))];
+                match eval.min_wait(WaitMark::ComesWithin, sym, &args, v.at()) {
+                    Ok(Some(_)) => {
+                        sets.timed.insert(v.id());
+                    }
+                    Ok(None) => {}
+                    Err(err) => errors.push(err),
+                }
+            }
+            let mut check = |mark, sym, at, target: &mut BTreeSet<Sym>| {
+                let args = [EvalValue::Node(Holder::Decl(sym))];
+                match eval.any_wait(mark, sym, &args, at) {
+                    Ok(true) => {
+                        target.insert(sym);
+                    }
+                    Ok(false) => {}
+                    Err(err) => errors.push(err),
+                }
+            };
+            for op in model.every::<kind::Op>() {
+                check(WaitMark::NotWaited, op.sym(), op.at(), &mut sets.not_waited);
+            }
+            for ef in model.every::<kind::Effect>() {
+                check(WaitMark::NotWaited, ef.sym(), ef.at(), &mut sets.not_waited);
+                check(
+                    WaitMark::WaitsOutside,
+                    ef.sym(),
+                    ef.at(),
+                    &mut sets.waits_outside,
+                );
+            }
+            (sets, errors)
+        })
     }
 
     /// The design's folders as an evaluation reads them, or none for std's.

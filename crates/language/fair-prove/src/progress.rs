@@ -7,7 +7,7 @@
 //!   path waits, in its states and in the calls its steps make, adds to no
 //!   more than d (the timeline module composes the waits);
 //! - every call of an op that a step of a machine takes answers within the
-//!   op's `clock.limit`, composed the same way;
+//!   op's `ends_within` bound, composed the same way;
 //! - `when P then once Q` over one machine's states holds when no path
 //!   from the initial state reaches a state where P holds without passing
 //!   a state where Q holds;
@@ -89,11 +89,11 @@ impl<'m> Runs<'_, 'm> {
         self.once(rule, contract, PastClaim::Event(event))
     }
 
-    /// Whether every call of `op` that a step of a machine takes answers within the least `clock.limit` in effect on the op: the waits of the calls each such step makes, composed as for a bounded run. An op with a limit that no step takes holds: the limit is a bound no step can break. An op with no limit has no bound to prove.
+    /// Whether every call of `op` that a step of a machine takes answers within its `ends_within` bound: the waits of the calls each such step makes, composed as for a bounded run. An op with a bound that no step takes holds: the bound is one no step can break. An op with no bound has none to prove.
     pub(crate) fn answers(&self, op: Declared<'m, kind::Op>) -> Concluding<'m> {
         let within = self.prover.within();
         let mut eval = Eval::over(within);
-        let limit = match eval.limit(op, None) {
+        let limit = match eval.ends_within(op, None) {
             Ok(Some(limit)) => limit,
             Ok(None) => return Err(NoTerm::NO_TACTIC),
             Err(why) => return Err(NoTerm::from(why)),
@@ -405,7 +405,7 @@ impl<'m> Runs<'_, 'm> {
             receivers,
             roots,
             between,
-        } = match model.settle_steps(&reads) {
+        } = match model.settle_steps(&reads, within.waits()) {
             Ok(found) => found,
             Err(why) => return Some(Err(NoTerm::Failed(why.clone()))),
         };
@@ -877,6 +877,8 @@ fn targets<'m, 'b>(
     Ok(Some(m.per_state(|state| named.contains(&*state))))
 }
 
+type MatchedStep<'m, 'b> = (Own<'b, StepRef<'m>>, Vec<Event>);
+
 /// The steps on one of the occasion's events, each with the matching events.
 ///
 /// # Errors
@@ -885,7 +887,7 @@ fn targets<'m, 'b>(
 fn steps_on<'m, 'b>(
     m: Branded<'m, 'b>,
     rule: &Contract<'m>,
-) -> Result<Vec<(Own<'b, StepRef<'m>>, Vec<Event>)>, NoTerm<'m>> {
+) -> Result<Vec<MatchedStep<'m, 'b>>, NoTerm<'m>> {
     let mut steps = Vec::new();
     for step in m.steps() {
         let mut matched = Vec::new();
@@ -910,6 +912,7 @@ fn steps_on<'m, 'b>(
 }
 
 /// What a `once` / `last(e) ≠ none` / `since(e) ≠ none` claim asks to have happened.
+#[derive(Clone, Copy)]
 enum PastClaim<'m> {
     State(TermRef<'m>),
     Event(TermRef<'m>),

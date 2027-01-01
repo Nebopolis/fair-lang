@@ -745,8 +745,8 @@ fn waits<'m>(
 ) -> (Option<CitedText<Cited>>, bool) {
     let roles = cx.roles();
     let node = command.declared.at().unwrap_or(command.budget.at());
-    let limit = cx.model().limit_at(node).map(|most| {
-        let most = eval.value(most).ok();
+    let limit = cx.model().nearest(node, roles.limit).map(|attr| {
+        let most = eval.given(attr, roles.limit_most).ok();
         match most.as_ref().and_then(|most| most.raw().as_num()) {
             Some(ms) => CitedText::new().text(&millis(ms)),
             None => CitedText::new().text("a span the check does not compute"),

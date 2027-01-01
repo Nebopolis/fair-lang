@@ -88,6 +88,39 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             }
         }
     }
+    let mut failed_on = BTreeSet::new();
+    for err in cx.within().wait_errors() {
+        failed_on.insert(err.on);
+        report_wait_error(model, err, out);
+    }
+    let mut eval = fair_interp::eval::Eval::over(cx.within());
+    for op in model.declared_by_design::<kind::Op>() {
+        if !failed_on.contains(&op.sym())
+            && let Err(err) = eval.ends_within_err(op, None)
+        {
+            report_wait_error(model, &err, out);
+        }
+    }
+}
+
+fn report_wait_error(
+    model: &fair_sema::model::Modelled,
+    err: &fair_interp::eval::WaitError,
+    out: &mut Report<'_, '_>,
+) {
+    let on = model.declaration(err.on);
+    let func = model.handle::<kind::Fn>(err.func);
+    let Some(at) = on.at_design().or_else(|| func.at_design()) else {
+        return;
+    };
+    let what = CitedText::new()
+        .cite(func.path())
+        .text(" on ")
+        .cite(on.path());
+    let why = fair_sema::model::value::ModelNoValue::new(model, err.why.clone());
+    if let Some(unread) = Unread::of(Looking::Waits, what, &why) {
+        out.say((at, Subject::declared(func)), &unread);
+    }
 }
 
 /// Each rule a machine is held to, after or across each step that writes
@@ -225,17 +258,19 @@ fn starting<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
     }
 }
 
-/// That each op's server answers a call within the op's limit, where it has one.
+/// That each op's server answers a call within its `ends_within` bound, where it has one.
 fn answering<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
+    let mut eval = fair_interp::eval::Eval::over(cx.within());
     for op in cx.model().declared::<kind::Op>() {
-        let Some(node) = op.at().filter(|_| op.limited(None)) else {
-            continue;
-        };
-        let about = About {
-            node,
-            subject: Subject::WHOLE,
-        };
-        out.oblige(about, Answers { op }, WaitsCode::Late);
+        if let Some(node) = op.at()
+            && matches!(eval.ends_within(op, None), Ok(Some(_)))
+        {
+            let about = About {
+                node,
+                subject: Subject::WHOLE,
+            };
+            out.oblige(about, Answers { op }, WaitsCode::Late);
+        }
     }
 }
 

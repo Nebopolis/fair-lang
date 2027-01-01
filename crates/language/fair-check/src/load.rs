@@ -655,7 +655,11 @@ impl<'m> Rates<'m> {
     /// What `line` brings its receiver to hold at once, or none where it
     /// carries no waited op or its calls grow without bound.
     fn term(&mut self, line: LineRef<'m>) -> Result<Option<Term>, Gap> {
-        let ops: Vec<_> = line.ops().filter(Declared::waits).collect();
+        let not_waited = &self.eval.within().waits().not_waited;
+        let ops: Vec<_> = line
+            .ops()
+            .filter(|op| !not_waited.contains(&op.sym()))
+            .collect();
         if ops.is_empty() {
             return Ok(None);
         }
@@ -663,7 +667,7 @@ impl<'m> Rates<'m> {
         for op in &ops {
             let limit = self
                 .eval
-                .limit(*op, Some(line))
+                .ends_within(*op, Some(line))
                 .map_err(|why| {
                     let (op, said) = (op.path(), why.said());
                     Gap::of(line, Why::Limit { op, said })

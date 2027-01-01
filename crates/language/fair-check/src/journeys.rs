@@ -76,7 +76,7 @@ pub(crate) fn check<'m>(cx: &'m Cx<'_>, out: &mut Report<'_, '_>) {
             let record = model.state_record().map(Declared::any);
             for step in model.steps() {
                 let events: Vec<_> = step.events().map(Declared::any).collect();
-                let Ok(crossings) = step.crossings() else {
+                let Ok(crossings) = step.all_crossings() else {
                     continue;
                 };
                 let crossings: Vec<_> = crossings.collect();

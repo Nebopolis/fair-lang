@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use fair_base::{Cited, CitedText};
-use fair_lang_base::{Rational, Reported};
+use fair_lang_base::Reported;
 use fair_syntax::NodeRef;
 
 use crate::elaborated::HasTerms as _;
@@ -14,17 +14,16 @@ use crate::form::{AttrParts, AttrSite};
 use crate::model::declared::kind;
 use crate::term::Opened;
 use fair_names::layout::{LaidOut, Layout};
-use fair_names::symbols::{
-    EffectId, FieldId, Group as _, Holder, LineAt, OfHolder as _, OpId, Sym,
-};
-use fair_terms::{Callee, StepMade, TermRef};
+use fair_names::symbols::{FieldId, Group as _, Holder, LineAt, OfHolder as _, Sym};
+use fair_terms::TermRef;
 
 use super::Modelled;
 use super::applied::{AttrMisuse, Effect, HasAttrs as _, WrittenAttr, WrittenId};
-use super::declared::{Any, Declared, Limitable};
+use super::declared::{Any, Declared};
 use super::flow::{HasFlows as _, Landing, NotTaken, Sent};
 use super::handles::{MachineRef, State, StepRef};
 use super::machine::{Event, Home};
+use super::reach::WaitSets;
 
 /// What an attribute is written on: a declaration, which may have no node of its own, or a
 /// line.
@@ -471,6 +470,7 @@ impl<'m> LineRef<'m> {
     /// raises: the entry's node, its first item, and why.
     pub fn unraised(
         &self,
+        waits: &WaitSets,
     ) -> impl Iterator<Item = (NodeRef, Declared<'m, kind::Item>, Unraised)> + use<'m> {
         let from = self.from();
         let mut out = Vec::new();
@@ -491,7 +491,7 @@ impl<'m> LineRef<'m> {
         for (carried_at, items) in self.entries() {
             let home = Some(from);
             if items.is_empty()
-                || !items.iter().all(Declared::raised_by_send)
+                || !items.iter().all(|i| i.raised_by_send(waits))
                 || items.iter().any(|i| sends_of(*i, home))
             {
                 continue;
@@ -555,7 +555,7 @@ impl<'m> LineRef<'m> {
                 return all;
             };
             for step in model.steps() {
-                let Ok(crossings) = step.crossings() else {
+                let Ok(crossings) = step.all_crossings() else {
                     return all;
                 };
                 let key = (machine.id(), step.id);
@@ -718,28 +718,18 @@ impl<'m> SentRef<'m> {
     }
 }
 
-/// A send or an op call as one step makes it: the row of the flow table, with where it
-/// arrives from the step's home and whether the step waits for it.
+/// A send or an op call as one step makes it: the row of the flow table and
+/// the step's home.
 #[derive(Clone, Copy, Debug)]
 pub struct Crossing<'m> {
     pub(crate) row: SentRef<'m>,
     step: StepRef<'m>,
     by: Home,
-    waited: bool,
 }
 
 impl<'m> Crossing<'m> {
-    pub(crate) const fn of(
-        step: StepRef<'m>,
-        row: SentRef<'m>,
-        (by, waited): (Home, bool),
-    ) -> Crossing<'m> {
-        Crossing {
-            row,
-            step,
-            by,
-            waited,
-        }
+    pub(crate) const fn of(step: StepRef<'m>, row: SentRef<'m>, by: Home) -> Crossing<'m> {
+        Crossing { row, step, by }
     }
 
     /// Whether it is a send, and not the call of an op.
@@ -775,19 +765,6 @@ impl<'m> Crossing<'m> {
         let here = landings.filter(move |landing| landing.from == by);
         let machine_input = here.filter(|landing| !matches!(landing.item, FlowItem::Data(_)));
         machine_input.map(move |landing| Arrival { model, landing })
-    }
-
-    /// Whether the step waits for this call's answer (an op not marked `via process.detached`,
-    /// not under a detached or blocking effect; never for a send).
-    #[must_use]
-    pub fn waits(&self) -> bool {
-        self.waited
-            && self
-                .row
-                .sent
-                .makes
-                .call()
-                .is_some_and(|op| !self.row.model.is_detached(op.symbol()))
     }
 
     /// Whether the call is answered by an event that each state the step enters leaves on, so
@@ -850,11 +827,11 @@ impl<'m> Reply<'m> {
     /// A send the answer reads does not read.
     pub(crate) fn brought_by(&self, arrival: Arrival<'m>) -> Result<bool, &'m Reported> {
         let receiver = arrival.receiver();
-        let origins = self
+        let mut flows = self
             .events
             .iter()
-            .flat_map(|event| self.machine.origins(*event));
-        if origins.flatten().any(|line| line.from().any() == receiver) {
+            .flat_map(|event| self.machine.incoming_flows(*event));
+        if flows.any(|line| line.from().any() == receiver) {
             return Ok(true);
         }
         let model = self.machine.model;
@@ -913,20 +890,13 @@ impl<'m> Arrival<'m> {
         self.landing.item.as_event()
     }
 
-    /// The least `most` of the `clock.limit`s in effect on the call it brings, the op's and its
-    /// flow line's, each as `value` computes it. None for a send, and where no limit is in effect.
-    ///
-    /// # Errors
-    /// The first limit `value` fails on.
-    pub fn limit<E>(
-        &self,
-        value: impl FnMut(TermRef<'m>) -> Result<Rational, E>,
-    ) -> Result<Option<Rational>, E> {
+    /// The op this arrival brings, none for an event or data.
+    #[must_use]
+    pub fn op(&self) -> Option<Declared<'m, kind::Op>> {
         let FlowItem::Op(op) = self.landing.item else {
-            return Ok(None);
+            return None;
         };
-        let line = self.landing.line.map(|id| LineRef::of(self.model, id));
-        Declared::<kind::Op>::of(self.model, Sym::from(op)).limit(line, value)
+        Some(Declared::of(self.model, Sym::from(op)))
     }
 
     /// Each step of the receiver's machines that takes what it brings: a transition on the op or the event, or the step that serves the op by its rules. None where no machine of the receiver takes it.
@@ -1003,83 +973,6 @@ impl<'m> Declared<'m, kind::Record> {
     }
 }
 
-impl<'m> Declared<'m, kind::Event> {
-    /// The wait its timer's attribute gives, where a timer raises it; none for an op.
-    #[must_use]
-    pub fn timer_after(&self) -> Option<TermRef<'m>> {
-        let model = self.model;
-        let vocab = model.vocab();
-        let timer = vocab.timer?;
-        let after = vocab.timer_after?;
-        let applied = model.applied();
-        let written = (applied.own(Holder::Decl(self.sym())).iter())
-            .map(|id| applied.get(*id))
-            .find(|one| one.record == timer)?;
-        let term = written.gives(after)?;
-        let opened = model.bodies().sound(written.site)?;
-        Some(opened.terms.term(term))
-    }
-}
-
-impl<'m, K: Limitable> Declared<'m, K> {
-    /// Whether a call of it waits: not at all when `via process.detached` cuts it off.
-    #[must_use]
-    pub fn waits(&self) -> bool {
-        let sym = self.sym();
-        if self.model.is_detached(sym) {
-            return false;
-        }
-        if OpId::of(sym).is_some() {
-            return true;
-        }
-        EffectId::of(sym).is_some_and(|e| {
-            !self
-                .model
-                .reaching()
-                .of(Callee::Made(StepMade::Effect(e)))
-                .blocks
-                .is_empty()
-        })
-    }
-
-    /// The terms of the `most` of each `clock.limit` in effect on a call of it, over `line`
-    /// where one carries the call: the nearest the declaration's chain gives and the nearest
-    /// the line's gives. None where the call is not waited for.
-    fn limits(&self, line: Option<LineRef<'m>>) -> Vec<TermRef<'m>> {
-        if !self.waits() {
-            return Vec::new();
-        }
-        let model = self.model;
-        let nodes = self.at().into_iter().chain(line.map(|line| line.at()));
-        nodes.filter_map(|node| model.limit_at(node)).collect()
-    }
-
-    /// Whether a `clock.limit` is in effect on a call of it over `line`, whatever its value.
-    #[must_use]
-    pub fn limited(&self, line: Option<LineRef<'m>>) -> bool {
-        !self.limits(line).is_empty()
-    }
-
-    /// The least `most` of the `clock.limit`s in effect on a call of it, over
-    /// `line` where one carries the call, each as `value` computes it. None
-    /// where no limit is in effect.
-    ///
-    /// # Errors
-    /// The first limit `value` fails on.
-    pub fn limit<E>(
-        &self,
-        line: Option<LineRef<'m>>,
-        mut value: impl FnMut(TermRef<'m>) -> Result<Rational, E>,
-    ) -> Result<Option<Rational>, E> {
-        let mut least: Option<Rational> = None;
-        for term in self.limits(line) {
-            let wait = value(term)?;
-            least = Some(least.map_or(wait, |least| least.min(wait)));
-        }
-        Ok(least)
-    }
-}
-
 impl<'m> Declared<'m, kind::Component> {
     /// Each flow line to it.
     pub fn flows_in(&self) -> impl Iterator<Item = LineRef<'m>> + use<'m> {
@@ -1130,13 +1023,13 @@ impl<'m> Declared<'m, kind::Machine> {
 }
 
 impl Declared<'_, kind::Item> {
-    /// Whether a send raises it: data, or an event its own component's
-    /// timer does not raise. An op is called, not sent.
+    /// Whether a send raises it: data, or an event no `comes_within` function
+    /// raises on its own. An op is called, not sent.
     #[must_use]
-    pub(crate) fn raised_by_send(&self) -> bool {
+    pub(crate) fn raised_by_send(&self, waits: &WaitSets) -> bool {
         match self.id() {
             FlowItem::Data(_) => true,
-            FlowItem::Event(event) => !self.model.flows().timed(event),
+            FlowItem::Event(event) => !waits.timed.contains(&event),
             FlowItem::Op(_) => false,
         }
     }
@@ -1212,15 +1105,6 @@ impl Modelled {
     ) -> Option<AttrRef<'_>> {
         let (_, chain) = self.effects_at(node).find(|(found, _)| *found == record)?;
         chain.first().copied()
-    }
-
-    /// The term of the `most` of the nearest `clock.limit` in effect on `node`, where one is.
-    pub fn limit_at(&self, node: NodeRef) -> Option<TermRef<'_>> {
-        let vocab = self.vocab();
-        let (limit, most) = (vocab.limit?, vocab.limit_most?);
-        let limit = Declared::<kind::Record>::of(self, Sym::from(limit));
-        let most = Declared::<kind::Field>::of(self, Sym::from(most));
-        self.nearest(node, limit)?.gives(most)
     }
 
     /// The node of each line that declares no symbol.

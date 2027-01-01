@@ -26,6 +26,7 @@ pub mod start;
 pub mod steps;
 pub mod surface;
 pub mod told;
+pub use reach::WaitSets;
 pub mod value;
 pub mod view;
 mod whole;
@@ -629,10 +630,16 @@ impl Modelled {
             .map(|result| result.map(|of| MachineRef::of(self, of)))
     }
 
-    /// The walk of what a call reaches, over this model's effects, attributes and bodies.
-    fn reaching(&self) -> reach::Reaching<'_> {
+    /// The walk of every call reachable from a step, ignoring whether waited for.
+    fn reaching_all(&self) -> reach::Reaching<'_, 'static> {
         let model = &self.model;
-        reach::Reaching::new(&model.elaborated, &model.attrs, &model.effects)
+        reach::Reaching::all_calls(&model.elaborated, &model.effects)
+    }
+
+    /// The walk of what a call reaches, classifying waited calls and `waits_outside` effects.
+    fn reaching_waits<'a, 'w>(&'a self, waits: &'w WaitSets) -> reach::Reaching<'a, 'w> {
+        let model = &self.model;
+        reach::Reaching::with_waits(&model.elaborated, &model.effects, waits)
     }
 
     /// Whether some step is asked to keep `rule`: one of a machine, one no
@@ -708,11 +715,10 @@ impl Modelled {
         None
     }
 
-    /// Whether `sym` carries `process.detached`.
-    pub(super) fn is_detached(&self, sym: Sym) -> bool {
-        self.vocab()
-            .detached
-            .is_some_and(|d| self.applied().carries(Holder::Decl(sym), d))
+    /// Every function in std or the design carrying the wait mark `mark`.
+    pub fn wait_fns(&self, mark: crate::std_items::WaitMark) -> impl Iterator<Item = FnId> + '_ {
+        let record = self.vocab().waits[mark as usize];
+        self.applied().carrying(record).filter_map(FnId::of_holder)
     }
 
     /// Callables (`fn` or inherent `op`) marked with the optional `observed` attribute.

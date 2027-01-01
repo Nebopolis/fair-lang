@@ -77,7 +77,7 @@ pub trait RefinedType: Kind {
         Self: Sized;
 }
 
-/// A declaration a call is of, which a `clock.limit` may bound: an op or an effect.
+/// A declaration a call is of, which `ends_within` or `not_waited` may answer for: an op or an effect.
 pub trait Limitable: Kind {}
 
 impl Limitable for kind::Op {}
@@ -2883,12 +2883,12 @@ impl<'m> CalleeRef<'m> {
         Some(ReachAt::borrowed(model, footprint.declared_writes()))
     }
 
-    /// Each effect `via clock.blocking` a call of it waits for, at any depth, that no
-    /// `process.detached` on the path cuts off, with how many calls wait on it and the callee
-    /// where that is another effect. A blocking effect is one call, so what it calls is not
+    /// Each `waits_outside` effect a call of it waits for, at any depth, that no
+    /// `not_waited` on the path cuts off, with how many calls wait on it and the callee
+    /// where that is another effect. A `waits_outside` effect is one call, so what it calls is not
     /// walked.
     #[must_use]
-    pub(super) fn blocks(&self, reaching: &mut Reaching<'m>) -> Vec<Blocking<'m>> {
+    pub(super) fn blocks(&self, reaching: &mut Reaching<'m, '_>) -> Vec<Blocking<'m>> {
         let model = self.model;
         let reached = reaching.of(self.callee);
         let called = || self.declared().path();

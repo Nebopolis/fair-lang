@@ -206,7 +206,6 @@ pub(crate) struct FlowTable {
     homes: BTreeMap<MachineId, Home>,
     events: BTreeMap<MachineId, Result<Box<[VariantId]>, Reported>>,
     servers: BTreeMap<OpId, BTreeSet<Server>>,
-    timed: BTreeSet<VariantId>,
     observed: BTreeSet<VariantId>,
     /// The sends and op calls written in each body.
     written: BTreeMap<BodyKey, Vec<SentId>>,
@@ -325,12 +324,6 @@ impl DataFlow {
         self.servers(op).next().is_some()
     }
 
-    /// Whether its own component's timer raises `event`.
-    #[must_use]
-    pub(crate) fn timed(&self, event: VariantId) -> bool {
-        self.0.layers().any(|layer| layer.timed.contains(&event))
-    }
-
     /// Whether `event` is the world's to raise: it carries `observed`.
     #[must_use]
     pub(crate) fn observed(&self, event: VariantId) -> bool {
@@ -389,15 +382,12 @@ impl DataFlow {
             flow.components.insert(component, row);
         }
         for event in flow.events.values().flatten().flatten() {
-            if marked(event.symbol(), vocab.timer) {
-                flow.timed.insert(*event);
-            }
             if marked(event.symbol(), vocab.observed) {
                 flow.observed.insert(*event);
             }
         }
         flow.taken(machines);
-        flow.steps(typed, applied, effects);
+        flow.steps(typed, effects);
         let landed = layers.landings(typed);
         layers.0.own_mut().land(landed);
         layers
@@ -488,7 +478,7 @@ impl DataFlow {
 impl FlowTable {
     /// Reads who serves each op, and each send and op call with the homes
     /// whose steps make it.
-    fn steps(&mut self, typed: &Elaborated, applied: &Applied, effects: &Effects) {
+    fn steps(&mut self, typed: &Elaborated, effects: &Effects) {
         let bodies = typed.bodies();
         let mut made: Vec<BodyCalls<'_>> = Vec::new();
         // Every form in one pass, so the sends keep the order their bodies are elaborated in.
@@ -520,7 +510,7 @@ impl FlowTable {
             });
             made.push((key, makers, calls));
         }
-        let mut reaching = Reaching::new(typed, applied, effects);
+        let mut reaching = Reaching::all_calls(typed, effects);
         let reached = reach(&made, &mut reaching);
         let send = typed.vocab().send;
         let symbols = typed.signed().names().symbols();
@@ -584,7 +574,7 @@ impl FlowTable {
     fn unnamed(
         &mut self,
         typed: &Elaborated,
-        reaching: &mut Reaching<'_>,
+        reaching: &mut Reaching<'_, '_>,
         crossings: &BTreeMap<BodyKey, Vec<(NodeRef, Makes)>>,
     ) {
         let sigs = typed.signed().sigs();
@@ -856,7 +846,10 @@ impl<'a> Written<'a> {
 /// The homes that reach each body: through the calls of a machine's, a component's or a
 /// folder's steps, the effects and definitions those call, and the rules of the ops they call
 /// on a value.
-fn reach(made: &[BodyCalls<'_>], reaching: &mut Reaching<'_>) -> BTreeMap<BodyKey, BTreeSet<Home>> {
+fn reach(
+    made: &[BodyCalls<'_>],
+    reaching: &mut Reaching<'_, '_>,
+) -> BTreeMap<BodyKey, BTreeSet<Home>> {
     let mut reached: BTreeMap<BodyKey, BTreeSet<Home>> = BTreeMap::new();
     for (_, makers, own) in made {
         let Makers::Homes(homes) = makers else {
@@ -1030,15 +1023,6 @@ pub(crate) enum EventSource {
 }
 
 impl EventSource {
-    /// The flow line, none for another source.
-    #[must_use]
-    pub(crate) const fn flow(self) -> Option<FlowLineId> {
-        match self {
-            EventSource::Flow(flow) => Some(flow),
-            EventSource::Timer | EventSource::Observed | EventSource::Send(_) => None,
-        }
-    }
-
     /// Whether it delivers the event: a timer, the world and a send each
     /// raise it, and a flow where `through` says so.
     pub(crate) fn delivers(self, through: impl FnOnce(FlowLineId) -> bool) -> bool {
