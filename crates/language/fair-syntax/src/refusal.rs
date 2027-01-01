@@ -31,9 +31,6 @@ pub(crate) enum Refusal {
     /// The node binds no hole.
     #[is(built = "pub(crate)")]
     NoHole,
-    /// The node binds a hole where the edit changes a value.
-    #[is(built = "pub(crate)")]
-    Hole,
 }
 
 /// Why a [`Draft`](crate::Draft) refuses an edit or does not write, shown
@@ -52,7 +49,6 @@ fair_base::error!(Error(Refusal): fair_base::Cited {
     Refusal::HeadUnread => ["the node's head does not read"],
     Refusal::Unchanged => ["the node is so already"],
     Refusal::NoHole => ["the node binds no hole"],
-    Refusal::Hole => ["the node binds a hole"],
 });
 
 impl Error {
@@ -144,8 +140,7 @@ impl EditRefused {
                 | Refusal::NotOne
                 | Refusal::Missing
                 | Refusal::Unchanged
-                | Refusal::NoHole
-                | Refusal::Hole,
+                | Refusal::NoHole,
             ) => {
                 written(to, member, "is no member")?;
                 to.text(" takes: ")?;
@@ -160,10 +155,8 @@ impl EditRefused {
                 | Refusal::Missing
                 | Refusal::Form
                 | Refusal::HeadUnread
-                | Refusal::NoHole
-                | Refusal::Hole,
+                | Refusal::NoHole,
             ) => of(to, " stands where no `pub` marks a node"),
-            (Edit::Set(_), Refusal::Hole) => of(to, " holds a hole; resolve it with `resolve`"),
             (Edit::Set(_), Refusal::Form) => of(to, " is no const that binds a value with `=`"),
             (Edit::Set(_), Refusal::HeadUnread) => {
                 of(to, " takes no value while its head does not read")
@@ -185,11 +178,7 @@ impl EditRefused {
             )
             | (
                 Edit::Resolve(value),
-                Refusal::Unread(_)
-                | Refusal::NotOne
-                | Refusal::HeadUnread
-                | Refusal::Unchanged
-                | Refusal::Hole,
+                Refusal::Unread(_) | Refusal::NotOne | Refusal::HeadUnread | Refusal::Unchanged,
             ) => {
                 written(to, value, "is no value of")?;
                 to.text(": ")?;
