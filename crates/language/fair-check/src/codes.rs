@@ -279,14 +279,17 @@ pub(crate) enum CompositionCode {
     Undecided,
 }
 
-/// The codes of the `waits` kind, std.clock's: an op's server answers within
-/// the op's limit.
+/// The codes of the `waits` kind: an op's server answers within its bound,
+/// and wait functions compute for the ops, effects, and events checked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
 #[codes(word = "waits")]
 pub(crate) enum WaitsCode {
     /// A call of an op that its server may answer after the op's limit.
     #[codes(code = "late", severity = Error)]
     Late,
+    /// A wait function did not compute for an op, effect, or event.
+    #[codes(code = "undecided", severity = Error)]
+    Undecided,
 }
 
 /// The codes of the `cost` kind, std.cost's: in every state the design

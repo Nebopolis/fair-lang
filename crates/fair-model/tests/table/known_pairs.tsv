@@ -2,6 +2,3 @@
 false-but-silent	cross_folder_pub_rule
 false-but-silent	store_file_same_path
 guide-unclear	fn_observed_claim
-true-but-breaks	time_deadline_otherwise_stay
-true-but-undecided	time_last
-true-but-undecided	time_since

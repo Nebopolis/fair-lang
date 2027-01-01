@@ -116,6 +116,19 @@ pub(crate) struct LifespanRoles {
     pub(crate) cuts: FieldId,
 }
 
+/// Which of the four wait questions a marked function answers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WaitMark {
+    /// Most time a call of an op or effect waits.
+    EndsWithin = 0,
+    /// Most time until a waited event arrives.
+    ComesWithin = 1,
+    /// Whether an effect waits for something outside the design.
+    WaitsOutside = 2,
+    /// Whether a caller goes on without waiting for an op or effect.
+    NotWaited = 3,
+}
+
 /// The mark of a flow that promises how items arrive, with its field and enum cases.
 #[derive(Clone, Debug, Diagnosed)]
 pub(crate) struct DeliversRoles {
@@ -224,18 +237,8 @@ pub struct Vocab {
     pub(crate) outside: Option<RecordId>,
     /// The optional mark of a world fact (`std.observed.fact`).
     pub(crate) fact: Option<RecordId>,
-    /// The optional mark of an event its own component's timer raises.
-    pub(crate) timer: Option<RecordId>,
-    /// The optional wait field of `timer`.
-    pub(crate) timer_after: Option<FieldId>,
-    /// The optional mark of a call that is given up after a time.
-    pub(crate) limit: Option<RecordId>,
-    /// The optional wait field of `limit`.
-    pub(crate) limit_most: Option<FieldId>,
-    /// The optional mark of a call whose program is not waited for.
-    pub(crate) detached: Option<RecordId>,
-    /// The optional mark of an effect whose call blocks the caller.
-    pub(crate) blocking: Option<RecordId>,
+    /// The four `std.core` marks of functions that say what ends a wait, indexed by [`WaitMark`].
+    pub(crate) waits: [RecordId; 4],
     /// The optional mark of a var or a field that a start of its lifespan
     /// leaves as it was.
     pub(crate) kept: Option<RecordId>,
@@ -364,12 +367,12 @@ impl Vocab {
             observed: ModelRole::observed(&model),
             outside: ModelRole::outside(&model),
             fact: ModelRole::fact(&model),
-            timer: ModelRole::timer(&model),
-            timer_after: ModelRole::timer_after(&model),
-            limit: ModelRole::limit(&model),
-            limit_most: ModelRole::limit_most(&model),
-            detached: ModelRole::detached(&model),
-            blocking: ModelRole::blocking(&model),
+            waits: [
+                ModelRole::ends_within(&model),
+                ModelRole::comes_within(&model),
+                ModelRole::waits_outside(&model),
+                ModelRole::not_waited(&model),
+            ],
             kept: ModelRole::kept(&model),
             log: ModelRole::log(&model),
             log_kept: ModelRole::log_kept(&model),

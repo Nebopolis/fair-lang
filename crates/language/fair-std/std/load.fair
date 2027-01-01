@@ -1,8 +1,8 @@
 # fair
-use std.clock { limit }
+use std.clock { limit_of }
 use std.graph
 use std.model { calls_of, carries, sends_of, steps_of, takes_of }
-use std.process { detached }
+use std.process { is_detached }
 use std.sets
 record rate { most: ratio, per: duration = 1s } where 0 ≤ most ∧ 0ms < per
   via attr { on = { `flow` }, conflicts = { fan_out } }
@@ -76,21 +76,14 @@ fn arrives_on(f: KIND[`flow`]) → ratio = (
   | @r → r.most / (r.per / 1ms)
 )
 fn waited_ops(f: KIND[`flow`]) → set[KIND[`op`]] = (
-  each o ∈ ops where o ∈ carries(f) ∧ attr_of(o, detached) = none · o
-)
-fn limit_of(o: KIND[`op`], f: KIND[`flow`]) → duration = (
-  match attr_of(o, limit)
-  | none → (match attr_of(f, limit) | none → unstated_limit(o) | @b → b.most)
-  | @a → (
-    match attr_of(f, limit)
-    | none → a.most
-    | @b → (match a.most ≤ b.most | true → a.most | false → b.most)
-  )
+  each o ∈ ops where o ∈ carries(f) ∧ ¬is_detached(o) · o
 )
 fn held_for(f: KIND[`flow`]) → duration = (
   match waited_ops(f) = {}
   | true → 0ms
-  | false → (max o ∈ waited_ops(f) · limit_of(o, f))
+  | false → (
+    max o ∈ waited_ops(f) · (match limit_of(o, f) | none → unstated_limit(o) | @most → most)
+  )
 )
 fn flow_load(f: KIND[`flow`]) → ratio = (
   match waited_ops(f) = {}

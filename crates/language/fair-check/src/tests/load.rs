@@ -114,7 +114,7 @@ flow client → runner { Jobs.Spawn }
 ";
     assert_eq!(said(text), Vec::new());
 
-    // Direct Eval::limit check on the detached op returns None even with a folder limit.
+    // Direct Eval::ends_within check on the detached op returns None even with a folder limit.
     let design = Design::load(text);
     let model = design.modelled();
     let op = model
@@ -123,7 +123,7 @@ flow client → runner { Jobs.Spawn }
         .expect("Spawn op");
     let line = model.lines().next();
     let mut eval = fair_interp::eval::Eval::over(design.interpreted());
-    assert_eq!(eval.limit(op, line).expect("evaluates"), None);
+    assert_eq!(eval.ends_within(op, line).expect("evaluates"), None);
 }
 
 #[test]

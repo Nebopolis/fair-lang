@@ -167,25 +167,18 @@ pub enum ModelRole {
     /// The mark of a world fact about an outside component (`std.observed.fact`).
     #[role(record, optional)]
     Fact,
-    /// The mark of an event its own component's timer raises.
-    #[role(record, optional)]
-    Timer,
-    /// How long a timer waits before it raises its event.
-    #[role(field, optional)]
-    TimerAfter,
-    /// The mark of an op, effect, function, flow or folder whose call is
-    /// given up after a time.
-    #[role(record, optional)]
-    Limit,
-    /// How long a caller waits before it gives a call up.
-    #[role(field, optional)]
-    LimitMost,
-    /// The mark of an op, effect or function whose program is not waited for.
-    #[role(record, optional)]
-    Detached,
-    /// The mark of an effect whose call blocks the caller.
-    #[role(record, optional)]
-    Blocking,
+    /// The mark of a function that says the most a call of an op or effect waits.
+    #[role(record)]
+    EndsWithin,
+    /// The mark of a function that says the most after which an event comes.
+    #[role(record)]
+    ComesWithin,
+    /// The mark of a function that says whether an effect waits on something outside the design.
+    #[role(record)]
+    WaitsOutside,
+    /// The mark of a function that says whether a caller goes on without an op or effect.
+    #[role(record)]
+    NotWaited,
     /// The mark of a var or a field that a start of its lifespan leaves as
     /// it was.
     #[role(record, optional)]

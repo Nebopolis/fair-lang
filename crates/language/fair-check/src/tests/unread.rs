@@ -208,3 +208,73 @@ fn a_log_whose_kept_does_not_compute_is_not_guessed_as_memory() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_wait_function_that_cannot_be_computed_for_one_op_is_reported_once_at_that_op() {
+    let text = "\
+use std.clock
+record flag { skip: bool }
+  via attr { on = { `op`, `effect` } }
+const open_flag: bool = ?
+fn custom_not_waited(n: KIND[`op` ∪ `effect`]) → bool = (
+  match attr_of(n, flag) | none → false | @f → f.skip
+)
+  via not_waited
+interface Api
+  op Good(int) → int
+    via clock.limit { most = 1s }
+  op Bad(int) → int
+    via flag { skip = open_flag }
+component srv
+component cli
+flow cli → srv { Api.Good, Api.Bad }
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let waits: Vec<_> = checked
+        .findings()
+        .filter(|f| f.code().to_string() == "waits.undecided")
+        .collect();
+    assert_eq!(waits.len(), 1, "expected one waits.undecided: {waits:?}");
+    let rendered = fair_base::Plainly(&waits[0].message()).to_string();
+    assert!(
+        rendered.contains("custom_not_waited") && rendered.contains("Api.Bad"),
+        "{rendered}"
+    );
+    let full = format!("# fair\n{text}");
+    let start = usize::try_from(waits[0].span().start()).expect("small file");
+    assert!(
+        full[start..].starts_with("op Bad"),
+        "finding stands at Api.Bad, got {:?}",
+        &full[start..full.len().min(start + 24)]
+    );
+}
+
+#[test]
+fn a_comes_within_function_that_cannot_be_computed_does_not_count_as_a_timer() {
+    let text = "\
+record pulse { wait: duration }
+  via attr { on = { variant } }
+const open_wait: duration = ?
+fn custom_timer(e: KIND[variant]) → duration? = (
+  match attr_of(e, pulse) | none → none | @p → p.wait
+)
+  via comes_within
+enum st = idle | done
+enum ev = tick via pulse { wait = open_wait }
+record job { s: st }
+machine m over job.s on ev initial idle terminal done otherwise stay
+  idle on tick → done
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let codes: Vec<_> = checked.findings().map(|f| f.code().to_string()).collect();
+    assert!(
+        codes.iter().any(|c| c == "waits.undecided"),
+        "expected waits.undecided: {codes:?}"
+    );
+    assert!(
+        codes.iter().any(|c| c == "flows.unbrought"),
+        "uncomputable comes_within must not count as a timer: {codes:?}"
+    );
+}

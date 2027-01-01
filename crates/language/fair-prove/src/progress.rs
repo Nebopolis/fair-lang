@@ -7,7 +7,7 @@
 //!   path waits, in its states and in the calls its steps make, adds to no
 //!   more than d (the timeline module composes the waits);
 //! - every call of an op that a step of a machine takes answers within the
-//!   op's `clock.limit`, composed the same way;
+//!   op's `ends_within` bound, composed the same way;
 //! - `when P then once Q` over one machine's states holds when no path
 //!   from the initial state reaches a state where P holds without passing
 //!   a state where Q holds;
@@ -21,15 +21,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_interp::eval::Eval;
 use fair_interp::interp::session::{SendAt, Settle, SettleHop, SkipHop};
+use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
-use fair_sema::model::handles::{Branded, MachineRef, Own, Per, State, StepRef, StepTaking};
+use fair_sema::model::handles::{
+    Branded, MachineRef, Own, Per, State, StepGuard, StepRef, StepTaking,
+};
 use fair_sema::model::lines::LineRef;
 use fair_sema::model::machine::{Asked, Event};
 use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::steps::{DesignStep, SettleSteps};
-use fair_sema::std_items::DeliveryMode;
+use fair_sema::std_items::{DeliveryMode, GivenFn};
 use fair_sema::term::Contract;
-use fair_terms::{RunClaim, TermRef};
+use fair_terms::{Callee, Form, Operation, RunClaim, TermRef, Written};
+use fair_value::ValueOf;
 
 use crate::lower::{Concluding, NoTerm, Taken};
 use crate::prover::Prover;
@@ -68,24 +72,28 @@ impl<'m> Runs<'_, 'm> {
         rule: Declared<'m, kind::Rule>,
         contract: &Contract<'m>,
     ) -> Option<Concluding<'m>> {
-        match contract.run_claim()? {
-            RunClaim::Within { bound, target } => self.bounded(rule, contract, (bound, target)),
-            RunClaim::Always(_) => None,
-            // `◇ P` with no `when` settles when all sent items are taken,
-            // except single-machine liveness over one home (`small.rs`).
-            RunClaim::Eventually(target) => {
-                let unasked = contract.when().is_none();
-                unasked.then(|| self.settles(rule, target)).flatten()
-            }
-            RunClaim::Once(target) => self.once(rule, contract, target),
+        if let Some(claim) = contract.run_claim() {
+            return match claim {
+                RunClaim::Within { bound, target } => self.bounded(rule, contract, (bound, target)),
+                RunClaim::Always(_) => None,
+                // `◇ P` with no `when` settles when all sent items are taken,
+                // except single-machine liveness over one home (`small.rs`).
+                RunClaim::Eventually(target) => {
+                    let unasked = contract.when().is_none();
+                    unasked.then(|| self.settles(rule, target)).flatten()
+                }
+                RunClaim::Once(target) => self.once(rule, contract, PastClaim::State(target)),
+            };
         }
+        let event = history_occurred(self.prover.within().model(), contract.then())?;
+        self.once(rule, contract, PastClaim::Event(event))
     }
 
-    /// Whether every call of `op` that a step of a machine takes answers within the least `clock.limit` in effect on the op: the waits of the calls each such step makes, composed as for a bounded run. An op with a limit that no step takes holds: the limit is a bound no step can break. An op with no limit has no bound to prove.
+    /// Whether every call of `op` that a step of a machine takes answers within its `ends_within` bound: the waits of the calls each such step makes, composed as for a bounded run. An op with a bound that no step takes holds: the bound is one no step can break. An op with no bound has none to prove.
     pub(crate) fn answers(&self, op: Declared<'m, kind::Op>) -> Concluding<'m> {
         let within = self.prover.within();
         let mut eval = Eval::over(within);
-        let limit = match eval.limit(op, None) {
+        let limit = match eval.ends_within(op, None) {
             Ok(Some(limit)) => limit,
             Ok(None) => return Err(NoTerm::NO_TACTIC),
             Err(why) => return Err(NoTerm::from(why)),
@@ -122,7 +130,51 @@ impl<'m> Runs<'_, 'm> {
     ) -> Result<CollectedStarts<'m>, NoTerm<'m>> {
         let mut starts = Vec::new();
         let mut undecided = None;
-        for step in steps_on(m, contract)? {
+        for (step, events) in steps_on(m, contract)? {
+            if matches!(step.step_guard(), Ok(StepGuard::Untaken)) {
+                if !step.stays() {
+                    continue;
+                }
+                for state in step.entered() {
+                    if state.is_terminal() {
+                        continue;
+                    }
+                    let mut taken = false;
+                    for &event in &events {
+                        let pair = state.on(event);
+                        if contract.when().is_none() {
+                            if !pair.has_takers() {
+                                taken = true;
+                                break;
+                            }
+                            if pair.takers().any(|taker| {
+                                matches!(taker.step().taking(), StepTaking::Always)
+                                    && taker.step().sets_left().is_ok_and(|mut sets| {
+                                        sets.any(|set| set.contains(*state) && !set.chooses())
+                                    })
+                            }) {
+                                continue;
+                            }
+                        }
+                        match self.prover.untaken_where(pair, contract.when()) {
+                            Ok(Concluded::Breaks(_)) => {}
+                            Err(why) => {
+                                undecided = undecided.or(Some(why));
+                                taken = true;
+                                break;
+                            }
+                            Ok(Concluded::Holds(_)) => {
+                                taken = true;
+                                break;
+                            }
+                        }
+                    }
+                    if taken {
+                        starts.push((*state, *step));
+                    }
+                }
+                continue;
+            }
             if let Some(when) = contract.when() {
                 match self.prover.step_taken_where(*step, when) {
                     Ok(Concluded::Breaks(_)) => continue,
@@ -241,15 +293,16 @@ impl<'m> Runs<'_, 'm> {
         })
     }
 
-    /// `when P then once Q`: a search from the initial state that never
-    /// enters a state where Q holds finds no state where P holds. It goes on
-    /// by each step that can be taken, and a state it finds only by a step
-    /// whose guard is not decided leaves the rule undecided.
+    /// `when P then once Q`, `last(e) ≠ none`, or `since(e) ≠ none`: a search
+    /// from the initial state that never enters a state where Q holds (or never
+    /// takes a step on event `e`) finds no state where P holds. It goes on by
+    /// each step that can be taken, and a state it finds only by a step whose
+    /// guard is not decided leaves the rule undecided.
     fn once(
         &self,
         rule: Declared<'m, kind::Rule>,
         contract: &Contract<'m>,
-        target: TermRef<'m>,
+        claim: PastClaim<'m>,
     ) -> Option<Concluding<'m>> {
         let within = self.prover.within();
         Self::machine(rule)?.branded(|m| {
@@ -262,10 +315,22 @@ impl<'m> Runs<'_, 'm> {
                 Ok(None) => return None,
                 Err(why) => return Some(Err(why.into())),
             };
-            let passed = match targets(m, target, &mut eval) {
-                Ok(Some(targets)) => targets,
-                Ok(None) => return None,
-                Err(why) => return Some(Err(why.into())),
+            let past = match claim {
+                PastClaim::State(target) => match targets(m, target, &mut eval) {
+                    Ok(Some(targets)) => Past::State(targets),
+                    Ok(None) => return None,
+                    Err(why) => return Some(Err(why.into())),
+                },
+                PastClaim::Event(event) => {
+                    let ValueOf::Node(node) = eval.value(event).ok()?.into_raw() else {
+                        return None;
+                    };
+                    let event = within
+                        .model()
+                        .declaration(node.declaration()?)
+                        .as_kind::<kind::Event>()?;
+                    Past::Event(event)
+                }
             };
             let initial = m.initial().ok()?;
             let mut doubt = None;
@@ -274,7 +339,10 @@ impl<'m> Runs<'_, 'm> {
                 let mut seen = m.per_state(|_| false);
                 let mut open: Vec<_> = initial.members().collect();
                 while let Some(state) = open.pop() {
-                    let is_target = *passed.get(state);
+                    let is_target = match &past {
+                        Past::State(passed) => *passed.get(state),
+                        Past::Event(_) => false,
+                    };
                     let was_seen = std::mem::replace(seen.get_mut(state), true);
                     if is_target || was_seen {
                         continue;
@@ -286,6 +354,20 @@ impl<'m> Runs<'_, 'm> {
                         });
                     }
                     for step in m.steps().filter(|step| step.leaves(*state)) {
+                        let Some(targets) = step.target_set() else {
+                            continue;
+                        };
+                        if let Past::Event(event) = past {
+                            let has_any = step.events().next().is_some();
+                            if has_any && step.events().all(|ev| ev == event) {
+                                continue;
+                            }
+                            if step.events().any(|ev| ev == event)
+                                && !matches!(step.taking(), StepTaking::Always)
+                            {
+                                return None;
+                            }
+                        }
                         match self.prover.step_guard(*step) {
                             Taken::Always | Taken::Can => {}
                             Taken::Never => continue,
@@ -296,7 +378,7 @@ impl<'m> Runs<'_, 'm> {
                                 }
                             }
                         }
-                        open.extend(step.target_set().into_iter().flat_map(|set| set.members()));
+                        open.extend(targets.members());
                     }
                 }
                 if doubt.is_none() {
@@ -323,7 +405,7 @@ impl<'m> Runs<'_, 'm> {
             receivers,
             roots,
             between,
-        } = match model.settle_steps(&reads) {
+        } = match model.settle_steps(&reads, within.waits()) {
             Ok(found) => found,
             Err(why) => return Some(Err(NoTerm::Failed(why.clone()))),
         };
@@ -795,7 +877,9 @@ fn targets<'m, 'b>(
     Ok(Some(m.per_state(|state| named.contains(&*state))))
 }
 
-/// The steps on one of the occasion's events.
+type MatchedStep<'m, 'b> = (Own<'b, StepRef<'m>>, Vec<Event>);
+
+/// The steps on one of the occasion's events, each with the matching events.
 ///
 /// # Errors
 /// The occasion matches an event's fields with a pattern: the steps a run
@@ -803,14 +887,14 @@ fn targets<'m, 'b>(
 fn steps_on<'m, 'b>(
     m: Branded<'m, 'b>,
     rule: &Contract<'m>,
-) -> Result<Vec<Own<'b, StepRef<'m>>>, NoTerm<'m>> {
+) -> Result<Vec<MatchedStep<'m, 'b>>, NoTerm<'m>> {
     let mut steps = Vec::new();
     for step in m.steps() {
-        let mut asked = false;
+        let mut matched = Vec::new();
         for event in step.events() {
             match rule.asked(m.machine(), event.id()) {
                 Asked::No => {}
-                Asked::Plain => asked = true,
+                Asked::Plain => matched.push(event.id()),
                 Asked::Matching(_) => {
                     let what = fair_base::CitedText::new().text(
                         "the occasion matches an event's fields with a pattern, \
@@ -820,9 +904,56 @@ fn steps_on<'m, 'b>(
                 }
             }
         }
-        if asked {
-            steps.push(step);
+        if !matched.is_empty() {
+            steps.push((step, matched));
         }
     }
     Ok(steps)
+}
+
+/// What a `once` / `last(e) ≠ none` / `since(e) ≠ none` claim asks to have happened.
+#[derive(Clone, Copy)]
+enum PastClaim<'m> {
+    State(TermRef<'m>),
+    Event(TermRef<'m>),
+}
+
+/// Evaluated [`PastClaim`] for the machine reachability check.
+enum Past<'m, 'b> {
+    State(PerState<'m, 'b, bool>),
+    Event(Declared<'m, kind::Event>),
+}
+
+/// If `term` is `last(e) ≠ none` or `since(e) ≠ none` (in either operand order),
+/// returns the event argument `e`.
+fn history_occurred<'m>(model: &Modelled, term: TermRef<'m>) -> Option<TermRef<'m>> {
+    let Form::Op(Operation::Not { of, .. }) = term.form() else {
+        return None;
+    };
+    let (left, right) = of.equated()?;
+    let peel = |mut t: TermRef<'m>| loop {
+        match t.form() {
+            Form::Narrowed(inner) | Form::Op(Operation::Coerce(_, inner)) => t = inner,
+            _ => return t,
+        }
+    };
+    let (left, right) = (peel(left), peel(right));
+    let is_none = |t: TermRef<'m>| matches!(t.form(), Form::Known(Written::None));
+    let call = if is_none(left) {
+        right
+    } else if is_none(right) {
+        left
+    } else {
+        return None;
+    };
+    let Form::Call(Callee::Fn(fn_id), _, args) = call.form() else {
+        return None;
+    };
+    if !matches!(model.vocab().given_fn(fn_id), Some(GivenFn::History(_))) {
+        return None;
+    }
+    let [arg] = args.as_ref() else {
+        return None;
+    };
+    Some(*arg)
 }

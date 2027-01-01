@@ -141,7 +141,7 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
             let goal = Disjoint { overlap };
             out.oblige(about, goal, MachinesCode::Overlap);
         }
-        for pair in machine.owed_pairs() {
+        for pair in machine.owed_pairs(cx.within().waits()) {
             let about = About {
                 node: line,
                 subject: Subject::pair(pair),

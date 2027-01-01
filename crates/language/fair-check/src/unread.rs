@@ -5,7 +5,7 @@ use fair_base::{Cited, CitedText, DeclaredCode};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::ModelNoValue;
 
-use crate::codes::{DeliverCode, StepsCode};
+use crate::codes::{DeliverCode, StepsCode, WaitsCode};
 use crate::finding::Found;
 
 /// `field` of what `on` carries, as a finding names it.
@@ -22,6 +22,7 @@ pub(crate) fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> 
 pub(crate) enum Looking {
     Deliver,
     Steps,
+    Waits,
 }
 
 /// That the value `what` names was not read, for `why`.
@@ -53,6 +54,7 @@ impl Found for Unread {
         match self.looking {
             Looking::Deliver => DeliverCode::Undecided.declared(),
             Looking::Steps => StepsCode::Undecided.declared(),
+            Looking::Waits => WaitsCode::Undecided.declared(),
         }
     }
 }
