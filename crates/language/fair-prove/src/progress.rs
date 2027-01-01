@@ -25,6 +25,7 @@ use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{Branded, MachineRef, Own, Per, State, StepRef, StepTaking};
 use fair_sema::model::lines::LineRef;
 use fair_sema::model::machine::{Asked, Event};
+use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::steps::DesignStep;
 use fair_sema::std_items::DeliveryMode;
 use fair_sema::term::Contract;
@@ -34,7 +35,7 @@ use crate::lower::{Concluding, NoTerm, Taken};
 use crate::prover::Prover;
 use crate::timeline::{Cut, Held, Walk};
 use crate::verdict::{
-    Blocker, Concluded, Evidence, Overrun, SettlesStep, Stall, StallAt, StallsOmitted, Witness,
+    Blocker, Concluded, Evidence, Overrun, Stall, StallAt, StallsOmitted, Witness,
 };
 
 /// Maximum number of receiver hops in one settle chain before returning undecided.
@@ -339,15 +340,20 @@ impl<'m> Runs<'_, 'm> {
         let mut evidence = Vec::new();
         let mut undecided: Option<NoTerm<'m>> = None;
 
-        for root in roots {
+        // Expand chains for every root step first so we know every receiver step
+        // on the way before checking independence.
+        let mut root_chains: Vec<(DesignStep<'m>, Vec<ExpandedChain<'m>>)> =
+            Vec::with_capacity(roots.len());
+        let mut recv_steps: Vec<StepRef<'m>> = Vec::new();
+        for &root in &roots {
+            if let Some(why) = root.failure() {
+                return Some(Err(NoTerm::Failed(why.clone())));
+            }
             match root.unmade_sends() {
                 Ok(Some(unmade)) => return Some(Err(Blocker::Unmeant(unmade.said()).into())),
                 Ok(None) => {}
                 Err(why) => return Some(Err(NoTerm::Failed(why.clone()))),
             }
-            let Some(label) = settle_label(root) else {
-                continue;
-            };
             let stage0_sends = match step_sends(root, &receivers, &mut eval) {
                 Ok(sends) => sends,
                 Err(why) => return Some(Err(why)),
@@ -359,6 +365,42 @@ impl<'m> Runs<'_, 'm> {
                     continue;
                 }
             };
+            for chain in &chains {
+                for hop in &chain.hops {
+                    if let Some(step) = hop.step
+                        && !recv_steps.contains(&step)
+                    {
+                        recv_steps.push(step);
+                    }
+                }
+            }
+            root_chains.push((root, chains));
+        }
+
+        // Different sides must not meet: neither writes what the other reads,
+        // and they write no place in common.
+        for &root in &roots {
+            for &recv in &recv_steps {
+                if let Some(place) = root.meets_receiver(recv) {
+                    return Some(Err(Blocker::Unmeant(meeting_words(
+                        model, root, recv, place,
+                    ))
+                    .into()));
+                }
+            }
+        }
+
+        // Places that live in no lifespan and are not kept have no start rule,
+        // so `P` must follow from the state rules alone where a run starts.
+        if model.has_unlifespanned_place(&reads) {
+            match self.prover.settles_at_start(rule, target, &reads) {
+                Ok(Concluded::Holds(by)) => evidence.push(by),
+                Ok(breaks @ Concluded::Breaks(_)) => return Some(Ok(breaks)),
+                Err(why) => undecided = undecided.or(Some(why)),
+            }
+        }
+
+        for (root, chains) in root_chains {
             for chain in chains {
                 let settle = Settle {
                     rule,
@@ -372,7 +414,7 @@ impl<'m> Runs<'_, 'm> {
                     Ok(Concluded::Breaks(witness)) => {
                         return Some(Ok(Concluded::Breaks(wrap_settles_witness(
                             witness,
-                            label,
+                            root,
                             chain.unpromised,
                         ))));
                     }
@@ -412,17 +454,28 @@ struct ExpandedChain<'m> {
     unpromised: Vec<LineRef<'m>>,
 }
 
-fn settle_label(root: DesignStep<'_>) -> Option<SettlesStep<'_>> {
-    match root {
-        DesignStep::Machine(step) => Some(SettlesStep::Pair(step.first_pair()?)),
-        DesignStep::Lone(lone) => Some(SettlesStep::Op(root.model().handle(lone.op()?))),
-        DesignStep::End(end) => Some(SettlesStep::End(root.model().handle(end.event()))),
-    }
+fn meeting_words<'m>(
+    model: &'m fair_sema::model::Modelled,
+    root: DesignStep<'m>,
+    recv: StepRef<'m>,
+    place: Option<Place>,
+) -> fair_base::CitedText<fair_base::Cited> {
+    let mut what = root.said().text(" and ").then(&recv.said_of_machine());
+    what = match place {
+        Some(place) => what
+            .text(" both touch ")
+            .then(&PlaceAt::new(model, place).said()),
+        None => what.text(" may touch a place in common"),
+    };
+    what.text(
+        ": send in the item what the receiver reads of the sender, \
+         and have the sender read nothing of the receiver",
+    )
 }
 
 fn wrap_settles_witness<'m>(
     witness: Witness<'m>,
-    step: SettlesStep<'m>,
+    step: DesignStep<'m>,
     unpromised: Vec<LineRef<'m>>,
 ) -> Witness<'m> {
     let mut deduped = Vec::new();

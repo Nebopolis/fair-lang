@@ -655,7 +655,19 @@ impl Witness<'_> {
                 step,
                 unpromised,
                 reads,
-            } => return Phrase::Sentence(settles_shown(step, unpromised, reads)),
+            } => return Phrase::Sentence(settles_shown(*step, unpromised, reads)),
+            Witness::SettlesStart { rule, reads } => {
+                return Phrase::Sentence(
+                    CitedText::new()
+                        .text("nothing makes ")
+                        .cite(rule.path())
+                        .text(
+                            " hold where a run starts; a component that lives one process says so \
+                             with `via process.runs` and a rule on `process_event.restarted`",
+                        )
+                        .then(&read_shown(" when ", reads)),
+                );
+            }
             Witness::Answers { why, .. } => match why.waits() {
                 Some(waits) => CitedText::new().text("a step of it waits ").then(&waits),
                 None => {
@@ -798,21 +810,11 @@ fn run_shown(ran: &Ran<'_>) -> CitedText<Cited> {
 
 /// Formats the sentence for [`Witness::Settles`].
 fn settles_shown(
-    step: &SettlesStep<'_>,
+    step: fair_sema::model::steps::DesignStep<'_>,
     unpromised: &[fair_sema::model::lines::LineRef<'_>],
     reads: &ModelReads<'_>,
 ) -> CitedText<Cited> {
-    let step_said = match step {
-        SettlesStep::Pair(pair) => CitedText::new()
-            .text("the step of ")
-            .cite(pair.state().machine().declared().path())
-            .text(" from ")
-            .cite(pair.state().path())
-            .text(" on ")
-            .cite(pair.event().path()),
-        SettlesStep::Op(op) => CitedText::new().text("the op ").cite(op.path()),
-        SettlesStep::End(event) => CitedText::new().text("ending on ").cite(event.path()),
-    };
+    let step_said = step.said();
     let head = if unpromised.is_empty() {
         step_said.text(" leaves it false once all sent items are taken")
     } else {
@@ -1005,17 +1007,6 @@ pub(crate) struct NoStart<'m> {
     pub(crate) is_instance: bool,
 }
 
-/// The root step that broke a `◇ P` rule.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum SettlesStep<'m> {
-    /// A machine transition, by its first `(state, event)` pair.
-    Pair(Pair<'m>),
-    /// A lone step (op served by rules alone).
-    Op(Declared<'m, kind::Op>),
-    /// An end step of a lifespan (by its end event).
-    End(Declared<'m, kind::Event>),
-}
-
 /// What shows that a goal breaks. Its tag is how the ledger says so.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Witness<'m> {
@@ -1073,10 +1064,17 @@ pub(crate) enum Witness<'m> {
     /// A `◇ P` rule that breaks after a step and what it sends settle.
     Settles {
         /// The root step that started the chain.
-        step: SettlesStep<'m>,
+        step: fair_sema::model::steps::DesignStep<'m>,
         /// Flows without a `via delivers` promise along which items may be lost.
         unpromised: Box<[fair_sema::model::lines::LineRef<'m>]>,
         /// Values read from the breaking model.
+        reads: ModelReads<'m>,
+    },
+    /// A `◇ P` rule reading unlifespanned places that does not hold at start.
+    SettlesStart {
+        /// The rule.
+        rule: Declared<'m, kind::Rule>,
+        /// Values read from the breaking start state.
         reads: ModelReads<'m>,
     },
     /// Each name a tuple of declared values that breaks the goal binds,

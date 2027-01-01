@@ -7,6 +7,9 @@ guide = "12, Flows; 13, Settled rules"
 # fair
 use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
 enum phase = idle | busy
 enum recv_state = ready
 enum ev = go via observed.observed
@@ -24,6 +27,7 @@ component dst
   var c: int
   machine rm over s on msg initial ready
     ready on put { @x } → stay do copies.replace(c, x)
+rule r_start must when process_event.restarted then src.v' := 0 ∧ dst.c' := 0
 rule r_copy for src.m must then ◇ (dst.c = v)
 """
 

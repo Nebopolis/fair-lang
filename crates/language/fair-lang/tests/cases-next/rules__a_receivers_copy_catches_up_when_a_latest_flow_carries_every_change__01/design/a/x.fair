@@ -1,5 +1,8 @@
 # fair
 use std.copies
+use std.process
+use std.process { process_event }
+via process.runs
 enum state = idle | busy
 enum recv_state = ready
 enum event = go | stop
@@ -23,4 +26,5 @@ machine m of server over server.s on event initial idle
   busy on stop → idle do bump, tell
   idle on stop → stay
   busy on go → stay
+rule r_start must when process_event.restarted then current' := 0 ∧ sink.copy' := 0
 rule r_caught_up must then ◇ (sink.copy = current)

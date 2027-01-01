@@ -7,6 +7,9 @@ guide = "13, Settled rules"
 # fair
 use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
 enum phase = ready
 enum ev = go via observed.observed
 enum msg = put { x: int }
@@ -20,6 +23,7 @@ component src
   rule r_copy must then ◇ (dst.c = v)
 flow src → dst { msg }
   via delivers
+rule r_start must when process_event.restarted then src.v' := 0 ∧ dst.c' := 0
 """
 
 [right]

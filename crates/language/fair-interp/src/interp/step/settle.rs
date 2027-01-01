@@ -6,6 +6,8 @@ use std::ops::Range;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::{MachineRef, StepRef};
 use fair_sema::model::machine::Event;
+use fair_sema::model::place::{Place, Reach};
+use fair_sema::model::rests::GoalOf;
 use fair_sema::model::steps::DesignStep;
 use fair_syntax::NodeRef;
 use fair_terms::TermRef;
@@ -14,10 +16,10 @@ use fair_value::NoValue;
 use crate::moment::Moment;
 
 use super::super::atom::Run;
-use super::super::handles::{Given, GivenOf, Why};
+use super::super::handles::{Given, GivenOf, HeldRule, Why};
 use super::super::plan::StepPlan;
 use super::super::session::{
-    Across, Interpreting, Meaning, Meant, Opening, Opens, Session, Truthful,
+    Across, Interpreting, Meaning, Meant, Opening, Opens, OverDesign, Session, Truthful,
 };
 use super::super::theory::{Theory, World};
 use super::super::truths::{self, both, then};
@@ -369,6 +371,59 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 (Some(any_taken), Some(chosen))
             }
         }
+    }
+}
+
+impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
+    /// That `target` (the predicate of a `◇ P` rule) holds in a starting state,
+    /// given initial machine states and the state rules touching `reads`.
+    pub fn settles_at_start(
+        &mut self,
+        rule: Declared<'m, kind::Rule>,
+        target: TermRef<'m>,
+        reads: &Reach,
+        w: &mut W,
+    ) -> W::Truth {
+        self.shows = Some(GoalOf::Claim(rule.sym()));
+        let model = self.model;
+        for machine in model.modelled_machines() {
+            let state = machine.state();
+            if reads.touches(|p| p.meets(state)) {
+                let first = self.in_initial(machine, w);
+                self.assume(first, Given::new(GivenOf::Step, None, model), w);
+            }
+        }
+        let held: Vec<HeldRule<'m>> = model
+            .state_rules_for(reads)
+            .into_iter()
+            .filter(|(id, _)| *id != rule.id())
+            .map(|(id, many)| match many {
+                Some(machine) => HeldRule::of_every(id, machine),
+                None => HeldRule::new(id),
+            })
+            .collect();
+        self.pending_held.extend_from_slice(&held);
+        self.settled_target_before(rule, target, w)
+    }
+
+    /// Evaluates `target` of `rule` at `Moment::Before` in the rule's scope.
+    pub(crate) fn settled_target_before(
+        &mut self,
+        rule: Declared<'m, kind::Rule>,
+        target: TermRef<'m>,
+        w: &mut W,
+    ) -> W::Truth {
+        let doer = rule
+            .machine()
+            .and_then(|m| m.model()?.ok())
+            .map_or_else(Place::doer, |m| m.doer());
+        let head = Opening {
+            instance: doer.into(),
+            ..self.head().over(Opens::Goal, (Moment::Before, None))
+        };
+        let holds = self.framed(head, Vec::new(), |s| s.truth_term(target, w));
+        self.clear_goal();
+        self.truth_or_failed(holds, w)
     }
 }
 

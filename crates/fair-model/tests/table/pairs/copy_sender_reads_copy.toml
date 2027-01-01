@@ -1,0 +1,58 @@
+of = "rule: \"◇\" P (sender reads receiver's copy)"
+says = "A sender transition whose guard reads the receiver's copy meets the receiver's step, making `◇ (mirror.c = v)` undecided rather than holding falsely."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
+enum phase = ready
+enum ev = bump via observed.observed | skip via observed.observed
+enum msg = changed { n: int }
+component mirror
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on changed { @n } → stay do copies.replace(c, n)
+flow source → mirror { msg }
+  via delivers
+rule r_start must when process_event.restarted then source.v' := 0 ∧ mirror.c' := 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+component source
+  var s: phase
+  var v: int
+  effect raise writes v
+    rule r_raise must then v' := v + 1
+  effect jump writes v
+    rule r_jump must then v' := 5
+  machine m over s on ev initial ready
+    ready on bump → stay do raise, send(msg.changed { n = v })
+    ready on skip → stay do jump, send(msg.changed { n = v })
+  rule r_copy must then ◇ (mirror.c = v)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component source
+  var s: phase
+  var v: int
+  effect raise writes v
+    rule r_raise must then v' := v + 1
+  effect jump writes v
+    rule r_jump must then v' := 5
+  machine m over s on ev initial ready
+    ready on bump → stay do raise, send(msg.changed { n = v })
+    ready on skip
+      | mirror.c ≠ v → stay do jump
+      | else → stay
+  rule r_copy must then ◇ (mirror.c = v)
+"""

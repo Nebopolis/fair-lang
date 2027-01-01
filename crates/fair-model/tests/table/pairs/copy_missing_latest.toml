@@ -7,6 +7,9 @@ guide = "12, Flows; 13, Settled rules"
 # fair
 use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
 enum phase = idle | done
 enum recv_state = ready
 enum ev = go via observed.observed
@@ -25,6 +28,7 @@ component src
   machine m over w.state on ev initial idle terminal done
     idle on go → done do update, send(msg.put { x = v })
   rule r must then ◇ (dst.c = v)
+rule r_start must when process_event.restarted then src.v' := 0 ∧ dst.c' := 0
 """
 
 [right]

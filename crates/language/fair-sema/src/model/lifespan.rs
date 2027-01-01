@@ -342,21 +342,36 @@ impl<'m> EndStep<'m> {
     }
 
     /// Whether this end step or cut may change any place in `reads`.
-    ///
-    /// A clean end or cut resets places in `self.starts()`; it affects `reads`
-    /// when `writes_before` meets `reads` or when `starts` meets `reads` and
-    /// `reads` also touches a place outside `starts` (another lifespan or
-    /// persistent store).
     #[must_use]
     pub(super) fn writes_any(&self, reads: &Reach) -> bool {
-        if self.end.writes_before.meets(reads) {
-            return true;
+        self.end.writes_before.meets(reads) || self.starts().meets(reads)
+    }
+
+    /// The places read by this end step's cut step and start-outcome rules.
+    #[must_use]
+    pub(super) fn reads(&self) -> Reach {
+        let mut read = match self.cut() {
+            Some((CutStep::Machine(step), _)) => {
+                let mut r = step.reads().raw().clone();
+                r.add(step.machine().state().clone());
+                r
+            }
+            Some((CutStep::Lone(lone), _)) => lone.reads().clone(),
+            None => Reach::NOTHING,
+        };
+        let effects = &self.model.model().effects;
+        for &rule in self.says() {
+            let Some(viewed) = self.model.bodies().view(rule) else {
+                continue;
+            };
+            let doer = viewed
+                .parts()
+                .parts
+                .machine()
+                .map_or_else(Place::doer, |m| Place::instance(self.model, m));
+            read.join(kept_reads(self.model, effects, viewed, &doer));
         }
-        let starts = self.starts();
-        if !starts.meets(reads) {
-            return false;
-        }
-        reads.touches(|place| starts.changes(place).kept())
+        read
     }
 
     /// The send and op-call crossings made before a cut of a machine transition case.
@@ -552,6 +567,35 @@ impl Modelled {
             .entries
             .iter()
             .any(|one| one.starts.touches(|s| s.meets(place)))
+    }
+
+    /// Whether `reads` touches any place that lives in no lifespan and is not
+    /// kept (excluding `std.core.now`), or reaches every place.
+    #[must_use]
+    pub fn has_unlifespanned_place(&self, reads: &Reach) -> bool {
+        let Some(places) = reads.places() else {
+            return true;
+        };
+        let clock_var = self.vocab().now();
+        let kept = Kept {
+            layer: self,
+            attrs: self.applied(),
+        };
+        places.iter().any(|place| {
+            match place.root().state_place() {
+                Some(StatePlace::Var(v)) if v == clock_var => return false,
+                Some(StatePlace::Store(value)) => {
+                    return match read_log_keeping(self, value) {
+                        LogKeeping::NotLog | LogKeeping::Known(Keeping::Disk) => false,
+                        LogKeeping::Known(Keeping::Memory)
+                        | LogKeeping::Uncomputed(_)
+                        | LogKeeping::Failed => !self.resets_in_lifespan(place),
+                    };
+                }
+                _ => {}
+            }
+            !self.resets_in_lifespan(place) && !kept.is_kept(place)
+        })
     }
 
     /// Locates `(rule, call, local_stops)` for the 0-indexed cut `target_call`

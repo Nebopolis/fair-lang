@@ -543,6 +543,23 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             .map_err(|why| ModelNoValue::new(model, why))
     }
 
+    /// Whether `target` of a `◇ P` rule is false in the model before any step.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn breaks_settled_start(
+        &mut self,
+        rule: Declared<'m, kind::Rule>,
+        target: TermRef<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.settled_target_before(rule, target, &mut w);
+        eval.truth_read(truth, &w)
+            .map(|holds| !holds)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
     /// Whether `truth`, one of the session's own, holds in the model, where
     /// the model tells.
     pub fn is_held(&mut self, truth: &W::Truth) -> Option<bool> {

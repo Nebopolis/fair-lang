@@ -1,5 +1,8 @@
 # fair
 use std.copies
+use std.process
+use std.process { process_event }
+via process.runs
 enum st = idle | busy
 enum recv_st = ready
 enum ev = go
@@ -27,3 +30,4 @@ component shadow
     ready on put { @n } → stay do copies.replace(v, n)
 flow source → mirror { msg }
   via delivers
+rule r_start must when process_event.restarted then source.v' := 0 ∧ mirror.v' := 0 ∧ shadow.v' := 0

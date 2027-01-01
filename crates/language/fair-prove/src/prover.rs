@@ -2214,6 +2214,53 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// Decides whether `target` of a `◇ P` rule holds at start from the state
+    /// rules alone (when `P` reads unlifespanned, unkept places).
+    pub(crate) fn settles_at_start(
+        &self,
+        rule: Declared<'a, kind::Rule>,
+        target: TermRef<'a>,
+        reads: &fair_sema::model::place::Reach,
+    ) -> Concluding<'a> {
+        let within = self.within;
+        let whole = self.limits.work_budget();
+        let mut last_err = None;
+        for (tells, part) in IN_FULL {
+            let res = self.with_work((whole / part).max(1), |by| {
+                let solver = BySolver { tells, ..by };
+                solver.rested(|s| {
+                    s.solve(|w| {
+                        let mut session: Interpreting<'a, _, OverDesign> =
+                            Interpreting::over(within, s.trusted);
+                        session.read_by(s.bodies);
+                        let asked = session.settles_at_start(rule, target, reads, w.domain());
+                        w.decide(&mut session, asked, |read, _| {
+                            if read.breaks_settled_start(rule, target)? {
+                                Ok(Witness::SettlesStart {
+                                    rule,
+                                    reads: read.named(),
+                                })
+                            } else {
+                                Err(NoTerm::UNCONFIRMED)
+                            }
+                        })
+                    })
+                })
+            });
+            match res {
+                Ok(concluded) => return Ok(concluded),
+                Err(NoTerm::Failed(why)) => return Err(NoTerm::Failed(why)),
+                Err(NoTerm::Faulted(why)) => return Err(NoTerm::Faulted(why)),
+                Err(why) => {
+                    if tells == lower::Tells::Values || last_err.is_none() {
+                        last_err = Some(why);
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or(NoTerm::NO_TACTIC))
+    }
+
     /// Decides whether `settle` keeps `◇ P` across its root step and receiver hops.
     pub(crate) fn keeps_settle(&self, settle: &Settle<'a>) -> Concluding<'a> {
         let within = self.within;

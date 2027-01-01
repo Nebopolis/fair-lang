@@ -243,9 +243,11 @@ fn copied(does: &str, rules: &str) -> String {
          enum phase = idle | busy\nenum recv_state = ready\nenum ev = go | stop\n\
          enum msg = put {{ n: int }}\n\
          store.file kept_file {{ path = \"kept.json\", holds = int }}\n\
+         store.file copy_file {{ path = \"copy.json\", holds = int }}\n\
          var kept: int\n  via store.kept {{ in = kept_file }}\n\
          component writer\n{rules}  var s: phase\n\
-         component reader\n  var s: recv_state\n  var copy: int\n\
+         component reader\n  via process.runs\n  var s: recv_state\n  var copy: int\n\
+         \x20   via store.kept {{ in = copy_file }}\n\
          \x20 machine rm over s on msg initial ready\n\
          \x20   ready on put {{ @n }} → stay do copies.replace(copy, n)\n\
          flow writer → reader {{ msg }}\n  via delivers\n\

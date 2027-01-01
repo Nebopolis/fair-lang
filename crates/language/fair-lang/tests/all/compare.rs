@@ -1326,6 +1326,9 @@ fn instance_machine_edit_and_addition_reach_catches_up_rule_and_match_full() {
     let base_ok = "\
 # fair
 use std.copies
+use std.process
+use std.process { process_event }
+via process.runs
 pub enum state = idle | busy
 pub enum recv_state = ready
 pub enum event = go | stop
@@ -1345,6 +1348,7 @@ pub effect bump writes current
   rule r_bumped must then current' := current + 1
 pub effect tell
   rule r_told must then send(msg.put { v = current })
+rule r_start must when process_event.restarted then current' := 0 ∧ sink.copy' := 0
 rule r_caught_up must then ◇ (sink.copy = current)
 ";
     let mach_sends = "\

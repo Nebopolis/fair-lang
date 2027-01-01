@@ -1460,7 +1460,8 @@ impl Modelled {
     }
 
     /// What [`Modelled::named_reads`] says of each callee that a rule names a call of,
-    /// and each callee reached from an effect with a `reads` list.
+    /// each callee reached from an effect with a `reads` list, and each callee called
+    /// by a machine step's `do` list.
     fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
         let mut named: Vec<Callee> = Vec::new();
         for (_, rule) in self.bodies().every::<RuleId>() {
@@ -1469,6 +1470,13 @@ impl Modelled {
         for effect in self.declared_by_design::<declared::kind::Effect>() {
             if effect.view().is_some_and(|v| !v.parts().reads.is_empty()) {
                 named.push(Callee::from(Doer::Effect(effect.id())));
+            }
+        }
+        for machine in self.modelled_machines() {
+            for step in machine.steps() {
+                for (callee, _) in step.planned_calls().into_iter().flatten().flatten() {
+                    named.push(callee);
+                }
             }
         }
         self.read_through(named, Reading::Named)

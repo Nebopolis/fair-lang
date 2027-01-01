@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use fair_base::{Cited, CitedText};
 use fair_lang_base::Reported;
 use fair_names::symbols::{Group, RuleId, Sym};
 use fair_syntax::NodeRef;
@@ -18,7 +19,7 @@ use super::machine::Home;
 use super::place::{Place, Reach};
 
 /// One step of a design that can change state or send items.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DesignStep<'m> {
     /// A machine transition.
     Machine(StepRef<'m>),
@@ -126,13 +127,136 @@ impl<'m> DesignStep<'m> {
     /// Whether every event this step takes arrives only via an internal send.
     #[must_use]
     pub fn is_sent_only(&self) -> bool {
-        matches!(self, DesignStep::Machine(step) if step.is_sent_only())
+        match *self {
+            DesignStep::Machine(step) => step.is_sent_only(),
+            DesignStep::End(end) => matches!(
+                end.cut(),
+                Some((super::lifespan::CutStep::Machine(step), _)) if step.is_sent_only()
+            ),
+            DesignStep::Lone(_) => false,
+        }
     }
 
     /// Whether any event this step takes arrives only via an internal send.
     #[must_use]
     pub fn has_sent_event(&self) -> bool {
         matches!(self, DesignStep::Machine(step) if step.events().any(|ev| step.machine().is_sent_event(ev.id())))
+    }
+
+    /// This step in words, citing its machine/op/lifespan.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        match *self {
+            DesignStep::Machine(step) => step.said_of_machine(),
+            DesignStep::Lone(lone) => lone.said(),
+            DesignStep::End(end) => end.said(),
+        }
+    }
+
+    /// The failure this step rests on, if any.
+    #[must_use]
+    pub fn failure(&self) -> Option<&'m Reported> {
+        match *self {
+            DesignStep::Machine(step) => step.failure(),
+            DesignStep::Lone(lone) => lone.failure(),
+            DesignStep::End(end) => end.failure(),
+        }
+    }
+
+    /// The places this step reads (guards, calls including their rules' reads,
+    /// and its machine's state).
+    #[must_use]
+    pub fn reads(&self) -> Reach {
+        match *self {
+            DesignStep::Machine(step) => {
+                let model = step.machine().model();
+                let mut r = step.reads().raw().clone();
+                r.add(step.machine().state().clone());
+                let doer = step.machine().doer();
+                let ours = (step.machine().declared().sym(), &doer);
+                for (_, call) in step.planned_calls().into_iter().flatten().flatten() {
+                    let (arg_reads, nested, own) = super::effects::named_call(model, ours, call);
+                    r.join(arg_reads);
+                    for site in nested.into_iter().chain(own) {
+                        if let Some(reach) = model.named_reads(site.callee()) {
+                            r.join(site.carry(reach, false));
+                        }
+                    }
+                }
+                r
+            }
+            DesignStep::Lone(lone) => {
+                let model = lone.model();
+                let mut r = lone.reads().clone();
+                let doer = Place::doer();
+                for &rule in lone.says() {
+                    let Some(opened) = model.bodies().sound(rule) else {
+                        continue;
+                    };
+                    let ours = (opened.terms.owner(), &doer);
+                    for call in opened
+                        .terms
+                        .term(opened.parts.parts.then)
+                        .step_effects(model.signed())
+                        .0
+                    {
+                        let (arg_reads, nested, own) =
+                            super::effects::named_call(model, ours, call);
+                        r.join(arg_reads);
+                        for site in nested.into_iter().chain(own) {
+                            if let Some(reach) = model.named_reads(site.callee()) {
+                                r.join(site.carry(reach, false));
+                            }
+                        }
+                    }
+                }
+                r
+            }
+            DesignStep::End(end) => end.reads(),
+        }
+    }
+
+    /// The places this step writes (calls, its machine's state, or lifespan resets).
+    #[must_use]
+    pub fn writes(&self) -> Reach {
+        match *self {
+            DesignStep::Machine(step) => {
+                let mut w = step.writes().raw().clone();
+                w.add(step.machine().state().clone());
+                if step.writes_member()
+                    && let Some(each) = step.machine().collection()
+                {
+                    w.add(each.clone());
+                }
+                w
+            }
+            DesignStep::Lone(lone) => lone.writes().clone(),
+            DesignStep::End(end) => {
+                let mut w = end.writes_before().clone();
+                w.join(end.starts().clone());
+                w
+            }
+        }
+    }
+
+    /// If this step and receiver step `recv` can interfere (either writes what the
+    /// other reads, or both write a place in common), returns `Some(place)`.
+    /// A lifespan end enclosing `recv`'s machine is the end of `recv`'s own run,
+    /// not a concurrent step of another side.
+    #[must_use]
+    pub fn meets_receiver(&self, recv: StepRef<'m>) -> Option<Option<Place>> {
+        if let DesignStep::End(end) = *self
+            && end.machines().any(|m| m == recv.machine())
+        {
+            return None;
+        }
+        let recv_step = DesignStep::Machine(recv);
+        let (root_r, root_w) = (self.reads(), self.writes());
+        let (recv_r, recv_w) = (recv_step.reads(), recv_step.writes());
+        root_w
+            .meeting(&recv_r)
+            .or_else(|| recv_w.meeting(&root_r))
+            .or_else(|| root_w.meeting(&recv_w))
     }
 
     /// Whether this step writes any place in `reads`.
@@ -176,7 +300,15 @@ impl<'m> DesignStep<'m> {
                     arrivals,
                 })
                 .collect()),
-            DesignStep::End(end) => Ok(sends_from_crossings(&end.crossings(), false)),
+            DesignStep::End(end) => Ok(sends_from_crossings(&end.crossings(), false)
+                .into_iter()
+                .map(|mut send| {
+                    send.arrivals
+                        .retain(|a| !end.machines().any(|m| a.reaches_event(m)));
+                    send
+                })
+                .filter(|send| !send.arrivals.is_empty())
+                .collect()),
         }
     }
 
@@ -240,6 +372,18 @@ impl Modelled {
         false
     }
 
+    /// State rules touching `reads` (or transitively what they read), each with the
+    /// machine of whose many instances it is asked, if any.
+    #[must_use]
+    pub fn state_rules_for(&self, reads: &Reach) -> Vec<(RuleId, Option<MachineRef<'_>>)> {
+        let everywhere = super::every::every_rule(self);
+        let mut read = reads.clone();
+        super::every::before_rules(&everywhere, &[], &mut read)
+            .into_iter()
+            .map(|(rule, many)| (rule, many.and_then(|id| self.machine(id)?.ok())))
+            .collect()
+    }
+
     /// Receiver machines that write `reads` (or transitively send to one that does)
     /// and every non-sent-only [`DesignStep`] that writes `reads`, has an unmade
     /// send, or sends toward one of those receivers.
@@ -279,11 +423,10 @@ impl Modelled {
         let all = self
             .modelled_machines()
             .flat_map(|m| m.steps())
-            .filter(|s| s.first_pair().is_some())
             .map(DesignStep::Machine)
             .chain(
                 self.lone_steps()
-                    .filter(|l| l.is_served_op() && l.op().is_some())
+                    .filter(Lone::is_served_op)
                     .map(DesignStep::Lone),
             )
             .chain(self.lifespan_ends().map(DesignStep::End));

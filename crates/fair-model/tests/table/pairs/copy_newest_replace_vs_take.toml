@@ -7,7 +7,10 @@ guide = "12, Flows; 13, Settled rules"
 # fair
 use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
 use std.sets { with_entry }
+via process.runs
 enum phase = ready
 enum ev = add { k: int, v: int } via observed.observed
 record batch { items: map[int, int] }
@@ -17,6 +20,7 @@ component src
   effect put(k: int, v: int) writes items
     rule r_put must then items' := with_entry(items, k, v)
   rule r_copy must then ◇ (dst.copy = items)
+rule r_start must when process_event.restarted then src.items' := {} ∧ dst.copy' := {}
 """
 
 [right]

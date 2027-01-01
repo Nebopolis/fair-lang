@@ -7,7 +7,10 @@ guide = "12, Flows; 13, Settled rules"
 # fair
 use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
 use std.sets { with_entry }
+via process.runs
 enum phase = ready
 enum ev = add { k: int, v: int } via observed.observed
 enum sync = updated { k: int, v: int }
@@ -24,6 +27,7 @@ component src
   machine m over s on ev initial ready
     ready on add { @k, @v } → stay do put(k, v), send(sync.updated { k, v })
   rule r_copy must then ◇ (dst.copy = items)
+rule r_start must when process_event.restarted then src.items' := {} ∧ dst.copy' := {}
 """
 
 [right]

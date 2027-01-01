@@ -7,7 +7,10 @@ guide = "13, Settled rules"
 # fair
 use std.copies
 use std.observed
+use std.process
+use std.process { process_event }
 use std.sets { with_entry, without_keys }
+via process.runs
 enum phase = ready
 enum ev = add { k: int, v: int } via observed.observed | drop { k: int } via observed.observed
 component src
@@ -18,6 +21,7 @@ component src
   effect rem(k: int) writes items
     rule r_rem must then items' := without_keys(items, { k })
   rule r_copy must then ◇ (dst.copy = items)
+rule r_start must when process_event.restarted then src.items' := {} ∧ dst.copy' := {}
 """
 
 [right]
