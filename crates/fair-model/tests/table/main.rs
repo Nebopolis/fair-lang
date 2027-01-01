@@ -1,0 +1,256 @@
+//! What a design can state, held against what can make it false. Each cell of
+//! the table takes one statement, one kind of step and one kind of place, and
+//! composes them into small designs. Z3 says from the parts' own formulas in
+//! which of them the statement is true, and the checker has to say the same.
+
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![allow(clippy::expect_used, reason = "test helpers fail loudly")]
+
+mod cell;
+mod parts;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use fair_base::{DesignFile, Plainly, Severity};
+use fair_form::{Format as _, Print, Printer, Whole};
+use fair_lang::{Checked, Declarations, Design, DesignText, Std, fixture};
+use fair_os::{Env, Processes, Run, Runner as _};
+
+use cell::{Cell, Composed, NoDesign};
+use parts::{Parts, Stand};
+
+/// What the checker says of a design.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Said {
+    /// It holds no error.
+    True,
+    /// The statement is false.
+    False(String),
+    /// Something else that it states is false.
+    Other(String),
+    /// It cannot tell.
+    Undecided(String),
+    /// It is no design to ask: an error of another kind.
+    Refused(String),
+}
+
+impl Said {
+    /// What `checked` says of the statement that stands at `stand`.
+    fn of(checked: &Checked, stand: Stand) -> Said {
+        let (mut statement, mut other, mut undecided, mut refused) = (None, None, None, None);
+        for one in checked.findings() {
+            let code = one.key().code.to_string();
+            let text = Plainly(one.text()).to_string();
+            let line = one.line().map_or(String::new(), |line| line.to_string());
+            let said = format!("{line} {code}: {text}");
+            // A rule is named `r`. A type and a record have no name of their own here.
+            let is_named = match stand {
+                Stand::Type | Stand::Record => true,
+                _ => text.contains("`r`") || text.contains(".r`"),
+            };
+            let kind = if code.ends_with(".breaks") || code == "types.refinement" {
+                if is_named { &mut statement } else { &mut other }
+            } else if code.ends_with("undecided") {
+                &mut undecided
+            } else if one.severity() == Severity::Error && code != "names.no_row" {
+                // A design of a test has no table of keys.
+                &mut refused
+            } else {
+                continue;
+            };
+            kind.get_or_insert(said);
+        }
+        (refused.map(Said::Refused))
+            .or(statement.map(Said::False))
+            .or(other.map(Said::Other))
+            .or(undecided.map(Said::Undecided))
+            .unwrap_or(Said::True)
+    }
+
+    /// How it differs from what the statement is, where it does.
+    const fn differs(&self, is_true: bool) -> Option<&'static str> {
+        match (is_true, self) {
+            (true, Said::True) | (false, Said::False(_)) => None,
+            (true, Said::False(_)) => Some("true, and the checker says it breaks"),
+            (false, Said::True) => Some("false, and the checker says nothing"),
+            (true, Said::Undecided(_)) => Some("true, and not decided"),
+            (false, Said::Undecided(_)) => Some("false, and not decided"),
+            (_, Said::Other(_)) => Some("something else breaks"),
+            (_, Said::Refused(_)) => Some("no design to ask"),
+        }
+    }
+}
+
+fn std() -> Std {
+    let kinds = fixture::kinds().expect("the fixture kinds read");
+    let declarations = Declarations::new(kinds, Vec::new()).expect("no two codes share a spelling");
+    Std::load(&declarations).expect("std loads")
+}
+
+fn said(std: &Std, design: &str, stand: Stand) -> Said {
+    let file: DesignFile = "a.fair".parse().expect("a design file's path");
+    let text = DesignText::read_bytes(design.as_bytes()).expect("a design is text");
+    let design = Design::load(std, [(file, text)].into_iter().collect());
+    Said::of(&design.check(Vec::new()), stand)
+}
+
+/// `of` each of `all`, several at once.
+fn each<T: Sync, R: Send>(all: &[T], of: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let (next, found) = (AtomicUsize::new(0), Mutex::new(BTreeMap::new()));
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let nth = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(one) = all.get(nth) else { break };
+                    let is = of(one);
+                    found.lock().expect("no worker fails").insert(nth, is);
+                }
+            });
+        }
+    });
+    let found = found.into_inner().expect("no worker fails");
+    found.into_values().collect()
+}
+
+/// The text of a script.
+struct Script<'a>(&'a str);
+
+impl Print for Script<'_> {
+    fn print(&self, to: &mut Printer<'_>) -> std::io::Result<()> {
+        use std::io::Write as _;
+        to.write_all(self.0.as_bytes())
+    }
+}
+
+/// Whether the statement of each design is true in it, as Z3 says.
+fn truths(designs: &[(Cell<'_>, Composed)]) -> Vec<bool> {
+    let mut script = "(declare-sort Value)\n(declare-const a Value)\n(declare-const b Value)\n\
+                      (declare-const first Value)\n(assert (distinct a b first))\n\
+                      (declare-const now Value)\n(declare-const next Value)\n"
+        .to_owned();
+    for (_, design) in designs {
+        script.push_str(&design.asks);
+    }
+    let mut command = std::process::Command::new("z3");
+    command.args(["-T:60", "-in"]);
+    let end = Run::new(command, Duration::from_secs(65))
+        .stdin(&Script(&script))
+        .and_then(|run| Processes.wait(run))
+        .expect("Z3 is on PATH");
+    let printed = end.printed().out().to_string();
+    let answers: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        answers.len(),
+        designs.len(),
+        "Z3 answers each question: {printed}"
+    );
+    let truths = answers
+        .iter()
+        .zip(designs)
+        .map(|(answer, (cell, _))| match *answer {
+            "unsat" => true,
+            "sat" => false,
+            _ => panic!("Z3 says {answer} of {}", cell.name()),
+        });
+    truths.collect()
+}
+
+/// The cells whose names hold each word of the variable `TABLE`, all where it
+/// is not set.
+fn asked(parts: &Parts) -> (Vec<Cell<'_>>, bool) {
+    let words = Env::read::<Whole>("TABLE");
+    let words = words
+        .present()
+        .expect("the variable reads")
+        .map(|Whole(words)| words);
+    let all = parts.cells().into_iter();
+    let Some(words) = words else {
+        return (all.collect(), false);
+    };
+    let is_asked = |cell: &Cell<'_>| {
+        let name = cell.name();
+        words
+            .split(' ')
+            .all(|word| name.split(' ').any(|one| one == word))
+    };
+    (all.filter(is_asked).collect(), true)
+}
+
+/// Each design of `cells`, and how many cells have none for each reason.
+///
+/// # Panics
+/// A part that leaves something out without a reason.
+fn composed<'p>(
+    parts: &Parts,
+    cells: &[Cell<'p>],
+) -> (Vec<(Cell<'p>, Composed)>, BTreeMap<String, usize>) {
+    let (mut designs, mut cannot, mut faulty) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
+    for cell in cells {
+        match parts.designs(cell) {
+            Ok(of) => designs.extend(of.into_iter().map(|one| (*cell, one))),
+            Err(NoDesign::Cannot(why)) => *cannot.entry(why).or_insert(0) += 1,
+            Err(NoDesign::Faulty(why)) => {
+                faulty.insert(format!("{}: {why}", cell.name()));
+            }
+        }
+    }
+    assert!(
+        faulty.is_empty(),
+        "each part says why it leaves something out: {faulty:#?}"
+    );
+    (designs, cannot)
+}
+
+#[test]
+fn each_cell_has_designs_or_a_reason_for_none() {
+    let parts = Parts::read();
+    composed(&parts, &parts.cells());
+}
+
+#[test]
+#[ignore = "it asks Z3, which has to be on PATH: CI installs it and runs the ignored tests"]
+fn the_checker_says_of_each_statement_whether_it_is_true() {
+    let parts = Parts::read();
+    let (cells, is_shown) = asked(&parts);
+    let (designs, cannot) = composed(&parts, &cells);
+    let truths = truths(&designs);
+    let std = std();
+    let found = each(&designs, |(cell, design)| {
+        said(&std, &design.text, cell.stand)
+    });
+    let (mut report, mut counts) = (String::new(), BTreeMap::new());
+    let mut both: BTreeMap<(&str, &str), BTreeSet<bool>> = BTreeMap::new();
+    for (((cell, design), is_true), said) in designs.iter().zip(truths).zip(found) {
+        both.entry((cell.statement.0, cell.place.0))
+            .or_default()
+            .insert(is_true);
+        let name = format!("{} {}", cell.name(), design.writes.word());
+        let differs = said.differs(is_true);
+        *counts
+            .entry(differs.unwrap_or("the same"))
+            .or_insert(0_usize) += 1;
+        if is_shown {
+            let _ = writeln!(report, "== {name}: {is_true}\n{}-- {said:?}", design.text);
+        } else if let Some(how) = differs {
+            let _ = writeln!(report, "{name}\t{how}\t{said:?}");
+        }
+    }
+    println!(
+        "{report}{} cells, and no design has the parts of {cannot:#?}",
+        cells.len()
+    );
+    println!("{} designs: {counts:#?}", designs.len());
+    if !is_shown {
+        both.retain(|_, truths| truths.len() < 2);
+        assert!(
+            both.is_empty(),
+            "each statement is true of a place and false of it: {both:?}"
+        );
+    }
+}

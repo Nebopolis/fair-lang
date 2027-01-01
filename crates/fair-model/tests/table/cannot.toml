@@ -1,0 +1,3 @@
+# Parts that no design has together, and why. Each line leaves cells out of
+# the table, so each says in the guide's words what stands against them.
+cannot = []

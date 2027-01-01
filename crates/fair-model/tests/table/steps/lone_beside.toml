@@ -1,0 +1,28 @@
+says = "An effect that no step calls, in a component with a machine."
+guide = "14, Steps no machine takes"
+does = "(= next value)"
+others = ["(= next now)"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  effect put{params} writes {path}
+    {set}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → stay
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+occasion = "No event and no op takes it."
+to = "No transition calls it, so no machine moves."

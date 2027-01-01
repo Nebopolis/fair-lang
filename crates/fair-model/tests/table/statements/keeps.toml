@@ -1,0 +1,7 @@
+says = "A rule of every step, which says that it leaves the place as it was."
+guide = "13, Scope: a step rule with no event in its `when` is asked of every step"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r must then {next} = {now}"
+claim = "(= next now)"
+writes = ["now", "b"]

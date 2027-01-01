@@ -1,0 +1,27 @@
+says = "A start of the process, which some rule of the design names."
+guide = "13, Scope: a start leaves a place as it was only where it is kept, and sets each other one to a value of its type"
+occasion = "process_event.restarted"
+machine = "turning"
+does = "(and (idle now) (idle next) (=> kept (= next now)))"
+others = ["(= next now)"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → stay
+    rule r_start must when process_event.restarted then state' = idle
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at call" = "No effect is called."

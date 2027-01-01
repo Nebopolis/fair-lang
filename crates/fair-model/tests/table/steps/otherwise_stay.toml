@@ -1,0 +1,26 @@
+says = "An event that no transition takes, which `otherwise stay` answers."
+guide = "11, Pairs: the step check takes each such pair as a step, so an event rule holds there too"
+occasion = "go"
+machine = "turning"
+does = "(= next now)"
+others = ["(= next now)"]
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle otherwise stay{runs}
+    idle on tick → stay
+    {at machine}
+  {at component}
+{at folder}
+"""
+
+[lacks]
+"at call" = "No effect is called."

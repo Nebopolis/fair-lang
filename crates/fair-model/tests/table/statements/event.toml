@@ -1,0 +1,7 @@
+says = "A rule of the steps that one event or op takes, which says what they leave."
+guide = "13, Scope: a step rule with an event in its `when` is asked of each step that takes the event"
+stands = ["folder", "component", "machine"]
+over = "step"
+text = "rule r{for} must when {occasion} then {next} = {a}"
+claim = "(= next a)"
+writes = ["a", "b"]

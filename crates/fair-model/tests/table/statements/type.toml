@@ -1,0 +1,7 @@
+says = "What the type of the place asks of its values."
+guide = "10, Stated outcomes: the outcome meets each type from every state the call can be made in"
+stands = ["type"]
+over = "state"
+text = "({type} where self ≠ {b})"
+claim = "(distinct now b)"
+writes = ["a", "b"]

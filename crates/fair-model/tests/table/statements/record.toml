@@ -1,0 +1,7 @@
+says = "What a record asks of its fields."
+guide = "6, Types and values: a record's `where`"
+stands = ["record"]
+over = "state"
+text = "{now} ≠ {b}"
+claim = "(distinct now b)"
+writes = ["a", "b"]

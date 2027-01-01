@@ -1,0 +1,26 @@
+says = "A field of one of many records, each with a machine of its own."
+guide = "11, Per-instance machines"
+kept = false
+path = "j.p"
+holder = "t"
+
+[fills]
+fields = ", p: {type}"
+where = "{where}"
+under = "{under}"
+component = "var tasks: list[job]"
+over = "job.state"
+runs = " for t ∈ tasks"
+params = "(j: job)"
+args = "(t)"
+
+[read]
+folder = "t.p{'}"
+component = "t.p{'}"
+machine = "t.p{'}"
+call = "j.p{'}"
+record = "p{'}"
+
+[each]
+folder = "∀ t ∈ worker.tasks · "
+component = "∀ t ∈ tasks · "

@@ -1,0 +1,31 @@
+says = "An op of an interface that a transition calls on the record that provides it."
+guide = "10, Ops on values: the call writes x where the op writes `this`"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (= next value))"
+sets_at = "record"
+under = """
+provides Puts
+  op Put writes {path}
+    {set}
+    {at call}
+"""
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+interface Puts
+  op Put(int) writes this
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → busy do {holder}.Put(1)
+    {at machine}
+  {at component}
+{at folder}
+"""

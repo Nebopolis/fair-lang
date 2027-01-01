@@ -1,0 +1,386 @@
+//! A cell of the table: one statement at one place to stand, one kind of step
+//! and one kind of place. It has a design for each value the step can write, and
+//! a question that says whether the statement is true in it.
+
+use std::collections::BTreeMap;
+
+use crate::parts::{Over, Parts, Place, Stand, Statement, Step, Writes};
+
+/// Why a cell has no design.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum NoDesign {
+    /// No design has its parts together, for the reason a part gives.
+    Cannot(String),
+    /// A part leaves something out without a reason, or asks for what is not there.
+    Faulty(String),
+}
+
+/// The holes that the design of a step may leave out, each with a reason, and
+/// what fills one where no part says otherwise.
+const HOLES: [(&str, &str); 10] = [
+    ("component", ""),
+    ("states", "phase"),
+    ("fields", ""),
+    ("where", ""),
+    ("over", "work.state"),
+    ("runs", ""),
+    ("at folder", ""),
+    ("at component", ""),
+    ("at machine", ""),
+    ("at call", ""),
+];
+
+/// One cell.
+#[derive(Clone, Copy)]
+pub(crate) struct Cell<'p> {
+    pub(crate) statement: (&'p str, &'p Statement),
+    pub(crate) stand: Stand,
+    pub(crate) step: (&'p str, &'p Step),
+    pub(crate) place: (&'p str, &'p Place),
+}
+
+/// One design of a cell.
+#[derive(Clone, Debug)]
+pub(crate) struct Composed {
+    pub(crate) writes: Writes,
+    pub(crate) text: String,
+    /// A question to Z3, which finds a model where the statement is false in it.
+    pub(crate) asks: String,
+}
+
+impl Parts {
+    /// Every cell, in order.
+    pub(crate) fn cells(&self) -> Vec<Cell<'_>> {
+        let mut cells = Vec::new();
+        for (statement, says) in &self.statements {
+            for stand in &says.stands {
+                for (step, does) in &self.steps {
+                    for (place, holds) in &self.places {
+                        cells.push(Cell {
+                            statement: (statement, says),
+                            stand: *stand,
+                            step: (step, does),
+                            place: (place, holds),
+                        });
+                    }
+                }
+            }
+        }
+        cells
+    }
+
+    /// The designs of `cell`, each text once.
+    ///
+    /// # Errors
+    /// Why it has none.
+    pub(crate) fn designs(&self, cell: &Cell<'_>) -> Result<Vec<Composed>, NoDesign> {
+        let is =
+            |asked: &Option<String>, name: &str| asked.as_deref().is_none_or(|one| one == name);
+        let listed = self.cannot.iter().find(|one| {
+            is(&one.statement, cell.statement.0)
+                && one.stands.is_none_or(|stand| stand == cell.stand)
+                && is(&one.step, cell.step.0)
+                && is(&one.place, cell.place.0)
+        });
+        if let Some(listed) = listed {
+            return Err(NoDesign::Cannot(listed.why.clone()));
+        }
+        let mut designs: Vec<Composed> = Vec::new();
+        for writes in &cell.statement.1.writes {
+            let text = cell.design(*writes)?;
+            if designs.iter().all(|one| one.text != text) {
+                designs.push(Composed {
+                    writes: *writes,
+                    text,
+                    asks: cell.asks(*writes),
+                });
+            }
+        }
+        Ok(designs)
+    }
+}
+
+/// What a design has in the holes that say what a step writes.
+struct Sets {
+    to: String,
+    set: String,
+    becomes: String,
+}
+
+impl Cell<'_> {
+    pub(crate) fn name(&self) -> String {
+        let (statement, step, place) = (self.statement.0, self.step.0, self.place.0);
+        format!("{statement} {} {step} {place}", self.stand.word())
+    }
+
+    /// How what stands at `stand` reads the place, before the step or `after` it.
+    fn read(&self, stand: Stand, after: bool) -> Result<String, NoDesign> {
+        let (place, step) = (self.place.1, self.step.1);
+        // What stands under the call reads as the call does.
+        let stand = if stand == Stand::Call {
+            step.sets_at
+        } else {
+            stand
+        };
+        if let Some(why) = place.lacks.get(&stand) {
+            return Err(NoDesign::Cannot(why.clone()));
+        }
+        if after && place.each.contains_key(&stand) {
+            let why = "13, Calls a rule names: a member's place takes no prime";
+            return Err(NoDesign::Cannot(why.to_owned()));
+        }
+        // Each place says how it is read at each place to stand but its own type.
+        let read = place.read.get(&stand).map_or("", String::as_str);
+        Ok(read.replace("{'}", if after { "'" } else { "" }))
+    }
+
+    /// The lines that state the statement.
+    fn stated(&self) -> Result<String, NoDesign> {
+        let (place, step) = (self.place.1, self.step.1);
+        fill(&self.statement.1.text, &|hole| match hole {
+            "now" => self.read(self.stand, false),
+            "next" => self.read(self.stand, true),
+            "each" => Ok(place.each.get(&self.stand).cloned().unwrap_or_default()),
+            "type" => Ok(place.r#type.clone()),
+            "a" => Ok(place.a.clone()),
+            "b" => Ok(place.b.clone()),
+            "occasion" => step.occasion.clone().ok_or_else(|| self.lacks("occasion")),
+            "for" => Ok(match (&step.machine, self.stand) {
+                (Some(machine), Stand::Folder) => format!(" for worker.{machine}"),
+                (Some(machine), Stand::Component) => format!(" for {machine}"),
+                _ => String::new(),
+            }),
+            _ => Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
+        })
+    }
+
+    /// Why the step's design has nothing for `hole`.
+    fn lacks(&self, hole: &str) -> NoDesign {
+        match self.step.1.lacks.get(hole) {
+            Some(why) => NoDesign::Cannot(why.clone()),
+            None => NoDesign::Faulty(format!("{} says nothing of {hole}", self.step.0)),
+        }
+    }
+
+    /// What says that the place becomes what `writes` names.
+    fn sets(&self, writes: Writes) -> Result<Sets, NoDesign> {
+        let (place, stand) = (self.place.1, self.step.1.sets_at);
+        let busy = "busy".to_owned();
+        let (to, becomes) = match (&place.by_target, writes) {
+            (_, Writes::Nothing) => {
+                return Ok(Sets {
+                    to: busy,
+                    set: String::new(),
+                    becomes: "true".to_owned(),
+                });
+            }
+            (Some(call), Writes::A) => (place.a.clone(), call.clone()),
+            (Some(call), Writes::B) => (place.b.clone(), call.clone()),
+            // A transition that leaves its machine where it is stays there.
+            (Some(call), Writes::Now) => ("stay".to_owned(), call.clone()),
+            (None, _) => {
+                let value = match writes {
+                    Writes::A => place.a.clone(),
+                    Writes::B => place.b.clone(),
+                    _ => self.read(stand, false)?,
+                };
+                (busy, format!("{} := {value}", self.read(stand, true)?))
+            }
+        };
+        Ok(Sets {
+            to,
+            set: format!("rule r_set must then {becomes}"),
+            becomes,
+        })
+    }
+
+    /// The design whose step writes what `writes` names.
+    fn design(&self, writes: Writes) -> Result<String, NoDesign> {
+        let (place, step) = (self.place.1, self.step.1);
+        if let Some(why) = place.lacks.get(&self.stand) {
+            return Err(NoDesign::Cannot(why.clone()));
+        }
+        let text = self.stated()?;
+        let mut holes: BTreeMap<&str, String> = HOLES
+            .iter()
+            .map(|(hole, fills)| (*hole, (*fills).to_owned()))
+            .collect();
+        for hole in ["uses", "folder", "params", "args", "under"] {
+            holes.insert(hole, String::new());
+        }
+        let is_in_record = step.sets_at == Stand::Record;
+        let path = if is_in_record {
+            self.read(Stand::Record, false)?
+        } else {
+            place.path.clone()
+        };
+        holes.insert("path", path);
+        match (&place.holder, is_in_record) {
+            (Some(holder), _) => _ = holes.insert("holder", holder.clone()),
+            (None, false) => {}
+            (None, true) => {
+                let why = "The target of a transition writes it, and no op of its record.";
+                return Err(NoDesign::Cannot(why.to_owned()));
+            }
+        }
+        if !matches!(self.stand, Stand::Type | Stand::Record) {
+            let (hole, _) = (HOLES.iter())
+                .find(|(hole, _)| *hole == format!("at {}", self.stand.word()))
+                .ok_or_else(|| self.lacks("a place to stand"))?;
+            holes.insert(hole, text.clone());
+        }
+        let under = self.filled(&step.under, &holes, writes)?;
+        let typed = |one: &str| {
+            fill(one, &|hole| match (hole, self.stand) {
+                ("under", _) => Ok(under.clone()),
+                ("type", Stand::Type) => Ok(text.clone()),
+                ("type", _) => Ok(place.r#type.clone()),
+                ("where", Stand::Record) => Ok(format!(" where {text}")),
+                ("where", _) => Ok(String::new()),
+                _ => Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
+            })
+        };
+        for (hole, fills) in &place.fills {
+            if !holes.contains_key(hole.as_str()) {
+                return Err(NoDesign::Faulty(format!("no step has a hole {hole}")));
+            }
+            holes.insert(hole, typed(fills)?);
+        }
+        for (hole, usual) in HOLES {
+            if !step.has(hole) && holes[hole] != usual {
+                return Err(self.lacks(hole));
+            }
+        }
+        // The target writes the place, so the design has to have one.
+        if place.by_target.is_some() && step.writes_value() && !step.has("to") {
+            return Err(self.lacks("to"));
+        }
+        self.filled(&step.design, &holes, writes)
+    }
+
+    /// `text` of the step with its holes filled, where the step writes what `writes` names.
+    fn filled(
+        &self,
+        text: &str,
+        holes: &BTreeMap<&str, String>,
+        writes: Writes,
+    ) -> Result<String, NoDesign> {
+        fill(text, &|hole| {
+            if let Some(fills) = holes.get(hole) {
+                return Ok(fills.clone());
+            }
+            let (part, writes) = match hole.split_once(' ') {
+                None => (hole, writes),
+                Some((part, "a")) => (part, Writes::A),
+                Some((part, "b")) => (part, Writes::B),
+                Some((part, "now")) => (part, Writes::Now),
+                Some(_) => return Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
+            };
+            let sets = self.sets(writes)?;
+            match part {
+                "to" => Ok(sets.to),
+                "set" => Ok(sets.set),
+                "becomes" => Ok(sets.becomes),
+                _ => Err(NoDesign::Faulty(format!("nothing fills {hole}"))),
+            }
+        })
+    }
+
+    /// The question whether some step of the design makes the statement false.
+    fn asks(&self, writes: Writes) -> String {
+        let (statement, place, step) = (self.statement.1, self.place.1, self.step.1);
+        let value = match writes {
+            Writes::A => "a",
+            Writes::B => "b",
+            Writes::Now | Writes::Nothing => "now",
+        };
+        let claim = &statement.claim;
+        let is_of_state = statement.over == Over::State;
+        // It holds before the step. A start that leaves each place as it was is the one that
+        // can break it.
+        let given = if is_of_state { claim } else { "true" };
+        let is_kept = place.kept || is_of_state;
+        let breaks = |does: &String| {
+            let read = if is_of_state {
+                "((now next))"
+            } else {
+                "((now now))"
+            };
+            format!("(and {does} (let {read} (not {claim})))")
+        };
+        let mut moves = Vec::new();
+        // A rule of a call speaks of no step. A type is asked of what each call leaves too.
+        if matches!(self.stand, Stand::Call | Stand::Record | Stand::Type) && step.writes_value() {
+            moves.push(breaks(&step.call));
+        }
+        if self.stand != Stand::Call {
+            moves.push(breaks(&step.does));
+            // One that names an occasion speaks of no other step.
+            if !statement.text.contains("{occasion}") {
+                moves.extend(step.others.iter().map(breaks));
+            }
+        }
+        let idle = match place.by_target {
+            Some(_) => "(= it first)",
+            None => "true",
+        };
+        let values = if place.only_two {
+            "(and (or (= now a) (= now b)) (or (= next a) (= next b)))"
+        } else {
+            "true"
+        };
+        format!(
+            "(push)\n(define-fun kept () Bool {})\n(define-fun by_target () Bool {})\n\
+             (define-fun idle ((it Value)) Bool {idle})\n(define-fun value () Value {value})\n\
+             (assert {values})\n(assert {given})\n(assert (or {}))\n(check-sat)\n(pop)\n",
+            is_kept,
+            place.by_target.is_some(),
+            moves.join(" ")
+        )
+    }
+}
+
+/// `text` with each hole `{name}` as `by` says. What a hole alone on its line
+/// says stands at the indent of the line, and the line goes where it says
+/// nothing.
+///
+/// # Errors
+/// The first hole that `by` does not fill.
+fn fill(text: &str, by: &dyn Fn(&str) -> Result<String, NoDesign>) -> Result<String, NoDesign> {
+    let mut out = String::new();
+    for line in text.lines() {
+        let bare = line.trim_start_matches(' ');
+        let indent = &line[..line.len() - bare.len()];
+        let alone = hole(bare).filter(|(before, _, after)| before.is_empty() && after.is_empty());
+        if let Some((_, name, _)) = alone {
+            for line in by(name)?.lines() {
+                out.push_str(indent);
+                out.push_str(line);
+                out.push('\n');
+            }
+            continue;
+        }
+        let mut rest = line;
+        while let Some((before, name, after)) = hole(rest) {
+            out.push_str(before);
+            out.push_str(&by(name)?);
+            rest = after;
+        }
+        out.push_str(rest);
+        out.push('\n');
+    }
+    if !text.ends_with('\n') {
+        out.truncate(out.trim_end_matches('\n').len());
+    }
+    Ok(out)
+}
+
+/// The first hole of `text`, with what is before and after it. A design's own
+/// `{` has a blank after it.
+fn hole(text: &str) -> Option<(&str, &str, &str)> {
+    let (at, _) = text.match_indices('{').find(|(at, _)| {
+        (text[at + 1..].chars().next()).is_some_and(|first| first.is_ascii_lowercase())
+    })?;
+    let end = at + text[at..].find('}')?;
+    Some((&text[..at], &text[at + 1..end], &text[end + 1..]))
+}
