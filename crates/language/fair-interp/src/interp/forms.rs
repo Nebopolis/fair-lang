@@ -179,12 +179,6 @@ impl SkolemPlan<'_> {
         !self.vars.is_empty()
     }
 
-    /// The declaration that owns this rule's body.
-    #[must_use]
-    pub fn owner(&self) -> fair_names::symbols::Sym {
-        self.body.body().owner()
-    }
-
     /// Whether this part reads an observed function and calls no unbuilt open
     /// function, so it is a claim asked like any other rather than stated.
     #[must_use]

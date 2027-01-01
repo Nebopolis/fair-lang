@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::{Callable, FieldId, Group as _, RuleId, Sym};
+use fair_names::symbols::{Callable, FieldId, RuleId, Sym};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::place::Place;
 use fair_sema::model::start::GivenIn;
@@ -873,7 +873,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             Asked::Meets(owed, _) => Asker::of(model, owed.owner().sym()),
             Asked::Inputs(trial, _) => trial.asker(model),
             Asked::Rule(rule, _) => Asker::of(model, rule.then().body().owner()),
-            Asked::Table(rule, _) | Asked::TableBesides(rule, _) => Asker::of(model, rule.symbol()),
+            Asked::Table(..) | Asked::TableBesides(..) => Asker::Everything,
             Asked::Calls { asker, .. } => asker,
             Asked::Run(of_runs, _) => of_runs.asker(model),
         }

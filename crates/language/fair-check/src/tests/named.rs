@@ -487,3 +487,47 @@ fn a_goal_takes_no_private_rule_of_another_folder_by_itself_or_via_holds_by() {
         []
     );
 }
+
+#[test]
+fn two_private_rules_of_different_folders_that_contradict_each_other_break_and_name_each_other() {
+    let check_files = |files: &[(&str, &str)]| -> Vec<(String, String)> {
+        let design = Design::load_files(files);
+        let checked = design.checked();
+        checked
+            .findings()
+            .map(|shown| {
+                (
+                    shown.code().to_string(),
+                    Plainly(&shown.message()).to_string(),
+                )
+            })
+            .collect()
+    };
+
+    let a = "pub fn rate(x: int) → int\n";
+    let b = "rule r_one must then ∀ x ∈ int · a.rate(x) = 1\n\
+             fn use_it(x: int) → int = a.rate(x)\n  rule r_is must then result = 1\n";
+    let c_clash = "rule r_two must then ∀ x ∈ int · a.rate(x) = 2\n\
+                   fn use_it(x: int) → int = a.rate(x)\n  rule r_is must then result = 2\n";
+    let c_ok = "rule r_two must then ∀ x ∈ int · a.rate(x) = 1\n\
+                fn use_it(x: int) → int = a.rate(x)\n  rule r_is must then result = 1\n";
+
+    let clash = check_files(&[("a/x.fair", a), ("b/x.fair", b), ("c/x.fair", c_clash)]);
+    assert!(
+        clash.iter().any(|(c, w)| {
+            c == "steps.breaks" && w.contains("`b.r_one` cannot hold with what `c.r_two` states")
+        }),
+        "expected b.r_one to break against c.r_two, got {clash:?}"
+    );
+    assert!(
+        clash.iter().any(|(c, w)| {
+            c == "steps.breaks" && w.contains("`c.r_two` cannot hold with what `b.r_one` states")
+        }),
+        "expected c.r_two to break against b.r_one, got {clash:?}"
+    );
+
+    assert_eq!(
+        check_files(&[("a/x.fair", a), ("b/x.fair", b), ("c/x.fair", c_ok)]),
+        []
+    );
+}

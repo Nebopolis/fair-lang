@@ -340,9 +340,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             GoalForms::ForInputs(goal) => self.for_inputs(goal)?,
             GoalForms::Holds(goal) => {
                 if let Some(start) = goal.beside(self.within.model()) {
-                    return Ok(Stated::Asked(
-                        self.starts(Asker::Folder(goal.rule.module().id()), &start),
-                    ));
+                    return Ok(Stated::Asked(self.starts(&start)));
                 }
                 match self.holds(goal)? {
                     Some(one) => one,
@@ -368,9 +366,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                     return Err(NoTerm::NO_TACTIC);
                 };
                 let start = machine.starts_with(goal.rule.id());
-                return Ok(Stated::Asked(
-                    self.starts(Asker::Folder(goal.rule.module().id()), &start),
-                ));
+                return Ok(Stated::Asked(self.starts(&start)));
             }
             GoalForms::KeepsAlone(goal) => self.keeps_alone(*goal)?,
             GoalForms::LeftWithin(goal) => self.left_within(goal)?,
@@ -501,7 +497,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     }
 
     /// Whether the rules of `start` hold in each state they have to hold in.
-    fn starts(&mut self, asker: Asker, start: &Start<'m>) -> Vec<OneAsked<'m, W>> {
+    fn starts(&mut self, start: &Start<'m>) -> Vec<OneAsked<'m, W>> {
         let each = start.each().into_iter().enumerate().map(|(nth, one)| {
             let part = if nth == 0 {
                 Part::Goal
@@ -510,7 +506,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             };
             let mut w = (self.fresh)();
             let mut s: Interpreting<'m, W, OverDesign> =
-                Interpreting::over(self.within, asker, Trusted::All);
+                Interpreting::over(self.within, Asker::Everything, Trusted::All);
             s.starts(&one, &mut w);
             let claim = w.truth_of(true);
             question((part, Asks::Sometimes), (s, w), claim)

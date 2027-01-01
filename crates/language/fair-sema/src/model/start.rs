@@ -362,7 +362,6 @@ impl Modelled {
         };
         let mut read: Reach = machine.iter().map(stands).cloned().collect();
         let symbols = self.signed().names().symbols();
-        let from = symbols.module_of(rule.symbol());
         let mut left = Vec::with_capacity(all.len());
         for (at, one) in all.iter().enumerate() {
             let is_before = nth.is_some_and(|nth| at < nth);
@@ -373,7 +372,7 @@ impl Modelled {
             };
             if Some(at) == nth {
                 read.join(one.reads.clone());
-            } else if is_given && symbols.seen_from(one.rule.symbol(), from) {
+            } else if is_given {
                 left.push(one);
             }
         }
