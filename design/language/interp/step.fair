@@ -169,3 +169,71 @@ section what_a_call_assumes_of_a_step
 
 pub record CallCheck { at: Moment }
   op assumes(self, call: Moment) → bool = call < self.at
+
+section what_a_step_leaves_at_a_moment
+
+record StatedPlace { place: Place, at: Moment, here: bool }
+
+record MomentStays {
+  stated: list[StatedPlace],
+  ever_stated: Reach,
+  unsettled: set[Root],
+  unsettled_all: bool
+}
+  op has_part_stated(self, place: Place, at: Moment) → bool = (
+    (∃ one ∈ self.stated · one.at = at ∧ place.holds(one.place) ∧ one.place ≠ place)
+    ∨ (
+      match self.ever_stated
+      | Reach.everything { etc } → false
+      | Reach.places { each = @places } → (∃ one ∈ places · place.holds(one) ∧ one ≠ place)
+    )
+  )
+  op stated_here(self, place: Place, at: Moment) → bool = (
+    ∃ one ∈ self.stated · one.at = at ∧ one.place.holds(place) ∧ one.here
+  )
+  op no_sentence(self, at: Moment, place: Place, is_clock: bool) → bool = (
+    at = 0
+    ∨ is_clock
+    ∨ self.unsettled_all
+    ∨ place.root ∈ self.unsettled
+    ∨ ¬ self.ever_stated.covers(place)
+    ∨ self.has_part_stated(place, at)
+  )
+
+fn stay_sentence(
+  stays: MomentStays,
+  at: Moment,
+  place: Place,
+  is_clock: bool,
+  kept_same: bool
+) → bool? = (
+  match stays.no_sentence(at, place, is_clock)
+  | true → none
+  | false → stays.stated_here(place, at) ∨ kept_same
+)
+  rule nothing_ending_there_states_it_means_it_stays must when (
+    result ≠ none ∧ ¬ stays.stated_here(place, at)
+  ) then result = kept_same
+  rule anything_ending_there_that_states_it_settles_it must when (
+    result ≠ none ∧ stays.stated_here(place, at)
+  ) then result = true
+  rule an_open_clock_unsettled_or_split_place_gets_no_sentence must when stays.no_sentence(
+    at,
+    place,
+    is_clock
+  ) then result = none
+
+enum ContractStay = open | undecided | holds { stays: bool }
+
+fn contract_stay(stays: MomentStays, at: Moment, place: Place, kept_same: bool) → ContractStay = (
+  match (stays.unsettled_all ∨ place.root ∈ stays.unsettled, stays.ever_stated.covers(place))
+  | (true, _) → ContractStay.undecided
+  | (false, false) → ContractStay.open
+  | (false, true) → ContractStay.holds { stays = stays.stated_here(place, at) ∨ kept_same }
+)
+  rule an_unsettled_contract_is_undecided_and_never_silent must when (
+    stays.unsettled_all ∨ place.root ∈ stays.unsettled
+  ) then result = ContractStay.undecided
+  rule a_contract_that_states_a_place_in_no_state_leaves_it_open must when (
+    ¬ stays.unsettled_all ∧ place.root ∉ stays.unsettled ∧ ¬ stays.ever_stated.covers(place)
+  ) then result = ContractStay.open

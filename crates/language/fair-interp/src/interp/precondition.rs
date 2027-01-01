@@ -307,7 +307,13 @@ fn checks_of<'m>(model: &'m Modelled, plan: &StepPlan<'m>) -> Vec<CallCheck<'m>>
             step.allows().map(|rule| rule.id()).collect(),
         ),
         Planned::Lone(lone) => (
-            !lone.says().is_empty() && !lone.is_asked_in_place(),
+            (!lone.says().is_empty()
+                || (lone.is_of_definition()
+                    && lone.op().is_some_and(|op| {
+                        !model.allowed_on_op(op).is_empty()
+                            && model.promised(ReadBy::Op(op)).next().is_none()
+                    })))
+                && !lone.is_asked_in_place(),
             lone.allows().to_vec(),
         ),
         Planned::End(end) => (!end.says().is_empty(), end.allows().to_vec()),
@@ -428,6 +434,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut out = self.rules_under((site, rules), (argued, types), moments)?;
         if let Some((op, definition)) = callee.stepped_on_value(self.model.signed().sigs()) {
             for (rule, _) in self.model.promised(ReadBy::Op(op)) {
+                let contract = opened_rule(self.model, rule)?;
+                let given = (site, argued, types);
+                let (head, bound) =
+                    self.op_rule_frame((contract, definition), given, moments, w)?;
+                out.push(self.rule_of_call((rule, contract), head, bound));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `may` rules of a call of `callee`, with those on the op it is a call of.
+    pub(super) fn build_may_rules(
+        &mut self,
+        (callee, site): (Callee, &Site),
+        (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),
+        moments: (Moment, Moment),
+        w: &mut W,
+    ) -> Result<Vec<CallRule<'m, W>>, Why> {
+        let allows = self.model.footprint(callee).allows();
+        let mut out = self.rules_under((site, allows), (argued, types), moments)?;
+        if let Some((op, definition)) = callee.stepped_on_value(self.model.signed().sigs()) {
+            for &rule in self.model.allowed_on_op(op) {
                 let contract = opened_rule(self.model, rule)?;
                 let given = (site, argued, types);
                 let (head, bound) =

@@ -535,12 +535,12 @@ rule r_a_footprint_covers_what_its_own_line_names must then (
   · (
     ∀ routine ∈ sets.keys(drafts.own)
     · (
-      ∀ `writes` ∈ bool
+      ∀ kind ∈ ReachKind
       · (
         ∀ place ∈ Place
         · (
-          drafts.reach_alone(routine, `writes`).covers(place)
-          ⇒ drafts.reach_in(effects_of(drafts), routine, `writes`).covers(place)
+          drafts.reach_alone(routine, kind).covers(place)
+          ⇒ drafts.reach_in(effects_of(drafts), routine, kind).covers(place)
         )
       )
     )

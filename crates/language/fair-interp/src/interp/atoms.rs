@@ -272,7 +272,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |memo| &mut memo.fresh,
             atom.clone(),
             |this, w| {
-                let value = this.domain_value(atom, ty, at, w)?;
+                let value = this.domain_value_as(atom, ty, at, None, w)?;
                 this.typed_form(atom, value.clone(), ty, at, w);
                 Ok(value)
             },
@@ -288,10 +288,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Result<W::Value, Why> {
-        let sort = self.sort_of(ty, w)?;
-        let now = self.model.vocab().now();
         let written = atom.held_at().filter(|_| self.is_left(atom));
+        let is_settled = written.is_some_and(|(root, moment)| {
+            let place = Place::at(root, &atom.fields);
+            let is_replaced = moment == Moment::After
+                && self.plan().is_some_and(|plan| {
+                    plan.replaces
+                        && plan
+                            .machine()
+                            .and_then(|m| m.collection())
+                            .is_some_and(|each| place == *each)
+                });
+            is_replaced || self.is_ever_stated(moment, &place)
+        });
         let unstated = written
+            .filter(|_| !is_settled)
             .and_then(|(_, moment)| self.writer(moment).or_else(|| self.plan()?.first_callee()))
             .map(|by| {
                 ReadOpen::new(
@@ -300,13 +311,27 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     self.model,
                 )
             });
+        self.domain_value_as(atom, ty, at, unstated, w)
+    }
+
+    /// A new value of the domain for `atom`, with `unstated` marking an open write.
+    fn domain_value_as(
+        &mut self,
+        atom: &Atom,
+        ty: TyId,
+        at: NodeRef,
+        unstated: Option<ReadOpen<'m>>,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        let sort = self.sort_of(ty, w)?;
+        let now = self.model.vocab().now();
         let entity = Entity::new(atom.clone(), atom.is_input(now), unstated, (at, Some(ty)));
         Ok(w.fresh(&sort, entity))
     }
 
     /// Whether `atom` is what a place holds as the step's calls leave it, and
     /// not any value of its type.
-    fn is_left(&self, atom: &Atom) -> bool {
+    pub(super) fn is_left(&self, atom: &Atom) -> bool {
         let is_set = |(root, moment)| {
             let place = Place::at(root, &atom.fields);
             self.plan().is_some_and(|plan| plan.sets(moment, &place))

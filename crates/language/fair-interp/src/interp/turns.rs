@@ -10,7 +10,7 @@ use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, PlaceAt, Reach};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, StepMade, TermRef};
+use fair_terms::{CallRef, Callee, Passed, StepMade};
 use fair_value::EvalValue;
 
 use crate::moment::Moment;
@@ -182,6 +182,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Argued {
                 value: value.clone(),
                 place: place.clone().filter(|_| is_place),
+                omitted: None,
             }
         });
         argued.collect()
@@ -217,6 +218,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let not = w.not(unordered.clash.clone()?);
                         Ok(both(alone, &not, w))
                     });
+                    self.note_unsettled(each[one].moments.1, &each[one].writes);
                 }
                 self.unordered.push(unordered);
             }
@@ -374,6 +376,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let done = self.does(one, &argued, moments, w, |s, call, moments, w| {
             s.call_says(call, moments, parts, w);
         });
+        let mut done_writes = None;
         match done {
             Ok(Some(done)) => {
                 let is_made = is_known(&one.holds, true, w);
@@ -381,12 +384,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     let stays = stays.map(|stays| then(one.holds.clone(), &stays, w));
                     parts.push((GivenOf::Step, stays));
                 }
+                done_writes = Some(done.writes);
             }
             Ok(None) => {}
             Err(why) => parts.push((GivenOf::Step, Err(why))),
         }
-        let first = self.named_len();
         let site = &one.made.site;
+        let ever_stated = self.carried_stated(callee, site.at, &one.places);
+        self.note_moment_stated(moments.1, &ever_stated);
+        for place in done_writes.iter().filter_map(|w| w.places()).flatten() {
+            self.note_stated_place(Atom::held(place, moments.1), one.holds.clone());
+        }
+        self.note_open_writes(moments.1, &one.writes, &ever_stated, &one.holds);
+        let first = self.named_len();
         let mut said: Parts<'m, W> = Vec::new();
         let mut rules: Vec<Called<'m, W>> = Vec::new();
         for rule in layer.footprint(callee).rules() {
@@ -412,15 +422,31 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 s.rule_in(contract, (head, bound), w)
             });
+            if holds.is_err() {
+                self.note_unread_call_rules(moments.1, (callee, site.at, &one.places), [*rule]);
+            }
             said.push((GivenOf::Rule(*rule, Some(site.at)), holds));
         }
-        self.answered(
-            (callee, None, site),
-            (&argued, &one.types),
-            moments,
-            (&mut said, &mut rules),
-            w,
-        );
+        self.reached_by(truths::Reach::Opening(one.holds.clone()), w, |s, w| {
+            s.answered(
+                (callee, None, site),
+                (&argued, &one.types),
+                moments,
+                (&mut said, &mut rules),
+                w,
+            );
+            let may_ids = s.may_rule_ids(callee);
+            match s.build_may_rules((callee, site), (&argued, &one.types), moments, w) {
+                Ok(may) => {
+                    for rule in &may {
+                        s.collect_may_rule(rule, w);
+                    }
+                }
+                Err(_) => {
+                    s.note_unread_call_rules(moments.1, (callee, site.at, &one.places), may_ids);
+                }
+            }
+        });
         for (given, holds) in said {
             let holds = holds.map(|holds| then(one.holds.clone(), &holds, w));
             parts.push((given, holds));
@@ -500,13 +526,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (mut head, bound) = self.callee_frame_of(&one.made.site, &params, argued, moments)?;
         head.types.clone_from(&one.types);
         self.framed(head, bound, |session| {
-            let argued = session.made_args(call, moments, w)?;
             let types = session.call_types(call.callee, call.term);
+            let (argued, arg_types) = session.made_args(call, &types, moments, w)?;
             let made = MadeAt {
                 callee: call.callee,
                 taken: Some(one.holds.clone()),
                 args: argued.iter().map(|one| one.value.clone()).collect(),
-                types: call.args().map(TermRef::ty).collect(),
+                types: arg_types,
                 gives_at: session.gives_at(call.callee, &types).types,
                 site: session.head().site(call.term.at()),
             };

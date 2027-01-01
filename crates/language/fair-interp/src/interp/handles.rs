@@ -593,6 +593,7 @@ impl<'m> Entity<'m> {
             AtomOf::Const(_)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
+            | AtomOf::CallArg(..)
             | AtomOf::Answer(_)
             | AtomOf::Taken
             | AtomOf::Rank(..) => NoValue::Undecided(self.at),
@@ -620,10 +621,12 @@ impl<'m> Entity<'m> {
         }
         match self.atom.root {
             AtomOf::Local(sym) => Factor::input(sym),
+            AtomOf::CallArg(_, fair_terms::Passed::Param(param)) => Factor::input(param.symbol()),
             AtomOf::Const(id) => Factor::input(id.symbol()),
             AtomOf::Held(..)
             | AtomOf::Event(_)
             | AtomOf::OpArg(..)
+            | AtomOf::CallArg(_, fair_terms::Passed::Answering | fair_terms::Passed::Input(_))
             | AtomOf::Undecided(_)
             | AtomOf::Temporal(_)
             | AtomOf::Made(_)
@@ -1613,6 +1616,9 @@ pub(super) enum Why {
     Unlisted(fair_names::symbols::Sym),
     /// What a call leaves or gives that its rules limit, and that none says the value of.
     Unsaid(Atom),
+    /// A rule of an interface op's contract could not be read or stated a written
+    /// place under a quantifier, so the provider's stay obligation is undecided.
+    UnsettledContract(RuleId, Atom),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1627,7 +1633,7 @@ impl Why {
             Why::Uncomputed(why) => why,
             Why::NoBody(of) | Why::Unprovided(of) | Why::Unlisted(of) => NoValue::Model(of),
             Why::Nested(at) | Why::QuantifiedSend(at, _) | Why::Spent(at) => NoValue::Undecided(at),
-            Why::Unused(rule) => NoValue::Model(rule.symbol()),
+            Why::Unused(rule) | Why::UnsettledContract(rule, _) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
@@ -1706,7 +1712,8 @@ impl<'m> Unmeant<'m> {
             | Why::Owed(_)
             | Why::Grows(_)
             | Why::Unlisted(_)
-            | Why::Shares(_) => UnmeantKind::Unlowered(words),
+            | Why::Shares(_)
+            | Why::UnsettledContract(..) => UnmeantKind::Unlowered(words),
             Why::Unsaid(_) => UnmeantKind::Unsaid(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
@@ -1784,6 +1791,14 @@ impl<'m> Unmeant<'m> {
                         " := … or :∈ T, or state one outcome that they allow in a rule graded \
                          `may`",
                     )
+            }
+            Why::UnsettledContract(rule, place) => {
+                let place = place.at(Moment::After).shown(symbols);
+                CitedText::new()
+                    .cite(symbols.path(rule.symbol()))
+                    .text(" does not settle when ")
+                    .then(&place)
+                    .text(" stays as it was")
             }
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }
