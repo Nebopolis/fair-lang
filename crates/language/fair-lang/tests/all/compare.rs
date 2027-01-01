@@ -2538,7 +2538,9 @@ fn goals_asked(before: &Design, edits: &[(&str, &str)]) -> usize {
 #[test]
 fn a_case_given_by_name_is_reached_through_each_wire_over_it_and_matches_full() {
     let kinds = |over: &str, on: &str| {
-        format!("# fair\nsection tones{over}\npub enum tone = dark_red | light{on}\n")
+        format!(
+            "# fair\nuse std.wire {{ wire, wire_name }}\nsection tones{over}\npub enum tone = dark_red | light{on}\n"
+        )
     };
     let wire = |indent: &str| format!("\n{indent}via wire {{ case = kebab }}");
     let plain = kinds("", "");
@@ -2546,7 +2548,7 @@ fn a_case_given_by_name_is_reached_through_each_wire_over_it_and_matches_full() 
         ("kinds/kinds.fair", &plain),
         (
             "say/say.fair",
-            "# fair\nuse kinds { tone }\nfn said(t: tone) → text = name_of(t)\n\
+            "# fair\nuse kinds { tone }\nuse std.wire { name_of }\nfn said(t: tone) → text = name_of(t)\n\
              rule r_said must then said(tone.dark_red) = \"dark_red\"\n",
         ),
     ]);
@@ -2557,7 +2559,10 @@ fn a_case_given_by_name_is_reached_through_each_wire_over_it_and_matches_full() 
             "kinds/kinds.fair",
             plain.replace("dark_red", "dark_red via wire_name { name = \"red\" }"),
         ),
-        ("kinds/pub.fair", format!("# fair{}\n", wire(""))),
+        (
+            "kinds/pub.fair",
+            format!("# fair\nuse std.wire {{ wire }}{}\n", wire("")),
+        ),
     ];
     for (file, text) in moved {
         let after = apply_written(&before, &[(file, &text)]);
@@ -2580,8 +2585,8 @@ fn a_listed_value_that_comes_changes_or_goes_is_reached_and_matches_full() {
         keyed_of(&[
             (
                 "refl/refl.fair",
-                "# fair\nuse std.clock\nuse std.world\n\
-                 rule r_short must then ∀ x ∈ world.declared(clock.limit) · x.most < 5s\n",
+                "# fair\nuse std.clock\nuse std.model\n\
+                 rule r_short must then ∀ x ∈ model.declared(clock.limit) · x.most < 5s\n",
             ),
             ("vals/vals.fair", text),
         ])

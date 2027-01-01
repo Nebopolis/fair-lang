@@ -561,16 +561,11 @@ fn check_tautologies(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     }
 }
 
-/// Flags internal records carrying `etc` when not marked `via wire`, `via observed`, or `via world.below`.
+/// Flags internal records carrying `etc` when not marked with a `via left_open` attribute.
 fn check_open_records(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
-    let wire_mark = cx.wire_mark();
-    let observed_mark = cx.observed_mark();
-    let below_mark = cx.roles().below_attr;
     for record in cx.declared_by_design::<kind::Record>() {
         if record.has_etc()
-            && !record.carries(wire_mark)
-            && !observed_mark.is_some_and(|mark| record.carries(mark))
-            && !record.carries(below_mark)
+            && !record.is_left_open()
             && let Some(at) = record.at()
         {
             out.say(

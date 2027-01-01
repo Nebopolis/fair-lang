@@ -26,8 +26,6 @@ pub enum ModelFn {
     Types,
     /// The attribute of a type that a node carries in effect.
     AttrOf,
-    /// The name of a member as the wire spells it.
-    NameOf,
     /// Nodes of a kind inside a declaration.
     #[role(optional)]
     Inside,
@@ -183,10 +181,15 @@ pub enum ModelRole {
     /// The moment of the step being taken.
     #[role(var)]
     Now,
-    /// The mark of a record whose declared values hold mutable state that stays
-    /// as it was after any process (lifespan) ends.
+    /// The mark of a record whose declared values hold mutable state.
     #[role(record, optional)]
     Held,
+    /// The mark of a record whose carriers and declared values stay as they were when a lifespan ends.
+    #[role(record, optional)]
+    Outlives,
+    /// The mark of an attribute type whose carriers may leave open what they do not state.
+    #[role(record, optional)]
+    LeftOpen,
     /// The mark of a function that reads what a held argument holds.
     #[role(record, optional)]
     ReadsHeld,
@@ -220,10 +223,6 @@ pub enum ModelRole {
     /// The mark of a function that says whether a caller goes on without an op or effect.
     #[role(record)]
     NotWaited,
-    /// The mark of a var or a field that a start of its lifespan leaves as
-    /// it was.
-    #[role(record, optional)]
-    Kept,
     /// The node an edge of a graph leads from.
     #[role(field, optional)]
     EdgeFrom,
@@ -238,10 +237,6 @@ pub enum CoreNative {
     /// The function that gives every node a path of edges leads to.
     #[role(fn, optional)]
     Reach,
-    /// The function that spells a name as a wire case does, which `name_of`
-    /// calls.
-    #[role(fn)]
-    SpellWire,
 }
 
 impl CoreNative {
@@ -249,31 +244,18 @@ impl CoreNative {
     #[must_use]
     pub const fn reads_design(self) -> bool {
         match self {
-            CoreNative::Reach | CoreNative::SpellWire => false,
+            CoreNative::Reach => false,
         }
     }
 }
 
-/// What the interpretation reads of std: the marks of laws and uniqueness,
-/// and the wire's spelling.
+/// What the interpretation reads of std: the marks of laws and uniqueness.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 pub(crate) enum InterpRole {
     /// The mark of a function whose body holds for every value of its
     /// parameters.
     #[role(record)]
     Law,
-    /// The spelling a format writes the members of a record or enum in.
-    #[role(record)]
-    Wire,
-    /// The case a wire spells names in.
-    #[role(field)]
-    WireCaseField,
-    /// The one spelling an outside format writes a member in.
-    #[role(record)]
-    WireName,
-    /// That spelling.
-    #[role(field)]
-    WireNameText,
     /// The mark of a field no two members of a collection share the value
     /// of, which the types of collections are read by.
     #[role(record)]

@@ -1,6 +1,5 @@
 # fair
-use std.model { imports_of }
-use std.world { declared }
+use std.model { declared, imports_of }
 record deliverable { path: path given deliverable_path }
 record grouping { ...deliverable, public: set[NAME] = {} given grouping_public }
 record covering {

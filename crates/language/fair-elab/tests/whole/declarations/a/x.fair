@@ -1,4 +1,5 @@
 # fair
+use std.wire { wire }
 use std.sets { set_of, union_all }
 use b { lone, other, shared, Kept }
 use c { lonely }

@@ -304,7 +304,7 @@ fn at_stated_size(goal: Goal, size: Size, work: NonNeg) → Verdict? = (
   | Small.up_to { size = @reached } → (
     match reached = size
     | true → Verdict.holds { evidence = Evidence { kind = EvidenceKind.up_to, size } }
-    | false → left_open(BlockerKind.up_to)
+    | false → open_verdict(BlockerKind.up_to)
   )
   | Small.unfollowed → none
   | Small.silent → none
@@ -317,12 +317,12 @@ fn at_small_values(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
   | _ → (
     match (goal.marked, small(goal, none, work))
     | (none, Small.concluded { verdict = @said }) → said
-    | (none, Small.up_to { etc }) → left_open(BlockerKind.up_to)
+    | (none, Small.up_to { etc }) → open_verdict(BlockerKind.up_to)
     | (none, Small.silent) → verdict
-    | (_, _) → (match verdict | Verdict.faulted → verdict | _ → left_open(BlockerKind.unsized))
+    | (_, _) → (match verdict | Verdict.faulted → verdict | _ → open_verdict(BlockerKind.unsized))
   )
 )
-fn left_open(kind: BlockerKind) → Verdict = Verdict.undecided { why = Blocker { kind } }
+fn open_verdict(kind: BlockerKind) → Verdict = Verdict.undecided { why = Blocker { kind } }
 
 fn kept_by_runs(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
   match verdict
@@ -334,12 +334,14 @@ fn kept_by_runs(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
     | none → (
       match small(goal, none, work)
       | Small.concluded { verdict = @said } → said
-      | Small.up_to { etc } → left_open(BlockerKind.up_to)
-      | Small.unfollowed → left_open(BlockerKind.unsized)
+      | Small.up_to { etc } → open_verdict(BlockerKind.up_to)
+      | Small.unfollowed → open_verdict(BlockerKind.unsized)
       | Small.silent → verdict
     )
     | @size → (
-      match at_stated_size(goal, size, work) | none → left_open(BlockerKind.unsized) | @said → said
+      match at_stated_size(goal, size, work)
+      | none → open_verdict(BlockerKind.unsized)
+      | @said → said
     )
   )
 )

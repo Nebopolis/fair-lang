@@ -17,7 +17,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::{Part, Root};
 use fair_sema::std_items::GivenFn;
-use fair_sema::std_items::role::{CoreNative, HistoryFn, ModelFn};
+use fair_sema::std_items::role::{CoreNative, HistoryFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
 use fair_types::kind::{Ty, TyId};
@@ -999,6 +999,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     return Ok((meant.clone(), meant));
                 }
             }
+            if !w.reads_each_call(of)
+                && let Some(meant) = self.called_over_enum(t, target, of, args, w)?
+            {
+                return Ok((meant.clone(), meant));
+            }
             self.called_by_domain(t, of, args, w)
         })
     }
@@ -1040,10 +1045,67 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(Some(members.collect()))
     }
 
-    /// Whether `of` is std's `name_of`.
-    fn is_name_of(&self, of: Callable) -> bool {
-        let given = FnId::of(of.symbol()).and_then(|of| self.model.vocab().given_fn(of));
-        matches!(given, Some(GivenFn::Model(ModelFn::NameOf)))
+    /// Decides a call of a design-node function or defined function whose
+    /// argument is a symbolic enum value coerced to `NAME`, by evaluating the
+    /// call for each variant of that enum.
+    fn called_over_enum(
+        &mut self,
+        t: TermRef<'m>,
+        target: CallTarget,
+        of: Callable,
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let can_decide = match of {
+            Callable::Fn(fn_id) if self.model.vocab().reads_model(fn_id) => true,
+            _ => self.in_place_of(of).is_none() && self.model.bodies().sound(of).is_some(),
+        };
+        if !can_decide {
+            return Ok(None);
+        }
+        let Some((idx, origin)) = args.iter().enumerate().find_map(|(i, (_, arg))| {
+            arg.whole().is_none().then(|| {
+                arg.origin
+                    .enum_origin()
+                    .map(|origin| (i, Rc::clone(origin)))
+            })?
+        }) else {
+            return Ok(None);
+        };
+        let (enum_val, enum_ty) = (&origin.0, origin.1);
+        let Ok(variants) = self.variants_of(enum_ty) else {
+            return Ok(None);
+        };
+        if variants.is_empty() {
+            return Ok(None);
+        }
+        let ty = self.resolved(t.ty());
+        let arg_ty = args[idx].1.ty;
+        let mut variants = variants.into_iter();
+        let next = |s: &mut Self, w: &mut W| {
+            let variant = variants.next()?;
+            Some(
+                s.is_variant(enum_val.clone(), variant, enum_ty, w)
+                    .and_then(|is| {
+                        s.case_of(
+                            is,
+                            |s, w| {
+                                let mut variant_args = args.clone();
+                                variant_args[idx].1 = super::forms::known_of(
+                                    Value::Node(fair_names::symbols::Holder::Decl(
+                                        variant.symbol(),
+                                    )),
+                                    arg_ty,
+                                );
+                                s.called(t, target, of, &variant_args, w)
+                                    .map(|(value, _)| value)
+                            },
+                            w,
+                        )
+                    }),
+            )
+        };
+        self.first_holding(ty, true, next, w).map(Some)
     }
 
     /// The value of a call of `of` at `args` that the interpreter does not fold, with
@@ -1081,12 +1143,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let in_place = self.in_place_at(of, t);
         let is_stated = self.is_stated_of(Generic::from(of), t);
         let Some(callable) = callable else {
-            if self.is_name_of(of)
-                && let [(arg_term, subject)] = args.as_slice()
-                && let Some(meant) = self.name_of_symbolic(*arg_term, subject, (ty, at), w)?
-            {
-                return Ok((meant.clone(), meant));
-            }
             let applied = self.contract_applied(t, callee, args, &values, w)?;
             return Ok((applied.clone(), applied));
         };
@@ -1729,7 +1785,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Result<Option<Meant<'m, W>>, Why> {
         let now = self.moments().0;
         let (_, arg) = &args[0];
-        let known_root = arg.store_at.or_else(|| {
+        let known_root = arg.origin.store_at().or_else(|| {
             let id = arg
                 .declared
                 .and_then(ValueId::of)
@@ -2636,7 +2692,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             GivenFn::Native { .. } => self.native_call(of, known, at, w),
             GivenFn::Model(read) if matches!(model.bodies().open(function), Ok(None)) => {
                 let args: Vec<Interim> = known.iter().cloned().map(Interim::from).collect();
-                return Some(self.model_call((of, read), &args, (ty, at), w));
+                return Some(self.model_call((of, read), &args, ty, w));
             }
             GivenFn::Model(_) | GivenFn::History(_) => return None,
         };

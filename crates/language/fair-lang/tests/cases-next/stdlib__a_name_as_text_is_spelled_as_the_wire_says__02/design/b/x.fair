@@ -1,4 +1,5 @@
 # fair
+use std.wire { wire }
 pub enum shade = red_one | green
   via wire { case = pascal }
 pub record holder { s: shade }

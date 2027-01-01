@@ -1,8 +1,7 @@
 # fair
 use std.observed { observed }
 use std.clock { blocking }
-use std.model { steps_of, writes_of }
-use std.world { declared }
+use std.model { declared, steps_of, writes_of }
 enum format = json | jsonl | text | toml | rows
 enum write_mode = `once` | rewrite | atomic | append
 enum read_mode = at_start | on_demand
@@ -22,6 +21,7 @@ record file[T, K = T] {
   aside: text? = none
 }
   via held_state
+  via outlives
 record dir[K = no_holes] {
   path: template[K] given dir_path,
   keys: TYPE[K]? = none,
@@ -31,12 +31,13 @@ record dir[K = no_holes] {
   owner_only: bool = false
 }
   via held_state
+  via outlives
 fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
 fn fixed_path[T, K, D](x: file[T, K] ∪ dir[D]) → path?
   given fixed_path
 record kept { in: NAME[file] }
-  given kept
+  via outlives
   via attr { on = { `var`, field, `const` } }
 record added_in { version: int }
   via attr { on = { field } }

@@ -221,6 +221,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if decided && any_case {
             return Err(Why::from(NoValue::Unread(ty)));
         }
+        if covers
+            && !w.tracks_value_cost()
+            && let Some((_, first)) = cases.first()
+            && let Some(known) = first.whole()
+            && cases[1..].iter().all(|(_, v)| v.whole() == Some(known))
+        {
+            return Ok(first.clone());
+        }
         let sort = self.sort_of(ty, w)?;
         let cases = cases
             .into_iter()

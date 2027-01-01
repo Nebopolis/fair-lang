@@ -24,7 +24,6 @@ mod ends;
 mod finding;
 mod flows;
 mod functions;
-mod items;
 mod layer;
 mod ledger;
 mod machines;
@@ -51,7 +50,6 @@ pub use check::{
 };
 pub use codes::{KINDS, is_proved_code};
 pub use fair_prove::{GoalProfile, ProverLimits};
-pub use items::{declared, words};
 pub use ledger::{Became, HeldBy, RowOutcome};
 pub use run::{
     CheckPart, EachBelow, GoalSelection, ImpactSelection, NoSuchPart, check, check_part,

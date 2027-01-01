@@ -662,11 +662,11 @@ pub(crate) fn calls_reading_design<'t>(
     })
 }
 
-/// The enum whose variants alone `call` can name: a `name_of` of a value of
-/// one enum. None for every other call, and for a `name_of` of a node.
+/// The enum whose variants alone `call` can name: a model function called on
+/// a value of one enum. None for every other call, and for a call on a node.
 pub(crate) fn enum_named(call: CallRef<'_>, signed: &SignedFiles, vocab: &Vocab) -> Option<EnumId> {
     let given = vocab.given_fn(call.callee.fn_id()?);
-    if !matches!(given, Some(GivenFn::Model(ModelFn::NameOf))) {
+    if !matches!(given, Some(GivenFn::Model(_))) {
         return None;
     }
     let named = call.args().next()?;

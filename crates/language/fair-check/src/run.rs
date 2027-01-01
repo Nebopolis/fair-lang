@@ -19,7 +19,6 @@ use crate::any_size::AnySize;
 use crate::check::{HoldsDelivered, ModelCheck, ModelFindings};
 use crate::deliver::Deliver;
 use crate::finding::{Findings, OpenItems};
-use crate::items::CheckRoles;
 use crate::layer::Cx;
 use crate::ledger::{HeldBy, Ledger, Row};
 use crate::oblige::{Entry, GoalDraft};
@@ -216,7 +215,11 @@ pub fn check_with_limits<D: HoldsDelivered + ?Sized>(
     limits: ProverLimits,
     each: EachBelow,
 ) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, Proving::within(limits, each), GoalFilter::All)
+    Ok(check_with(
+        design,
+        Proving::within(limits, each),
+        GoalFilter::All,
+    ))
 }
 
 /// Runs the checks of `design` as [`check_with_limits`] does, and decides the
@@ -232,11 +235,11 @@ pub fn check_part<D: HoldsDelivered + ?Sized>(
     each: EachBelow,
     part: CheckPart,
 ) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(
+    Ok(check_with(
         design,
         Proving::within(limits, each),
         GoalFilter::Part(part),
-    )
+    ))
 }
 
 /// Runs the checks of each design of `asked`, all their goals decided by one
@@ -257,14 +260,14 @@ pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
             return;
         };
         draft.get_or_init(|| match selection {
-            GoalSelection::PlacesOnly(spans) if spans.is_empty() => Ok(None),
-            _ => drafted(*design, proving, GoalFilter::Selection(selection)).map(Some),
+            GoalSelection::PlacesOnly(spans) if spans.is_empty() => None,
+            _ => Some(drafted(*design, proving, GoalFilter::Selection(selection))),
         });
     };
     each(N, &draft);
     (0..N).for_each(draft);
     let goals: Vec<(&Drafted<'d>, usize)> = (drafts.iter())
-        .filter_map(|draft| draft.get()?.as_ref().ok()?.as_ref())
+        .filter_map(|draft| draft.get()?.as_ref())
         .flat_map(|draft| (0..draft.entries.len()).map(move |nth| (draft, nth)))
         .collect();
     each(goals.len(), &|at| {
@@ -277,7 +280,7 @@ pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
         let (Some(design), Some(draft)) = (designs.next(), draft.into_inner()) else {
             unreachable!("each design was drafted above")
         };
-        let findings = draft?.map_or_else(Findings::default, |draft| draft.proved().0);
+        let findings = draft.map_or_else(Findings::default, |draft| draft.proved().0);
         Ok(ModelFindings::of(design, findings))
     })
 }
@@ -308,44 +311,39 @@ pub fn check_profiled<D: HoldsDelivered + ?Sized>(
     };
     let model = design.delivered().interpreted().model();
     let about = |node| keep(model.span(node));
-    check_with(design, proving, GoalFilter::About(&about))
+    Ok(check_with(design, proving, GoalFilter::About(&about)))
 }
 
 fn check_with<'d, D: HoldsDelivered + ?Sized>(
     design: &'d D,
     proving: Proving,
     filter: GoalFilter<'_>,
-) -> Result<ModelCheck<'d, D>, StdError> {
-    Ok(drafted(design, proving, filter)?.checked(design, proving.each))
+) -> ModelCheck<'d, D> {
+    drafted(design, proving, filter).checked(design, proving.each)
 }
 
 fn drafted<'d, D: HoldsDelivered + ?Sized>(
     design: &'d D,
     proving: Proving,
     filter: GoalFilter<'_>,
-) -> Result<Drafted<'d>, StdError> {
+) -> Drafted<'d> {
     let stage = design.delivered();
     let within = stage.interpreted();
     let model: &Modelled = within.model();
-    let roles = CheckRoles::find(model)?;
     let deliver = Some(Deliver {
         delivered: stage.deliverables(),
     });
     let staged = Findings::staged(model);
-    Ok(Drafted::of(within, roles, deliver, staged, proving, filter))
+    Drafted::of(within, deliver, staged, proving, filter)
 }
 
 /// Runs every check over std's own text, which `within` interprets, and gives
 /// the ledger of the goals they ask about a node that `keep` keeps.
 #[cfg(test)]
-pub(crate) fn over_std<'m>(
-    within: &'m Interpreted,
-    roles: CheckRoles<'m>,
-    keep: &dyn Fn(NodeRef) -> bool,
-) -> Ledger<'m> {
+pub(crate) fn over_std<'m>(within: &'m Interpreted, keep: &dyn Fn(NodeRef) -> bool) -> Ledger<'m> {
     let proving = Proving::within(ProverLimits::defaults(), one_by_one);
     let (kept, none) = (GoalFilter::About(keep), Findings::default());
-    let (_, _, ledger) = Drafted::of(within, roles, None, none, proving, kept).proved();
+    let (_, _, ledger) = Drafted::of(within, None, none, proving, kept).proved();
     ledger
 }
 
@@ -361,14 +359,13 @@ pub(crate) struct Drafted<'m> {
 impl<'m> Drafted<'m> {
     fn of(
         within: &'m Interpreted,
-        roles: CheckRoles<'m>,
         design: Option<Deliver<'_>>,
         mut findings: Findings<'m>,
         proving: Proving,
         filter: GoalFilter<'_>,
     ) -> Drafted<'m> {
         let mut draft = GoalDraft::default();
-        suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
+        suite::run(&Cx::of(within), design, &mut findings, &mut draft);
         apply_filter(&mut draft, within.model(), filter);
         Drafted::over(within, proving, findings, draft.entries)
     }

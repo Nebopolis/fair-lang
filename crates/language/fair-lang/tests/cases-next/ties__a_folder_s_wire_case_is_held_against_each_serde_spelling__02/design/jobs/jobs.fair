@@ -1,4 +1,5 @@
 # fair
+use std.wire { wire }
 via wire { case = pascal }
 use std.cli
 enum job_state = queued | running | done

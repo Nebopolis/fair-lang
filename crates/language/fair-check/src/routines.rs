@@ -408,12 +408,10 @@ fn unwritable(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
 /// Each function and effect of the layer the design says nothing of, a
 /// check of the open kind: what it leaves open, not a fault of its types.
 pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
-    let observed_mark = cx.observed_mark();
-    let below_mark = cx.roles().below_attr;
     // What a fact speaks of is not silent.
     let told = cx.model().stated_outside();
     for function in cx.declared::<kind::Fn>() {
-        if function.carries(below_mark) || told.contains(&function.sym()) {
+        if function.is_left_open() || told.contains(&function.sym()) {
             continue;
         }
         let defined = Declared::<kind::CallableDecl>::from(function)
@@ -421,11 +419,7 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             .is_some()
             && !function.is_unconstrained_free();
         let routine = Declared::<kind::RoutineDecl>::from(function);
-        if !defined
-            && !cx.model().reads_held(function.id())
-            && !observed_mark.is_some_and(|mark| function.carries(mark))
-            && !routine.has_nontrivial_rule()
-        {
+        if !defined && !cx.model().reads_held(function.id()) && !routine.has_nontrivial_rule() {
             let Some(node) = function.at() else {
                 continue;
             };
@@ -434,7 +428,7 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         }
     }
     for method in cx.declared::<kind::Method>() {
-        if method.carries(below_mark) {
+        if method.is_left_open() {
             continue;
         }
         let defined = Declared::<kind::CallableDecl>::from(method)
@@ -445,9 +439,7 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let stated = if method.is_framed() {
             method.frames() || method.attrs().next().is_some() || routine.has_nontrivial_rule()
         } else {
-            defined
-                || observed_mark.is_some_and(|mark| method.carries(mark))
-                || routine.has_nontrivial_rule()
+            defined || routine.has_nontrivial_rule()
         };
         if !stated {
             let Some(node) = method.at() else {
@@ -475,10 +467,10 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         }
     }
     for provision in cx.declared::<kind::Provision>() {
-        silent_ops(provision, below_mark, out);
+        silent_ops(provision, out);
     }
     for interface in cx.declared::<kind::Interface>() {
-        if interface.carries(below_mark) || interface.has_ops() {
+        if interface.is_left_open() || interface.has_ops() {
             continue;
         }
         let Some(node) = interface.at() else {
@@ -487,28 +479,22 @@ pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let interface = interface.path();
         out.say((node, Subject::WHOLE), &Silent::Interface { interface });
     }
-    silent_writes(cx, observed_mark, below_mark, out);
-    silent_results(cx, observed_mark, below_mark, out);
+    silent_writes(cx, out);
+    silent_results(cx, out);
 }
 
 /// Each place an effect, framed inherent op or writing definition lists in
 /// `writes` that no rule states and no call it makes writes.
-fn silent_writes(
-    cx: &Cx<'_>,
-    observed_mark: Option<Declared<'_, kind::Record>>,
-    below_mark: Declared<'_, kind::Record>,
-    out: &mut Report<'_, '_>,
-) {
+fn silent_writes(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     for doer in cx.declared::<kind::DoerDecl>() {
         let Some(node) = doer.at() else {
             continue;
         };
-        let skip = doer.carries(below_mark)
-            || observed_mark.is_some_and(|mark| doer.carries(mark))
+        let skip = doer.is_left_open()
             || doer
                 .any()
                 .as_kind::<kind::Answer>()
-                .is_some_and(|ans| ans.op().is_some_and(|op| op.carries(below_mark)));
+                .is_some_and(|ans| ans.op().is_some_and(|op| op.is_left_open()));
         if skip {
             continue;
         }
@@ -561,12 +547,7 @@ fn record_rule_answers<'m>(
 
 /// Each step serving an op with a result that states no answer, and each arm
 /// of an op's result that no serving step gives.
-fn silent_results(
-    cx: &Cx<'_>,
-    observed_mark: Option<Declared<'_, kind::Record>>,
-    below_mark: Declared<'_, kind::Record>,
-    out: &mut Report<'_, '_>,
-) {
+fn silent_results(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let signed = cx.signed();
     let (sigs, types) = (signed.sigs(), signed.types());
     let mut lone_by_op: BTreeMap<OpId, Vec<Lone<'_>>> = BTreeMap::new();
@@ -591,10 +572,7 @@ fn silent_results(
         let Some(result) = sig.result.filter(|r| !sig.made() && !r.is_stream()) else {
             continue;
         };
-        if op.carries(below_mark)
-            || observed_mark.is_some_and(|m| op.carries(m))
-            || outside_ops.contains(&op.id())
-        {
+        if op.is_left_open() || outside_ops.contains(&op.id()) {
             continue;
         }
         let takers: Vec<_> = op.takers().collect();
@@ -697,13 +675,9 @@ fn report_uncovered_arms(
 
 /// Each op of the interface `provision` states that it leaves unstated:
 /// one with no definition, or a definition with no body, rule or attribute.
-fn silent_ops(
-    provision: Declared<'_, kind::Provision>,
-    below_mark: Declared<'_, kind::Record>,
-    out: &mut Report<'_, '_>,
-) {
+fn silent_ops(provision: Declared<'_, kind::Provision>, out: &mut Report<'_, '_>) {
     for (op, answer) in provision.ops() {
-        if op.carries(below_mark) {
+        if op.is_left_open() {
             continue;
         }
         let stated = answer.is_some_and(|answer| {

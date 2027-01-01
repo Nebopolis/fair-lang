@@ -6,6 +6,7 @@ mod cases_cited;
 mod cases_oracle;
 mod checking;
 mod compare;
+mod core_list;
 mod declares;
 mod docs;
 mod edits;

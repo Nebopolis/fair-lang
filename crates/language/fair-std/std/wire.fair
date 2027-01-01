@@ -1,0 +1,22 @@
+# fair
+use std.model { owner_of, written_name }
+record wire { case: wire_case }
+  via left_open
+  via attr { on = { `record`, `enum`, `section`, folder } }
+record wire_name { name: text }
+  via attr { on = { field, variant, `op` } }
+fn spell_wire(case: wire_case, written: text) → text
+  given spell_wire
+fn name_of(m: NAME) → text = (
+  match attr_of(m, wire_name)
+  | none → (
+    match owner_of(m)
+    | none → written_name(m)
+    | @holder → (
+      match attr_of(holder, wire)
+      | none → written_name(m)
+      | @w → spell_wire(w.case, written_name(m))
+    )
+  )
+  | @wn → wn.name
+)

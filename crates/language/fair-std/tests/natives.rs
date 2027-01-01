@@ -50,7 +50,8 @@ fn the_path_of_a_file_under_a_dir_is_the_dir_path_joined_with_its_own() {
 
 #[test]
 fn a_name_is_spelled_as_the_wire_case_its_holder_carries_spells_it() {
-    let text = "enum mode = native | tooled_mode\n  via wire { case = pascal }\n\
+    let text = "use std.wire { name_of, wire }\n\
+                enum mode = native | tooled_mode\n  via wire { case = pascal }\n\
                 enum tool = brief | in_progress\n  via wire { case = screaming_kebab }\n\
                 enum plain = one | two_words\n\
                 const a: text = name_of(mode.tooled_mode)\n\

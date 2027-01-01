@@ -14,10 +14,7 @@ use fair_names::symbols::{
 };
 use fair_sema::form::{AttrSite, Valued};
 use fair_sema::model::query::QueryErr;
-use fair_sema::std_items::WireRoles;
-use fair_sema::std_items::role::{CoreNative, ModelFn};
-use fair_terms::{Form, Operation, TermRef};
-use fair_types::fit::Coercion;
+use fair_sema::std_items::role::ModelFn;
 use fair_types::kind::{TyForm, TyId};
 use fair_types::role::NodeRole;
 use fair_value::{Interim, NoValue, Value};
@@ -174,16 +171,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// The attribute of the type `record` that `node` carries in effect,
     /// each field from the nearest attribute that gives it or else its
     /// default, and none where it carries none, which is read as `absent`.
-    fn attr_of(
-        &mut self,
-        node: Holder,
-        record: RecordId,
-        absent: TyId,
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        self.attr_of_as(node, record, None, absent, w)
-    }
-
     fn attr_of_as(
         &mut self,
         node: Holder,
@@ -203,105 +190,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(made.retyped(absent))
     }
 
-    /// The wire's spelling of the member `named` is, a value of an enum
-    /// spelled as its variant is; none where it is no member.
-    fn name_of_value(
-        &mut self,
-        named: &Value,
-        (ty, at): (TyId, NodeRef),
-        w: &mut W,
-    ) -> Option<Result<Value, Why>> {
-        Some(self.name_of(named.named()?, (ty, at), w))
-    }
-
-    /// The text of the member `member` as the wire spells it: its
-    /// `wire_name`, else as the `wire` case its holder carries spells it,
-    /// by the native `spell_wire` called at `at`, else as the design writes
-    /// it.
-    fn name_of(&mut self, member: Sym, (ty, at): (TyId, NodeRef), w: &mut W) -> Result<Value, Why> {
-        let WireRoles {
-            wire,
-            case,
-            name: wire_name,
-            text,
-        } = self.model.vocab().wire();
-        let symbols = self.model.signed().names().symbols();
-        let written = symbols.get(member).name().as_str().to_owned();
-        let named = self.attr_of(Holder::Decl(member), wire_name, ty, w)?;
-        let name = named
-            .known_part()
-            .and_then(|named| named.whole_field(|field| field == text));
-        if let Some(name) = name {
-            let Value::Text(name) = name else {
-                return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
-            };
-            return Ok(Value::Text(name.clone()));
-        }
-        let Some(holder) = member.above(symbols) else {
-            return Ok(Value::text(written));
-        };
-        let spelled = self.attr_of(Holder::Decl(holder), wire, ty, w)?;
-        let case = (spelled.known_part())
-            .and_then(|spelled| spelled.whole_field(|field| field == case))
-            .cloned();
-        let Some(case) = case else {
-            return Ok(Value::text(written));
-        };
-        let args = [case, Value::text(written)];
-        let spelling = self.core_native_call(CoreNative::SpellWire, &args, at, w)?;
-        // The spelling is std's `spell_wire`, which gives a text.
-        let fair_value::EvalValue::Text(spelling) = spelling else {
-            return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
-        };
-        Ok(Value::text(spelling.to_string()))
-    }
-
-    /// `name_of(v)` for a symbolic value of an enum type (including one
-    /// coerced to `NAME` via `Coercion::Variant`): chooses each variant's wire
-    /// spelling by `is_variant`.
-    pub(super) fn name_of_symbolic(
-        &mut self,
-        arg_term: TermRef<'m>,
-        subject: &Meant<'m, W>,
-        (ty, at): (TyId, NodeRef),
-        w: &mut W,
-    ) -> Result<Option<Meant<'m, W>>, Why> {
-        let enum_subject =
-            if let Form::Op(Operation::Coerce(Coercion::Variant(_), inner)) = arg_term.form() {
-                self.meant(inner, w)?
-            } else {
-                subject.clone()
-            };
-        let Ok(variants) = self.variants_of(enum_subject.ty) else {
-            return Ok(None);
-        };
-        if variants.is_empty() {
-            return Ok(None);
-        }
-        let text_sort = self.sort_of(ty, w)?;
-        let mut cases = Vec::with_capacity(variants.len());
-        for variant in variants {
-            let cond = self.is_variant(enum_subject.clone(), variant, enum_subject.ty, w)?;
-            let when = cond.into_truth(w)?;
-            let Ok(fair_value::EvalValue::Text(spelled)) =
-                self.name_of(variant.symbol(), (ty, at), w)?.leave()
-            else {
-                return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
-            };
-            let text = w.text(&spelled, &text_sort);
-            cases.push((when, text));
-        }
-        let chosen = w.choose(&text_sort, cases, true);
-        Ok(Some(Meant::answer(chosen, ty, w)?))
-    }
-
     /// The value, of `ty`, of std's model function `of`, read as `model` says,
     /// at the known `args`: one match over `ModelFn`.
     pub(super) fn model_call(
         &mut self,
         (of, model): (FnId, ModelFn),
         args: &[Interim],
-        (ty, at): (TyId, NodeRef),
+        ty: TyId,
         w: &mut W,
     ) -> Meaning<'m, W> {
         let layer = self.model;
@@ -358,9 +253,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let record = (layer.signed().types().ty(named).laid_out_by()).ok_or_else(unread)?;
                 return self.attr_of_as(*node, record, Some(named), ty, w);
             }
-            ModelFn::NameOf => self
-                .name_of_value(arg(0).ok_or_else(unread)?, (ty, at), w)
-                .ok_or_else(unread)??,
             other => self.model_query_call(of, other, &wholes)?,
         };
         Ok(known_of(value, ty))
@@ -457,8 +349,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | ModelFn::Types
             | ModelFn::Flows
             | ModelFn::Declared
-            | ModelFn::AttrOf
-            | ModelFn::NameOf => return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm)),
+            | ModelFn::AttrOf => return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm)),
         })
     }
 

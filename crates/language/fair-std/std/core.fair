@@ -46,6 +46,12 @@ record attr {
 record held_state {}
   given held
   via attr { on = { `record` }, reaches = false }
+record outlives {}
+  given outlives
+  via attr { on = { `record` }, reaches = false }
+record left_open {}
+  given left_open
+  via attr { on = { `record` }, reaches = false }
 record reads_held {}
   given reads_held
   via attr { on = { `fn` } }
@@ -95,16 +101,6 @@ record unique {}
   via attr { on = { field } }
 record key {}
   via attr { on = { field } }
-record wire { case: wire_case given wire_case_field }
-  given wire
-  via attr { on = { `record`, `enum`, `section`, folder } }
-record wire_name { name: text given wire_name_text }
-  given wire_name
-  via attr { on = { field, variant, `op` } }
-fn name_of(m: NAME) → text
-  given name_of
-fn spell_wire(case: wire_case, written: text) → text
-  given spell_wire
 fn attr_of[R](n: NAME, r: TYPE[R]) → R?
   given attr_of
 record stable {}

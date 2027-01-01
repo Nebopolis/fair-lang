@@ -4,6 +4,7 @@
 //! type asks of a value.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use fair_base::Decimal;
@@ -2457,7 +2458,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if value.whole().is_some() && !how.changes_value() && !ambiguous_num_sum {
             return Ok(value.retyped(to));
         }
-        let (declared, store_at) = (value.declared, value.store_at);
+        let (declared, origin) = (value.declared, value.origin.clone());
         let preserve = !how.changes_value();
         let made = match how {
             Coercion::Same(_) | Coercion::WrittenTextAsPath(_) => self.read_at(value, to),
@@ -2510,8 +2511,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             if out.declared.is_none() {
                 out.declared = declared;
             }
-            if out.store_at.is_none() {
-                out.store_at = store_at;
+            if out.origin.is_none() {
+                out.origin = origin;
             }
             out
         })
@@ -2864,7 +2865,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (from, to): (TyId, TyId),
         w: &mut W,
     ) -> Meaning<'m, W> {
-        self.folded(
+        let origin = Rc::new((value.clone(), from));
+        let meant = self.folded(
             [value],
             to,
             |[value]| {
@@ -2901,7 +2903,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 s.value(chosen, w)
             },
             w,
-        )
+        )?;
+        Ok(if meant.whole().is_none() {
+            meant.of_enum(origin)
+        } else {
+            meant
+        })
     }
 
     /// `meant`, read as a value of `to`: an int where a ratio is asked is
