@@ -58,7 +58,7 @@ impl Said {
             } else if code.ends_with("undecided") {
                 &mut undecided
             } else if one.severity() == Severity::Error && code != "names.no_row" {
-                // A design of a test has no table of keys.
+                // The design has no table of keys.
                 &mut refused
             } else {
                 continue;
@@ -96,14 +96,14 @@ fn std() -> Std {
     Std::load(&declarations).expect("std loads")
 }
 
-/// What the check of `files` says, each a path and its text.
-fn check<'f>(std: &Std, files: impl Iterator<Item = (&'f str, &'f str)>) -> Checked {
+/// The design of `files`, each a path and its text, with no table of keys.
+fn load<'f>(std: &Std, files: impl Iterator<Item = (&'f str, &'f str)>) -> Design {
     let files = files.map(|(path, text)| {
         let file: DesignFile = path.parse().expect("a design file's path");
         let text = DesignText::read_bytes(text.as_bytes()).expect("a design is text");
         (file, text)
     });
-    Design::load(std, files.collect()).check(Vec::new())
+    Design::load(std, files.collect())
 }
 
 /// `of` each of `all`, several at once.
@@ -271,7 +271,7 @@ fn the_checker_says_of_each_statement_whether_it_is_true() {
     let std = std();
     let found = each(&designs, |(cell, design)| {
         let files = std::iter::once(("a.fair", design.text.as_str()));
-        Said::of(&check(&std, files), cell.stand)
+        Said::of(&load(&std, files).check(Vec::new()), cell.stand)
     });
     let (mut report, mut counts) = (String::new(), BTreeMap::new());
     let mut both: BTreeMap<(&str, &str), BTreeSet<bool>> = BTreeMap::new();

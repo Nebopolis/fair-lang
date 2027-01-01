@@ -56,3 +56,27 @@ why = "12, Components, interfaces, ops and flows; std.http: marks `http.method.g
 [[nothing]]
 of = "cli.program name"
 why = "12, Components, interfaces, ops and flows: binary name for the generated CLI; only a generator reads the name text."
+
+[[nothing]]
+of = "cost.quota most"
+why = "10, Quotas: `most` and `per`, 1s unless given, may give its value as a hint, which annotates a finding and makes or clears none."
+
+[[nothing]]
+of = "cost.quota per"
+why = "10, Quotas: `most` and `per`, 1s unless given, may give its value as a hint, which annotates a finding and makes or clears none."
+
+[[nothing]]
+of = "cost.quota scope"
+why = "10, Quotas: prose text stating what the quota counts calls for, printed in `cost.rate` findings; no constraint makes one text false."
+
+[[nothing]]
+of = "cost.quota shared"
+why = "10, Quotas: prose text stating whose calls draw on one count, printed in `cost.rate` findings; no constraint makes one text false."
+
+[[nothing]]
+of = "cost.quota source"
+why = "10, Quotas: prose text stating where the service states the quota; no constraint makes one text false."
+
+[[nothing]]
+of = "deliver.check args"
+why = "5, Deliverables: a check is a program and its arguments, each one word as the program reads it; only the runner reads the argument strings."

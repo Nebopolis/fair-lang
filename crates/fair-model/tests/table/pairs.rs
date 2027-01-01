@@ -9,7 +9,7 @@ use fair_base::{Plainly, Severity};
 use serde::Deserialize;
 
 use crate::parts::{self, file};
-use crate::{check, each, hold_to, std};
+use crate::{each, hold_to, load, std};
 
 /// A design, by the path of each of its files.
 type Files = BTreeMap<String, String>;
@@ -50,14 +50,16 @@ type Found = BTreeMap<String, String>;
 
 fn found(std: &fair_lang::Std, pair: &Pair, own: &Files) -> (Found, bool) {
     let files = pair.both.iter().chain(own);
-    let checked = check(
+    let design = load(
         std,
         files.map(|(path, text)| (path.as_str(), text.as_str())),
     );
+    // A deliverable is one only with its key. A design that does not read gets none.
+    let keyed = design.keyed_whole(None).ok().flatten();
+    let checked = keyed.unwrap_or(design).check(Vec::new());
     let (mut found, mut has_error) = (Found::new(), false);
     for one in checked.findings() {
         let code = one.key().code.to_string();
-        // A design of a test has no table of keys.
         if code == "names.no_row" {
             continue;
         }
