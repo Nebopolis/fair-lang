@@ -15,7 +15,7 @@
 01g0j1ve	op	language/check	ggy31n4c	code	cc1d29c5
 01k8qy4f	rule	language/base		r_paths_read_back	02639ed8
 01vys3h5	fn	language/edits		may_lose_its_key	c13d70c9
-01yftmnd	op	language/sema	vqr9evmb	is_gone	fcc2fb9d
+01yftmnd	op	language/sema	vqr9evmb	is_gone	899759e6
 025r5sza	const			fair_sema_lint	a9bab421
 025x3mnv	rule	model	eb8c1jrd	is_the_last_one_in_one_stream	a1ac1d23
 027h96a9	fn	language/terms		structurally_eq	6ac897d4
@@ -2959,6 +2959,7 @@ a9rm41k1	rule	language/prove	7vnk1472	no_wait_is_shorter_than_the_soonest	9c6ddb
 a9ttzavz	op	language/sema	5gjq6t7y	refuses	dc1d4264
 a9ze0c47	section	docs/lessons		the_examples	a2facb69
 aa33cdmv	section	language/sema		what_a_step_sends	a2facb69
+aa73t7kx	op	language/sema	vqr9evmb	reads_instance_after	30e6fa7b
 aadc8q6r	enum	language/terms		Provided	631fee7c
 aag77f1r	fn	language/names		lay	f51cb466
 aag805f9	op	language/sema	bjw2pytx	reaches_of	44bab496
@@ -3241,6 +3242,7 @@ b9nr5r1r	fn	language/prove		left_verdict	7a15e809
 b9xb87wf	enum	language/elab		FieldRead	c199bbd6
 baarsxms	fn	language/edits		has_each_id_once	979475a9
 bacwcr7j	fn	language/types		variants_type	3d177cf2
+batc4pg3	rule	language/solve	bg7cvsw8	what_was_told_is_lost	67dd0bb5
 baxbdw2n	case	language/sema	cdweq3p7		04e5799e
 bay16dg0	fn	language/base		is_node_key	8af99e56
 baz64srg	case	language/types	s1k6qr1e		64b89f1f
@@ -4609,7 +4611,7 @@ g3d5yxvg	case	language/types	jzq64ee1		a378486e
 g3ed2k8z	record	language/syntax		SaysParam	ba541ecb
 g3fztr17	section	language		what_a_reader_asks	a2facb69
 g3h5jx5y	rule	language/base		r_only_digits_make_a_run	682b1e49
-g3h7nexn	rule	language/sema		r_nothing_is_asked_of_the_one_instance_that_exits	f2830e98
+g3h7nexn	rule	language/sema		r_nothing_is_asked_of_the_one_instance_that_exits	9733e635
 g3m71p41	fn	language		says_it_may_stay	2d41c67b
 g3xrt0zz	fn	language/base		slashed	9db588de
 g41kh98d	fn	language/check		graver	15d78a31
@@ -5325,6 +5327,7 @@ jfckqpdk	fn	language		unread_of	679f0862
 jfdn1hfy	fn	language/compare		is_so_far	33696899
 jfkn8cbz	record	language/base		Decimal	b3c7e9b3
 jfqv7fxe	op	language/solve	w8f4rxqw	told_next	60fd7f6e
+jg0jgjny	op	language/sema	vqr9evmb	cannot_ask_exit	3688db41
 jg0n13ab	provision	language/base	77d12k5p		1ef73a03
 jg3xtn8y	rule	language/syntax	z7n1r732	ends_with_what_comes_after	dbc5eed3
 jg44ptgg	record	language/sema		Fixed	46d74d80
@@ -5711,7 +5714,7 @@ kx39fzfg	rule	language/syntax	ha44bh1t	each_line_is_kept_once	75fca39f
 kx3f3c4n	section	language/elab		a_call_solved_by_its_arguments	a2facb69
 kxhpak9f	fn	language/edits		why_not_split	98636221
 kxj30eqv	rule	language/syntax		a_choice_or_a_binder_stands_alone_or_in_parentheses	9892990a
-kxppy8mg	enum	language/check		Skip	3a8c0800
+kxppy8mg	enum	language/check		Skip	b1994bbe
 kxw9jb85	transition	foundation/os	55acap03		9c5a488f
 ky48ver0	fn	language/syntax		marking	5b9cc63f
 ky5n9qa2	rule	language/types		r_lists_of_types_apart_are_apart	ad951c5c
