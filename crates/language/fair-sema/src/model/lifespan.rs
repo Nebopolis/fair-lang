@@ -909,6 +909,8 @@ fn read_log_keeping(model: &Modelled, value: ValueId) -> LogKeeping {
                             Err(_) => return LogKeeping::Failed,
                         }
                     }
+                    // Only an attribute inherits a field.
+                    Some(FieldSource::Inherited(_)) => return LogKeeping::Uncomputed(term.at()),
                     Some(FieldSource::Spread { spread, field }) => {
                         let Some(&src) = spreads.get(spread) else {
                             return LogKeeping::Uncomputed(term.at());
