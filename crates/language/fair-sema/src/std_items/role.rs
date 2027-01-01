@@ -34,30 +34,43 @@ pub enum ModelFn {
     /// The lines a view's layout writes of a list of values.
     ViewLines,
     /// Nodes of a kind inside a declaration.
-    NodesIn,
+    #[role(optional)]
+    Inside,
     /// Immediate enclosing declaration of a node.
+    #[role(optional)]
     OwnerOf,
     /// Folders and `extra.*` modules imported by a folder.
+    #[role(optional)]
     ImportsOf,
     /// Transition cases and served-op rules of a machine or component.
+    #[role(optional)]
     StepsOf,
     /// Step-making callees called by a step, rule, effect, op, or definition, in order.
+    #[role(optional)]
     CallsOf,
     /// Places read by a step, rule, effect, function, op, or definition.
+    #[role(optional)]
     ReadsOf,
     /// Places written by a step, rule, effect, op, or definition.
+    #[role(optional)]
     WritesOf,
     /// Whether a transition case ends its machine (`exit` or terminal state).
+    #[role(optional)]
     EndsMachine,
     /// Components whose machines or rules serve an op.
+    #[role(optional)]
     ServedBy,
     /// Functions, ops, consts, and rules in words with no body or value that a node rests on.
+    #[role(optional)]
     OpenIn,
     /// Records and fields carried forward along a flow.
+    #[role(optional)]
     CarriedTo,
     /// Records and fields answered back along a flow.
+    #[role(optional)]
     CarriedBack,
     /// Records and fields held at any depth in a declaration.
+    #[role(optional)]
     HeldIn,
 }
 

@@ -48,8 +48,9 @@ fn check_files(files: &[(&str, &str)]) -> Vec<(String, String, u32)> {
 }
 
 #[test]
-fn kind_as_set_and_nodes_in() {
+fn kind_as_set_and_inside() {
     let text = "\
+use std.model { inside }
 enum st = idle | busy | done
 enum ev = go
 record box { s: st, ok: bool }
@@ -61,9 +62,9 @@ component worker
       | else → done
 rule r_kind must then (
   length(each c ∈ KIND[`component`] · c) = 1
-  ∧ length(nodes_in(worker, KIND[`machine`])) = 1
-  ∧ length(nodes_in(worker.m, KIND[transition])) = 2
-  ∧ (each t ∈ KIND[transition] · t) = nodes_in(worker.m, KIND[transition])
+  ∧ length(inside(worker, KIND[`machine`])) = 1
+  ∧ length(inside(worker.m, KIND[transition])) = 2
+  ∧ (each t ∈ KIND[transition] · t) = inside(worker.m, KIND[transition])
 )
 ";
     assert_eq!(model_findings(text), Vec::new());
@@ -72,6 +73,7 @@ rule r_kind must then (
 #[test]
 fn owner_of_machine_and_children() {
     let text = "\
+use std.model { inside, owner_of }
 enum st = idle | done
 enum ev = go
 record box { s: st }
@@ -81,7 +83,7 @@ machine m of worker over b.s on ev initial idle terminal done otherwise stay
   idle on go → done
 rule r_owner must then (
   owner_of(m) = worker
-  ∧ (∀ t ∈ nodes_in(m, KIND[transition]) · owner_of(t) = m)
+  ∧ (∀ t ∈ inside(m, KIND[transition]) · owner_of(t) = m)
 )
 ";
     assert_eq!(model_findings(text), Vec::new());
@@ -93,7 +95,7 @@ fn imports_of_folders_and_extra() {
         ("dep/pub.fair", "# fair\npub const k: int = 1\n"),
         (
             "app/x.fair",
-            "# fair\nuse dep\nuse extra.claude_code\n\
+            "# fair\nuse std.model { imports_of }\nuse dep\nuse extra.claude_code\n\
              rule r_imp must then dep ∈ imports_of(app) ∧ claude_code ∈ imports_of(app)\n",
         ),
     ]);
@@ -107,6 +109,7 @@ fn imports_of_folders_and_extra() {
 #[test]
 fn steps_of_machine_and_component() {
     let text = "\
+use std.model { steps_of }
 enum st = idle | done
 enum ev = go
 record box { s: st }
@@ -131,6 +134,7 @@ rule r_steps must then (
 #[test]
 fn calls_of_step_and_effect() {
     let text = "\
+use std.model { calls_of, inside }
 enum st = idle | done
 enum ev = go
 record box { s: st }
@@ -146,7 +150,7 @@ component worker
     idle on go → done do step_a, both
 rule r_calls must then (
   calls_of(both) = [step_a, step_b]
-  ∧ (∀ s ∈ nodes_in(worker.m, KIND[transition]) · calls_of(s) = [step_a, both])
+  ∧ (∀ s ∈ inside(worker.m, KIND[transition]) · calls_of(s) = [step_a, both])
 )
 ";
     assert_eq!(model_findings(text), Vec::new());
@@ -155,6 +159,7 @@ rule r_calls must then (
 #[test]
 fn reads_of_and_writes_of_places() {
     let text = "\
+use std.model { inside, reads_of, writes_of }
 use std.process
 use std.store
 via process.runs
@@ -174,7 +179,7 @@ rule r_rw must then (
   (∃ v ∈ reads_of(r_check) · v ∈ KIND[`var`])
   ∧ (∃ v ∈ reads_of(copy_over) · v ∈ KIND[`var`])
   ∧ dst_f ∈ writes_of(copy_over)
-  ∧ (∀ s ∈ nodes_in(worker.m, KIND[transition]) · dst_f ∈ writes_of(s))
+  ∧ (∀ s ∈ inside(worker.m, KIND[transition]) · dst_f ∈ writes_of(s))
 )
 ";
     assert_eq!(model_findings(text), Vec::new());
@@ -184,6 +189,7 @@ rule r_rw must then (
 fn writes_of_unknown_or_param_is_model_undecided() {
     // Unknown writes: a step calling `unwind` has open writes (`Reach::Everything`).
     let open = "\
+use std.model { inside, writes_of }
 enum st = idle | done
 enum ev = go
 record box { s: st }
@@ -193,7 +199,7 @@ effect step_a writes x
 var b: box
 machine m over b.s on ev initial idle terminal done otherwise stay
   idle on go → done do step_a, unwind
-rule r_open must then ∀ s ∈ nodes_in(m, KIND[transition]) · writes_of(s) = {}
+rule r_open must then ∀ s ∈ inside(m, KIND[transition]) · writes_of(s) = {}
 ";
     let open_found = model_findings(open);
     assert_eq!(open_found.len(), 1, "{open_found:?}");
@@ -201,6 +207,7 @@ rule r_open must then ∀ s ∈ nodes_in(m, KIND[transition]) · writes_of(s) = 
 
     // Parameter write gives no smaller set: comes out undecided naming the parameter.
     let param = "\
+use std.model { writes_of }
 use std.store
 effect touch(f: store.file[int]) writes f
   rule r_touch must then store.write(f)
@@ -222,6 +229,7 @@ rule r_param must then writes_of(touch) = {}
 #[test]
 fn ends_machine_terminal_and_exit() {
     let text = "\
+use std.model { ends_machine, inside }
 enum st = idle | busy | done
 enum ev = go | stop
 record box { s: st }
@@ -231,8 +239,8 @@ machine m over b.s on ev initial idle terminal done otherwise stay
   busy on go → done
   busy on stop → exit
 rule r_ends must then (
-  length(each s ∈ nodes_in(m, KIND[transition]) where ends_machine(s) · s) = 2
-  ∧ length(each s ∈ nodes_in(m, KIND[transition]) where ¬ ends_machine(s) · s) = 1
+  length(each s ∈ inside(m, KIND[transition]) where ends_machine(s) · s) = 2
+  ∧ length(each s ∈ inside(m, KIND[transition]) where ¬ ends_machine(s) · s) = 1
 )
 ";
     assert_eq!(model_findings(text), Vec::new());
@@ -241,6 +249,7 @@ rule r_ends must then (
 #[test]
 fn served_by_component() {
     let text = "\
+use std.model { served_by }
 interface Api
   op Ping(int) → int
 component srv
@@ -253,6 +262,7 @@ rule r_served must then served_by(Api.Ping) = { srv }
 #[test]
 fn open_in_fn_const_and_rule() {
     let text = "\
+use std.model { open_in }
 const open_c: int = ?
 fn open_f(n: int) → int ∈ int
 fn closed_f(n: int) → int = n + 1
@@ -273,6 +283,7 @@ rule r_open_in must then (
 #[test]
 fn carried_to_carried_back_and_held_in() {
     let text = "\
+use std.model { carried_back, carried_to, held_in }
 record tok { raw: text }
 record req { t: tok }
 record resp { out: tok }

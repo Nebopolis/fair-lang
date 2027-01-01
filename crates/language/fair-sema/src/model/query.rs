@@ -99,7 +99,7 @@ impl Modelled {
     ///
     /// # Errors
     /// `ty` is not a `KIND[...]` or `NAME[...]` reference type.
-    pub fn nodes_in(&self, container: Holder, ty: TyId) -> Result<BTreeSet<Holder>, QueryErr> {
+    pub fn inside(&self, container: Holder, ty: TyId) -> Result<BTreeSet<Holder>, QueryErr> {
         let signed = self.signed();
         let bare = signed.types().unrefined(ty);
         if !matches!(
@@ -509,15 +509,12 @@ impl Modelled {
             match item.id() {
                 FlowItem::Op(op) => {
                     let sig = self.signed().sigs().of(op)?;
-                    if back {
-                        if let Some(res) = sig.result {
-                            walk.ty(self, res.ty)?;
-                        }
+                    let tys: Vec<_> = if back {
+                        sig.result.into_iter().map(|r| r.ty).collect()
                     } else {
-                        for input in &sig.inputs {
-                            walk.ty(self, input.value.ty)?;
-                        }
-                    }
+                        sig.inputs.iter().map(|i| i.value.ty).collect()
+                    };
+                    walk.tys(self, &tys)?;
                 }
                 FlowItem::Event(v) if !back => walk.variant(self, v)?,
                 FlowItem::Data(r) if !back => walk.record(self, r)?,
@@ -640,10 +637,11 @@ impl Modelled {
     }
 
     fn check_not_broken(&self, sym: Sym) -> Result<(), QueryErr> {
-        match self.signed().names().symbols().broken(sym) {
-            Some(why) => Err(why.into()),
-            None => Ok(()),
-        }
+        self.signed()
+            .names()
+            .symbols()
+            .broken(sym)
+            .map_or(Ok(()), |w| Err(w.into()))
     }
 
     fn failure_of(&self, sym: Sym) -> Option<Reported> {

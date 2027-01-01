@@ -359,11 +359,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let lines = self.view_lines(view, elements, (ty, at), w)?;
                 Value::List(lines.ok_or_else(unread)?)
             }
-            ModelFn::NodesIn => {
+            ModelFn::Inside => {
                 let Some(Value::Type(kind)) = arg(1) else {
                     return Err(unread());
                 };
-                query_set(layer.nodes_in(node_arg()?, self.resolved(*kind)))?
+                query_set(layer.inside(node_arg()?, self.resolved(*kind)))?
             }
             ModelFn::OwnerOf => layer.owner_of(node_arg()?).map_or(Value::None, Value::Node),
             ModelFn::ImportsOf => query_set(layer.imports_of(node_arg()?))?,

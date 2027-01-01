@@ -42,7 +42,7 @@ const CORE_TYPES: [(Name, &str); 3] = [
 ];
 
 /// The library's modules, each by its name and its text, in name order.
-const LIBRARY: [(Name, &str); 23] = [
+const LIBRARY: [(Name, &str); 24] = [
     (
         fair_base::fixed!(Name, "cli"),
         include_str!("../std/cli.fair"),
@@ -94,6 +94,10 @@ const LIBRARY: [(Name, &str); 23] = [
     (
         fair_base::fixed!(Name, "markdown"),
         include_str!("../std/markdown.fair"),
+    ),
+    (
+        fair_base::fixed!(Name, "model"),
+        include_str!("../std/model.fair"),
     ),
     (
         fair_base::fixed!(Name, "observed"),

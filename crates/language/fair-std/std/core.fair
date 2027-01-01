@@ -77,32 +77,6 @@ fn states(m: KIND[`machine`]) → set[KIND[variant]]
   given states
 fn types[T](t: TYPE[T]) → set[TYPE]
   given types
-fn nodes_in[T](n: NAME, k: TYPE[T]) → set[T]
-  given nodes_in
-fn owner_of(n: NAME) → NAME?
-  given owner_of
-fn imports_of(f: KIND[folder]) → set[KIND[folder]]
-  given imports_of
-fn steps_of(n: KIND[`component` ∪ `machine`]) → set[KIND[transition ∪ `rule`]]
-  given steps_of
-fn calls_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `op` ∪ provided]) → list[KIND[`effect` ∪ `op` ∪ provided]]
-  given calls_of
-fn reads_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `fn` ∪ `op` ∪ provided]) → set[NAME]
-  given reads_of
-fn writes_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `op` ∪ provided]) → set[NAME]
-  given writes_of
-fn ends_machine(t: KIND[transition]) → bool
-  given ends_machine
-fn served_by(o: KIND[`op`]) → set[KIND[`component`]]
-  given served_by
-fn open_in(n: KIND[`rule` ∪ `fn` ∪ `op`]) → set[NAME]
-  given open_in
-fn carried_to(f: KIND[`flow`]) → set[NAME]
-  given carried_to
-fn carried_back(f: KIND[`flow`]) → set[NAME]
-  given carried_back
-fn held_in(n: NAME) → set[NAME]
-  given held_in
 fn since(e: KIND[`op` ∪ variant]) → duration?
   given since
 fn last(e: KIND[`op` ∪ variant]) → time?

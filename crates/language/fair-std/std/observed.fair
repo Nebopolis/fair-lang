@@ -1,4 +1,5 @@
 # fair
+use std.model { open_in, owner_of, reads_of, served_by }
 enum reporter = socket | sandbox | client | node | provider | filesystem | operator | system
 record observed {
   by: reporter? = none,

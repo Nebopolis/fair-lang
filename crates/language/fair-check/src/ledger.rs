@@ -264,6 +264,14 @@ impl<'m> Row<'m> {
 
     fn render_breaks(&self, decided: &Decided<'m>, breaks: &Breaks, findings: &mut Findings<'m>) {
         let grade = breaks.grade.map(fair_base::Severity::from);
+        let mut put = |about: About, verdict: Decided<'m>| {
+            let key = ModelKey {
+                code: breaks.code,
+                at: FoundAt::Node(about),
+            };
+            let found = ModelFinding::new(breaks.code, grade, Payload::Verdict(Box::new(verdict)));
+            findings.put(key, found);
+        };
         if let Some((model, items)) = decided.break_items() {
             for (one_break, one) in items {
                 let about = model.place_model_bindings(&one_break.bindings).map_or_else(
@@ -273,27 +281,10 @@ impl<'m> Row<'m> {
                         subject: self.meta.about.subject.clone(),
                     },
                 );
-                findings.put(
-                    ModelKey {
-                        code: breaks.code,
-                        at: FoundAt::Node(about),
-                    },
-                    ModelFinding::new(breaks.code, grade, Payload::Verdict(Box::new(one))),
-                );
+                put(about, one);
             }
         } else {
-            let key = ModelKey {
-                code: breaks.code,
-                at: FoundAt::Node(self.about()),
-            };
-            findings.put(
-                key,
-                ModelFinding::new(
-                    breaks.code,
-                    grade,
-                    Payload::Verdict(Box::new(decided.clone())),
-                ),
-            );
+            put(self.about(), decided.clone());
         }
     }
 
