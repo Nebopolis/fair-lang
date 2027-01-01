@@ -1874,8 +1874,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // A run asks the rules of the states it stood in where it matters.
         if !self.in_run() {
             for id in of.state_rules() {
-                let held =
-                    opened_rule(self.model, id).and_then(|rule| self.before_of_any(of, rule, w));
+                let held = opened_rule(self.model, id)
+                    .and_then(|rule| self.at_of_any(of, Moment::Before, rule, w));
                 // A rule with no truth is asked where it stands.
                 if held.is_ok() {
                     let given = Given::new(GivenOf::Rule(id, None), None, self.model);
@@ -2142,44 +2142,56 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.truth_or_failed(holds, w)
     }
 
-    /// That the rule of a state `rule` holds before any step: of any one of the
+    /// That the rule of a state `rule` holds at `moment`: of any one of the
     /// many instances of its machine, where none of them takes the step.
-    fn rule_before(&mut self, rule: HeldRule<'m>, w: &mut W) -> Truthful<'m, W> {
+    pub(super) fn held_rule_at(
+        &mut self,
+        rule: HeldRule<'m>,
+        moment: Moment,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         let contract = opened_rule(self.model, rule.id())?;
         if let Some(of) = rule.every() {
-            return self.before_of_every(of, contract, w);
+            return self.at_of_every(of, moment, contract, w);
         }
         let plan = self.plan();
         if let Some(of) = plan.and_then(|plan| plan.given_of_any(rule.id())) {
-            return self.before_of_any(of, contract, w);
+            return self.at_of_any(of, moment, contract, w);
         }
-        let goal = self.head().over(Opens::Goal, (Moment::Before, None));
+        let goal = self.head().over(Opens::Goal, (moment, None));
         self.rule_in(contract, (goal, Vec::new()), w)
     }
 
-    /// That the rule of a state `contract` holds, before any step, of any one
+    /// That the rule of a state `rule` holds before any step.
+    fn rule_before(&mut self, rule: HeldRule<'m>, w: &mut W) -> Truthful<'m, W> {
+        self.held_rule_at(rule, Moment::Before, w)
+    }
+
+    /// That the rule of a state `contract` holds, at `moment`, of any one
     /// of the many instances of the machine `of` there is.
-    fn before_of_any(
+    fn at_of_any(
         &mut self,
         of: MachineRef<'m>,
+        moment: Moment,
         contract: Contract<'m>,
         w: &mut W,
     ) -> Truthful<'m, W> {
         let one = of.any_member();
-        let was = self.is_member(of, (&one, Moment::Before), w)?;
+        let was = self.is_member(of, (&one, moment), w)?;
         let head = Opening {
             instance: one.into(),
-            ..self.head().over(Opens::Goal, (Moment::Before, None))
+            ..self.head().over(Opens::Goal, (moment, None))
         };
         let holds = self.framed(head, Vec::new(), |session| session.implied(contract, w))?;
         Ok(then(was, &holds, w))
     }
 
-    /// That the rule of a state `contract` holds, before any step, of each of
+    /// That the rule of a state `contract` holds, at `moment`, of each of
     /// the many instances of the machine `of` there is.
-    fn before_of_every(
+    fn at_of_every(
         &mut self,
         of: MachineRef<'m>,
+        moment: Moment,
         contract: Contract<'m>,
         w: &mut W,
     ) -> Truthful<'m, W> {
@@ -2190,11 +2202,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             let head = Opening {
                 instance,
-                ..s.head().over(Opens::Callee, (Moment::Before, None))
+                ..s.head().over(Opens::Callee, (moment, None))
             };
             s.framed(head, Vec::new(), |session| session.implied(contract, w))
         };
-        self.of_each_instance(of, holds_of, w)
+        self.of_each_instance_at(of, moment, holds_of, w)
     }
 
     /// That `holds_of` says so, at `moment`, of each of the many instances
@@ -2235,17 +2247,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             })
         };
         Ok(w.every(over, 1, &mut each))
-    }
-
-    /// That `holds_of` says so, before any step, of each of the many instances
-    /// of the machine `of` there is.
-    fn of_each_instance(
-        &mut self,
-        of: MachineRef<'m>,
-        holds_of: impl Fn(&mut Self, Meant<'m, W>, &mut W) -> Truthful<'m, W>,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        self.of_each_instance_at(of, Moment::Before, holds_of, w)
     }
 
     /// Gives the domain that each machine `start` says is in an initial state

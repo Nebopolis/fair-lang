@@ -1,0 +1,60 @@
+of = "rule: \"◇\" P (relay receiver reads another relay)"
+says = "A second receiver that reads a relay component's variable instead of the forwarded item meets the relay's step, making `◇ (b.c = source.v)` undecided."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
+enum phase = ready
+enum ev = bump { d: int } via observed.observed
+enum m1 = tick { d: int }
+enum m2 = fwd { x: int }
+component source
+  var s: phase
+  var v: int
+  effect inc(d: int) writes v
+    rule r_inc must then v' := v + d
+  machine m over s on ev initial ready
+    ready on bump { @d } → stay do inc(d), send(m1.tick { d })
+component a
+  var s: phase
+  var v: int
+  effect store_d(d: int) writes v
+    rule r_store must then v' := d
+  machine m over s on m1 initial ready
+    ready on tick { @d } → stay do store_d(d), send(m2.fwd { x = d })
+flow source → a { m1 }
+  via delivers
+flow a → b { m2 }
+  via delivers
+rule r_start must when process_event.restarted then source.v' := 0 ∧ a.v' := 0 ∧ b.c' := 0
+rule r_copy must then ◇ (b.c = source.v)
+"""
+
+[right]
+"a.fair" = """
+# fair
+component b
+  var s: phase
+  var c: int
+  effect add(x: int) writes c
+    rule r_add must then c' := c + x
+  machine m over s on m2 initial ready
+    ready on fwd { @x } → stay do add(x)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component b
+  var s: phase
+  var c: int
+  effect add_from_a writes c
+    rule r_add must then c' := c + a.v
+  machine m over s on m2 initial ready
+    ready on fwd → stay do add_from_a
+"""

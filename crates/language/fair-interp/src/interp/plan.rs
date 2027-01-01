@@ -18,7 +18,7 @@ use fair_sema::model::steps::DesignStep;
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_terms::{CallRef, Callee};
 
-use super::step::settle::Settle;
+use super::step::settle::{Settle, SkipHop};
 
 /// One stage of a multi-stage [`Settle`] plan.
 pub(super) struct StagePlan<'m> {
@@ -32,6 +32,8 @@ pub(super) struct StagePlan<'m> {
     pub(super) replaces: bool,
     /// For a cut inside a rule serving an op, that serving rule.
     pub(super) served_rule: Option<RuleId>,
+    /// Whether non-root writes were opened right before `start`.
+    pub(super) has_between: bool,
 }
 
 /// A step a goal is asked across: its calls in the order made, and what
@@ -48,8 +50,8 @@ pub struct StepPlan<'m> {
     pub(super) stages: Vec<StagePlan<'m>>,
     /// What the stretch that ends at each moment after the first writes.
     stretches: Vec<Stretch>,
-    /// The places left with any value of their types at a specific stretch index.
-    sets_at: Option<(usize, Reach)>,
+    /// The places left with any value of their types at specific stretch indices.
+    sets_at: Vec<(usize, Reach)>,
     /// How many calls end before a crash stops the step, none for one that
     /// makes each.
     stops: Option<usize>,
@@ -112,7 +114,7 @@ impl<'m> StepPlan<'m> {
             calls: Vec::new(),
             stages: Vec::new(),
             stretches: Vec::new(),
-            sets_at: None,
+            sets_at: Vec::new(),
             stops: None,
             served_rule: None,
             replaces: step.writes_member(),
@@ -130,13 +132,13 @@ impl<'m> StepPlan<'m> {
             calls: Vec::new(),
             stages: Vec::new(),
             stretches: Vec::new(),
-            sets_at: None,
+            sets_at: Vec::new(),
             stops: end.cut().map(|(_, stops)| stops),
             served_rule: None,
             replaces: false,
         };
         plan.plan_end_stage(layer, end);
-        plan.sets_at = Some((plan.stretches.len(), sets));
+        plan.sets_at.push((plan.stretches.len(), sets));
         plan
     }
 
@@ -148,7 +150,7 @@ impl<'m> StepPlan<'m> {
             calls: Vec::new(),
             stages: Vec::new(),
             stretches: Vec::new(),
-            sets_at: None,
+            sets_at: Vec::new(),
             stops: None,
             served_rule: None,
             replaces: lone.member().is_some(),
@@ -165,7 +167,7 @@ impl<'m> StepPlan<'m> {
             calls: Vec::new(),
             stages: Vec::with_capacity(1 + settle.hops.len()),
             stretches: Vec::new(),
-            sets_at: None,
+            sets_at: Vec::new(),
             stops: match settle.root {
                 DesignStep::End(end) => end.cut().map(|(_, stops)| stops),
                 DesignStep::Machine(_) | DesignStep::Lone(_) => None,
@@ -185,7 +187,8 @@ impl<'m> StepPlan<'m> {
             }
             DesignStep::End(end) => {
                 plan.plan_end_stage(layer, end);
-                plan.sets_at = Some((plan.stretches.len(), settle.root.unset_starts()));
+                plan.sets_at
+                    .push((plan.stretches.len(), settle.root.unset_starts()));
                 false
             }
         };
@@ -198,9 +201,18 @@ impl<'m> StepPlan<'m> {
             calls: calls0,
             replaces: replaces0,
             served_rule: served0,
+            has_between: false,
         });
 
+        let has_between = settle.between.places().is_none_or(|p| !p.is_empty());
         for hop in &settle.hops {
+            let opened_between =
+                has_between && !matches!(hop.skip, Some(SkipHop::Dropped | SkipHop::Unsent));
+            if opened_between {
+                plan.stretches.push(Stretch::Writes(settle.between.clone()));
+                plan.sets_at
+                    .push((plan.stretches.len(), settle.between.clone()));
+            }
             let start = plan.stretches.len();
             let replaces = if let Some(recv_step) = hop.step {
                 plan.plan_machine_stage(layer, recv_step);
@@ -216,6 +228,7 @@ impl<'m> StepPlan<'m> {
                 calls,
                 replaces,
                 served_rule,
+                has_between: opened_between,
             });
         }
         plan
@@ -554,9 +567,12 @@ impl<'m> StepPlan<'m> {
 
     /// Whether what `place` holds at `moment` is any value of its type.
     pub(super) fn sets(&self, moment: Moment, place: &Place) -> bool {
-        self.sets_at.as_ref().is_some_and(|(at, reach)| {
-            moment.index(self.stretches.len()) == Some(*at) && reach.touches(|one| one.holds(place))
-        })
+        let Some(idx) = moment.index(self.stretches.len()) else {
+            return false;
+        };
+        self.sets_at
+            .iter()
+            .any(|(at, reach)| *at == idx && reach.touches(|one| one.holds(place)))
     }
 
     /// What the stretch that ends at `moment` does to `place`.

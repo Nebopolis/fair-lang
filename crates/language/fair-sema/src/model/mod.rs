@@ -1474,8 +1474,9 @@ impl Modelled {
         }
         for machine in self.modelled_machines() {
             for step in machine.steps() {
-                for (callee, _) in step.planned_calls().into_iter().flatten().flatten() {
+                for (callee, call) in step.planned_calls().into_iter().flatten().flatten() {
                     named.push(callee);
+                    named.extend(call.term.calls().map(|nested| nested.callee));
                 }
             }
         }

@@ -26,7 +26,7 @@ use fair_sema::model::handles::{Branded, MachineRef, Own, Per, State, StepRef, S
 use fair_sema::model::lines::LineRef;
 use fair_sema::model::machine::{Asked, Event};
 use fair_sema::model::place::{Place, PlaceAt};
-use fair_sema::model::steps::DesignStep;
+use fair_sema::model::steps::{DesignStep, SettleSteps};
 use fair_sema::std_items::DeliveryMode;
 use fair_sema::term::Contract;
 use fair_terms::{RunClaim, TermRef};
@@ -319,7 +319,11 @@ impl<'m> Runs<'_, 'm> {
         let within = self.prover.within();
         let model = within.model();
         let reads = rule.reads_term(target);
-        let (receivers, roots) = match model.settle_steps(&reads) {
+        let SettleSteps {
+            receivers,
+            roots,
+            between,
+        } = match model.settle_steps(&reads) {
             Ok(found) => found,
             Err(why) => return Some(Err(NoTerm::Failed(why.clone()))),
         };
@@ -377,17 +381,8 @@ impl<'m> Runs<'_, 'm> {
             root_chains.push((root, chains));
         }
 
-        // Different sides must not meet: neither writes what the other reads,
-        // and they write no place in common.
-        for &root in &roots {
-            for &recv in &recv_steps {
-                if let Some(place) = root.meets_receiver(recv) {
-                    return Some(Err(Blocker::Unmeant(meeting_words(
-                        model, root, recv, place,
-                    ))
-                    .into()));
-                }
-            }
+        if let Some(words) = first_interference(model, &roots, &recv_steps) {
+            return Some(Err(Blocker::Unmeant(words).into()));
         }
 
         // Places that live in no lifespan and are not kept have no start rule,
@@ -408,6 +403,7 @@ impl<'m> Runs<'_, 'm> {
                     root,
                     hops: chain.hops,
                     assume_before: chain.assume_before,
+                    between: between.clone(),
                 };
                 match self.prover.keeps_settle(&settle) {
                     Ok(Concluded::Holds(by)) => evidence.push(by),
@@ -452,6 +448,34 @@ struct ExpandedChain<'m> {
     hops: Vec<SettleHop<'m>>,
     assume_before: bool,
     unpromised: Vec<LineRef<'m>>,
+}
+
+/// Checks that no root step meets a receiver step on the way, and no two
+/// receiver steps of different machines meet each other.
+fn first_interference<'m>(
+    model: &'m fair_sema::model::Modelled,
+    roots: &[DesignStep<'m>],
+    recv_steps: &[StepRef<'m>],
+) -> Option<fair_base::CitedText<fair_base::Cited>> {
+    for &root in roots {
+        for &recv in recv_steps {
+            if let Some(place) = root.meets_receiver(recv) {
+                return Some(meeting_words(model, root, recv, place));
+            }
+        }
+    }
+    for (idx, &first) in recv_steps.iter().enumerate() {
+        for &second in &recv_steps[idx + 1..] {
+            if first.machine() == second.machine() {
+                continue;
+            }
+            let first_step = DesignStep::Machine(first);
+            if let Some(place) = first_step.meets_receiver(second) {
+                return Some(meeting_words(model, first_step, second, place));
+            }
+        }
+    }
+    None
 }
 
 fn meeting_words<'m>(

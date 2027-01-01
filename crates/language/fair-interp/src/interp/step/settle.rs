@@ -73,6 +73,9 @@ pub struct Settle<'m> {
     /// false under `DeliveryMode::Newest`, where `P` must hold after the newest
     /// item alone regardless of what the receiver held).
     pub assume_before: bool,
+    /// Places written by non-root steps that may run between a send and its take;
+    /// reopened before each hop with state rules given there.
+    pub between: Reach,
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -147,12 +150,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         stage_made.push(made_start0..self.outer.made.len());
 
+        let between_rules = self.between_rules(settle);
         let mut hop_holds: Vec<W::Truth> = Vec::new();
         let mut hop_calls: Vec<Called<'m, W>> = Vec::new();
         for (idx, hop) in settle.hops.iter().enumerate() {
             let stage_idx = idx + 1;
             let stage = &plan.stages[stage_idx];
             let moments = (plan.moment(stage.start), plan.moment(stage.end));
+            if stage.has_between {
+                self.assume_between_rules(&between_rules, moments.0, w);
+            }
             let made_start = self.outer.made.len();
             self.run_settle_hop(
                 plan,
@@ -179,6 +186,34 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 taking
             })
             .collect()
+    }
+
+    fn between_rules(&self, settle: &Settle<'m>) -> Vec<HeldRule<'m>> {
+        if settle.hops.is_empty()
+            || settle
+                .between
+                .places()
+                .is_some_and(std::collections::BTreeSet::is_empty)
+        {
+            return Vec::new();
+        }
+        self.model
+            .state_rules_for(&settle.between)
+            .into_iter()
+            .filter(|(id, _)| *id != settle.rule.id())
+            .map(|(id, many)| match many {
+                Some(machine) => HeldRule::of_every(id, machine),
+                None => HeldRule::new(id),
+            })
+            .collect()
+    }
+
+    fn assume_between_rules(&mut self, rules: &[HeldRule<'m>], moment: Moment, w: &mut W) {
+        for &held in rules {
+            let holds = self.held_rule_at(held, moment, w);
+            let given = Given::new(GivenOf::Rule(held.id(), None), None, self.model);
+            self.assume(holds, given, w);
+        }
     }
 
     #[expect(

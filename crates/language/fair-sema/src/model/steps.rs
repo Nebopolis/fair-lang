@@ -16,7 +16,7 @@ use super::lifespan::EndStep;
 use super::lines::{Arrival, Crossing};
 use super::lone::Lone;
 use super::machine::Home;
-use super::place::{Place, Reach};
+use super::place::{Place, Reach, ReachesAll};
 
 /// One step of a design that can change state or send items.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -174,12 +174,11 @@ impl<'m> DesignStep<'m> {
                 r.add(step.machine().state().clone());
                 let doer = step.machine().doer();
                 let ours = (step.machine().declared().sym(), &doer);
-                for (_, call) in step.planned_calls().into_iter().flatten().flatten() {
-                    let (arg_reads, nested, own) = super::effects::named_call(model, ours, call);
-                    r.join(arg_reads);
-                    for site in nested.into_iter().chain(own) {
-                        if let Some(reach) = model.named_reads(site.callee()) {
-                            r.join(site.carry(reach, false));
+                for entry in step.planned_calls().into_iter().flatten() {
+                    match entry {
+                        Ok((_, call)) => add_call_reads(model, ours, call, &mut r),
+                        Err(why) => {
+                            r.everything(why);
                         }
                     }
                 }
@@ -200,19 +199,37 @@ impl<'m> DesignStep<'m> {
                         .step_effects(model.signed())
                         .0
                     {
-                        let (arg_reads, nested, own) =
-                            super::effects::named_call(model, ours, call);
-                        r.join(arg_reads);
-                        for site in nested.into_iter().chain(own) {
-                            if let Some(reach) = model.named_reads(site.callee()) {
-                                r.join(site.carry(reach, false));
-                            }
-                        }
+                        add_call_reads(model, ours, call, &mut r);
                     }
                 }
                 r
             }
             DesignStep::End(end) => end.reads(),
+        }
+    }
+
+    /// The places this step actually writes (for non-root steps running between
+    /// a send and its take: machine state only when the transition moves).
+    fn between_writes(&self) -> Reach {
+        match *self {
+            DesignStep::Machine(step) => {
+                let mut w = step.writes().raw().clone();
+                if step.moves() {
+                    w.add(step.machine().state().clone());
+                }
+                if step.writes_member()
+                    && let Some(each) = step.machine().collection()
+                {
+                    w.add(each.clone());
+                }
+                w
+            }
+            DesignStep::Lone(lone) => lone.writes().clone(),
+            DesignStep::End(end) => {
+                let mut w = end.writes_before().clone();
+                w.join(end.starts().clone());
+                w
+            }
         }
     }
 
@@ -322,6 +339,36 @@ impl<'m> DesignStep<'m> {
     }
 }
 
+fn add_call_reads(
+    model: &Modelled,
+    ours: (Sym, &Place),
+    call: fair_terms::CallRef<'_>,
+    out: &mut Reach,
+) {
+    let (arg_reads, nested, own) = super::effects::named_call(model, ours, call);
+    out.join(arg_reads);
+    for site in nested.into_iter().chain(own) {
+        match model.named_reads(site.callee()) {
+            Some(reach) => {
+                out.join(site.carry(reach, false));
+            }
+            None => {
+                out.everything(ReachesAll::failed(site.callee().symbol()));
+            }
+        }
+    }
+}
+
+/// Partition of a design's steps for deciding one `◇ P` rule.
+pub struct SettleSteps<'m> {
+    /// Machines that write `P` or transitively send to one that does.
+    pub receivers: Vec<MachineRef<'m>>,
+    /// Non-sent-only steps that write `P`, have an unmade send, or send toward `receivers`.
+    pub roots: Vec<DesignStep<'m>>,
+    /// Places written by non-sent-only steps outside `roots` that may run between a send and its take.
+    pub between: Reach,
+}
+
 fn sends_from_crossings<'m>(crossings: &[Crossing<'m>], multi_event: bool) -> Vec<StepSend<'m>> {
     crossings
         .iter()
@@ -384,16 +431,14 @@ impl Modelled {
             .collect()
     }
 
-    /// Receiver machines that write `reads` (or transitively send to one that does)
-    /// and every non-sent-only [`DesignStep`] that writes `reads`, has an unmade
-    /// send, or sends toward one of those receivers.
+    /// Receiver machines that write `reads` (or transitively send to one that does),
+    /// every non-sent-only [`DesignStep`] that writes `reads`, has an unmade send,
+    /// or sends toward those receivers, and the union of places written by all
+    /// other non-sent-only steps.
     ///
     /// # Errors
     /// A body of a step holds an error.
-    pub fn settle_steps(
-        &self,
-        reads: &Reach,
-    ) -> Result<(Vec<MachineRef<'_>>, Vec<DesignStep<'_>>), &Reported> {
+    pub fn settle_steps(&self, reads: &Reach) -> Result<SettleSteps<'_>, &Reported> {
         let mut receivers: Vec<MachineRef<'_>> = self
             .modelled_machines()
             .filter(|m| m.steps().any(|s| s.writes_any(reads)))
@@ -432,6 +477,7 @@ impl Modelled {
             .chain(self.lifespan_ends().map(DesignStep::End));
 
         let mut roots = Vec::new();
+        let mut between = Reach::NOTHING;
         for step in all {
             if step.is_sent_only() {
                 continue;
@@ -441,8 +487,14 @@ impl Modelled {
                 || step.sends_to(&receivers)?
             {
                 roots.push(step);
+            } else {
+                between.join(step.between_writes());
             }
         }
-        Ok((receivers, roots))
+        Ok(SettleSteps {
+            receivers,
+            roots,
+            between,
+        })
     }
 }

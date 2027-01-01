@@ -1,0 +1,61 @@
+of = "rule: \"◇\" P (unrelated step runs between send and take)"
+says = "A third machine may toggle `open` between a send and its take, so a mirror that drops items when `¬ open` breaks `◇ (mirror.c = source.v)` while one that always takes holds."
+guide = "13, Settled rules"
+
+[both]
+"b.fair" = """
+# fair
+use std.copies
+use std.observed
+use std.process
+use std.process { process_event }
+via process.runs
+enum phase = ready
+enum ev = bump via observed.observed
+enum gate_ev = toggle via observed.observed
+enum msg = changed { n: int }
+var open: bool
+component gate
+  var s: phase
+  effect flip writes open
+    rule r_flip must then open' := (¬ open)
+  machine gm over s on gate_ev initial ready
+    ready on toggle → stay do flip
+component source
+  var s: phase
+  var v: int
+  effect raise writes v
+    rule r_raise must then v' := v + 1
+  machine m over s on ev initial ready
+    ready on bump
+      | open → stay do raise, send(msg.changed { n = v })
+      | else → stay
+flow source → mirror { msg }
+  via delivers
+rule r_start must when process_event.restarted then source.v' := 0 ∧ mirror.c' := 0
+rule r_copy must then ◇ (mirror.c = source.v)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.copies
+component mirror
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on changed { @n } → stay do copies.replace(c, n)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.copies
+component mirror
+  var s: phase
+  var c: int
+  machine rm over s on msg initial ready
+    ready on changed { @n }
+      | open → stay do copies.replace(c, n)
+      | else → stay
+"""
