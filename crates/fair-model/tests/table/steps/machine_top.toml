@@ -1,0 +1,30 @@
+says = "A machine at the top of the folder with no `of`, belonging to the folder's implicit component."
+guide = "11, The owner: a machine with neither belongs to its folder's implicit component, whose vars are the folder's top-level vars"
+occasion = "go"
+does = "(= next value)"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: phase, other: int }
+var work: job
+effect put{params} writes {path}
+  {set}
+  {at call}
+machine turning over work.state on event initial idle
+  idle on go → busy do put{args}
+  {at machine}
+{at folder}
+"""
+
+[lacks]
+component = "The machine belongs to the folder's implicit component, not `worker`."
+"at component" = "The design has no explicit component `worker`."
+fields = "The machine belongs to the folder's implicit component, so `worker.work` does not exist."
+where = "The machine belongs to the folder's implicit component, so `worker.work` does not exist."
+over = "The machine runs over the folder's top-level `work.state`."
+runs = "The machine belongs to the folder's implicit component, not `worker`."
+states = "The machine belongs to the folder's implicit component, so `worker.work.state` does not exist."
+to = "The machine belongs to the folder's implicit component, so `worker.work.state` does not exist."
