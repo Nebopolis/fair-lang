@@ -25,33 +25,6 @@ impl LibraryEnum for DesignLevel {}
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 #[role(field, find)]
 pub(crate) enum CheckRole {
-    /// The mark of a flow that carries at most a number of items in a span.
-    #[role(record)]
-    Rate,
-    /// The most items a flow's rate allows in its span.
-    RateMost,
-    /// The span of a flow's rate.
-    RatePer,
-    /// The mark of a flow its sender makes calls over for each item that arrives.
-    #[role(record)]
-    FanOut,
-    /// The most calls a sender makes over the flow for each item that arrives.
-    FanOutCalls,
-    /// The mark of a flow whose calls are made again when they time out.
-    #[role(record)]
-    Retries,
-    /// The most times a call over the flow is made again.
-    RetriesMost,
-    /// The mark of a flow whose calls go out several times at once.
-    #[role(record)]
-    Hedged,
-    /// How many times a call over the flow goes out at once.
-    HedgedCopies,
-    /// The mark of a component that holds a number of calls at once.
-    #[role(record)]
-    Capacity,
-    /// The most calls a component holds at once.
-    CapacityMost,
     /// The mark of a function, an op, an interface or a folder whose calls
     /// read at most what its ceiling allows.
     #[role(record)]

@@ -8,7 +8,6 @@ section rulebook_what_the_checks_read
 enum Seen =
   | command { command: text, reading: Reading, covering: set[Tolerance] }
   | tolerance { tolerance: Tolerance, covered: set[Reading], all_weighed: bool }
-  | capacity { capacity: Capacity }
   | recursion { calls: set[RecursiveCall] }
   | refined { refined: Refined }
   | transition { events: list[Taken] }
@@ -21,7 +20,6 @@ enum Seen =
   | route { route: Route }
   | journey { journey: Journey }
   | unread { looking: Looking }
-  | carried_line { line: FlowLoad, meets_a_capacity_or_quota: bool }
   | sent { sent: Sent }
   | carried_item { is_op: bool, is_taken: bool }
   | routine { stated: bool }
@@ -66,9 +64,6 @@ fn found_of(seen: Seen) → set[SaidCode] = (
     all_weighed ∧ is_stale(tolerance, covered),
     "cost.undecided"
   )
-  | Seen.capacity { @capacity } → (
-    errs(is_over(capacity), "load.over") ∪ warns(is_uncounted(capacity), "load.unknown")
-  )
   | Seen.recursion { @calls } → errs(¬ recursion_ends(calls), "types.recursion")
   | Seen.refined { @refined } → (
     each gap ∈ refinement_gaps(refined) · ("refinement." ++ name_of(gap), Severity.error)
@@ -92,10 +87,6 @@ fn found_of(seen: Seen) → set[SaidCode] = (
   )
   | Seen.journey { @journey } → errs(¬ arrives(journey), "journeys.broken")
   | Seen.unread { @looking } → errs(true, name_of(looking) ++ ".undecided")
-  | Seen.carried_line { @line, @meets_a_capacity_or_quota } → (
-    errs(rate_of(line) = Rate.grows ∧ meets_a_capacity_or_quota, "load.unbounded")
-    ∪ warns(hides_growth(line) ∧ rate_of(line) = Rate.grows, "load.conflict")
-  )
   | Seen.sent { @sent } → send_found(sent)
   | Seen.carried_item { is_taken = true, etc } → {}
   | Seen.carried_item { is_op = true, etc } → { ("flows.unserved", Severity.note) }

@@ -25,3 +25,9 @@ fn carried_back(f: KIND[`flow`]) → set[NAME]
   given carried_back
 fn held_in(n: NAME) → set[NAME]
   given held_in
+fn carries(f: KIND[`flow`]) → set[NAME]
+  given carries
+fn takes_of(s: KIND[transition ∪ `rule`]) → set[KIND[`op` ∪ variant]]
+  given takes_of
+fn sends_of(n: KIND[transition ∪ `rule` ∪ `effect` ∪ `op` ∪ provided]) → set[KIND[variant ∪ `record`]]
+  given sends_of

@@ -64,7 +64,6 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     RefinementCode::DECLARED,
     JourneysCode::DECLARED,
     WaitsCode::DECLARED,
-    LoadCode::DECLARED,
     CostCode::DECLARED,
     DeliverCode::DECLARED,
     ShapesCode::DECLARED,
@@ -343,27 +342,6 @@ pub(crate) enum WaitsCode {
     /// A call of an op that its server may answer after the op's limit.
     #[codes(code = "late", severity = Error)]
     Late,
-}
-
-/// The codes of the `load` kind, std.load's: the calls the flows to a
-/// component bring to hold at once fit its capacity, and no flow whose
-/// calls grow without bound reaches a capacity or a quota.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "load")]
-pub(crate) enum LoadCode {
-    /// A component whose flows bring more calls at once than it holds.
-    #[codes(code = "over", severity = Error)]
-    Over,
-    /// A flow whose calls grow without bound, from or to a component with a
-    /// capacity or on a quota: a bounded number of calls upstream exhausts it.
-    #[codes(code = "unbounded", severity = Error)]
-    Unbounded,
-    /// A flow to a component with a capacity whose load the check cannot compute.
-    #[codes(code = "unknown", severity = Warning)]
-    Unknown,
-    /// A `load.fan_out` that states a bound on calls that grow without bound.
-    #[codes(code = "conflict", severity = Warning)]
-    Conflict,
 }
 
 /// The codes of the `cost` kind, std.cost's: in every state the design
