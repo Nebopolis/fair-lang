@@ -433,12 +433,15 @@ fn a_target_hole_narrows_to_its_bound_states() {
             .collect();
         assert_eq!(errors, Vec::<String>::new(), "{errors:?}");
     });
-    design(&text("rule r for worker.turning must when go then state' ≠ shut"), |_, checked| {
-        let errors: Vec<_> = checked
-            .findings()
-            .filter(|f| f.severity() == fair_base::Severity::Error)
-            .map(|f| f.code().to_string())
-            .collect();
-        assert!(errors.contains(&"steps.breaks".to_owned()), "{errors:?}");
-    });
+    design(
+        &text("rule r for worker.turning must when go then state' ≠ shut"),
+        |_, checked| {
+            let errors: Vec<_> = checked
+                .findings()
+                .filter(|f| f.severity() == fair_base::Severity::Error)
+                .map(|f| f.code().to_string())
+                .collect();
+            assert!(errors.contains(&"steps.breaks".to_owned()), "{errors:?}");
+        },
+    );
 }

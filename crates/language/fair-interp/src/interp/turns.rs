@@ -157,7 +157,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         // and writes what its serving rules write.
         if let Callee::Made(StepMade::Op(op)) = made.callee {
             touches.reads.clear();
-            let caller = self.plan().and_then(|plan| plan.caller_component(self.model));
+            let caller = self
+                .plan()
+                .and_then(|plan| plan.caller_component(self.model));
             if let Some((_, served_writes)) = self.model.served_op_rules(caller, op) {
                 writes.join(served_writes);
             }
@@ -395,11 +397,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut said: Parts<'m, W> = Vec::new();
         let mut rules: Vec<Called<'m, W>> = Vec::new();
         let served_rules = if let Callee::Made(StepMade::Op(op)) = callee {
-            let caller = self.plan().and_then(|plan| plan.caller_component(self.model));
+            let from = self
+                .plan()
+                .and_then(|plan| plan.caller_component(self.model));
             layer
-                .served_op_rules(caller, op)
-                .map(|(rules, _)| rules)
-                .unwrap_or_default()
+                .served_op_rules(from, op)
+                .map_or_default(|(rules, _)| rules)
         } else {
             Vec::new()
         };

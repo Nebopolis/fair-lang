@@ -212,10 +212,13 @@ impl<'m> Lone<'m> {
     /// The component this step belongs to, if any.
     #[must_use]
     pub fn component(&self) -> Option<ComponentId> {
-        self.of
-            .home
-            .and_then(Home::component)
-            .or_else(|| self.model.signed().names().symbols().component_of(self.declared().id()))
+        self.of.home.and_then(Home::component).or_else(|| {
+            self.model
+                .signed()
+                .names()
+                .symbols()
+                .component_of(self.declared().id())
+        })
     }
 
     /// The places it writes.
