@@ -1,0 +1,21 @@
+of = "ITEM: field punning"
+says = "A punned field in a record value names a variable that is not in scope."
+guide = "6, Types and values"
+
+[both]
+"b.fair" = """
+# fair
+record box { x: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn wrap(x: int) → box = box { x }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn wrap(y: int) → box = box { x }
+"""

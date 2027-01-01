@@ -1,0 +1,31 @@
+of = "section: \"section\" NAME"
+says = "Without a new `section` line, an attribute on the first section still reaches a later const and conflicts with its wider set."
+guide = "2, Projects, folders, files and lines; 8, Attributes"
+
+[both]
+"b.fair" = """
+# fair
+record tag { vals: set[int] }
+  via attr { on = { `section`, `const` } }
+"""
+
+[right]
+"a.fair" = """
+# fair
+section s1
+  via tag { vals = { 1 } }
+const a: int = 1
+section s2
+const c: int = 2
+  via tag { vals = { 1, 2 } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+section s1
+  via tag { vals = { 1 } }
+const a: int = 1
+const c: int = 2
+  via tag { vals = { 1, 2 } }
+"""

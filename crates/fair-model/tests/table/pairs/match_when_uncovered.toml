@@ -1,0 +1,22 @@
+of = "CASE: \"when\" IMPL (coverage)"
+says = "Adding a `when` guard to a `match` case leaves its variant uncovered because each `when` is read as possibly false."
+guide = "10, Exhaustive"
+
+[both]
+"b.fair" = """
+# fair
+enum color = red | green
+record req { c: color, ok: bool }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn code(r: req) → int = match r.c | red → 1 | green → 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn code(r: req) → int = match r.c | red when r.ok → 1 | green → 2
+"""

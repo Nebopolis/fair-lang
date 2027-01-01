@@ -1,0 +1,21 @@
+of = "MATCH: uncovered case"
+says = "A `match` expression leaves a variant of its subject's enum uncovered."
+guide = "7, Matching, not conditionals; 10, Exhaustive"
+
+[both]
+"b.fair" = """
+# fair
+enum color = red | green | blue
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn code(c: color) → int = match c | red → 1 | green → 2 | blue → 3
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn code(c: color) → int = match c | red → 1 | green → 2
+"""

@@ -1,0 +1,23 @@
+of = "const: \"∈\" FREE (caller)"
+says = "A function relies on a free const's `∈ S where P` contract, which is weakened so the function's rule breaks."
+guide = "6, Types and values; 14, Contracts"
+
+[both]
+"b.fair" = """
+# fair
+type nat = int where self ≥ 0
+fn bump(x: nat) → int = n + x
+  rule r must then result > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+const n: int ∈ int where self > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const n: int ∈ int where self ≥ 0
+"""

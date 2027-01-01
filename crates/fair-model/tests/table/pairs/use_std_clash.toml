@@ -1,0 +1,19 @@
+of = "use: std name clash"
+says = "A `use std.NAME` shares its last segment with a node declared in the same folder."
+guide = "4, Folder interfaces"
+
+[right]
+"a.fair" = """
+# fair
+use std.strings
+const other: int = 1
+rule r must then strings.lower("A") = "a" ∧ other = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.strings
+const strings: int = 1
+rule r must then strings = 1
+"""

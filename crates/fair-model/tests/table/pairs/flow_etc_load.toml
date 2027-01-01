@@ -1,0 +1,38 @@
+of = "flow: \"etc\""
+says = "Adding `etc` to a flow includes another slower op the receiver serves, putting the receiver over its load capacity."
+guide = "12, Load"
+
+[both]
+"b.fair" = """
+# fair
+use std.load
+use std.clock
+use std.observed
+interface Svc
+  op Fast(int) → int
+    via clock.limit { most = 1s }
+  op Slow(int) → int
+    via clock.limit { most = 5s }
+component client
+  via observed.outside
+component server
+  via load.capacity { most = 10 }
+  rule r_fast must when Svc.Fast then answer := input
+  rule r_slow must when Svc.Slow then answer := input
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.load
+flow client → server { Svc.Fast }
+  via load.rate { most = 4, per = 1s }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.load
+flow client → server { Svc.Fast, etc }
+  via load.rate { most = 4, per = 1s }
+"""

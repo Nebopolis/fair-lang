@@ -1,0 +1,26 @@
+of = "folder: writing other folder's pub var"
+says = "An effect writes a `pub var` of another folder's exported component."
+guide = "4, Folder interfaces; 10, The frame is whole"
+
+[both]
+"sub/a.fair" = """
+# fair
+pub component srv
+  pub var n: int
+"""
+
+[right]
+"b.fair" = """
+# fair
+var local: int
+effect copy reads sub.srv.n writes local
+  rule r_set must then local' := sub.srv.n
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+var local: int
+effect copy writes sub.srv.n
+  rule r_set must then sub.srv.n' := 1
+"""

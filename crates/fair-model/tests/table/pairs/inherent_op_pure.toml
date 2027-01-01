@@ -1,0 +1,24 @@
+of = "method: pure inherent op"
+says = "A pure inherent op on a record returns another value than the rule needs."
+guide = "6, Inherent ops"
+
+[both]
+"b.fair" = """
+# fair
+const b: box = box { k = 3 }
+rule r must then b.twice() = 6
+"""
+
+[right]
+"a.fair" = """
+# fair
+record box { k: int }
+  op twice(self) → int = self.k + self.k
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { k: int }
+  op twice(self) → int = self.k + 1
+"""

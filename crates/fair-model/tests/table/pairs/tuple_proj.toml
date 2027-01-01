@@ -1,0 +1,21 @@
+of = "POST: tuple projection \".\" NUMBER"
+says = "A tuple projection reads another element than the rule needs."
+guide = "6, Collections and tuples"
+
+[both]
+"b.fair" = """
+# fair
+const t: (int, int) = (1, 2)
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r must then t.0 = 1 ∧ t.1 = 2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r must then t.0 = 2 ∧ t.1 = 2
+"""

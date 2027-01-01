@@ -1,0 +1,29 @@
+of = "op: multiple named parameters"
+says = "A serving component's rule over a two-parameter op gives an answer that breaks the op's rule."
+guide = "7, Contracts"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+interface Svc
+  op Add(a: int, b: int) → int
+component client
+  via observed.outside
+flow client → server { Svc.Add }
+rule r_pos must when Svc.Add ∧ a > 0 ∧ b > 0 then answer > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+component server
+  rule r_srv must when Svc.Add then answer := a + b
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+component server
+  rule r_srv must when Svc.Add then answer := a - b
+"""

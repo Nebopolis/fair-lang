@@ -1,0 +1,27 @@
+of = "fn: rule on result (recursive)"
+says = "A recursive function's body breaks a rule on `result` indented under it."
+guide = "10, Rules under a function"
+
+[both]
+"b.fair" = """
+# fair
+type nat = int where self ≥ 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn count_up(n: nat) → int
+  | 0 → 0
+  | _ → 1 + count_up(n - 1)
+  rule r must then result ≥ 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn count_up(n: nat) → int
+  | 0 → 0
+  | _ → 1 + count_up(n - 1)
+  rule r must then result > 0
+"""

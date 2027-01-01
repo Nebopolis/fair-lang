@@ -1,0 +1,39 @@
+of = "folder: rule reading other folder's machine"
+says = "A step of an exported machine in another folder breaks a state rule that reads its field by qualified name."
+guide = "4, Folder interfaces"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then sub.worker.m.x > 0
+"""
+
+[right]
+"sub/a.fair" = """
+# fair
+use std.observed
+pub enum phase = idle | done
+pub enum ev = go via observed.observed
+pub record job { state: phase, x: int }
+pub component worker
+  var w: job
+  effect set_x writes w.x
+    rule r_set must then w.x' := 1
+  pub machine m over w.state on ev initial idle terminal done
+    idle on go → done do set_x
+"""
+
+[wrong]
+"sub/a.fair" = """
+# fair
+use std.observed
+pub enum phase = idle | done
+pub enum ev = go via observed.observed
+pub record job { state: phase, x: int }
+pub component worker
+  var w: job
+  effect set_x writes w.x
+    rule r_set must then w.x' := 0
+  pub machine m over w.state on ev initial idle terminal done
+    idle on go → done do set_x
+"""

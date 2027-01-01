@@ -1,0 +1,21 @@
+of = "narrowing: x ≠ none"
+says = "A field is read on an optional without narrowing it via `x ≠ none`."
+guide = "7, Narrowing"
+
+[both]
+"b.fair" = """
+# fair
+record box { v: int }
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn pos(x: box?) → bool = x ≠ none ∧ x.v > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pos(x: box?) → bool = x = none ∧ x.v > 0
+"""

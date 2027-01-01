@@ -1,0 +1,21 @@
+of = "NUMBER: exponent (value)"
+says = "A number with an exponent computes to another value than the rule needs."
+guide = "6, Units"
+
+[both]
+"b.fair" = """
+# fair
+rule r must then x = 100
+"""
+
+[right]
+"a.fair" = """
+# fair
+const x: ratio = 1e2
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const x: ratio = 1e3
+"""

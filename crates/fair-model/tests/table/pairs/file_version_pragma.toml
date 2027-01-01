@@ -1,0 +1,15 @@
+of = "file: \"# fair\" VERSION"
+says = "A file pragma declares an unsupported language version."
+guide = "2, Projects, folders, files and lines"
+
+[right]
+"a.fair" = """
+# fair 1.0
+const n: int = 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair 2.0
+const n: int = 1
+"""

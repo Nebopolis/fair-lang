@@ -1,0 +1,29 @@
+of = "model: flows"
+says = "An op is carried by no flow, breaking the model rule over `flows`."
+guide = "13, Model vocabulary"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed
+interface Svc
+  op Ping(int) → int
+  op Pong(int) → int
+component client
+  via observed.outside
+component server
+  via observed.outside
+rule r must then ∀ o ∈ ops · ∃ f ∈ flows · o ∈ f.items
+"""
+
+[right]
+"a.fair" = """
+# fair
+flow client → server { Svc.Ping, Svc.Pong }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+flow client → server { Svc.Ping }
+"""

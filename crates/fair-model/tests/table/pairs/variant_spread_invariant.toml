@@ -1,0 +1,23 @@
+of = "VARIANT: spread \"...\" TYPE"
+says = "A variant that spreads a record inherits its invariant, which the payload value breaks."
+guide = "6, Spreads"
+
+[both]
+"b.fair" = """
+# fair
+record raw { w: int }
+record parcel { w: int } where w > 0
+const d: delivery = delivery.boxed { w = 0 }
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum delivery = boxed { ...raw } | plain
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum delivery = boxed { ...parcel } | plain
+"""

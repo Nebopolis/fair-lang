@@ -1,0 +1,21 @@
+of = "narrowing: x is v"
+says = "A variant's field is read after narrowing `x` to another variant that lacks the field."
+guide = "7, Narrowing"
+
+[both]
+"b.fair" = """
+# fair
+enum res = ok { v: int } | err
+"""
+
+[right]
+"a.fair" = """
+# fair
+fn pos(x: res) → bool = x is ok ∧ x.v > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+fn pos(x: res) → bool = x is err ∧ x.v > 0
+"""

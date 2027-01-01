@@ -1,0 +1,28 @@
+of = "method: inherent op on enum"
+says = "An inherent op by cases on an enum returns false for the variant."
+guide = "6, Inherent ops"
+
+[both]
+"b.fair" = """
+# fair
+const c: color = color.red
+rule r must then c.is_red()
+"""
+
+[right]
+"a.fair" = """
+# fair
+enum color = red | blue
+  op is_red(self) → bool
+    | red → true
+    | blue → false
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+enum color = red | blue
+  op is_red(self) → bool
+    | red → false
+    | blue → true
+"""

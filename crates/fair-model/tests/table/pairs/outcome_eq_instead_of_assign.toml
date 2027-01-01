@@ -1,0 +1,23 @@
+of = "CMP: \"=\" in place of \":=\""
+says = "An effect's rule uses `=` instead of `:=` to constrain a written var without stating an outcome."
+guide = "10, Stated outcomes"
+
+[both]
+"b.fair" = """
+# fair
+var n: int
+"""
+
+[right]
+"a.fair" = """
+# fair
+effect bump writes n
+  rule r_set must then n' := n + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+effect bump writes n
+  rule r_set must then n' = n + 1
+"""

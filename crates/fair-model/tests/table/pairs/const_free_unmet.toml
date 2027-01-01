@@ -1,0 +1,15 @@
+of = "const: \"∈\" FREE (unmet)"
+says = "No value meets a free const's `∈ S where P` contract."
+guide = "6, Types and values; 14, Contracts"
+
+[right]
+"a.fair" = """
+# fair
+const n: int ∈ int where self > 0 ∧ self < 10
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+const n: int ∈ int where self > 0 ∧ self < 0
+"""
