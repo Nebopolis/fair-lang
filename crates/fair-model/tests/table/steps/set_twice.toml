@@ -1,0 +1,28 @@
+says = "An effect with two rules under exhaustive conditions, stating the value and `a`."
+guide = "10, Stated outcomes: a place is stated by the rule whose `when` holds"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (and (not by_target) (= next a))))"
+call = "(or (= next value) (and (not by_target) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    rule r_set_one must when ready then {becomes}
+    rule r_set_two must when ¬ready then {becomes a}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""

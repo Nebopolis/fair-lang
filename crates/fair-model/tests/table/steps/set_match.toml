@@ -1,0 +1,27 @@
+says = "An effect whose rule uses a `match` whose arms state the value and `a`."
+guide = "10, Stated outcomes: `:=` may stand as the body of a `match` arm"
+occasion = "go"
+machine = "turning"
+does = "(and (idle now) (or (= next value) (and (not by_target) (= next a))))"
+call = "(or (= next value) (and (not by_target) (= next a)))"
+design = """
+# fair
+{uses}
+enum phase = idle | busy | shut
+enum event = go | tick
+{folder}
+record job { state: {states}, other: int{fields} }{where}
+  {under}
+component worker
+  var work: job
+  {component}
+  var ready: bool
+  effect put{params} writes {path}
+    rule r_set must then match ready | true → {becomes} | false → {becomes a}
+    {at call}
+  machine turning over {over} on event initial idle{runs}
+    idle on go → {to} do put{args}
+    {at machine}
+  {at component}
+{at folder}
+"""
