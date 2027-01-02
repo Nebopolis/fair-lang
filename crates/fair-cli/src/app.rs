@@ -16,8 +16,8 @@ use fair_base::{
 };
 use fair_kept::KeptChecks;
 use fair_lang::{
-    Declarations, Design, Exports, Finding, Judge, Kinds, LanguageVersion, NoDesign, Notes,
-    ProverLimits, Query, Sameness, Std, View,
+    Declarations, Design, DesignFiles, Exports, Finding, ImportError, Judge, Kinds,
+    LanguageVersion, NoDesign, Notes, ProverLimits, Query, Sameness, Std, View,
 };
 use fair_model::{
     carry_back_observations, covering_traces, load_probes_dir, probe_coverage, run_probe,
@@ -51,6 +51,12 @@ impl From<io::Error> for AppError {
 
 impl From<fair_lang::Error> for AppError {
     fn from(err: fair_lang::Error) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl From<ImportError> for AppError {
+    fn from(err: ImportError) -> Self {
         Self(err.to_string())
     }
 }
@@ -144,18 +150,28 @@ fn read_design(
     mode: DeliverableMode,
 ) -> Result<(Design, WorkingTree, PathBuf), AppError> {
     let resolved = resolve_dir(dir)?;
-    let std = load_std()?;
     let top = RepoDir::from(&FolderPath::top());
     let tree = WorkingTree::mounted(None, top.clone(), resolved.clone());
-    let design = match mode {
-        DeliverableMode::Strict => Design::read_in(&std, &tree, &top)?,
-        DeliverableMode::AllowUnregistered => {
-            Design::read_in_allowing_unregistered(&std, &tree, &top)??
-        }
-    };
-    if let Some(why) = NoDesign::of(&resolved, design.files().paths()) {
+    let files = DesignFiles::read_from(&tree, &top)?;
+    if let Some(why) = NoDesign::of(&resolved, files.paths()) {
         return Err(why.into());
     }
+    let libraries = fair_imports::read_dir(&resolved)?;
+    let std = load_std()?;
+    let std = if libraries.is_empty() {
+        std
+    } else {
+        match mode {
+            DeliverableMode::Strict => std.with_libraries(&libraries)?,
+            DeliverableMode::AllowUnregistered => {
+                std.with_libraries_allowing_unregistered(&libraries)?
+            }
+        }
+    };
+    let design = match mode {
+        DeliverableMode::Strict => Design::load(&std, files),
+        DeliverableMode::AllowUnregistered => Design::load_allowing_unregistered(&std, files)?,
+    };
     Ok((design, tree, resolved))
 }
 

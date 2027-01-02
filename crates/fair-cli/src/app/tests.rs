@@ -478,3 +478,136 @@ fn a_row_of_the_ids_table_that_does_not_read_is_neither_lost_nor_passed_over() {
     }
     assert_eq!(read(), broken);
 }
+
+#[test]
+fn commands_read_libraries_from_settings_fmt_never_writes_in_library_and_check_reports_broken_imports()
+ {
+    let scratch = Scratch::new().unwrap();
+    let lib = scratch.path().join("people/design");
+    let app = scratch.path().join("app/design");
+
+    let lib_project = "# fair 1.0\nvia deliver.code { path = \"../crates/people\", lang = rust }\n";
+    let lib_team = "#fair\npub type rota = int where 4 ≤ self ∧ self ≤ 6\n";
+    let lib_rest = "# fair\nuse team { rota }\n\
+        pub fn doubled(n: rota) → int = n + n\n  rule grows must then result ≥ n\n\
+        pub fn spare(n: rota) → int = n - 4\n  rule never_empty must then result ≥ 1\n";
+    write(&lib.join("project.fair"), lib_project);
+    write(&lib.join("team/team.fair"), lib_team);
+    write(&lib.join("rest/rest.fair"), lib_rest);
+
+    write(
+        &app.join("meta/settings.toml"),
+        "mode = \"tooled\"\n\
+         [imports.people]\n\
+         path = \"../../people/design\"\n\
+         version = \"1.0\"\n",
+    );
+    write(
+        &app.join("app.fair"),
+        "# fair 1.0\n\
+         use extra.people.team { rota }\n\
+         use extra.people.rest { doubled }\n\
+         fn both(n: rota) → int = doubled(n)\n  \
+           rule at_least_eight must then result ≥ 8\n",
+    );
+
+    // `fair fmt` formats `app` and writes nothing in `lib` (not even `meta/ids.tsv` or reformatting `#fair`).
+    let (passed, said) = fair(&["fmt", "@"], &app).unwrap();
+    assert!(passed, "{said}");
+    assert!(!fair_os::Disk::exists(&lib.join("meta/ids.tsv")));
+    let Whole(after_team) = fair_os::Disk::read::<Whole>(&lib.join("team/team.fair"))
+        .unwrap()
+        .present()
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_team, lib_team);
+
+    // Format `lib` itself so its nodes have keys, then every reader command works on `app`.
+    let (passed, said) = fair(&["fmt", "@"], &lib).unwrap();
+    assert!(passed, "{said}");
+    for words in [
+        &["check", "@"][..],
+        &["fmt", "@", "--check"],
+        &["show", "both", "--dir", "@"],
+        &["walk", "@"],
+        &["audit", "@"],
+        &["surface", "@"],
+        &["questions", "@"],
+        &["obligations", "@"],
+        &["map", "@", "--unproved"],
+    ] {
+        let (passed, said) = fair(words, &app).unwrap();
+        assert!(passed, "{words:?}: {said}");
+    }
+
+    // Resting on a broken library node fails `fair check` with `imports.broken` (and once across `--part`).
+    write(
+        &app.join("app.fair"),
+        "# fair 1.0\n\
+         use extra.people.team { rota }\n\
+         use extra.people.rest { spare }\n\
+         fn use_spare(n: rota) → int = spare(n)\n",
+    );
+    let (passed, said) = fair(&["fmt", "@"], &app).unwrap();
+    assert!(passed, "{said}");
+    let (passed, said) = fair(&["check", "@"], &app).unwrap();
+    assert!(
+        !passed
+            && said.contains("error[imports.broken]")
+            && said.contains("rest.spare.never_empty"),
+        "{said}"
+    );
+    let mut part_hits = 0usize;
+    for part in ["1/3", "2/3", "3/3"] {
+        let (_, said) = fair(&["check", "@", "--part", part], &app).unwrap();
+        part_hits += said.matches("error[imports.broken]").count();
+    }
+    assert_eq!(part_hits, 1);
+}
+
+#[test]
+fn kept_check_is_not_used_when_an_imported_library_changes() {
+    let scratch = Scratch::new().unwrap();
+    let records = scratch.path().join("kept");
+    let lib = scratch.path().join("people/design");
+    let app = scratch.path().join("app/design");
+
+    let write_lib = |limit: &str| {
+        write(&lib.join("project.fair"), "# fair 1.0\n");
+        write(
+            &lib.join("limits/limits.fair"),
+            &format!("# fair\npub const floor: int = {limit}\n"),
+        );
+        let (passed, said) = fair(&["fmt", "@"], &lib).unwrap();
+        assert!(passed, "{said}");
+    };
+    write_lib("10");
+    write(
+        &app.join("meta/settings.toml"),
+        "[imports.people]\npath = \"../../people/design\"\nversion = \"1.0\"\n",
+    );
+    write(
+        &app.join("app.fair"),
+        "# fair 1.0\n\
+         use extra.people.limits { floor }\n\
+         rule r_above must then ∀ n ∈ int · n > floor ⇒ n > 5\n",
+    );
+    let (passed, said) = fair(&["fmt", "@"], &app).unwrap();
+    assert!(passed, "{said}");
+
+    let check = || {
+        let kept = KeptChecks::in_dir(records.clone()).unwrap();
+        fair_from(kept, &["check", "@"], &app).unwrap()
+    };
+    let taken = "goals stand as an earlier check found";
+
+    let (passed, said) = check();
+    assert!(passed && !said.contains(taken), "{said}");
+    let (passed, said) = check();
+    assert!(passed && said.contains(taken), "{said}");
+
+    // Change the library without touching `app`: kept check must not be reused.
+    write_lib("2");
+    let (passed, said) = check();
+    assert!(!passed && !said.contains(taken), "{said}");
+}

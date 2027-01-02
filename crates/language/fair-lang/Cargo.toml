@@ -48,6 +48,8 @@ strum = { workspace = true }
 similar = { workspace = true, features = ["text"] }
 # Writes a finding, an answer, an edit and a reach as their own values, which a tool's written answer holds.
 serde = { workspace = true, features = ["std", "derive"] }
+# Source byte spans for keys and values inside `[imports]` in `meta/settings.toml` (decoding goes through `fair-form`).
+toml = { workspace = true }
 # The schema of the counts a read of the shape lists, which a tool's arguments name by their word.
 schemars = { workspace = true, features = ["std"] }
 

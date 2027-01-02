@@ -18,6 +18,6 @@ mod format;
 #[cfg(feature = "fixtures")]
 pub use format::Whole;
 pub use format::{
-    Ascii, Fault, FileOf, Format, Json, JsonLine, OneLine, Print, Printer, Printout, Raw, Sink,
-    Spells, Spelt, Toml, UnreadJson, raw_is_empty,
+    Ascii, Fault, FileOf, Format, Json, JsonLine, LinedFault, LinedToml, OneLine, Print, Printer,
+    Printout, Raw, Sink, Spells, Spelt, Toml, UnreadJson, raw_is_empty,
 };

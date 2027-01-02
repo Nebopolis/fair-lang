@@ -46,6 +46,21 @@ pub opaque record Std {
       | Result.ok { value = @std } → std = Std { ...self, imports = imports }
       | Result.err { @error } → error is std_broken
     )
+  pub op with_libraries(self, libraries: Libraries) → Result[Std, Error]
+    rule r_libraries_mount_each_library must then (
+      match result
+      | Result.ok { value = @std } → (
+        std
+        = Std {
+          ...self,
+          imports = (
+            each name ∈ sets.keys(libraries)
+            · (name, match lookup(libraries, name) | none → {} | @lib → lib.files)
+          )
+        }
+      )
+      | Result.err { @error } → error is std_broken
+    )
   pub op with_unregistered(self, kinds: list[text]) → Result[Std, Error]
     rule r_unregistered_kinds_are_added_alone must then (
       match result
@@ -66,6 +81,9 @@ pub opaque record Std {
     | @known → Result.ok { value = Topic.named { word = known } }
   )
   pub op reference(self, topic: Topic) → text ∈ text where self ≠ ""
+
+pub record MountedLibrary { files: DesignFiles, imports: set[text] }
+pub type Libraries = map[text, MountedLibrary]
 
 pub enum TopicWord = grammar | kinds | std | module { name: text }
 pub enum Topic = index | named { word: TopicWord }

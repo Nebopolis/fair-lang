@@ -33,6 +33,7 @@ pub enum Crate =
   | fair_edit
   | fair_lang
   | fair_model
+  | fair_imports
   | fair_cli
 
 pub fn stage_of(c: Crate) → Stage
@@ -63,6 +64,7 @@ pub fn stage_of(c: Crate) → Stage
   | fair_check → Stage.proving
   | fair_lang → Stage.facade
   | fair_model → Stage.machines
+  | fair_imports → Stage.machines
   | fair_cli → Stage.command
 
 pub fn uses(c: Crate) → set[Crate]
@@ -226,9 +228,11 @@ pub fn uses(c: Crate) → set[Crate]
     Crate.fair_form
   }
   | fair_model → { Crate.fair_core, Crate.fair_form, Crate.fair_lang, Crate.fair_os }
+  | fair_imports → { Crate.fair_base, Crate.fair_form, Crate.fair_lang, Crate.fair_os }
   | fair_cli → {
     Crate.fair_base,
     Crate.fair_form,
+    Crate.fair_imports,
     Crate.fair_lang,
     Crate.fair_model,
     Crate.fair_os

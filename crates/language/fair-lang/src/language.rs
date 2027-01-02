@@ -17,6 +17,7 @@ use fair_names::symbols::SymbolKind;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_syntax::Language;
 
+use crate::imported::Libraries;
 use crate::topics::{STD, Topics};
 use crate::{Error, KeepsChecks, StdModule, Topic, TopicWord, checked};
 
@@ -77,7 +78,7 @@ impl Declarations {
 }
 
 /// How many kinds the language's own reading and checks state.
-const LANGUAGE_KINDS: usize = 2
+const LANGUAGE_KINDS: usize = 3
     + fair_names::codes::KINDS.len()
     + fair_types::codes::KINDS.len()
     + fair_elab::codes::KINDS.len()
@@ -86,9 +87,9 @@ const LANGUAGE_KINDS: usize = 2
 
 /// Every kind the language's own reading and checks state: the reader's,
 /// the names', the types', the elaborator's, the model's, the checks',
-/// and std's own faults.
+/// std's own faults, and imported libraries' faults.
 const LANGUAGE: [&[&DeclaredCode]; LANGUAGE_KINDS] = {
-    let crates: [&[&[&DeclaredCode]]; 7] = [
+    let crates: [&[&[&DeclaredCode]]; 8] = [
         &[fair_syntax::ParseCode::DECLARED],
         fair_names::codes::KINDS,
         fair_types::codes::KINDS,
@@ -96,6 +97,7 @@ const LANGUAGE: [&[&DeclaredCode]; LANGUAGE_KINDS] = {
         fair_sema::codes::KINDS,
         fair_check::KINDS,
         &[checked::StdCode::DECLARED],
+        &[crate::imported::ImportsCode::DECLARED],
     ];
     let mut all: [&[&DeclaredCode]; LANGUAGE_KINDS] = [&[]; LANGUAGE_KINDS];
     let (mut at, mut each) = (0, 0);
@@ -134,6 +136,7 @@ pub struct Std {
     loaded: fair_std::Std,
     declarations: Declarations,
     imports: Arc<[ImportedProject]>,
+    libraries: Arc<Libraries>,
     unregistered: Arc<[Name]>,
     places: Arc<StdPlaces>,
     each: EachBelow,
@@ -168,7 +171,7 @@ impl Std {
     /// read.
     pub fn load(declarations: &Declarations) -> Result<Std, Error> {
         let language = Arc::new(Language::new());
-        Self::load_with(&language, declarations, &[], &[])
+        Self::load_with(&language, declarations, &[], Arc::default(), &[])
     }
 
     /// This std with the design files of each project of `imports` mounted
@@ -180,6 +183,44 @@ impl Std {
         &self,
         imports: impl IntoIterator<Item = (&'f Name, &'f DesignFiles)>,
     ) -> Result<Std, Error> {
+        let mut libraries = Libraries::new();
+        for (name, files) in imports {
+            libraries.insert(
+                name.clone(),
+                files.clone(),
+                std::collections::BTreeSet::new(),
+            );
+        }
+        self.with_libraries(&libraries)
+    }
+
+    /// This std with every library in `libraries` mounted under `extra.<name>`,
+    /// in place of any library it has mounted. Preserves dependency edges between
+    /// libraries so checks verify each library over the libraries it imports in turn.
+    ///
+    /// # Errors
+    /// [`Error::Std`] if a library fails to read or takes an existing `extra.*` name.
+    pub fn with_libraries(&self, libraries: &Libraries) -> Result<Std, Error> {
+        self.mount_libraries(libraries, false)
+    }
+
+    /// As [`Std::with_libraries`], also allowing unregistered `deliver.<kind>` declarations
+    /// inside the mounted libraries as open placeholders (for standalone checking).
+    ///
+    /// # Errors
+    /// [`Error::Std`] if a library fails to read or takes an existing `extra.*` name.
+    pub fn with_libraries_allowing_unregistered(
+        &self,
+        libraries: &Libraries,
+    ) -> Result<Std, Error> {
+        self.mount_libraries(libraries, true)
+    }
+
+    fn mount_libraries(
+        &self,
+        libraries: &Libraries,
+        allow_unregistered: bool,
+    ) -> Result<Std, Error> {
         let mounted = |(name, files): (&Name, &DesignFiles)| ImportedProject {
             name: name.clone(),
             files: (files.texts().iter())
@@ -189,17 +230,40 @@ impl Std {
                 })
                 .collect(),
         };
-        let imports: Vec<ImportedProject> = imports.into_iter().map(mounted).collect();
-        if *imports == *self.imports {
+        let imports: Vec<ImportedProject> = libraries.files().map(mounted).collect();
+        let mut unregistered: Vec<Name> = self.unregistered.to_vec();
+        if allow_unregistered {
+            for (_, files) in libraries.files() {
+                for kind in crate::design::unregistered_deliverable_kinds_in_files(
+                    &self.language,
+                    files,
+                    self.declarations.kinds(),
+                ) {
+                    if !unregistered.contains(&kind) {
+                        unregistered.push(kind);
+                    }
+                }
+            }
+        }
+        if *imports == *self.imports
+            && *libraries == *self.libraries
+            && *unregistered == *self.unregistered
+        {
             return Ok(self.clone());
         }
         let std = Self::load_with(
             &self.language,
             &self.declarations,
             &imports,
-            &self.unregistered,
+            Arc::new(libraries.clone()),
+            &unregistered,
         )?;
         Ok(self.checking_as(std))
+    }
+
+    /// The libraries mounted in this std, with their dependency edges.
+    pub(crate) fn libraries(&self) -> &Libraries {
+        &self.libraries
     }
 
     /// `std`, with the checks of the designs read over it run and kept as over
@@ -228,7 +292,13 @@ impl Std {
         if combined.len() == self.unregistered.len() {
             return Ok(self.clone());
         }
-        let std = Self::load_with(&self.language, &self.declarations, &self.imports, &combined)?;
+        let std = Self::load_with(
+            &self.language,
+            &self.declarations,
+            &self.imports,
+            Arc::clone(&self.libraries),
+            &combined,
+        )?;
         Ok(self.checking_as(std))
     }
 
@@ -252,6 +322,7 @@ impl Std {
         language: &Arc<Language>,
         declarations: &Declarations,
         imports: &[ImportedProject],
+        libraries: Arc<Libraries>,
         unregistered: &[Name],
     ) -> Result<Std, Error> {
         let deliver =
@@ -273,6 +344,7 @@ impl Std {
             loaded: std,
             declarations: declarations.clone(),
             imports: imports.into(),
+            libraries,
             unregistered: unregistered.into(),
             each: fair_check::one_by_one,
             kept: None,

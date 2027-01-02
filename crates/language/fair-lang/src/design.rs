@@ -769,7 +769,10 @@ impl Design {
         part: crate::CheckPart,
     ) -> Checked {
         let each = self.std().each();
-        let (found, _) = self.found_of(fair_check::check_part(self, limits, each, part));
+        let (found, _) = self.found_of(
+            fair_check::check_part(self, limits, each, part),
+            part.is_first(),
+        );
         self.checked(found, stated)
     }
 
@@ -787,7 +790,7 @@ impl Design {
         let taken = still.len();
         let limits = crate::ProverLimits::defaults();
         let checked = asking.checked(limits, self.std().each(), still);
-        let _ = self.read.found.set(self.found_of(Ok(checked)));
+        let _ = self.read.found.set(self.found_of(Ok(checked), true));
         taken
     }
 
@@ -937,7 +940,7 @@ impl Design {
         let still = last.and_then(|last| last.still(self, &asking));
         let limits = crate::ProverLimits::defaults();
         let checked = asking.checked(limits, self.std().each(), still.unwrap_or_default());
-        let found = self.found_of(Ok(checked));
+        let found = self.found_of(Ok(checked), true);
         if !self.read.is_trial
             && let Some(shown) = Shown::of(self, &found.1)
         {
@@ -982,16 +985,19 @@ impl Design {
 
     /// Computes the language check and ledger under `limits`.
     fn compute_found(&self, limits: crate::ProverLimits) -> (Unjoined, Ledger) {
-        self.found_of(fair_check::check_with_limits(
-            self,
-            limits,
-            self.std().each(),
-        ))
+        self.found_of(
+            fair_check::check_with_limits(self, limits, self.std().each()),
+            true,
+        )
     }
 
     /// The check `core` of this design and its ledger as the facade's values.
-    fn found_of(&self, core: Result<ModelCheck<'_, Design>, StdError>) -> (Unjoined, Ledger) {
-        let (findings, mut open, rows) = match core {
+    fn found_of(
+        &self,
+        core: Result<ModelCheck<'_, Design>, StdError>,
+        include_imports: bool,
+    ) -> (Unjoined, Ledger) {
+        let (mut findings, mut open, rows) = match core {
             Ok(core) => (
                 core.findings().map(|one| found::finding(&one)).collect(),
                 core.open().map(|item| found::open(&item)).collect(),
@@ -1002,6 +1008,9 @@ impl Design {
                 (Vec::new(), Vec::new(), Vec::new())
             }
         };
+        if include_imports {
+            findings.extend(self.import_findings());
+        }
         open.extend(self.holes());
         open.sort_by(|a, b| {
             (b.nodes.cmp(&a.nodes))
@@ -1264,6 +1273,16 @@ fn scan_unregistered_deliverables(
         }
     }
     scan.found
+}
+
+/// Unique unregistered `deliver.<kind>` names referenced in `files`, in appearance order.
+pub(crate) fn unregistered_deliverable_kinds_in_files(
+    language: &Arc<fair_syntax::Language>,
+    files: &DesignFiles,
+    known: &fair_deliver::Kinds,
+) -> Vec<Name> {
+    let keyed = Keyed::read(language, files.clone());
+    unregistered_deliverable_kinds(&keyed, known)
 }
 
 /// Unique unregistered `deliver.<kind>` names referenced in `keyed`, in appearance order.

@@ -80,6 +80,8 @@ mod region;
 /// Calls a reader of a design's questions is held to, with what evaluation gives.
 mod same;
 mod samples;
+/// Reading the `[imports]` table of `meta/settings.toml`.
+mod settings;
 /// Each statement of a scope's set with what it names and its class.
 mod sorted;
 /// Deterministic read-only derived `surface` projection of a design.
@@ -143,6 +145,11 @@ pub use fair_deliver::{
 pub use fair_names::codes::CheckCode;
 pub use fair_sema::model::fixed::{Unfixed, Unknown};
 pub use fair_std::wire_marks;
+pub use imported::{Libraries, MountedLibrary};
+pub use settings::{
+    ImportError, ImportFile, ImportSpec, ImportsFile, ImportsSection, ImportsTable,
+    project_version, read_imports,
+};
 pub use untaken::Untaken;
 
 pub(crate) use fair_edit::Labelled;
