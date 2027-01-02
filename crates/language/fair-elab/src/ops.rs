@@ -675,7 +675,7 @@ impl<'a> Elab<'_, 'a> {
         let ty = self.ty_of(left);
         let said = self.types.said(ty);
         let what = CitedText::new()
-            .text("`++` joins two texts, two lists, or a path and a text, and this is a ")
+            .text("`++` joins two texts or two lists, and this is a")
             .then(&said);
         let at = self.node_of(left);
         self.fail(
