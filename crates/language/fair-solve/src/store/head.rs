@@ -183,6 +183,20 @@ impl SeqOp {
         }
     }
 
+    /// Whether it reads a value of the elements' sort at argument 1.
+    pub(crate) fn reads_element(self) -> bool {
+        match self {
+            SeqOp::Index | SeqOp::LastIndex | SeqOp::TrimEnd => true,
+            SeqOp::Listed
+            | SeqOp::Moves(_)
+            | SeqOp::Length
+            | SeqOp::At
+            | SeqOp::Members(_)
+            | SeqOp::Contains
+            | SeqOp::Flatten(_) => false,
+        }
+    }
+
     /// How it makes a sequence of another's elements, where it does.
     pub(crate) fn moving(self) -> Option<Moving> {
         match self {
