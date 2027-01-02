@@ -1,11 +1,12 @@
 //! LANGUAGE.md lists std's names as std declares them, cites no std
-//! module or name std lacks, and every `.fair` snippet in the plugin's
-//! skills parses under the current grammar.
+//! module or name std lacks, and shows only what the grammar reads, and
+//! every `.fair` snippet in the plugin's skills parses under the current
+//! grammar.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::unwrap_used, reason = "test helpers fail loudly")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use fair_base::{DesignFile, DesignPath, Name};
@@ -13,7 +14,7 @@ use fair_form::Whole;
 use fair_lang::{Design, Std, StdModuleNames, TopicWord};
 use fair_os::Disk;
 
-const START: &str = "<!-- std's names, as `design reference std` prints them -->\n";
+const START: &str = "<!-- std's names, as `fair reference std` prints them -->\n";
 const END: &str = "<!-- end of std's names -->";
 
 /// The text of the reference or the skill at `path`, which the test compares with std.
@@ -47,7 +48,7 @@ fn the_language_lists_std_as_std_declares_it_and_cites_only_what_std_has() {
         listed,
         std.reference(&std.topic(Some(&std_topic)).unwrap())
             .to_string(),
-        "regenerate the list with `design reference std`"
+        "regenerate the list with `fair reference std`"
     );
     let names = std.names();
     let cited = spec.split('`').skip(1).step_by(2);
@@ -175,6 +176,140 @@ fn every_skill_fair_snippet_parses_and_primed_call_is_rejected() {
     );
 }
 
+/// Lines around each place where the grammar reads a part of one, with `SPAN` where the part stands.
+const PLACES: &[&str] = &[
+    "SPAN",
+    "SPAN { a: int }",
+    "SPAN must then p",
+    "SPAN b { c }",
+    "flow SPAN",
+    "rule r must then SPAN",
+    "rule r must then SPAN · p",
+    "rule r must then x SPAN",
+    "rule r must then xSPAN",
+    "rule r SPAN",
+    "rule r SPAN must then p",
+    "rule r must SPAN",
+    "rule r must SPAN then p",
+    "const c: int = SPAN",
+    "const c: int = 1 SPAN",
+    "const c: int = min x ∈ s SPAN",
+    "const c: int = SPAN | _ → 1",
+    "const c: int = match x SPAN",
+    "const c: int = match x SPAN → 1",
+    "const c: int = match x | SPAN → 1",
+    "const c: int = match x | [SPAN] → 1",
+    "type t = SPAN",
+    "enum e = SPAN",
+    "enum e = a SPAN",
+    "record r { SPAN }",
+    "record r { a: int SPAN }",
+    "record r { a: int } SPAN",
+    "record r { a: int }\n  SPAN",
+    "record r { a: int }\n  provides i\n    SPAN",
+    "via a.b SPAN",
+    "via a.b { SPAN }",
+    "fn SPAN",
+    "fn f SPAN",
+    "fn f(SPAN) → int",
+    "fn f → int SPAN",
+    "fn f → int = 1\n  SPAN",
+    "effect e SPAN",
+    "interface i\n  SPAN",
+    "interface i\n  op o SPAN",
+    "interface i\n  op o() SPAN",
+    "component c\n  SPAN",
+    "machine m SPAN",
+    "machine m SPAN initial a",
+    "SPAN over s initial a",
+    "machine m over s initial a SPAN",
+    "machine m over s initial a\n  SPAN",
+    "machine m over s initial a\n  SPAN → b",
+    "machine m over s initial a\n  a SPAN",
+    "machine m over s initial a\n  a SPAN → b",
+    "machine m over s initial a\n  a on b SPAN",
+    "machine m over s initial a\n  a on b → c SPAN",
+    "machine m over s initial a\n  a on b\n    SPAN",
+    "machine m over s initial a\n  a on b\n    SPAN → c",
+];
+
+/// The spans of `spans` that no place of a line reads, with `dots` for what an ellipsis leaves out.
+fn read_nowhere(std: &Std, spans: Vec<String>, dots: &str) -> Vec<String> {
+    PLACES.iter().fold(spans, |left, place| {
+        let files: BTreeMap<DesignFile, fair_lang::DesignText> = (left.iter().enumerate())
+            .map(|(at, span)| {
+                let path: DesignPath = format!("s{at}.fair").parse().unwrap();
+                let line = place.replace("SPAN", &replace_doc_ellipses(span, dots));
+                let source = format!("# fair\n{line}\n");
+                let text =
+                    <fair_lang::DesignText as fair_form::Format>::read_bytes(source.as_bytes());
+                (DesignFile::fair(path), text.unwrap())
+            })
+            .collect();
+        let design = Design::load(std, files.into_iter().collect());
+        let unread: BTreeSet<String> = design.unread().iter().map(ToString::to_string).collect();
+        (left.into_iter().enumerate())
+            .filter(|(at, _)| unread.contains(&format!("s{at}.fair")))
+            .map(|(_, span)| span)
+            .collect()
+    })
+}
+
+/// Whether `span` is a command, a path or a name of Rust.
+fn is_outside_fair(span: &str) -> bool {
+    let is_path = span.contains('/') && !span.contains(' ');
+    span.starts_with("fair ") || is_path || span.contains("::") || span.ends_with('!')
+}
+
+/// The grammar as the reference prints it, without where a comment may stand.
+fn grammar(std: &Std) -> String {
+    let topic: TopicWord = "grammar".parse().unwrap();
+    let printed = std.reference(&std.topic(Some(&topic)).unwrap()).to_string();
+    printed.replace("{ABOVE} ", "").replace(" [BESIDE]", "")
+}
+
+#[test]
+fn the_language_shows_only_what_the_grammar_reads() {
+    let spec = text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("LANGUAGE.md"));
+    let std = loaded();
+    let grammar = grammar(&std);
+    let mut wrong = Vec::new();
+
+    for (label, block) in fenced_blocks(&spec) {
+        match label.as_str() {
+            "ebnf" => wrong.extend(
+                (block.lines())
+                    .filter(|line| !grammar.lines().any(|of| of == *line))
+                    .map(|line| format!("no line of the grammar: {line}")),
+            ),
+            "fair" => {
+                let source = format!("# fair\n{}", block.trim_start_matches("# fair\n"));
+                wrong.extend(parse_error(&std, &source).map(|why| format!("{why}:\n{block}")));
+            }
+            "text" => {}
+            _ => wrong.push(format!(
+                "a block that is no `fair`, `ebnf` or `text`:\n{block}"
+            )),
+        }
+    }
+
+    let is_token = |word: &str| {
+        grammar.contains(&format!("\"{word}\"")) || grammar.contains(&format!("'{word}'"))
+    };
+    let spans: BTreeSet<String> = (inline_code_spans(&spec).into_iter())
+        .filter(|span| !is_outside_fair(span) && !span.split(' ').all(is_token))
+        .collect();
+    let left = read_nowhere(&std, spans.into_iter().collect(), "placeholder");
+    let left = read_nowhere(&std, left, "etc");
+    wrong.extend(left.iter().map(|span| format!("reads nowhere: {span}")));
+    assert!(
+        wrong.is_empty(),
+        "LANGUAGE.md: {}\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
 /// Extracts Markdown inline code spans outside fenced code blocks, preserving
 /// single backticks inside double-backtick spans.
 fn inline_code_spans(markdown: &str) -> Vec<String> {
@@ -240,18 +375,23 @@ fn inline_code_spans(markdown: &str) -> Vec<String> {
 
 /// Extracts fenced `.fair` code blocks (either labeled `fair` or starting with `# fair`).
 fn fenced_fair_blocks(markdown: &str) -> Vec<String> {
+    (fenced_blocks(markdown).into_iter())
+        .filter(|(label, body)| label == "fair" || body.trim_start().starts_with("# fair"))
+        .map(|(_, body)| body)
+        .collect()
+}
+
+/// Each fenced code block with its label.
+fn fenced_blocks(markdown: &str) -> Vec<(String, String)> {
     let mut blocks = Vec::new();
-    let mut current: Option<(bool, String)> = None;
+    let mut current: Option<(String, String)> = None;
     for line in markdown.lines() {
         let trimmed = line.trim_start();
         if let Some(rest) = trimmed.strip_prefix("```") {
-            if let Some((is_fair, body)) = current.take() {
-                if is_fair || body.trim_start().starts_with("# fair") {
-                    blocks.push(body);
-                }
+            if let Some(block) = current.take() {
+                blocks.push(block);
             } else {
-                let lang = rest.trim();
-                current = Some((lang == "fair", String::new()));
+                current = Some((rest.trim().to_owned(), String::new()));
             }
         } else if let Some((_, body)) = &mut current {
             body.push_str(line);
@@ -326,38 +466,24 @@ fn parse_error(std: &Std, source: &str) -> Option<String> {
         .map(|f| fair_base::Plainly(f.text()).to_string())
 }
 
-/// Replaces documentation ellipsis placeholders (`...`) outside string literals
-/// with a valid identifier (`placeholder`) so the rest of the snippet is parsed
-/// by the real `.fair` grammar.
-fn replace_doc_ellipses(snippet: &str) -> String {
+/// Writes `dots` for each ellipsis (`...` or `…`) outside a text literal, so
+/// the real grammar reads the rest of the snippet. An ellipsis right before a
+/// name is a spread of the language and stays.
+fn replace_doc_ellipses(snippet: &str, dots: &str) -> String {
+    let is_spread =
+        |after: &str| after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '@');
     let mut out = String::with_capacity(snippet.len());
-    let bytes = snippet.as_bytes();
-    let mut i = 0;
-    let mut in_string = false;
-    while i < bytes.len() {
-        if in_string {
-            out.push(bytes[i] as char);
-            if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i += 1;
-                out.push(bytes[i] as char);
-            } else if bytes[i] == b'"' {
-                in_string = false;
-            }
-            i += 1;
+    let (mut rest, mut in_text) = (snippet, false);
+    while let Some(ch) = rest.chars().next() {
+        let after = rest.strip_prefix("...").or_else(|| rest.strip_prefix('…'));
+        if let Some(after) = after.filter(|after| !in_text && !is_spread(after)) {
+            out.push_str(dots);
+            rest = after;
             continue;
         }
-        if bytes[i] == b'"' {
-            in_string = true;
-            out.push('"');
-            i += 1;
-        } else if snippet[i..].starts_with("...") {
-            out.push_str("placeholder");
-            i += 3;
-        } else {
-            let ch = snippet[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
-        }
+        in_text ^= ch == '"' && !out.ends_with('\\');
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
     }
     out
 }
@@ -394,7 +520,6 @@ fn is_non_fair_code(s: &str) -> bool {
         || matches!(
             s,
             "# fair"
-                | "⟦ref⟧"
                 | "mode = \"tooled\""
                 | "mode: \"in_session\""
                 | "++"
@@ -420,7 +545,7 @@ fn wrap_fair_snippet(span: &str) -> Option<String> {
         return None;
     }
 
-    let norm = replace_doc_ellipses(s);
+    let norm = replace_doc_ellipses(s, "placeholder");
 
     let top_prefixes = [
         "use ",

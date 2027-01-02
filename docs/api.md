@@ -424,7 +424,7 @@ refund.fair:7 refund refundable
 | `Refs(node)` | Every place that names it |
 | `Interface { .. }` | What folders export |
 | `Grants(node)` | The operations a component may call |
-| `Shape { .. }` | How connected the design is, and how much of it is prose |
+| `Shape { .. }` | How connected the design is, and how many functions and effects nothing states |
 | `Untyped { .. }` | Expressions without a type |
 | `Diff(after)` | What changed from this design to another |
 | `Open` | What the design leaves open |
