@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use fair_base::FolderPath;
 use fair_names::symbols::{Group as _, ModuleId, OfHolder as _, Sym};
+use fair_syntax::NodeRef;
 
 use crate::library::Folders;
 use fair_value::EvalValue;
@@ -28,6 +29,13 @@ impl Folders<'_> {
     #[must_use]
     pub fn imports(&self, folder: &FolderPath) -> BTreeSet<FolderPath> {
         self.files.imported(folder).into_iter().collect()
+    }
+
+    /// Each design folder a file of `folder` imports by a `use` line, with the
+    /// `use` line that imports it.
+    #[must_use]
+    pub fn import_sites(&self, folder: &FolderPath) -> Vec<(FolderPath, NodeRef)> {
+        self.files.imported_sites(folder)
     }
 
     /// The value of `KIND[folder]` that names `folder`.

@@ -4,8 +4,8 @@
 
 use std::fmt::Write as _;
 
-use fair_deliver::fixture;
 use fair_sema::model::declared::kind;
+use fair_std::fixture;
 
 use crate::{Decision, Goal, GoalProfile, Holds, Meets, Prover};
 

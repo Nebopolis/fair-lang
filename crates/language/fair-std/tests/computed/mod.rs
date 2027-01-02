@@ -15,7 +15,7 @@ pub(crate) fn words(text: &str) -> impl Iterator<Item = (&str, &str)> {
 /// The consts of the design `text` whose name starts with `named`, each with
 /// whether it is true.
 pub(crate) fn truths(text: &str, named: &str) -> Vec<(String, Result<bool, String>)> {
-    let within = fair_deliver::fixture::design(&[("a/x.fair", text)]).interpreted;
+    let within = fair_std::fixture::design(&[("a/x.fair", text)]).interpreted;
     let consts = within.model().declared_by_design::<kind::Const>();
     let truth = |of: fair_sema::model::declared::Declared<'_, kind::Const>| {
         let holds = of.sound().ok_or("the design does not read")?;

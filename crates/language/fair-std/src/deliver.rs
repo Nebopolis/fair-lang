@@ -9,9 +9,8 @@ use fair_base::{Name, NodePath};
 use fair_names::language::OwnEnum;
 use fair_syntax::{MadeField, MadeLine, MadeType, MadeValue};
 
-/// The `deliver` module's own text: the records each kind's record spreads,
-/// the record of a check, the given functions its rules read, and those
-/// rules.
+/// The `deliver` module's own text: the records each kind's record spreads and
+/// the record of a check.
 const DELIVER: &str = include_str!("../std/deliver.fair");
 
 /// The `deliver` module's name, which every design file sees it by: std's

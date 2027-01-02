@@ -6,7 +6,6 @@ use fair_types::codes::TypesCode;
 
 use crate::check::Report;
 use crate::codes::{AttrsCode, CompositionCode, ModelCode, StepsCode};
-use crate::deliver::Deliver;
 use crate::finding::Findings;
 use crate::layer::Cx;
 use crate::oblige::{About, Asked, GoalDraft, Meets};
@@ -29,13 +28,11 @@ fn refinements<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
 }
 
 /// Runs every check over `cx`, in order: each computing check's findings
-/// into `findings`, each asking check's goals into `draft`. `design` is
-/// the deliverables check over the kinds and the deliverables a design
-/// declares, none for std's own text, which has no design to decide the
-/// rules over the model of or deliverables to check.
+/// into `findings`, each asking check's goals into `draft`. `is_design` is
+/// false for std's own text, which has no design to decide model rules over.
 pub(crate) fn run<'m>(
     cx: &Cx<'m>,
-    design: Option<Deliver<'_>>,
+    is_design: bool,
     findings: &mut Findings<'m>,
     draft: &mut GoalDraft<'m>,
 ) {
@@ -46,7 +43,7 @@ pub(crate) fn run<'m>(
     flows::check(cx, &mut report);
     attrs::check(cx, &mut report);
     attrs::ask(cx, &mut Asked::new::<AttrsCode>(draft));
-    if design.is_some() {
+    if is_design {
         model::ask(cx, &mut Asked::new::<ModelCode>(draft));
     }
     functions::ask(cx, &mut Asked::new::<StepsCode>(draft));
@@ -59,7 +56,4 @@ pub(crate) fn run<'m>(
     routines::silent(cx, &mut report);
     shapes::check(cx, &mut report);
     owed::check(cx, &mut report);
-    if let Some(deliver) = design {
-        deliver.check(&mut report);
-    }
 }

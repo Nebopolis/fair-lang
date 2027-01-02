@@ -543,6 +543,8 @@ impl NameTables {
         extra: Option<ModuleId>,
     ) {
         let mut edges: BTreeMap<ModuleId, BTreeMap<ModuleId, Span>> = BTreeMap::new();
+        let mut import_sites: BTreeMap<ModuleId, BTreeMap<ModuleId, fair_syntax::NodeRef>> =
+            BTreeMap::new();
         let mut bound: BTreeMap<FileId, BTreeMap<Name, Import>> = BTreeMap::new();
         for line in uses {
             let file = line.at().file;
@@ -591,24 +593,12 @@ impl NameTables {
                 }
             };
             let target_sym = target.symbol();
-            let is_design = self.symbols.get(target_sym).realm() == Realm::Design;
-            let is_extra = self.symbols.is_design(self.root)
-                && extra.is_some_and(|extra| {
-                    let mut at = target_sym;
-                    while let Some(up) = at.above(&self.symbols) {
-                        if up == extra.symbol() {
-                            return true;
-                        }
-                        at = up;
-                    }
-                    false
-                });
-            if (is_design || is_extra) && Some(target_sym) != from {
-                edges
-                    .entry(module.unwrap_or(target))
-                    .or_default()
+            if self.is_imported_target(target_sym, extra) && Some(target_sym) != from {
+                let owner = module.unwrap_or(target);
+                edges.entry(owner).or_default().entry(target).or_insert(at);
+                (import_sites.entry(owner).or_default())
                     .entry(target)
-                    .or_insert(at);
+                    .or_insert_with(|| line.at());
             }
             if !brings {
                 // The path's last name is the module, or the clash it makes.
@@ -642,15 +632,31 @@ impl NameTables {
             let bound = bound.remove(&file).unwrap_or_default();
             scope.link(&mut self.scopes, FileImports(bound));
         }
+        self.imports = import_sites;
         self.import_cycles(edges);
     }
 
-    /// Keeps which folders each folder imports, and reports the folders
-    /// that import each other, each cycle once.
+    /// Whether `target_sym` is a design folder or a module under `extra` that
+    /// counts as an import edge between folders.
+    fn is_imported_target(&self, target_sym: Sym, extra: Option<ModuleId>) -> bool {
+        if self.symbols.get(target_sym).realm() == Realm::Design {
+            return true;
+        }
+        self.symbols.is_design(self.root)
+            && extra.is_some_and(|extra| {
+                let mut at = target_sym;
+                while let Some(up) = at.above(&self.symbols) {
+                    if up == extra.symbol() {
+                        return true;
+                    }
+                    at = up;
+                }
+                false
+            })
+    }
+
+    /// Reports the folders that import each other, each cycle once.
     fn import_cycles(&mut self, edges: BTreeMap<ModuleId, BTreeMap<ModuleId, Span>>) {
-        self.imports = (edges.iter())
-            .map(|(from, to)| (*from, to.keys().copied().collect()))
-            .collect();
         let imports = Imports {
             edges,
             symbols: &self.symbols,

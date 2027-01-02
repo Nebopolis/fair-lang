@@ -2833,14 +2833,6 @@ impl<'m, W: World<'m>> crate::library::Evaluating for Evaluation<'_, 'm, W> {
             .map(|edge| Some((edge.field(from)?, edge.field(to)?)))
             .collect()
     }
-
-    fn folders(&self) -> Option<crate::library::Folders<'_>> {
-        self.session.within.folders()
-    }
-
-    fn delivered(&self) -> Option<&dyn crate::library::Delivered> {
-        self.session.within.delivered()
-    }
 }
 
 /// Whether a recursive call argument carries a known or structurally constructed

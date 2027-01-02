@@ -3008,8 +3008,8 @@ mod tests {
 
     #[test]
     fn over_machine_refuses_a_machine_of_another_model() {
-        let first = fair_deliver::fixture::design(&[("a/x.fair", "# fair\nconst n: int = 1\n")]);
-        let second = fair_deliver::fixture::design(&[(
+        let first = fair_std::fixture::design(&[("a/x.fair", "# fair\nconst n: int = 1\n")]);
+        let second = fair_std::fixture::design(&[(
             "b/y.fair",
             "# fair\n\
              enum state = idle\n\
@@ -3042,7 +3042,7 @@ mod tests {
             type pos = int where self > 0\n\
             fn only_pos(n: pos) → int = n\n\
             const bad: int = only_pos(1) + nope\n";
-        let read = fair_deliver::fixture::design(&[("a/x.fair", text)]);
+        let read = fair_std::fixture::design(&[("a/x.fair", text)]);
         let within = Interpreted::for_test(Arc::clone(read.model()));
         let Some(ob) = within
             .model()

@@ -5,8 +5,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use fair_base::{Cited, CitedText, DeclaredCode, NodePath, Severity};
-use fair_deliver::{FindingCites, FindingWords};
+use fair_base::{Cited, CitedText, CrateWords, DeclaredCode, NodePath, Severity};
 use fair_lang_base::{Diagnosed, Diags, Message, Reported};
 use fair_prove::Decided;
 use fair_sema::model::handles::StepRef;
@@ -36,12 +35,12 @@ pub(crate) enum Payload<'m> {
         error: Reported,
     },
     /// What a check computes and finds itself, in its own words.
-    Computed(CitedText<FindingCites>),
+    Computed(CitedText<Cited>),
 }
 
 /// A check's enum of findings: each variant's code, and its words, which
 /// its table writes.
-pub(crate) trait Found: fair_base::TypedText<Ref = FindingCites> {
+pub(crate) trait Found: fair_base::TypedText<Ref = Cited> {
     /// The code of the variant.
     fn code(&self) -> &'static DeclaredCode;
 
@@ -83,8 +82,8 @@ impl<'m> ModelFinding<'m> {
     /// The sentence shown, with the names `layer` gives: one sentence
     /// for each thing found under the key.
     #[must_use]
-    pub(crate) fn message(&self) -> FindingWords {
-        let mut said = CitedText::<FindingCites>::new();
+    pub(crate) fn message(&self) -> CrateWords {
+        let mut said = CitedText::<Cited>::new();
         for (at, payload) in self.payloads.iter().enumerate() {
             if at > 0 {
                 said = said.text("; ");
@@ -97,7 +96,7 @@ impl<'m> ModelFinding<'m> {
 
 impl Payload<'_> {
     /// The sentence it makes, with the names `layer` gives.
-    fn message(&self) -> CitedText<FindingCites> {
+    fn message(&self) -> CitedText<Cited> {
         match self {
             Payload::Staged(said) => CitedText::new().then(said),
             Payload::Computed(found) => found.clone(),

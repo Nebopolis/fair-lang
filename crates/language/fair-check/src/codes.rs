@@ -61,7 +61,6 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     FlowsCode::DECLARED,
     CompositionCode::DECLARED,
     WaitsCode::DECLARED,
-    DeliverCode::DECLARED,
     ShapesCode::DECLARED,
     CheckerCode::DECLARED,
 ];
@@ -244,29 +243,6 @@ pub(crate) enum WaitsCode {
     #[codes(code = "late", severity = Error)]
     Late,
     /// A wait function did not compute for an op, effect, or event.
-    #[codes(code = "undecided", severity = Error)]
-    Undecided,
-}
-
-/// The codes of the `deliver` kind: what the language reads of the
-/// deliverables a design declares, beside the rules of the `deliver` module.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "deliver")]
-pub(crate) enum DeliverCode {
-    /// Two deliverables whose kinds write a place the same way, declared
-    /// on one folder.
-    #[codes(code = "place", severity = Error)]
-    Place,
-    /// A deliverable whose path is absolute, climbs above the repository's
-    /// top, holds a step no path holds, is not of the form its kind
-    /// declares, or lies in a folder the host keeps. It is left out.
-    #[codes(code = "path", severity = Error)]
-    Path,
-    /// A check that takes `design`, the design check's name, so no caller can run it.
-    #[codes(code = "check", severity = Error)]
-    Check,
-    /// A value of a deliverable or a check, which did not compute, so it
-    /// was not checked and declares nothing.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
 }

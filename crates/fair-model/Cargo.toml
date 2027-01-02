@@ -18,8 +18,6 @@ fair-base = { path = "../foundation/fair-base", features = ["fixtures"] }
 fair-compare = { path = "../language/fair-compare" }
 # The recorded questions the tests ask Z3.
 fair-core = { path = "../language/fair-core" }
-# Which parts of the grammar the designs of the table have.
-fair-deliver = { path = "../language/fair-deliver", features = ["fixture"] }
 fair-form = { path = "../foundation/fair-form", features = ["fixtures"] }
 fair-lang = { path = "../language/fair-lang", features = ["fixture"] }
 fair-lang-base = { path = "../language/fair-lang-base" }

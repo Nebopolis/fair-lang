@@ -78,7 +78,7 @@ impl Found for DuplicateShape {
     }
 }
 
-fair_base::words!(DuplicateShape: fair_deliver::FindingCites {
+fair_base::words!(DuplicateShape: fair_base::Cited {
     DuplicateShape { kind, canonical } => [
         text(*kind), " duplicates the shape of ", cite(canonical),
         "; import it with `use` instead of redefining it",
@@ -98,7 +98,7 @@ impl Found for Tautology {
     }
 }
 
-fair_base::words!(Tautology: fair_deliver::FindingCites {
+fair_base::words!(Tautology: fair_base::Cited {
     Tautology::Rule { rule } => [
         cite(rule),
         " states a tautology or constant branch condition; state a real postcondition or remove it",
@@ -121,7 +121,7 @@ impl Found for OpenRecord {
     }
 }
 
-fair_base::words!(OpenRecord: fair_deliver::FindingCites {
+fair_base::words!(OpenRecord: fair_base::Cited {
     OpenRecord { record } => [
         cite(record),
         " uses `etc` without `via wire` or `via observed`; list all fields on internal records",
@@ -140,7 +140,7 @@ impl Found for UnusedHole {
     }
 }
 
-fair_base::words!(UnusedHole: fair_deliver::FindingCites {
+fair_base::words!(UnusedHole: fair_base::Cited {
     UnusedHole { hole } => [
         cite(hole),
         " is a `?` hole read by no non-tautological rule, transition, or function; wire it into behavior or remove it",
@@ -159,7 +159,7 @@ impl Found for DegenerateFn {
     }
 }
 
-fair_base::words!(DegenerateFn: fair_deliver::FindingCites {
+fair_base::words!(DegenerateFn: fair_base::Cited {
     DegenerateFn { function } => [
         cite(function),
         " is a constant-output match, degenerate boolean, or unused-parameter wrapper; model the real decision or remove it",
@@ -178,7 +178,7 @@ impl Found for BoolTable {
     }
 }
 
-fair_base::words!(BoolTable: fair_deliver::FindingCites {
+fair_base::words!(BoolTable: fair_base::Cited {
     BoolTable { function } => [
         cite(function),
         " is a non-pub boolean truth table over 3 or more bool flags with no domain record, enum, map, set, or list parameter; model it over domain types",
@@ -197,7 +197,7 @@ impl Found for LiteralRule {
     }
 }
 
-fair_base::words!(LiteralRule: fair_deliver::FindingCites {
+fair_base::words!(LiteralRule: fair_base::Cited {
     LiteralRule { rule } => [
         cite(rule),
         " reduces to ground literal calls with no domain, state, const, or used quantified variable; state a quantified domain law or remove it",
@@ -214,7 +214,7 @@ impl Found for ProseComment {
     }
 }
 
-fair_base::words!(ProseComment: fair_deliver::FindingCites {
+fair_base::words!(ProseComment: fair_base::Cited {
     ProseComment => [
         "prose `#` comments are disallowed in `.fair` files; model the contract as `.fair` declarations, types, or rules",
     ],

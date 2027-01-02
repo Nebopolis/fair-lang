@@ -2,12 +2,10 @@
 //! core types' and its own, which mark the declarations it fills the core's
 //! roles with and the functions it gives the checker, and its natives
 //! compute the ones it computes. Std is read over those modules. A native
-//! reads the design being evaluated through [`Evaluating`]: its folders as
-//! the core reads them, and the deliverables its interpretation was given.
+//! reads the evaluation through [`Evaluating`].
 
 use std::fmt;
 
-use fair_base::FolderPath;
 use fair_syntax::NodeRef;
 
 use fair_names::layer::DeclaredFiles;
@@ -129,38 +127,12 @@ pub trait Evaluating {
     /// The ends of each of `edges`, by the fields the library fills the edge roles with; none
     /// where it fills none or an edge has no such fields.
     fn edges<'v>(&self, edges: &'v [EvalValue]) -> Option<Vec<(&'v EvalValue, &'v EvalValue)>>;
-
-    /// The folders of the design being evaluated, as the core reads them
-    /// from its model; none where std alone is.
-    fn folders(&self) -> Option<Folders<'_>>;
-
-    /// The deliverables of the design being evaluated, which its
-    /// interpretation was given; none where it was given none.
-    fn delivered(&self) -> Option<&dyn Delivered>;
 }
 
-/// A design's folders as the core reads them from its model, which the
-/// natives of an added module read: every folder, the folders the files of
-/// each one import, and the value of `KIND[folder]` that names a folder,
-/// and back.
+/// A design's folders as the core reads them from its model: every folder,
+/// the folders the files of each one import, and the value of `KIND[folder]`
+/// that names a folder, and back.
 #[derive(Clone, Copy)]
 pub struct Folders<'m> {
     pub(crate) files: &'m DeclaredFiles,
-}
-
-/// What the given functions of the `deliver` module read of one design's
-/// deliverables, beside its folders and imports, which the core reads
-/// itself: the grouping deliverable and the member whose scopes hold a
-/// folder, and the members a grouping deliverable names public, each by
-/// its folder. A design's interpretation is given them once they resolve,
-/// after it is modelled and before its rules are decided.
-pub trait Delivered: Send + Sync + fmt::Debug {
-    /// The folder of the grouping deliverable whose scope holds `folder`.
-    fn group_of(&self, folder: &FolderPath) -> Option<&FolderPath>;
-
-    /// The folder of the member whose scope holds `folder`.
-    fn member_of(&self, folder: &FolderPath) -> Option<&FolderPath>;
-
-    /// The folders of the members the grouping deliverable of `group` names public.
-    fn public_of(&self, group: &FolderPath) -> Vec<&FolderPath>;
 }

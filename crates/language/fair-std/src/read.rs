@@ -172,7 +172,7 @@ struct StdRead {
 /// A design read and interpreted over std.
 #[derive(Debug)]
 pub struct Designed {
-    /// The design interpreted over std before its deliverables are known.
+    /// The design interpreted over std with its natives.
     pub interpreted: Interpreted,
 }
 
@@ -213,7 +213,7 @@ impl Std {
         deliver: DeliverModule,
         imports: &[ImportedProject],
     ) -> Result<Std, StdError> {
-        let mut files = Self::build_files(deliver, |_, text| text)?;
+        let mut files = Self::build_files(Some(deliver), |_, text| text)?;
         for project in imports {
             files.import(project.clone())?;
         }
@@ -221,9 +221,10 @@ impl Std {
     }
 
     /// Lays out std's default modules under `std/`, with `deliver` as the bare
-    /// module, transforming each module's text through `edit`.
+    /// module (or an empty bare module where `None`), transforming each
+    /// module's text through `edit`.
     pub(crate) fn build_files(
-        deliver: DeliverModule,
+        deliver: Option<DeliverModule>,
         edit: impl Fn(&Name, String) -> String,
     ) -> Result<StdFiles, StdError> {
         let mut files = StdFiles::new(MODULE);
@@ -244,7 +245,8 @@ impl Std {
             let text = edit(name, (*text).to_owned());
             files.extra_module(name.clone(), text)?;
         }
-        let deliver_text = edit(&MODULE, deliver.text());
+        let bare = deliver.map_or_else(|| "# fair\n".to_owned(), DeliverModule::text);
+        let deliver_text = edit(&MODULE, bare);
         files.module(MODULE, deliver_text)?;
         Ok(files)
     }
@@ -268,8 +270,7 @@ impl Std {
     }
 
     /// A design's files, `parsed`, modelled over this std and interpreted
-    /// with its natives before the design's deliverables are known. `codes`
-    /// are the finding codes an `accept` line may name.
+    /// with its natives. `codes` are the finding codes an `accept` line may name.
     #[must_use]
     pub fn design(&self, codes: &[&'static DeclaredCode], parsed: Parsed) -> Designed {
         let built = fair_elab::design(&self.read.ground, codes, parsed);

@@ -8,7 +8,6 @@ use crate::check::Report;
 use crate::codes::{StepsCode, WaitsCode};
 use crate::finding::Found;
 use fair_base::{Cited, CitedText, DeclaredCode, KindCode, NodePath};
-use fair_deliver::FindingCites;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::every::CannotAsk;
 use fair_sema::model::handles::{Graded as _, Kept, StepRuleAsk};
@@ -33,7 +32,7 @@ enum LifespanFinding {
     },
 }
 
-fair_base::words!(LifespanFinding: FindingCites {
+fair_base::words!(LifespanFinding: Cited {
     LifespanFinding::UnlifespannedComponent(home) => [
         cite(home),
         " writes what outlives memory and lives in no lifespan: give it a `via` lifespan attribute",

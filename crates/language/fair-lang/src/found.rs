@@ -115,6 +115,21 @@ pub(crate) fn followed(design: &Design) -> impl Iterator<Item = Finding> + '_ {
     (design.keyed().followed().iter()).map(move |one| found.followed(one))
 }
 
+/// The findings of the deliverables check over `design`, each placed on its node.
+pub(crate) fn deliver(design: &Design) -> Vec<Finding> {
+    let placer = Placer::of(design);
+    let found = fair_deliver::check(design.deliverables(), design.interpreted().folders());
+    found
+        .into_iter()
+        .map(|one| {
+            let place = placer.place(one.node);
+            let span = design.modelled().span(one.node);
+            let (key, at, name) = placer.keyed(one.code, (place, Subject::WHOLE), span);
+            Finding::ungraded(key, at, name, one.text)
+        })
+        .collect()
+}
+
 /// The place of the outline's node `node`: its key where the ids table
 /// keys it, else by its kind and count under the node or file above it.
 pub(crate) fn spot(keyed: &Keyed, node: OutlineAt<'_>) -> FindingPlace {
@@ -292,7 +307,7 @@ impl<'d> Placer<'d> {
             at,
             name,
             place: found.place,
-            text: item.message(),
+            text: item.message().widen(),
             nodes,
             must_rules,
         }

@@ -29,11 +29,11 @@ fair-lang-derive = { path = "../fair-lang-derive" }
 fair-base = { path = "../../foundation/fair-base" }
 
 [dev-dependencies]
-# The language's own test kinds, whose module std is read with in the tests.
-fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+# Std and design fixtures for integration tests.
+fair-std = { path = ".", features = ["fixture"] }
 
 [features]
-# The core types' modules for tests that read a custom core; no shipped crate enables it.
+# Std and design fixtures for tests of language crates; no shipped crate enables it.
 fixture = []
 
 [lints]
