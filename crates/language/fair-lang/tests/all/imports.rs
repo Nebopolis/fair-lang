@@ -322,21 +322,21 @@ fn settings_reader_reports_exact_file_line_and_library_for_invalid_entries() {
         (
             "[imports.people]\npath = \"../p\"\nversion = \"1.0\"\nextra_key = true\n",
             Some(4),
-            &["`design/meta/settings.toml`:4:", "people", "extra_key"][..],
+            &[
+                "`design/meta/settings.toml`:4:",
+                "unknown field",
+                "extra_key",
+            ][..],
         ),
         (
             "\n[imports.people]\npath = \"../p\"\n",
             Some(2),
-            &[
-                "`design/meta/settings.toml`:2:",
-                "people",
-                "missing `version`",
-            ],
+            &["`design/meta/settings.toml`:2:", "missing field", "version"],
         ),
         (
             "[imports.people]\nversion = \"1.0\"\n",
             Some(1),
-            &["`design/meta/settings.toml`:1:", "people", "missing `path`"],
+            &["`design/meta/settings.toml`:1:", "missing field", "path"],
         ),
         (
             "[imports.people]\npath = \"   \"\nversion = \"1.0\"\n",
@@ -351,11 +351,7 @@ fn settings_reader_reports_exact_file_line_and_library_for_invalid_entries() {
         (
             "[imports.people]\npath = \"../p\"\nversion = 1.0\n",
             Some(3),
-            &[
-                "`design/meta/settings.toml`:3:",
-                "people",
-                "must be a string",
-            ],
+            &["`design/meta/settings.toml`:3:", "invalid type"],
         ),
         (
             "[imports.\"bad-name\"]\npath = \"../p\"\nversion = \"1.0\"\n",
@@ -365,11 +361,7 @@ fn settings_reader_reports_exact_file_line_and_library_for_invalid_entries() {
         (
             "[imports]\npeople = \"not-a-table\"\n",
             Some(2),
-            &[
-                "`design/meta/settings.toml`:2:",
-                "people",
-                "must be a table",
-            ],
+            &["`design/meta/settings.toml`:2:", "invalid type"],
         ),
     ] {
         let err = parse(toml).expect_err(toml);

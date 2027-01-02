@@ -14,7 +14,6 @@ use fair_base::{DesignFile, Failure, Name, RepoPath, Unparsed, Unreadable};
 use fair_form::{FileOf, LinedToml};
 use fair_syntax::LanguageVersion;
 use serde::Deserialize;
-use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use toml::Spanned;
 
 /// The settings file an [`ImportError`] names: this design's own `meta/settings.toml`
@@ -107,144 +106,12 @@ impl ImportSpec {
     }
 }
 
-/// A scalar string field value inside `[imports.<name>]`, distinguishing non-strings while keeping the exact span.
-enum TextField {
-    Text(String),
-    NotText,
-}
-
-impl<'de> Deserialize<'de> for TextField {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct TextFieldVisitor;
-
-        impl<'de> Visitor<'de> for TextFieldVisitor {
-            type Value = TextField;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a string")
-            }
-
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<TextField, E> {
-                Ok(TextField::Text(v.to_owned()))
-            }
-
-            fn visit_string<E: de::Error>(self, v: String) -> Result<TextField, E> {
-                Ok(TextField::Text(v))
-            }
-
-            fn visit_bool<E: de::Error>(self, _: bool) -> Result<TextField, E> {
-                Ok(TextField::NotText)
-            }
-
-            fn visit_i64<E: de::Error>(self, _: i64) -> Result<TextField, E> {
-                Ok(TextField::NotText)
-            }
-
-            fn visit_u64<E: de::Error>(self, _: u64) -> Result<TextField, E> {
-                Ok(TextField::NotText)
-            }
-
-            fn visit_f64<E: de::Error>(self, _: f64) -> Result<TextField, E> {
-                Ok(TextField::NotText)
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<TextField, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(TextField::NotText)
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<TextField, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(TextField::NotText)
-            }
-        }
-
-        deserializer.deserialize_any(TextFieldVisitor)
-    }
-}
-
-/// Raw fields decoded from one `[imports.<name>]` entry.
-enum RawEntry {
-    Table {
-        path: Option<Spanned<TextField>>,
-        version: Option<Spanned<TextField>>,
-        unknown: Option<Spanned<String>>,
-    },
-    NotTable,
-}
-
-impl<'de> Deserialize<'de> for RawEntry {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct RawEntryVisitor;
-
-        impl<'de> Visitor<'de> for RawEntryVisitor {
-            type Value = RawEntry;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("an import table with `path` and `version`")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<RawEntry, A::Error> {
-                let mut path = None;
-                let mut version = None;
-                let mut unknown = None;
-                while let Some(key) = map.next_key::<Spanned<String>>()? {
-                    match key.get_ref().as_str() {
-                        "path" => {
-                            if path.is_some() {
-                                return Err(de::Error::duplicate_field("path"));
-                            }
-                            path = Some(map.next_value::<Spanned<TextField>>()?);
-                        }
-                        "version" => {
-                            if version.is_some() {
-                                return Err(de::Error::duplicate_field("version"));
-                            }
-                            version = Some(map.next_value::<Spanned<TextField>>()?);
-                        }
-                        _ => {
-                            let _ = map.next_value::<IgnoredAny>()?;
-                            if unknown.is_none() {
-                                unknown = Some(key);
-                            }
-                        }
-                    }
-                }
-                Ok(RawEntry::Table {
-                    path,
-                    version,
-                    unknown,
-                })
-            }
-
-            fn visit_bool<E: de::Error>(self, _: bool) -> Result<RawEntry, E> {
-                Ok(RawEntry::NotTable)
-            }
-
-            fn visit_i64<E: de::Error>(self, _: i64) -> Result<RawEntry, E> {
-                Ok(RawEntry::NotTable)
-            }
-
-            fn visit_u64<E: de::Error>(self, _: u64) -> Result<RawEntry, E> {
-                Ok(RawEntry::NotTable)
-            }
-
-            fn visit_f64<E: de::Error>(self, _: f64) -> Result<RawEntry, E> {
-                Ok(RawEntry::NotTable)
-            }
-
-            fn visit_str<E: de::Error>(self, _: &str) -> Result<RawEntry, E> {
-                Ok(RawEntry::NotTable)
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<RawEntry, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawEntry::NotTable)
-            }
-        }
-
-        deserializer.deserialize_any(RawEntryVisitor)
-    }
+/// One `[imports.<name>]` entry as written in `meta/settings.toml`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportEntry {
+    path: Spanned<String>,
+    version: Spanned<String>,
 }
 
 /// The `[imports]` table of `meta/settings.toml`, decoded with source spans.
@@ -252,40 +119,15 @@ impl<'de> Deserialize<'de> for RawEntry {
 /// Embed this as `#[serde(default)] imports: ImportsTable` inside another tool's
 /// settings struct (keeping `#[serde(deny_unknown_fields)]` on the outer struct)
 /// so the `[imports]` table is read by this reader alone.
-#[derive(Default)]
-pub struct ImportsTable(Vec<(Spanned<String>, Spanned<RawEntry>)>);
-
-impl<'de> Deserialize<'de> for ImportsTable {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ImportsTableVisitor;
-
-        impl<'de> Visitor<'de> for ImportsTableVisitor {
-            type Value = ImportsTable;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a table of `[imports.<name>]` entries")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ImportsTable, A::Error> {
-                let mut entries = Vec::new();
-                while let Some((alias, entry)) =
-                    map.next_entry::<Spanned<String>, Spanned<RawEntry>>()?
-                {
-                    entries.push((alias, entry));
-                }
-                Ok(ImportsTable(entries))
-            }
-        }
-
-        deserializer.deserialize_map(ImportsTableVisitor)
-    }
-}
+#[derive(Default, Deserialize)]
+#[serde(transparent)]
+pub struct ImportsTable(BTreeMap<Spanned<String>, ImportEntry>);
 
 impl ImportsTable {
     /// Validates every `[imports.<name>]` entry using `line_at` to map byte spans to 1-based lines in `file`.
     ///
     /// # Errors
-    /// [`ImportError`] when an import name is invalid, an entry is not a table, a key inside an entry is unknown or missing, a value has the wrong type, `path` is empty, or `version` is not `MAJOR.MINOR`.
+    /// [`ImportError`] when an import name is invalid, `path` is empty, or `version` is not `MAJOR.MINOR`.
     pub fn read(
         self,
         file: &ImportFile,
@@ -305,78 +147,27 @@ impl ImportsTable {
                 let why = Unparsed::new("valid `.fair` import name", alias.get_ref());
                 refused(Some(alias_span.clone()), ImportFault::NoImportName(why))
             })?;
-            let entry_span = entry.span();
-            let (path_field, version_field, unknown) = match entry.into_inner() {
-                RawEntry::Table {
-                    path,
-                    version,
-                    unknown,
-                } => (path, version, unknown),
-                RawEntry::NotTable => {
-                    return Err(refused(Some(entry_span), ImportFault::NotTable(name)));
-                }
-            };
-            if let Some(bad_key) = unknown {
-                return Err(refused(
-                    Some(bad_key.span()),
-                    ImportFault::UnknownKey {
-                        alias: name,
-                        key: bad_key.into_inner(),
-                    },
-                ));
-            }
-            let Some(path_spanned) = path_field else {
-                return Err(refused(
-                    Some(alias_span),
-                    ImportFault::MissingKey {
-                        alias: name,
-                        key: "path",
-                    },
-                ));
-            };
-            let path_span = path_spanned.span();
-            let TextField::Text(raw_path) = path_spanned.into_inner() else {
-                return Err(refused(
-                    Some(path_span),
-                    ImportFault::NotString {
-                        alias: name,
-                        key: "path",
-                    },
-                ));
-            };
-            let trimmed_path = raw_path.trim();
+            let path_span = entry.path.span();
+            let trimmed_path = entry.path.get_ref().trim();
             if trimmed_path.is_empty() {
                 return Err(refused(Some(path_span), ImportFault::EmptyPath(name)));
             }
-            let Some(version_spanned) = version_field else {
-                return Err(refused(
-                    Some(alias_span),
-                    ImportFault::MissingKey {
-                        alias: name,
-                        key: "version",
-                    },
-                ));
-            };
-            let version_span = version_spanned.span();
-            let TextField::Text(raw_version) = version_spanned.into_inner() else {
-                return Err(refused(
-                    Some(version_span),
-                    ImportFault::NotString {
-                        alias: name,
-                        key: "version",
-                    },
-                ));
-            };
-            let version = raw_version.parse::<LanguageVersion>().map_err(|()| {
-                let why = Unparsed::new("MAJOR.MINOR language version", &raw_version);
-                refused(
-                    Some(version_span.clone()),
-                    ImportFault::NoImportVersion {
-                        alias: name.clone(),
-                        why,
-                    },
-                )
-            })?;
+            let version_span = entry.version.span();
+            let version = entry
+                .version
+                .get_ref()
+                .parse::<LanguageVersion>()
+                .map_err(|()| {
+                    let why =
+                        Unparsed::new("MAJOR.MINOR language version", entry.version.get_ref());
+                    refused(
+                        Some(version_span.clone()),
+                        ImportFault::NoImportVersion {
+                            alias: name.clone(),
+                            why,
+                        },
+                    )
+                })?;
             imports.insert(
                 name,
                 ImportSpec {
@@ -469,19 +260,6 @@ enum ImportFault {
         said: fair_base::CitedText<fair_base::Uncited>,
     },
     NoImportName(Unparsed),
-    NotTable(Name),
-    UnknownKey {
-        alias: Name,
-        key: String,
-    },
-    MissingKey {
-        alias: Name,
-        key: &'static str,
-    },
-    NotString {
-        alias: Name,
-        key: &'static str,
-    },
     EmptyPath(Name),
     NoImportVersion {
         alias: Name,
@@ -636,19 +414,6 @@ fair_base::error!(ImportError(ImportFailed): crate::FindingCites {
 fair_base::error!(ImportFault: crate::FindingCites {
     ImportFault::Unread { said } => [then(said)],
     ImportFault::NoImportName(why) => [source(why)],
-    ImportFault::NotTable(alias) => [
-        "import `", text(alias.as_str()), "` must be a table with `path` and `version`",
-    ],
-    ImportFault::UnknownKey { alias, key } => [
-        "import `", text(alias.as_str()), "` has unknown key `", text(key),
-        "` (expected `path` and `version`)",
-    ],
-    ImportFault::MissingKey { alias, key } => [
-        "import `", text(alias.as_str()), "` is missing `", text(key), "`",
-    ],
-    ImportFault::NotString { alias, key } => [
-        "import `", text(alias.as_str()), "`: `", text(key), "` must be a string",
-    ],
     ImportFault::EmptyPath(alias) => [
         "import `", text(alias.as_str()), "` has an empty path",
     ],
