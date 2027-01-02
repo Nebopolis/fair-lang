@@ -7,10 +7,10 @@ use fair_names::language::{LibraryEnum, OwnEnum as _};
 use fair_syntax::{MadeValue, MadeVia};
 
 /// The marks of how an outside format spells the members of a record or an enum, each member
-/// given by its design name and the text the format writes, none where it writes none: `via wire`
-/// for the holder with the case that spells the most of them, none where the design's own words
-/// spell as many, and `via wire_name` for each member that case does not spell, in the members'
-/// order.
+/// given by its design name and the text the format writes, none where it writes none:
+/// `via wire.wire` for the holder with the case that spells the most of them, none where the
+/// design's own words spell as many, and `via wire.wire_name` for each member that case does not
+/// spell, in the members' order. A file reads the marks with `use std.wire`.
 #[must_use]
 pub fn wire_marks(spelt: &[(Name, Option<String>)]) -> (Option<MadeVia>, Vec<Option<MadeVia>>) {
     let spells = |case: WireCase| {
@@ -29,9 +29,10 @@ pub fn wire_marks(spelt: &[(Name, Option<String>)]) -> (Option<MadeVia>, Vec<Opt
                 best
             }
         });
+    let mark = |name| NodePath::under([fair_base::fixed!(Name, "wire")], name);
     let holder = (case != WireCase::Snake).then(|| {
         MadeVia::new(
-            NodePath::under([], fair_base::fixed!(Name, "wire")),
+            mark(fair_base::fixed!(Name, "wire")),
             vec![(
                 fair_base::fixed!(Name, "case"),
                 MadeValue::name(case.name()),
@@ -44,7 +45,7 @@ pub fn wire_marks(spelt: &[(Name, Option<String>)]) -> (Option<MadeVia>, Vec<Opt
                 .as_deref()
                 .filter(|text| *text != case.spell(name.as_str()))?;
             Some(MadeVia::new(
-                NodePath::under([], fair_base::fixed!(Name, "wire_name")),
+                mark(fair_base::fixed!(Name, "wire_name")),
                 vec![(fair_base::fixed!(Name, "name"), MadeValue::text(text))],
             ))
         })
@@ -131,9 +132,12 @@ mod tests {
             .collect();
         let printed =
             MadeLine::marked_record(name("entry"), Vec::new(), fields, false, holder).print();
-        assert!(printed.contains("via wire { case = kebab }"), "{printed}");
         assert!(
-            printed.contains("timeout: int via wire_name { name = \"timeout_secs\" }"),
+            printed.contains("via wire.wire { case = kebab }"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("timeout: int via wire.wire_name { name = \"timeout_secs\" }"),
             "{printed}"
         );
     }

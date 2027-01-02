@@ -55,7 +55,3 @@ rule r_a_rule_naming_the_end_is_always_asked must then (
   ∀ end ∈ LifespanEndSpec
   · ∀ `reads` ∈ Reach · ∀ clock ∈ Place · end.asks(`reads`, { end.kind.ends }, clock)
 )
-rule r_a_kept_machine_state_does_not_restart must then (
-  ∀ end ∈ LifespanEndSpec
-  · ∀ state ∈ Place · end.starts.frame(state) = Frame.kept ⇒ ¬ end.machine_starts(state)
-)

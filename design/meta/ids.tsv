@@ -3339,7 +3339,6 @@ c0m50sty	fn	foundation/os		unwritten	ad9e577b
 c0qfj73b	rule	language/base		r_each_call_to_make_again_has_its_own_word	94dc5daf
 c0t5cz4t	case	language/types	nq64zspb		265c449b
 c0xpjnj1	machine	language/names		name_life	01b2cb45
-c113nv90	rule	language/sema		r_a_kept_machine_state_does_not_restart	d6453a2c
 c18x2s08	fn	language/edits		sole	472a1b23
 c1ap05hz	fn	language/elab		joined	e294a98f
 c1bf2dsm	case	language/lang_derive	snma4695		25de960c
