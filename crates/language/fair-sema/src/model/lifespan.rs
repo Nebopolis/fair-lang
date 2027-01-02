@@ -1549,29 +1549,14 @@ fn build_end_step(
         CutOf::Machine(machine, step) => Some(CutStep::Machine(model.step_of(machine, step)?)),
         CutOf::Lone(i) => Some(CutStep::Lone(model.lone_at(i)?)),
     });
-    let cut_member = match cut_step {
-        Some(CutStep::Machine(step)) => step
-            .machine()
-            .collection()
-            .map(|_| step.machine().of.machine),
-        Some(CutStep::Lone(lone)) => lone.member().map(|m| m.of.machine),
-        None => None,
-    };
-    let each = cut_member
-        .and_then(|m| model.machine(m)?.ok()?.collection().cloned())
-        .map(|p| Reach::of_places(BTreeSet::from([p])));
-    for held in everywhere {
-        let mut effective = held.reads.clone();
-        if let Some((_, col)) = &held.many {
-            effective.add(col.clone());
-        }
-        match end_every_ask(&effective, &lifespan.starts, &changed, &clk) {
-            StepAsk::Asked => {
-                keep_every(held, cut_member, each.as_ref(), &mut keeps, &mut read);
-            }
-            StepAsk::Elsewhere(_) | StepAsk::Cannot(_) => {}
-        }
-    }
+    keep_end_everywhere(
+        model,
+        lifespan,
+        cut_step,
+        (&changed, &clk),
+        everywhere,
+        (&mut keeps, &mut read),
+    );
 
     // 3. Refinements and record `where`s (point 4 + stated places).
     let asks = collect_end_refinements(model, lifespan, &changed, &stated, &clk, &mut read);
@@ -1601,6 +1586,62 @@ fn build_end_step(
         keeps,
         before,
         asks,
+    }
+}
+
+/// Gathers unnamed design-wide rules asked across an end step (clean end or cut).
+fn keep_end_everywhere(
+    model: &Modelled,
+    lifespan: &Lifespan,
+    cut_step: Option<CutStep<'_>>,
+    (changed, clk): (&Reach, &Reach),
+    everywhere: &[Everywhere],
+    (keeps, read): (&mut Vec<Keeps>, &mut Reach),
+) {
+    let cut_member = match cut_step {
+        Some(CutStep::Machine(step)) => step
+            .machine()
+            .collection()
+            .map(|_| step.machine().of.machine),
+        Some(CutStep::Lone(lone)) => lone.member().map(|m| m.of.machine),
+        None => None,
+    };
+    let each = cut_member
+        .and_then(|m| model.machine(m)?.ok()?.collection().cloned())
+        .map(|p| Reach::of_places(BTreeSet::from([p])));
+    for held in everywhere {
+        if !held.is_state
+            && held
+                .many
+                .as_ref()
+                .is_some_and(|(_, col)| lifespan.starts.touches(|one| one.holds(col)))
+        {
+            continue;
+        }
+        let mut effective = held.reads.clone();
+        if let Some((_, col)) = &held.many {
+            effective.add(col.clone());
+        }
+        if matches!(
+            end_every_ask(&effective, &lifespan.starts, changed, clk),
+            StepAsk::Asked
+        ) {
+            keep_every(held, cut_member, each.as_ref(), keeps, read);
+            // On a cut of a per-instance machine, the lifespan end also resets every other
+            // member of its collection, so check all kept members as well as the stepping one.
+            if let Some((many, _)) = &held.many
+                && cut_member == Some(*many)
+                && !keeps.iter().any(|k| {
+                    k.rule == held.rule && k.is_state == held.is_state && k.any == Some(*many)
+                })
+            {
+                keeps.push(Keeps {
+                    rule: held.rule,
+                    is_state: held.is_state,
+                    any: Some(*many),
+                });
+            }
+        }
     }
 }
 

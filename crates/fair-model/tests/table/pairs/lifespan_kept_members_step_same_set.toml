@@ -1,0 +1,39 @@
+of = "core.lifespan (unnamed step rule over kept set members)"
+says = "Across a lifespan end, an unnamed step rule of a machine over a kept set pairs each member after the end with the member of the same key before it: outliving fields stay equal, while reset fields do not."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = ".x" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  stored: int via store.kept { in = home },
+  phase: Phase,
+  tally: int
+}
+var jobs: set[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_same for job_life must then stored' = stored
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_same for job_life must then stored' = stored ∧ tally' = tally
+"""

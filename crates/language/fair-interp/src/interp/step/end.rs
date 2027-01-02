@@ -617,8 +617,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Evaluates `holds_of(s, was, is, w)` for each matching `(before, after)` pair of a
-    /// kept collection: members with the same `via unique` field for lists/sets, and entries
-    /// with the same key for maps.
+    /// kept list or set collection (members with the same `via unique` fields).
     fn of_each_kept_pair(
         &mut self,
         col: &KeptCollection,
@@ -639,14 +638,62 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     holds_of,
                     w,
                 ),
-            KeptCollectionKind::Map { key, member } => self.of_each_kept_map_pair(
-                (before_meant, after_meant),
-                (key, self.resolved(member)),
-                at,
-                holds_of,
-                w,
-            ),
+            KeptCollectionKind::Map { .. } => {
+                Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm))
+            }
         }
+    }
+
+    /// That the step rule `contract` of a per-instance machine `of` holds across
+    /// `end` for each member after the end paired with the member of the same
+    /// kept key before it.
+    pub(super) fn kept_of_end_pairs(
+        &mut self,
+        end: EndStep<'m>,
+        of: MachineRef<'m>,
+        contract: fair_sema::term::Contract<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let Some(each) = of.collection() else {
+            return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+        };
+        if let Some(col) = end
+            .kept_collections()
+            .iter()
+            .find(|col| col.place == *each)
+            .cloned()
+        {
+            return self.of_each_kept_pair(
+                &col,
+                (Moment::Before, Moment::After),
+                of.at(),
+                |s, was, is, w| {
+                    let head = Opening {
+                        instance: Instance::across(of.any_member(), was, is),
+                        ..s.head()
+                            .over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+                    };
+                    s.framed(head, Vec::new(), |s| s.implied(contract, w))
+                },
+                w,
+            );
+        }
+        if end.starts().touches(|one| one.holds(each)) {
+            return Ok(w.truth_of(true));
+        }
+        self.of_each_instance_at(
+            of,
+            Moment::After,
+            |s, one, w| {
+                let head = Opening {
+                    instance: Instance::across(of.any_member(), one.clone(), one),
+                    ..s.head()
+                        .over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+                };
+                s.framed(head, Vec::new(), |s| s.implied(contract, w))
+            },
+            w,
+        )
     }
 
     fn of_each_kept_list_or_set_pair(
@@ -702,47 +749,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         Ok(truths::then(same, &body, w))
                     })
                 }))
-            })
-        }))
-    }
-
-    fn of_each_kept_map_pair(
-        &mut self,
-        (before_meant, after_meant): (Meant<'m, W>, Meant<'m, W>),
-        (key, member): (TyId, TyId),
-        at: NodeRef,
-        holds_of: impl Fn(&mut Self, Meant<'m, W>, Meant<'m, W>, &mut W) -> Truthful<'m, W>,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let scope = self.plain_scope(at);
-        if let (Some(Value::Map(before_pairs)), Some(Value::Map(after_pairs))) =
-            (before_meant.whole(), after_meant.whole())
-        {
-            let mut all = Vec::new();
-            for (k, was_val) in before_pairs {
-                let Some(is_val) = after_pairs.get(k) else {
-                    continue;
-                };
-                let was = Meant::known(Interim::from(was_val.clone()), member);
-                let is = Meant::known(Interim::from(is_val.clone()), member);
-                all.push(holds_of(self, was, is, w)?);
-            }
-            return Ok(truths::all(all, w));
-        }
-        let before = self.value(before_meant, w)?;
-        let after = self.value(after_meant, w)?;
-        let (before_keys, keys_sort) = self.map_keys(before.clone(), key, w)?;
-        let over_keys = w.over_collection(before_keys, &keys_sort);
-        Ok(w.every(over_keys, 1, &mut |w, k_vals| {
-            self.in_member_truth(&scope, &[], w, |s, w| {
-                let k = k_vals
-                    .first()
-                    .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
-                let was = s.map_get(before.clone(), k.clone(), member, w)?;
-                let is = s.map_get(after.clone(), k.clone(), member, w)?;
-                let was = Meant::answer(was, member, w)?;
-                let is = Meant::answer(is, member, w)?;
-                holds_of(s, was, is, w)
             })
         }))
     }
@@ -1119,7 +1125,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, EndStep<'m>>> {
                 .is_some_and(|each| end.stated().touches(|p| p.meets(each)));
             if stated_col {
                 let one = machine.any_member();
-                let member = self.is_member(machine, (&one, Moment::After), w)?;
+                let member = self.is_member_at(machine, (&one, Moment::After, Moment::After), w)?;
                 let state_place = one.under(machine.state().path());
                 let held = self.atom(
                     &Atom::held(&state_place, Moment::After),

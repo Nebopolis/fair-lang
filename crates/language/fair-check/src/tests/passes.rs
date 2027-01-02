@@ -738,3 +738,207 @@ rule bad must when process.process_event.restarted then (
         "bad rule must break: {findings:?}"
     );
 }
+
+#[test]
+fn unnamed_step_rule_across_lifespan_end_checks_kept_member_pairs() {
+    let base = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = \".x\" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  stored: int via store.kept { in = home },
+  phase: Phase,
+  tally: int
+}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+";
+    let breaks_cases = [
+        (
+            "step_same",
+            "rule r_same for job_life must then stored' = stored ∧ tally' = tally\n",
+        ),
+        (
+            "step_mixed",
+            "rule r_up for job_life must then tally' - stored' = tally - stored\n",
+        ),
+        (
+            "nost_start_false",
+            "rule up for job_life must when process.process_event.restarted then tally' := tally + 1\n\
+             rule r_same for job_life must then stored' = stored ∧ tally' = tally\n",
+        ),
+        (
+            "ev_start_false",
+            "rule up for job_life must when process.process_event.restarted then tally' := tally + 1\n\
+             rule r_event for job_life must when process.process_event.restarted then tally' = tally\n",
+        ),
+    ];
+    for (name, extra) in breaks_cases {
+        let findings = found(&format!("{base}{extra}"));
+        assert!(
+            findings.iter().any(|(code, _)| code == "steps.breaks"),
+            "{name} must break: {findings:?}"
+        );
+    }
+
+    let holds_cases = [
+        (
+            "stored_only",
+            "rule r_same for job_life must then stored' = stored\n",
+        ),
+        (
+            "nost_start_true",
+            "rule keep_it for job_life must when process.process_event.restarted then tally' := tally\n\
+             rule r_same for job_life must then stored' = stored ∧ tally' = tally\n",
+        ),
+        (
+            "ev_start_true",
+            "rule keep_it for job_life must when process.process_event.restarted then tally' := tally\n\
+             rule r_event for job_life must when process.process_event.restarted then tally' = tally\n",
+        ),
+        (
+            "step_kept",
+            "rule r_kept for job_life must when process.process_event.restarted then stored' = stored\n",
+        ),
+    ];
+    for (name, extra) in holds_cases {
+        let findings = found(&format!("{base}{extra}"));
+        assert!(findings.is_empty(), "{name} must hold: {findings:?}");
+    }
+
+    let unkept = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = \".x\" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique,
+  stored: int via store.kept { in = home },
+  phase: Phase,
+  tally: int
+}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule r_same for job_life must then stored' = stored ∧ tally' = tally
+";
+    let findings = found(unkept);
+    assert!(
+        findings.is_empty(),
+        "unkept collection step rule must hold: {findings:?}"
+    );
+}
+
+#[test]
+fn unnamed_step_rule_across_lifespan_cut_checks_kept_member_pairs() {
+    let other_machine_cut = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = \".x\" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+enum Work = go via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  stored: int via store.kept { in = home },
+  phase: Phase,
+  tally: int
+}
+var jobs: list[job]
+var wphase: Phase
+var counter: int
+effect bump writes counter
+  rule r_bump must then counter' := counter + 1
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+machine worker over wphase on Work initial idle
+  idle on go → busy do bump, bump
+  busy on go → idle
+";
+    let bad = found(&format!(
+        "{other_machine_cut}rule r_same for job_life must then stored' = stored ∧ tally' = tally\n"
+    ));
+    assert!(
+        bad.iter()
+            .any(|(code, text)| code == "steps.breaks" && text.contains("after call 1")),
+        "cut of another machine must break r_same: {bad:?}"
+    );
+
+    let good = found(&format!(
+        "{other_machine_cut}\
+         rule keep_it for job_life must when process.process_event.restarted then tally' := tally\n\
+         rule r_same for job_life must then stored' = stored ∧ tally' = tally\n"
+    ));
+    assert!(
+        good.is_empty(),
+        "cut of another machine with start rule must hold: {good:?}"
+    );
+
+    let own_machine_cut = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = \".x\" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  stored: int via store.kept { in = home },
+  phase: Phase,
+  tally: int
+}
+var jobs: list[job]
+var counter: int
+effect bump writes counter
+  rule r_bump must then counter' := counter + 1
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy do bump, bump
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+";
+    // Start rule preserves tally only for idle members; on a cut of `idle on start`, the stepping
+    // instance is idle, but non-stepping busy members in `jobs` still lose tally.
+    let cond_bad = found(&format!(
+        "{own_machine_cut}\
+         rule keep_idle for job_life must when process.process_event.restarted ∧ phase = Phase.idle then tally' := tally\n\
+         rule r_same for job_life must then stored' = stored ∧ tally' = tally\n"
+    ));
+    assert!(
+        cond_bad
+            .iter()
+            .any(|(code, text)| code == "steps.breaks" && text.contains("after call 1")),
+        "cut of job_life itself must check non-stepping kept members too: {cond_bad:?}"
+    );
+
+    let own_good = found(&format!(
+        "{own_machine_cut}\
+         rule keep_it for job_life must when process.process_event.restarted then tally' := tally\n\
+         rule r_same for job_life must then stored' = stored ∧ tally' = tally\n"
+    ));
+    assert!(
+        own_good.is_empty(),
+        "cut of job_life itself with full start rule must hold: {own_good:?}"
+    );
+}
