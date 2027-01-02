@@ -121,18 +121,23 @@ impl<'m> DesignStep<'m> {
             return Reach::NOTHING;
         };
         let stated = end.stated();
-        if stated.places().is_some_and(BTreeSet::is_empty) {
-            return end.starts().clone();
+        let mut out = if stated.places().is_some_and(BTreeSet::is_empty) {
+            end.starts().clone()
+        } else {
+            let left: BTreeSet<Place> = end
+                .starts()
+                .places()
+                .into_iter()
+                .flatten()
+                .filter(|place| !stated.touches(|one| one.holds(place)))
+                .cloned()
+                .collect();
+            Reach::from_iter(left)
+        };
+        for col in end.kept_collections() {
+            out.add(col.place.clone());
         }
-        let left: BTreeSet<Place> = end
-            .starts()
-            .places()
-            .into_iter()
-            .flatten()
-            .filter(|place| !stated.touches(|one| one.holds(place)))
-            .cloned()
-            .collect();
-        Reach::from_iter(left)
+        out
     }
 
     /// Whether every event this step takes arrives only via an internal send.
@@ -239,6 +244,9 @@ impl<'m> DesignStep<'m> {
             DesignStep::End(end) => {
                 let mut w = end.writes_before().clone();
                 w.join(end.starts().clone());
+                for col in end.kept_collections() {
+                    w.add(col.place.clone());
+                }
                 w
             }
         }
@@ -262,6 +270,9 @@ impl<'m> DesignStep<'m> {
             DesignStep::End(end) => {
                 let mut w = end.writes_before().clone();
                 w.join(end.starts().clone());
+                for col in end.kept_collections() {
+                    w.add(col.place.clone());
+                }
                 w
             }
         }

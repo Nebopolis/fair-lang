@@ -1885,24 +1885,30 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             .cut_machine()
             .map_or_else(Place::doer, |machine| machine.doer());
         Self::open(within, handle_model, instance, Some(laws), asker, |model| {
-            let sets = if ask_stated
-                && !step
-                    .stated()
+            let sets = if ask_stated {
+                let stated = step.stated();
+                if stated
                     .places()
                     .is_some_and(std::collections::BTreeSet::is_empty)
-            {
-                let stated = step.stated();
-                let left: std::collections::BTreeSet<Place> = step
-                    .starts()
-                    .places()
-                    .into_iter()
-                    .flatten()
-                    .filter(|place| !stated.touches(|one| one.holds(place)))
-                    .cloned()
-                    .collect();
-                fair_sema::model::place::Reach::from_iter(left)
+                {
+                    step.starts().clone()
+                } else {
+                    let left: std::collections::BTreeSet<Place> = step
+                        .starts()
+                        .places()
+                        .into_iter()
+                        .flatten()
+                        .filter(|place| !stated.touches(|one| one.holds(place)))
+                        .cloned()
+                        .collect();
+                    fair_sema::model::place::Reach::from_iter(left)
+                }
             } else {
-                step.starts().clone()
+                let mut sets = step.starts().clone();
+                sets.join(fair_sema::model::place::Reach::from_iter(
+                    step.kept_collections().iter().map(|col| col.place.clone()),
+                ));
+                sets
             };
             let plan = Rc::new(StepPlan::of_end(model, step, sets));
             Across { of, plan }

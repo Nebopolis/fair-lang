@@ -1,0 +1,36 @@
+of = "core.lifespan (non-kept field of kept-member list starts anew)"
+says = "In a list whose `via unique` field outlives the lifespan, outliving fields of each member stay as they were while non-kept fields start at any value of their type."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+record Claim {
+  root: text via unique via store.kept { in = claim_file },
+  stored: text? via store.kept { in = claim_file },
+  cached: int
+}
+var claims: list[Claim]
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_kept_stays must when process.process_event.restarted then (
+  ∀ c ∈ claims · ∃ c2 ∈ claims' · c2.root = c.root ∧ c2.stored = c.stored
+)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_cached_stays must when process.process_event.restarted then (
+  ∀ c ∈ claims · ∃ c2 ∈ claims' · c2.root = c.root ∧ c2.cached = c.cached
+)
+"""

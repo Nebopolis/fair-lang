@@ -1,0 +1,42 @@
+of = "core.lifespan (list with kept unique key does not keep order)"
+says = "A list with a kept `via unique` field keeps its members and their kept fields across a restart, without guaranteeing the list stays in the same order."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+record Claim {
+  root: text via unique via store.kept { in = claim_file },
+  phase: int,
+  stored: text? via store.kept { in = claim_file }
+}
+var claims: list[Claim]
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_same_members must when process.process_event.restarted then (
+  ∀ c ∈ claims · ∃ c2 ∈ claims' · c2.root = c.root ∧ c2.stored = c.stored
+)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_same_order must when process.process_event.restarted then (
+  match first(claims)
+  | none → first(claims') = none
+  | @c_before → (
+    match first(claims')
+    | none → false
+    | @c_after → c_after.root = c_before.root
+  )
+)
+"""

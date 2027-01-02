@@ -11,12 +11,17 @@ record LifespanKind { attr: RecordId, ends: VariantId, cuts: VariantId? }
 record LifespanEndSpec {
   kind: LifespanKind,
   starts: Reach,
+  kept_collections: Reach,
   stated: Reach,
   writes_before: Reach,
   is_cut: bool
 }
-  op changed(self) → Reach = self.writes_before.join(self.starts)
+  op changed(self) → Reach = self.writes_before.join(self.starts).join(self.kept_collections)
   op machine_starts(self, state: Place) → bool = self.starts.frame(state) = Frame.written
+  op allows_start_target(self, place: Place) → bool = (
+    self.starts.frame(place) = Frame.written
+    ∧ ¬ self.kept_collections.meets(Reach.places { each = { place } })
+  )
   op defaults_to_initial(self, state: Place, stated_here: bool) → bool = (
     self.machine_starts(state) ∧ ¬ stated_here
   )
