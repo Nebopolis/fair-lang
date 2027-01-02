@@ -1,4 +1,5 @@
 # fair
+use std.paths { path, under }
 fn under_rooted(q: path) = under("/a", q)
   rule r_empty_under must then q = "" ⇒ result
   rule r_root_is_under must then q = "/" ⇒ result

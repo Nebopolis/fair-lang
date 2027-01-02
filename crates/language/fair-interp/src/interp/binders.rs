@@ -2402,11 +2402,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         of: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        // A text written out as a path is the text.
-        if how.spells_path() {
-            let written = self.meant(of, w)?;
-            return Ok(written.retyped(self.resolved(t.ty())));
-        }
         let value = self.meant(of, w)?;
         self.coerced(how, value, (of.ty(), t.ty()), t.at(), w)
     }
@@ -2461,7 +2456,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (declared, origin) = (value.declared, value.origin.clone());
         let preserve = !how.changes_value();
         let made = match how {
-            Coercion::Same(_) | Coercion::WrittenTextAsPath(_) => self.read_at(value, to),
+            Coercion::Same(_) => self.read_at(value, to),
             Coercion::IntToRatio(_) => self.fitted_to(value, to, w),
             Coercion::Provides(by) => self.provided_value(value, by, (from, to), w),
             Coercion::Absent(_) => self.optional_made(None, to, w),

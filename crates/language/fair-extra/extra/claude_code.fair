@@ -1,5 +1,6 @@
 # fair
 use std.observed { outside, fact }
+use std.paths { path }
 use std.world { owns }
 const config_dir_env: text = "CLAUDE_CONFIG_DIR"
 const resent_answers: set[int] = { 429, 500, 502, 503, 504 }

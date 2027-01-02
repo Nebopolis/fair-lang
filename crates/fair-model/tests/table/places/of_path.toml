@@ -1,5 +1,5 @@
 says = "A field of `work` of type `path`."
-guide = "6, Types and values: scalars"
+guide = "19, Hooks for std: std.paths"
 kept = false
 type = "path"
 a = "\"/a\""
@@ -8,6 +8,7 @@ path = "work.p"
 holder = "work"
 
 [fills]
+uses = "use std.paths { path }"
 fields = ", p: {type}"
 where = "{where}"
 under = "{under}"

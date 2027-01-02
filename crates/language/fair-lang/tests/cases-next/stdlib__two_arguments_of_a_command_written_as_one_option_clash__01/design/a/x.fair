@@ -1,5 +1,6 @@
 # fair
 use std.cli
+use std.paths { path }
 record globals { verbose: bool, home: path via cli.positional }
 record side { host: text, port: int = 22 }
 record settings { name: text, port: int? }

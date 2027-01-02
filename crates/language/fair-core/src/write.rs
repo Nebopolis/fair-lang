@@ -88,6 +88,7 @@ pub(crate) struct FuncAt {
 pub(crate) struct CalleeOf {
     name: Name,
     each: bool,
+    computed: bool,
 }
 
 /// What a loop ranges over, as a node reads it.
@@ -295,6 +296,9 @@ pub(crate) struct Writer<'m> {
     /// The functions whose value rests on a place at the moments their names
     /// say.
     placed: BTreeSet<Name>,
+    /// The functions the checker computes at known arguments, whose values no
+    /// body states.
+    computed: BTreeSet<Name>,
     /// What each function that is a type's condition says, which its name is
     /// a digest of.
     conditions: BTreeMap<Name, (Vec<Named>, Term)>,
@@ -399,6 +403,7 @@ impl<'m> Writer<'m> {
             functions: BTreeMap::new(),
             declared: BTreeMap::new(),
             placed: BTreeSet::new(),
+            computed: BTreeSet::new(),
             conditions: BTreeMap::new(),
             scopes: vec![Scope::default()],
             bound: Vec::new(),
@@ -992,16 +997,9 @@ impl<'m> Writer<'m> {
         let mut notes = std::mem::take(&mut self.notes);
         notes.sort();
         notes.dedup();
-        let mut lacks = std::mem::take(&mut self.lacks);
-        lacks.extend(
-            scope
-                .lost
-                .map(|why| format!("a fact that has no meaning: {why}")),
-        );
-        lacks.sort();
-        lacks.dedup();
         let roots = std::iter::once(claim).chain(scope.given.iter().map(|(_, holds)| *holds));
         let open = self.open_called(roots.chain(self.functions.values().map(|of| of.is)))?;
+        let lacks = self.lacks_of(scope.lost, &open);
         let mut show = Showing::of(&self, lifted);
         let (_, claim) = show.top(claim, &[]);
         let (mut given, mut shared) = (Vec::new(), Vec::new());
@@ -1085,6 +1083,21 @@ impl<'m> Writer<'m> {
             own,
             sources: self.sources,
         })
+    }
+
+    /// What the question leaves out: its own notes, any fact that had no
+    /// meaning, and each computed function with no body it calls.
+    fn lacks_of(&mut self, lost: Option<Lacks>, open: &[Declared]) -> Vec<String> {
+        let mut lacks = std::mem::take(&mut self.lacks);
+        lacks.extend(lost.map(|why| format!("a fact that has no meaning: {why}")));
+        for (_, func) in open {
+            if self.computed.contains(&func.name) {
+                lacks.push(format!("what {} computes", func.name));
+            }
+        }
+        lacks.sort();
+        lacks.dedup();
+        lacks
     }
 
     /// Each function no body gives that a term of `roots` calls, as its line
@@ -1883,11 +1896,14 @@ impl<'m> World<'m> for Writer<'m> {
         CalleeOf {
             name,
             each: of.of_each_sort(),
+            computed: false,
         }
     }
 
     fn computed_callee(&mut self, of: Calling<'m>) -> CalleeOf {
-        self.callee(of)
+        let mut callee = self.callee(of);
+        callee.computed = true;
+        callee
     }
 
     fn function(&mut self, of: &CalleeOf, takes: &[Rc<SortOf>], gives: &Rc<SortOf>) -> Rc<FuncAt> {
@@ -1896,6 +1912,9 @@ impl<'m> World<'m> for Writer<'m> {
         } else {
             Rc::clone(&of.name)
         };
+        if of.computed {
+            self.computed.insert(Rc::clone(&name));
+        }
         Rc::new(FuncAt {
             name,
             takes: takes.to_vec(),

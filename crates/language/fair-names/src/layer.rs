@@ -801,6 +801,12 @@ impl DeclaredFiles {
         self.known.unique.is_some_and(|mark| mark.symbol() == of)
     }
 
+    /// Whether `of` is the mark of a record that a written text may build, std's `from_text`.
+    #[must_use]
+    pub fn is_from_text_mark(&self, of: Sym) -> bool {
+        self.known.from_text.is_some_and(|mark| mark.symbol() == of)
+    }
+
     /// Std's `node_kind` enum, found once as std was declared.
     #[must_use]
     pub fn node_kinds(&self) -> &Cases<NodeKind> {

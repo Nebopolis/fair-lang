@@ -1157,7 +1157,7 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
             TyForm::Base(kinds::BaseOf(base)) => match base {
                 Base::Bool => matches!(value, ValueOf::Truth(_)),
                 Base::Num(num) => matches!(value, ValueOf::Num(n) if num.admits(n)),
-                Base::Chars(_) => matches!(value, ValueOf::Text(_)),
+                Base::Text => matches!(value, ValueOf::Text(_)),
             },
             TyForm::Quantity(_) => matches!(value, ValueOf::Num(_)),
             TyForm::Opaque(kinds::OpaqueTy(alias)) => {
@@ -1365,35 +1365,6 @@ fn once_each(seen: &[EvalValue], all: &[EvalValue]) -> Vec<EvalValue> {
         .filter(|one| held.insert(*one))
         .cloned()
         .collect()
-}
-
-/// The last step of a path, as Rust's `Path::file_name` reads it: empty for `..`.
-fn last_step(path: &str) -> &str {
-    let last = path
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or_default();
-    if last == ".." { "" } else { last }
-}
-
-/// The stem and extension of a path's last step, as Rust's `file_stem`
-/// and `extension` read them: a dot that starts the step parts nothing.
-fn split_name(path: &str) -> (&str, &str) {
-    let last = last_step(path);
-    match last.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, extension),
-        Some(_) | None => (last, ""),
-    }
-}
-
-/// `q` read from `p`: `q` itself where it is absolute or `p` is empty.
-fn join_path(p: &str, q: &str) -> String {
-    if q.starts_with('/') || p.is_empty() {
-        q.to_owned()
-    } else {
-        format!("{}/{q}", p.trim_end_matches('/'))
-    }
 }
 
 /// The number a text writes in base ten, with an optional sign,
@@ -1663,36 +1634,6 @@ impl EvalValue {
         Ok(EvalValue::Truth(a.contains(b)))
     }
 
-    /// Whether a path is `q` or lies below it.
-    ///
-    /// # Errors
-    /// Either is no text.
-    pub fn under(&self, q: &EvalValue, at: NodeRef) -> Evaluated {
-        let (p, q) = (self.text_arg(at)?, q.text_arg(at)?);
-        // The empty path holds itself alone, as std's law `under_itself` states.
-        if q.is_empty() {
-            return Ok(EvalValue::Truth(p.is_empty()));
-        }
-        let p_norm = p.trim_end_matches('/');
-        let q_norm = q.trim_end_matches('/');
-        let below = if q_norm.is_empty() {
-            p.starts_with('/')
-        } else {
-            p_norm
-                .strip_prefix(q_norm)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        };
-        Ok(EvalValue::Truth(below))
-    }
-
-    /// A path as text.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn path_text(&self, at: NodeRef) -> Evaluated {
-        Ok(EvalValue::Text(Box::from(self.text_arg(at)?)))
-    }
-
     /// A text without the whitespace at both ends.
     ///
     /// # Errors
@@ -1707,14 +1648,6 @@ impl EvalValue {
     /// It is no text.
     pub fn trim_end(&self, at: NodeRef) -> Evaluated {
         Ok(EvalValue::Text(Box::from(self.text_arg(at)?.trim_end())))
-    }
-
-    /// The last step of a path, empty for `..`.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn base_name(&self, at: NodeRef) -> Evaluated {
-        Ok(EvalValue::Text(Box::from(last_step(self.text_arg(at)?))))
     }
 
     /// The count of lines of a text.
@@ -1745,63 +1678,6 @@ impl EvalValue {
             kept.map(|block| EvalValue::Text(Box::from(block.join("\n"))))
                 .collect(),
         ))
-    }
-
-    /// Whether a path starts at the root.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn absolute(&self, at: NodeRef) -> Evaluated {
-        Ok(EvalValue::Truth(self.text_arg(at)?.starts_with('/')))
-    }
-
-    /// Whether each step of a path is not empty and does not start with a dot.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn plain(&self, at: NodeRef) -> Evaluated {
-        let mut steps = self.text_arg(at)?.split('/');
-        Ok(EvalValue::Truth(
-            steps.all(|step| !step.is_empty() && !step.starts_with('.')),
-        ))
-    }
-
-    /// A path without its last step.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn parent(&self, at: NodeRef) -> Evaluated {
-        let parent = match self.text_arg(at)?.trim_end_matches('/').rsplit_once('/') {
-            Some(("", _)) => "/",
-            Some((parent, _)) => parent,
-            None => "",
-        };
-        Ok(EvalValue::Text(Box::from(parent)))
-    }
-
-    /// The extension of a path's last step, empty where it has none.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn extension(&self, at: NodeRef) -> Evaluated {
-        Ok(EvalValue::Text(Box::from(split_name(self.text_arg(at)?).1)))
-    }
-
-    /// The stem of a path's last step.
-    ///
-    /// # Errors
-    /// It is no text.
-    pub fn stem(&self, at: NodeRef) -> Evaluated {
-        Ok(EvalValue::Text(Box::from(split_name(self.text_arg(at)?).0)))
-    }
-
-    /// The path `q` read from a path: `q` itself where it is absolute or the path is empty.
-    ///
-    /// # Errors
-    /// Either is no text.
-    pub fn join_path(&self, q: &EvalValue, at: NodeRef) -> Evaluated {
-        let joined = join_path(self.text_arg(at)?, q.text_arg(at)?);
-        Ok(EvalValue::Text(Box::from(joined)))
     }
 
     /// The absolute value of a number.
@@ -1894,7 +1770,7 @@ impl EvalValue {
         // A set that holds no member to tell a number from a text by is told by `of`.
         let numbers = match types.kind(types.ty(of).unrefined().id()) {
             TyForm::Base(kinds::BaseOf(Base::Num(_))) => Some(true),
-            TyForm::Base(kinds::BaseOf(Base::Chars(_))) => Some(false),
+            TyForm::Base(kinds::BaseOf(Base::Text)) => Some(false),
             _ => None,
         };
         let held: BTreeSet<EvalValue> = self
@@ -2248,15 +2124,15 @@ impl Value {
     }
 
     /// The template with each hole filled from the field of `holes` its
-    /// name names (a text, or an int's digits): a text once every hole is
-    /// filled, else the template left at `at`.
+    /// name names (a text, a `from_text` record's text, or an int's digits):
+    /// a text once every hole is filled, else the template left at `at`.
     ///
     /// # Errors
     /// It is no text, so the fill is unread at `ty`.
     pub fn filled(
         &self,
         holes: &Value,
-        symbols: &Symbols,
+        signed: &SignedFiles,
         at: NodeRef,
         ty: TyId,
     ) -> Result<Value, NoValue> {
@@ -2266,6 +2142,8 @@ impl Value {
         let Some(parts) = held.holed().cloned() else {
             return Ok(self.clone());
         };
+        let symbols = signed.names().symbols();
+        let shapes = signed.shapes();
         let hole = |name: &Name| {
             let ValueOf::Record(fields) = holes else {
                 return None;
@@ -2276,6 +2154,12 @@ impl Value {
                 name,
             )?;
             if let ValueOf::Text(text) = value {
+                return text.text().map(str::to_owned);
+            }
+            if let ValueOf::Record(rec) = value
+                && let Some(text_field) = shapes.from_text_field(rec.of())
+                && let Some(ValueOf::Text(text)) = value.field(text_field)
+            {
                 return text.text().map(str::to_owned);
             }
             let ValueOf::Num(n) = value else {
@@ -3100,42 +2984,4 @@ pub enum Culprit<'v> {
     Checker(CheckerFault),
     /// No one's: a value left open or not computed.
     Open,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::EvalValue;
-    use fair_lang_base::FileId;
-    use fair_syntax::{Language, NodeRef};
-
-    fn dummy_node() -> NodeRef {
-        let lang = Language::new();
-        let file = lang.read(FileId::of_design(0), "# fair\nconst x = 1\n");
-        let Some(node) = file.each::<fair_syntax::ConstDecl>().next() else {
-            panic!("fixture file should have a const node");
-        };
-        node.at()
-    }
-
-    #[test]
-    fn under_handles_empty_root_and_trailing_slashes() {
-        let at = dummy_node();
-        let under = |p: &str, q: &str| {
-            let p_val = EvalValue::Text(Box::from(p));
-            let q_val = EvalValue::Text(Box::from(q));
-            match p_val.under(&q_val, at) {
-                Ok(EvalValue::Truth(b)) => b,
-                other => panic!("unexpected result: {other:?}"),
-            }
-        };
-        assert!(!under("/foo", ""));
-        assert!(under("", ""));
-        assert!(under("/foo", "/"));
-        assert!(under("/", "/"));
-        assert!(!under("foo", "/"));
-        assert!(under("a", "a/"));
-        assert!(under("a/", "a"));
-        assert!(under("a/b", "a/"));
-        assert!(!under("ab", "a"));
-    }
 }

@@ -1,0 +1,17 @@
+of = "core.from_text: record shape"
+says = "A record carrying `via from_text` has no single non-default `text` field."
+guide = "6, Types and values: from_text"
+
+[right]
+"a.fair" = """
+# fair
+record good { raw: text }
+  via from_text
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record bad { raw: int }
+  via from_text
+"""

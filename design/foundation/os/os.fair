@@ -1,4 +1,5 @@
 # fair
+use std.paths { base_name, parent, path, path_text }
 via deliver.code {
   path = "../crates/foundation/fair-os",
   adopted = true,

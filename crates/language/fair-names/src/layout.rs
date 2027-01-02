@@ -398,11 +398,24 @@ pub(crate) struct LayoutTable {
     enums: BTreeMap<EnumId, Result<Subsets, Reported>>,
     /// Each alias, and each type parameter with a default.
     aliases: BTreeMap<Sym, Aliased>,
+    /// Fields that declare a default value.
+    defaults: BTreeSet<FieldId>,
 }
 
 impl NoIds for LayoutTable {}
 
 impl Layouts {
+    /// Records the fields of this layer that declare a default value.
+    pub(crate) fn set_defaults(&mut self, defaults: BTreeSet<FieldId>) {
+        self.0.own_mut().defaults = defaults;
+    }
+
+    /// Whether `field` declares a default value.
+    #[must_use]
+    pub fn has_default(&self, field: FieldId) -> bool {
+        self.0.layers().any(|layer| layer.defaults.contains(&field))
+    }
+
     /// The fields of `record` in layout order, none where it has no
     /// layout.
     ///

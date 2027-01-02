@@ -40,14 +40,44 @@ theorem texts_one {ls : List (List Char)} {t : String} :
     rw [ofList_eq.1 h]
   · rintro rfl; simp [texts, ofChars]
 
+theorem path_arg {F : Fns} (gives : ∀ f ∈ design.functions, Gives design F f) :
+    (∀ s, F "std.paths.path_text" [] [.make 0 "std.paths.path" [.text s]] = .text s) ∧
+    (∀ s, F "std.paths.parent" [] [.make 0 "std.paths.path" [.text s]] =
+      .make 0 "std.paths.path" [.text (String.ofList (parentC s.toList))]) ∧
+    (∀ s, F "std.paths.base_name" [] [.make 0 "std.paths.path" [.text s]] =
+      .make 0 "std.paths.path" [.text (String.ofList (lastStep s.toList))]) ∧
+    (∀ p q, F "std.paths.join_path" []
+      [.make 0 "std.paths.path" [.text p], .make 0 "std.paths.path" [.text q]] =
+      .make 0 "std.paths.path" [.text (String.ofList (joinPathC p.toList q.toList))]) ∧
+    (∀ s, F "std.paths.plain" [] [.make 0 "std.paths.path" [.text s]] =
+      .bool ((splitC '/' s.toList).all (fun p => p ≠ [] && p.head? ≠ some '.'))) := by
+  have h1 (s : String) : Typed design [] fn.«std.paths.path_text».takes [pathV s] :=
+    ofTyZ_cons.2 ⟨_, _, rfl, (path_ty fun _ _ h => h).2 ⟨s, rfl⟩, ofTyZ_nil.2 rfl⟩
+  have h2 (p q : String) : Typed design [] fn.«std.paths.join_path».takes [pathV p, pathV q] :=
+    ofTyZ_cons.2 ⟨_, _, rfl, (path_ty fun _ _ h => h).2 ⟨p, rfl⟩,
+      ofTyZ_cons.2 ⟨_, _, rfl, (path_ty fun _ _ h => h).2 ⟨q, rfl⟩, ofTyZ_nil.2 rfl⟩⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro s
+    refine (gives _ fn_mem.«std.paths.path_text»).eq rfl [] _ rfl (h1 s) ?_ (by simp)
+    fair [pathV]
+  · intro s
+    exact (gives _ fn_mem.«std.paths.parent»).comp rfl [] _ rfl (h1 s) (by simp [computed, pathOp, pathV])
+  · intro s
+    exact (gives _ fn_mem.«std.paths.base_name»).comp rfl [] _ rfl (h1 s) (by simp [computed, pathOp, pathV])
+  · intro p q
+    exact (gives _ fn_mem.«std.paths.join_path»).comp rfl [] _ rfl (h2 p q) (by simp [computed, pathOp2, pathV])
+  · intro s
+    exact (gives _ fn_mem.«std.paths.plain»).comp rfl [] _ rfl (h1 s) (by simp [computed, pathOp])
+
 theorem folder_of_is_plain_too :
     ask.«std.strings.folder_of.is_plain_too».Yes design := by
   show Question.Always _ _
-  intro F _ args typed _
+  intro F gives args typed _
+  have ⟨_, hpar, _, _, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
   obtain ⟨_, ws, rfl, hp, hw⟩ := ofTyZ_cons.1 typed
   obtain rfl := ofTyZ_nil.1 hw
-  obtain ⟨p, rfl⟩ := ofTy_text.1 hp
-  fair [textOp, textOp2, ofChars, ofList_eq, plain_iff]
+  obtain ⟨p, rfl⟩ := (path_ty fun _ _ h => h).1 hp
+  fair [pathV, hpar, hpl, partV, ofList_eq, plain_iff]
   by_cases h : Plain p.toList ∧ parentC p.toList ≠ []
   · exact .inr (parent_plain h.1 h.2)
   · grind
@@ -55,9 +85,14 @@ theorem folder_of_is_plain_too :
 theorem in_folder_lies_right_in_it :
     ask.«std.strings.in_folder.lies_right_in_it».Yes design := by
   show Question.Always _ _
-  intro F _ args typed _
-  obtain ⟨f, n, rfl⟩ := two_texts typed
-  fair [textOp, textOp2, ofChars, ofList_eq, plain_iff]
+  intro F gives args typed _
+  have ⟨_, hpar, hbase, hjoin, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
+  obtain ⟨_, _, rfl, hf, hw⟩ := ofTyZ_cons.1 typed
+  obtain ⟨_, _, rfl, hn, hw⟩ := ofTyZ_cons.1 hw
+  obtain rfl := ofTyZ_nil.1 hw
+  obtain ⟨f, rfl⟩ := (path_ty fun _ _ h => h).1 hf
+  obtain ⟨n, rfl⟩ := (path_ty fun _ _ h => h).1 hn
+  fair [pathV, hpar, hbase, hjoin, hpl, partV, ofList_eq, plain_iff]
   by_cases h : Plain f.toList ∧ Plain n.toList ∧ parentC n.toList = []
   · exact .inr (lies_in h.1 h.2.1 h.2.2)
   · grind
@@ -65,11 +100,16 @@ theorem in_folder_lies_right_in_it :
 theorem path_of_is_plain_where_it_is_one_step :
     ask.«std.strings.path_of.is_plain_where_it_is_one_step».Yes design := by
   show Question.Always _ _
-  intro F _ args typed ok
-  obtain ⟨p, t, rfl⟩ := two_texts typed
+  intro F gives args typed ok
+  have ⟨htxt, _, _, _, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
+  obtain ⟨_, _, rfl, hp, hw⟩ := ofTyZ_cons.1 typed
+  obtain ⟨_, _, rfl, ht, hw⟩ := ofTyZ_cons.1 hw
+  obtain rfl := ofTyZ_nil.1 hw
+  obtain ⟨p, rfl⟩ := (path_ty fun _ _ h => h).1 hp
+  obtain ⟨t, rfl⟩ := ofTy_text.1 ht
   have same := ok _ (List.mem_append_left _ (List.mem_singleton.2 rfl)) [] rfl
   revert same
-  fair [textOp, textOp2, ofChars, ofList_eq, plain_iff]
+  fair [pathV, htxt, hpl, partV, textOp, textOp2, ofChars, ofList_eq, plain_iff]
   rintro rfl
   by_cases h : p ≠ "" ∧ '/' ∉ p.toList ∧ p.toList.head? ≠ some '.'
   · exact .inr (plain_one (by simpa using h.1) h.2.1 h.2.2)
@@ -123,13 +163,18 @@ theorem lengthened_lies_in_the_same_folder :
     ask.«std.strings.lengthened.lies_in_the_same_folder».Yes design := by
   show Question.Always _ _
   intro F gives args typed ok
-  obtain ⟨p, e, rfl⟩ := two_texts typed
-  have at_ : F "std.strings.path_of" [] [.text (p ++ e)] = .text (p ++ e) := by
+  have ⟨htxt, hpar, hbase, hjoin, _⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
+  obtain ⟨_, _, rfl, hp, hw⟩ := ofTyZ_cons.1 typed
+  obtain ⟨_, _, rfl, he, hw⟩ := ofTyZ_cons.1 hw
+  obtain rfl := ofTyZ_nil.1 hw
+  obtain ⟨p, rfl⟩ := (path_ty fun _ _ h => h).1 hp
+  obtain ⟨e, rfl⟩ := ofTy_text.1 he
+  have at_ : F "std.strings.path_of" [] [.text (p ++ e)] = pathV (p ++ e) := by
     have same := ok fact.«promise(std.strings.path_of)» (by simp [Question.rests, design, facts]) [] rfl
     have ty := (gives _ (List.mem_append_left _ (fn_mem.«std.strings.path_of»))).ty []
       [.text (p ++ e)] rfl
       (ofTyZ_cons.2 ⟨_, _, rfl, ofTy_text.2 ⟨_, rfl⟩, ofTyZ_nil.2 rfl⟩)
-    obtain ⟨q, hq⟩ := ofTy_text.1 ty
+    obtain ⟨q, hq⟩ := (path_ty fun _ _ h => h).1 ty
     rw [show fn.«std.strings.path_of».name = "std.strings.path_of" from rfl] at hq
     rw [hq]
     by_cases eq : q = p ++ e
@@ -137,8 +182,8 @@ theorem lengthened_lies_in_the_same_folder :
     · refine absurd ?_ same
       simp only [den, denL, denOver, allN, Range.all, List.headD, all_ff, Ty.subst]
       refine ⟨.text (p ++ e), ofTy_text.2 ⟨_, rfl⟩, ?_⟩
-      fair [hq, eq]
-  fair [textOp, textOp2, ofChars, ofList_eq, at_]
+      fair [pathV, hq, htxt, eq]
+  fair [pathV, htxt, hpar, hbase, hjoin, partV, textOp, textOp2, ofChars, ofList_eq, at_]
   by_cases h : '/' ∉ e.toList ∧ lastStep p.toList ≠ [] ∧
       joinPathC (parentC p.toList) (lastStep p.toList) = p.toList
   · exact .inr (parent_longer h.1 h.2.1 h.2.2)

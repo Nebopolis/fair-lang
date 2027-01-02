@@ -1,5 +1,6 @@
 # fair
 use std.observed
+use std.paths { parent, path, path_text }
 use std.strings
 component kernel
   via observed.outside { version = "Linux 2.6" }
@@ -22,7 +23,4 @@ rule k_freed_at_exit for locking must when lock.state = held ∧ holder_dies the
 record owned {}
   via attr { on = { `const`, variant } }
 fn held_path(p: path) → path ∈ path where parent(self) = parent(p) ∧ self ≠ p
-  via met_by {
-    answer = strings.path_of(strings.joined(strings.without_end(path_text(p), "/"), "", "~"))
-  }
-  via holds_by { rules = { strings.joined.is_its_parts_in_a_row } }
+  via met_by { answer = strings.path_of(path_text(p) ++ "/") }

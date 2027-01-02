@@ -3,6 +3,7 @@ use language.base { DesignPath, Name, NodeKey, NodePath }
 use std.graph
 use std.observed { observed }
 use std.sets
+use std.paths { path }
 
 section what_is_asked
 

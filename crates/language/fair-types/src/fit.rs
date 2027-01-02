@@ -86,7 +86,6 @@ impl<V: TyVar> Mismatch<V> {
             Why::Other => "",
             Why::ListForSet => ": a list is no set",
             Why::SetForList => ": a set is no list",
-            Why::TextForPath => ": a text that is not written out is no path",
             Why::MayBeNone => ": it may be none",
             Why::NoArm => ": no arm of the sum takes it",
             Why::NotTaken => ": the record takes no fields from the one asked",
@@ -1784,11 +1783,13 @@ pub(crate) fn base_fit<V>(had: Base, asked: Base) -> Result<Coercion<V>, Why> {
             Some(asked) if had.widens_to(asked) => Ok(Coercion::INT_TO_RATIO),
             Some(_) | None => Err(Why::Other),
         },
-        Base::Chars(had) => match asked.chars() {
-            Some(asked) if asked == had => Ok(Coercion::SAME),
-            Some(asked) if asked.is_path() => Err(Why::TextForPath),
-            Some(_) | None => Err(Why::Other),
-        },
+        Base::Text => {
+            if asked == Base::Text {
+                Ok(Coercion::SAME)
+            } else {
+                Err(Why::Other)
+            }
+        }
     }
 }
 
@@ -1807,11 +1808,6 @@ pub mod coercion {
     /// An int as the ratio it is.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
     pub struct IntToRatio;
-
-    /// A text written out, read as a path. No type says a text is written
-    /// out, so only the stage that types a literal gives this.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
-    pub struct WrittenTextAsPath;
 
     /// `none` as an optional.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
@@ -1872,8 +1868,6 @@ pub enum Coercion<V = NoVar> {
     Same(coercion::Same),
     /// An int as the ratio it is.
     IntToRatio(coercion::IntToRatio),
-    /// A text written out, read as a path.
-    WrittenTextAsPath(coercion::WrittenTextAsPath),
     /// As the wrap says, then as the coercion inside it.
     Wrap(coercion::Wrapped<V>),
     /// `none` as an optional.
@@ -1907,7 +1901,6 @@ impl<V: TyVar> Coercion<V> {
         match self {
             Coercion::Same(_) => CitedText::from("as it is"),
             Coercion::IntToRatio(_) => CitedText::from("int to ratio"),
-            Coercion::WrittenTextAsPath(_) => CitedText::from("written text as path"),
             Coercion::Absent(_) => CitedText::from("none as optional"),
             Coercion::Variant(_) => CitedText::from("value as the name of its variant"),
             Coercion::Provides(_) => CitedText::from("provider's value as the interface's"),
@@ -2034,7 +2027,6 @@ impl<V> Coercion<V> {
         match self {
             Coercion::Same(_) => true,
             Coercion::IntToRatio(_)
-            | Coercion::WrittenTextAsPath(_)
             | Coercion::Wrap(_)
             | Coercion::Absent(_)
             | Coercion::Arms(_)
@@ -2057,7 +2049,6 @@ impl<V> Coercion<V> {
             Coercion::Provides(by) => Some(by),
             Coercion::Same(_)
             | Coercion::IntToRatio(_)
-            | Coercion::WrittenTextAsPath(_)
             | Coercion::Wrap(_)
             | Coercion::Absent(_)
             | Coercion::Arms(_)
@@ -2075,10 +2066,7 @@ impl<V> Coercion<V> {
     /// part of it does. A wrap reads the same value, held another way.
     pub fn changes_value(&self) -> bool {
         match self {
-            Coercion::Same(_)
-            | Coercion::IntToRatio(_)
-            | Coercion::WrittenTextAsPath(_)
-            | Coercion::Absent(_) => false,
+            Coercion::Same(_) | Coercion::IntToRatio(_) | Coercion::Absent(_) => false,
             Coercion::Wrap(coercion::Wrapped(_, then))
             | Coercion::Element(coercion::Element(then)) => then.changes_value(),
             Coercion::Pair(coercion::Pair(key, then)) => {
@@ -2147,7 +2135,6 @@ impl<V> Coercion<V> {
         match self {
             Coercion::Same(_)
             | Coercion::IntToRatio(_)
-            | Coercion::WrittenTextAsPath(_)
             | Coercion::Absent(_)
             | Coercion::Named(_)
             | Coercion::Variant(_)
@@ -2167,28 +2154,6 @@ impl<V> Coercion<V> {
             }
         }
     }
-
-    /// Whether it reads a text written out as a path, which is a path of
-    /// its own and not the text.
-    #[must_use]
-    pub fn spells_path(&self) -> bool {
-        match self {
-            Coercion::WrittenTextAsPath(_) => true,
-            Coercion::Wrap(coercion::Wrapped(wrap, then)) => wrap.is_retype() && then.spells_path(),
-            Coercion::Same(_)
-            | Coercion::IntToRatio(_)
-            | Coercion::Absent(_)
-            | Coercion::Arms(_)
-            | Coercion::Upcast(_)
-            | Coercion::Element(_)
-            | Coercion::Pair(_)
-            | Coercion::Tuple(_)
-            | Coercion::Args(_)
-            | Coercion::Named(_)
-            | Coercion::Variant(_)
-            | Coercion::Provides(_) => false,
-        }
-    }
 }
 
 // Written by hand: a derive would bound each form by the coercion it
@@ -2202,7 +2167,6 @@ where
         match self {
             Coercion::Same(_)
             | Coercion::IntToRatio(_)
-            | Coercion::WrittenTextAsPath(_)
             | Coercion::Absent(_)
             | Coercion::Named(_)
             | Coercion::Variant(_)
@@ -2241,7 +2205,6 @@ where
         Ok(match self {
             Coercion::Same(form) => Coercion::Same(*form),
             Coercion::IntToRatio(form) => Coercion::IntToRatio(*form),
-            Coercion::WrittenTextAsPath(form) => Coercion::WrittenTextAsPath(*form),
             Coercion::Absent(form) => Coercion::Absent(*form),
             Coercion::Named(form) => Coercion::Named(*form),
             Coercion::Variant(form) => Coercion::Variant(*form),
@@ -2344,14 +2307,6 @@ impl<V> Wrap<V> {
         match self {
             Wrap::Retype(retype) => retype.asks(),
             Wrap::Lift | Wrap::Present | Wrap::Inject(_) => None,
-        }
-    }
-
-    /// Whether it reads the value at a type with the same values.
-    const fn is_retype(&self) -> bool {
-        match self {
-            Wrap::Retype(_) => true,
-            Wrap::Lift | Wrap::Present | Wrap::Inject(_) => false,
         }
     }
 }

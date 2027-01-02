@@ -1,6 +1,7 @@
 # fair
 use std.store
 use std.view
+use std.paths { base_name, join_path, parent, path, stem }
 store.dir state { path = ".fairbanks" }
 store.dir merges { path = "merge", under = state }
 store.file saved { path = "s.json", under = merges, holds = text, format = text }

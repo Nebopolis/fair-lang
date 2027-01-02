@@ -227,7 +227,7 @@ impl Reads {
         let is_unlimited = |ty| {
             matches!(
                 layer.signed().types().kind(ty),
-                TyForm::Base(kinds::BaseOf(Base::Chars(_) | Base::Num(_)))
+                TyForm::Base(kinds::BaseOf(Base::Text | Base::Num(_)))
             )
         };
         let taken = self.calls.iter().filter_map(|(_, takes)| match takes {

@@ -69,9 +69,10 @@ noncomputable def semOf (D : Design) (F : Fns) : Sem where
 def Gives (D : Design) (F : Fns) (f : Fn) : Prop :=
   ∀ tys args, tys.length = f.sorts.length → Typed D (f.sorts.zip tys) f.takes args →
     ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true ∧
-    ∀ t, f.body = some t →
+    (∀ t, f.body = some t →
       den (semOf D F) (f.sorts.zip tys) t (envOf f.takes args) ≠ .bad →
-      F f.name tys args = den (semOf D F) (f.sorts.zip tys) t (envOf f.takes args)
+      F f.name tys args = den (semOf D F) (f.sorts.zip tys) t (envOf f.takes args)) ∧
+    (f.body = none → computed f.name args ≠ .bad → F f.name tys args = computed f.name args)
 
 /-- That the fact `f` does not fail at any sorts. One with no value says
 nothing. -/

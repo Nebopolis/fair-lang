@@ -1,5 +1,6 @@
 # fair
 use std.store
+use std.paths { path }
 record at_key { key: path }
 record at_name { name: path }
 store.dir home { path = "/home" }

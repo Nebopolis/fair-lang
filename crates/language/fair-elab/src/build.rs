@@ -16,7 +16,7 @@ use fair_syntax::{Expr, InStore, InlineParts, Item, ItemFold, Member, Node, Node
 use fair_terms::{Arose, AskHow, Building, Constructed, FieldSource};
 use fair_types::codes::TypesCode;
 use fair_types::fit::Fit;
-use fair_types::kind::{Base, Chars, Fills, HolesName, OpenTy, Ty};
+use fair_types::kind::{Base, Fills, HolesName, OpenTy, Ty};
 use fair_types::read::Ctx;
 
 use crate::elab::Elab;
@@ -443,8 +443,65 @@ impl<'a> Elab<'_, 'a> {
         if let Some(why) = self.cause(&[holes]) {
             return self.broken(why, at, vec![base, holes]);
         }
-        let ty = self.types.open_mut().base(Base::Chars(Chars::Text));
+        let ty = self.types.open_mut().base(Base::Text);
         self.lower_fill(base, holes, ty, at)
+    }
+
+    /// Builds a value of `from_text` record `record` (at type `record_ty`, with required text
+    /// field `field`) from a written text `text` at `at`, bypassing field privacy and checking
+    /// both the field's refinement and the record's invariant.
+    pub(super) fn build_from_text(
+        &mut self,
+        at: NodeRef,
+        record_ty: OpenTy,
+        record: RecordId,
+        field: FieldId,
+        text: Box<str>,
+    ) -> DraftTerm {
+        let text_ty = self.types.open_mut().base(Base::Text);
+        let lit = self.lower_text(text, text_ty, at);
+        let args = self
+            .types
+            .tables()
+            .1
+            .ty(record_ty)
+            .laid_out_at()
+            .map_or_default(|(_, args)| args.to_vec());
+        let asked = match self.slots(record, &args) {
+            Ok(asked) => asked,
+            Err(why) => return self.broken(why, at, vec![lit]),
+        };
+        let mut fields = Vec::with_capacity(asked.len());
+        let mut given_lit = lit;
+        for slot in &asked {
+            if slot.field == field {
+                let checked = self.coerce(lit, slot.ty);
+                given_lit = checked;
+                fields.push((
+                    slot.field,
+                    FieldSource::Given {
+                        term: checked,
+                        punned: false,
+                    },
+                ));
+            } else {
+                fields.push((slot.field, FieldSource::Default));
+            }
+        }
+        if let Some(why) = self.cause(&[given_lit]) {
+            return self.broken(why, at, vec![given_lit]);
+        }
+        let holder = self.types.open_mut().record(record, args);
+        let ty = self.types.settle(holder);
+        let term = self.lower_make(
+            &[given_lit],
+            Constructed::Record(record),
+            Box::new([]),
+            fields.into(),
+            (ty, at),
+        );
+        self.owes_built(FieldOwner::Record(record), term, ty);
+        term
     }
 
     pub(super) fn build_record(

@@ -20,7 +20,7 @@ use fair_terms::{
 };
 use fair_types::codes::TypesCode;
 use fair_types::fit::compare::Compared;
-use fair_types::kind::{Base, Chars, OpenTy, Ty};
+use fair_types::kind::{Base, OpenTy, TextRead, Ty};
 use fair_types::num::NumType;
 use fair_types::read::LocalKind;
 
@@ -1224,14 +1224,46 @@ impl<'p> PatFold<'p> for Matching<'_, '_, 'p> {
     }
 
     fn text_is(&mut self, text: &'p str) -> Matched {
-        let of = self.elab.types.open_mut().base(Base::Chars(Chars::Text));
-        self.elab.literal(
-            self.at,
-            Written::Text(text.into()),
-            of,
-            "it is a text",
-            self.subject,
-        )
+        let read = {
+            let (signed, open) = self.elab.types.tables();
+            match open.ty(self.subject).text_read(signed.shapes()) {
+                TextRead::FromText { ty, record, field } => Some(Ok((ty, record, field))),
+                TextRead::Ambiguous(arms) => Some(Err(arms)),
+                TextRead::Text | TextRead::Template(_) => None,
+            }
+        };
+        match read {
+            Some(Ok((ty, record, field))) => {
+                let term = self
+                    .elab
+                    .build_from_text(self.at, ty, record, field, text.into());
+                if let Some(why) = self.elab.cause(&[term]) {
+                    return self.elab.no_pat(why, self.at, self.subject);
+                }
+                let of = self.elab.ty_of(term);
+                let read = (Vec::new(), self.subject, Leaves::Unsaid);
+                self.elab.test(
+                    self.at,
+                    Test::Value(term),
+                    (self.subject, of, Compared::Values),
+                    read,
+                )
+            }
+            Some(Err(arms)) => {
+                let what = self.elab.ambiguous_from_text(&arms);
+                self.elab.bad_pat(self.at, what, self.subject)
+            }
+            None => {
+                let of = self.elab.types.open_mut().base(Base::Text);
+                self.elab.literal(
+                    self.at,
+                    Written::Text(text.into()),
+                    of,
+                    "it is a text",
+                    self.subject,
+                )
+            }
+        }
     }
 
     fn truth_is(&mut self, value: bool) -> Matched {

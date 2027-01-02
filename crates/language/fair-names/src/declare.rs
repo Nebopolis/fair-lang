@@ -183,6 +183,8 @@ pub(crate) struct Work<'p> {
     pub(crate) units: Vec<(Node<'p, Name>, ScopeId)>,
     /// The `given <word>` each declaration carries.
     pub(crate) marks: Marks,
+    /// Fields that declare a default value.
+    pub(crate) default_fields: std::collections::BTreeSet<FieldId>,
     /// What the stage that reads types takes.
     pub(crate) sign: ToSign,
     /// What the stage that types expressions takes.
@@ -209,6 +211,7 @@ impl Work<'_> {
             bys: Vec::new(),
             units: Vec::new(),
             marks: Marks::default(),
+            default_fields: std::collections::BTreeSet::new(),
             sign: ToSign::empty(),
             unelaborated: Unelaborated::empty(),
         }
@@ -254,6 +257,7 @@ impl ToSign {
             rules: Vec::new(),
             answers: Vec::new(),
             on_fields: Vec::new(),
+            on_records: Vec::new(),
         }
     }
 }
@@ -281,6 +285,8 @@ pub struct ToSign {
     pub answers: Vec<(AnswerId, NodeId<Id<Name>>)>,
     /// Each attribute of a field, by the last name of its record's path.
     pub on_fields: Vec<(FieldId, NodeRef)>,
+    /// Each attribute of a record, by the last name of its record's path.
+    pub on_records: Vec<(RecordId, NodeRef)>,
 }
 
 /// The scopes of an effect or a function that what reaches it gives: the
@@ -920,10 +926,12 @@ impl<'p> FileWalk<'_, 'p> {
         let around = self.within.replace(last);
         self.items(attr.items(), scope);
         self.within = around;
-        if let Holder::Decl(symbol) = of
-            && let Some(field) = FieldId::of(symbol)
-        {
-            self.work.sign.on_fields.push((field, last));
+        if let Holder::Decl(symbol) = of {
+            if let Some(field) = FieldId::of(symbol) {
+                self.work.sign.on_fields.push((field, last));
+            } else if let Some(record) = RecordId::of(symbol) {
+                self.work.sign.on_records.push((record, last));
+            }
         }
         // An attribute on a line with no symbol reads as its folder's.
         let owner = match of {
@@ -1074,6 +1082,7 @@ impl<'p> FileWalk<'_, 'p> {
             }
             self.ty(field.ty(), scope);
             if let Some(default) = field.default() {
+                self.work.default_fields.insert(symbol);
                 // A default stands in its field's name, where its error is.
                 let around = self.within.replace(named.at());
                 self.value(default, scope);
@@ -1272,7 +1281,7 @@ impl<'p> FileWalk<'_, 'p> {
     /// member of that, is named from another folder as the mark says.
     fn marked(&mut self, exported: bool, walk: impl FnOnce(&mut Self)) {
         let around = self.vis;
-        self.vis = if exported {
+        self.vis = if exported || self.realm == Realm::Std {
             Vis::Exported
         } else {
             Vis::Private

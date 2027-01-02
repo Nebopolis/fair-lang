@@ -83,43 +83,6 @@ fn middle[T](sorted: list[T]) → T? = (
   | @half → nth(sorted, half)
 )
 
-section path_natives
-
-pub fn under_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = (
-  match (text_in(p), text_in(q))
-  | (@a, @b) when a ≠ none ∧ b ≠ none → Result.ok { value = truth { holds = is_under(a, b) } }
-  | _ → Result.err { error = NoValue.outside { at } }
-)
-pub fn join_path_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = (
-  match (text_in(p), text_in(q))
-  | (@a, @b) when a ≠ none ∧ b ≠ none → Result.ok { value = text_value(read_from(a, b)) }
-  | _ → Result.err { error = NoValue.outside { at } }
-)
-fn unslashed(p: text) → text = strings.without_end(p, "/")
-fn is_under(p: text, q: text) → bool = (
-  match (q, unslashed(q))
-  | ("", _) → p = ""
-  | (_, "") → starts_with(p, "/")
-  | (_, @top) → unslashed(p) = top ∨ starts_with(unslashed(p), top ++ "/")
-)
-  rule every_path_is_under_itself must then p = q ⇒ result
-  rule a_step_below_a_path_is_under_it must then (
-    q ≠ "" ∧ ¬ strings.ends_with(q, "/") ∧ p = q ++ "/a" ⇒ result
-  )
-    via holds_by { rules = { strings.without_end.leaves_a_text_that_does_not_end_in_it } }
-  rule nothing_else_is_under_the_empty_path must then q = "" ∧ p ≠ "" ⇒ ¬ result
-fn read_from(p: text, q: text) → text = (
-  match starts_with(q, "/") ∨ p = "" | true → q | false → unslashed(p) ++ "/" ++ q
-)
-  rule an_absolute_path_reads_from_nowhere must then starts_with(q, "/") ⇒ result = q
-  rule what_is_read_from_the_root_lies_under_it must when (
-    p ≠ "" ∧ unslashed(p) = "" ∧ ¬ starts_with(q, "/")
-  ) then is_under(result, p)
-  rule what_is_read_starts_with_its_dir must when p ≠ "" ∧ ¬ starts_with(q, "/") then starts_with(
-    result,
-    unslashed(p) ++ "/"
-  )
-
 section a_value_held_by_no_member
 
 pub fn fresh_value(among: EvalValue, numbers: bool?, at: NodeRef) → Evaluated = (

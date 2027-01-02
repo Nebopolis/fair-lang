@@ -1114,7 +1114,7 @@ impl<'m> Values<'m> {
             (TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int))), ValueOf::Num(n)) => {
                 n.as_int().is_some()
             }
-            (TyForm::Base(kinds::BaseOf(Base::Chars(_))), ValueOf::Text(_))
+            (TyForm::Base(kinds::BaseOf(Base::Text)), ValueOf::Text(_))
             | (TyForm::Base(kinds::BaseOf(Base::Num(_))) | TyForm::Quantity(_), ValueOf::Num(_)) => {
                 true
             }
@@ -1140,7 +1140,7 @@ impl<'m> Values<'m> {
             each.collect()
         };
         let mut each: Vec<EvalValue> = match kind {
-            TyForm::Base(kinds::BaseOf(Base::Chars(_))) => plain_texts().map(text).collect(),
+            TyForm::Base(kinds::BaseOf(Base::Text)) => plain_texts().map(text).collect(),
             TyForm::Opaque(of) => opaque(OpaqueKind::Type(of.0)),
             TyForm::Met(_) => opaque(OpaqueKind::Interface),
             _ => (NUMBERS.iter())
@@ -1357,7 +1357,7 @@ impl<'m> Values<'m> {
     /// `own` of them.
     fn small(&self, bare: TyId, own: &Own) -> Vec<EvalValue> {
         let number = match self.model.signed().types().kind(bare) {
-            TyForm::Base(kinds::BaseOf(Base::Chars(_))) => return self.small_texts(own),
+            TyForm::Base(kinds::BaseOf(Base::Text)) => return self.small_texts(own),
             TyForm::Base(kinds::BaseOf(Base::Num(of))) => Some(*of),
             TyForm::Quantity(_) | TyForm::Param(_) => None,
             _ => return Vec::new(),

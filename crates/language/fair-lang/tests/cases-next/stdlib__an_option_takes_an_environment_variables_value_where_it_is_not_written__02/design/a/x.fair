@@ -1,5 +1,6 @@
 # fair
 use std.cli
+use std.paths { path }
 record side { host: text via cli.env { name = "DEPOT_HOST" }, port: int = 22 }
 record globals { region: text? via cli.env { name = "DEPOT_REGION" } }
 enum command =

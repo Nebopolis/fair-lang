@@ -13,8 +13,6 @@ pub(crate) enum Why {
     ListForSet,
     /// A set where a list is asked.
     SetForList,
-    /// A text that is not written out where a path is asked.
-    TextForPath,
     /// An optional where a value is asked.
     MayBeNone,
     /// No arm of the sum asked takes it.

@@ -255,88 +255,176 @@ theorem joined_starts_with : fact.«law(std.core.joined_starts_with)».Holds D F
   right
   fair [textOp2]
 
-theorem under_itself : fact.«law(std.core.under_itself)».Holds D F ρ := by
+theorem under_itself (a : Answers D F) : fact.«law(std.paths.under_itself)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
-  fair [textOp2, under_refl]
+  fair [under_gives a, under_refl]
 
-theorem under_passes_on : fact.«law(std.core.under_passes_on)».Holds D F ρ := by
+theorem under_passes_on (a : Answers D F) : fact.«law(std.paths.under_passes_on)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
   rintro _ ⟨q, rfl⟩
   right
   rintro _ ⟨r, rfl⟩
   right
-  fair [textOp2]
+  fair [under_gives a]
   have := @under_trans p.toList q.toList r.toList
   grind
 
-theorem join_keeps_absolute : fact.«law(std.core.join_keeps_absolute)».Holds D F ρ := by
+theorem under_empty (a : Answers D F) : fact.«law(std.paths.under_empty)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
   rintro _ ⟨q, rfl⟩
   right
-  fair [textOp, textOp2, ofChars]
+  fair [under_gives a, iffV]
+  by_cases hp : p = ""
+  · subst hp
+    right
+    by_cases hq : q = ""
+    · subst hq; simp [underC]
+    · have hne : q.toList ≠ [] := by simpa using hq
+      have hf : underC [] q.toList = false := by
+        cases e : underC [] q.toList
+        · rfl
+        · exact absurd (under_nil_left.1 e) hne
+      simpa [hq] using hf
+  · exact .inl hp
+
+theorem empty_holds_itself_alone (a : Answers D F) :
+    fact.«law(std.paths.empty_holds_itself_alone)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
+  rintro _ ⟨p, rfl⟩
+  right
+  rintro _ ⟨q, rfl⟩
+  right
+  fair [under_gives a, iffV]
+  by_cases hq : q = ""
+  · subst hq
+    right
+    by_cases hp : p = ""
+    · subst hp; simp [underC]
+    · have hne : p.toList ≠ [] := by simpa using hp
+      have hf : underC p.toList [] = false := by
+        cases e : underC p.toList []
+        · rfl
+        · exact absurd (under_nil_right.1 e) hne
+      simpa [hp] using hf
+  · exact .inl hq
+
+theorem under_descendant (a : Answers D F) : fact.«law(std.paths.under_descendant)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
+  rintro _ ⟨p, rfl⟩
+  right
+  rintro _ ⟨q, rfl⟩
+  right
+  rintro _ ⟨r, rfl⟩
+  right
+  fair [under_gives a]
+  have := @under_trans p.toList q.toList r.toList
+  grind
+
+theorem join_keeps_absolute (a : Answers D F) :
+    fact.«law(std.paths.join_keeps_absolute)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
+  rintro _ ⟨p, rfl⟩
+  right
+  rintro _ ⟨q, rfl⟩
+  right
+  fair [absolute_gives a, join_path_gives a]
   by_cases h : q.toList.head? = some '/' ∨ p = ""
   · right; rcases h with h | rfl <;> simp [joinPathC, *]
   · left; simpa using h
 
-theorem base_is_one_step : fact.«law(std.core.base_is_one_step)».Holds D F ρ := by
+theorem base_is_one_step (a : Answers D F) : fact.«law(std.paths.base_is_one_step)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
   rintro _ ⟨b, rfl⟩
   right
-  fair [textOp, textOp2, ofChars]
+  fair [base_name_gives a, parent_gives a]
   by_cases h : b = String.ofList (lastStep p.toList)
   · right; subst h; simp [parent_lastStep]
   · exact .inl h
 
-theorem parent_and_base_join : fact.«law(std.core.parent_and_base_join)».Holds D F ρ := by
+theorem parent_and_base_join (a : Answers D F) :
+    fact.«law(std.paths.parent_and_base_join)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
-  rintro _ ⟨a, rfl⟩
+  rintro _ ⟨pa, rfl⟩
   right
   rintro _ ⟨b, rfl⟩
   right
-  fair [textOp, textOp2, ofChars, plain_iff]
-  by_cases h : a = String.ofList (parentC p.toList) ∧ b = String.ofList (lastStep p.toList) ∧ Plain p.toList
+  fair [parent_gives a, base_name_gives a, join_path_gives a, plain_gives a, plain_iff]
+  by_cases h : pa = String.ofList (parentC p.toList) ∧ b = String.ofList (lastStep p.toList) ∧ Plain p.toList
   · obtain ⟨rfl, rfl, h⟩ := h
     right; simp [join_parent_lastStep h]
   · left; grind
 
-theorem join_ends_in_base : fact.«law(std.core.join_ends_in_base)».Holds D F ρ := by
+theorem join_ends_in_base (a : Answers D F) : fact.«law(std.paths.join_ends_in_base)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
   rintro _ ⟨q, rfl⟩
   right
-  fair [textOp, textOp2, ofChars, plain_iff]
+  fair [base_name_gives a, join_path_gives a, plain_gives a, plain_iff]
   by_cases h : Plain q.toList
   · right; rw [lastStep_join h]
   · exact .inl h
 
-theorem join_lies_under : fact.«law(std.core.join_lies_under)».Holds D F ρ := by
+theorem join_lies_under (a : Answers D F) : fact.«law(std.paths.join_lies_under)».Holds D F ρ := by
   intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
   rintro _ ⟨p, rfl⟩
   right
   rintro _ ⟨q, rfl⟩
   right
-  fair [textOp, textOp2, ofChars, plain_iff]
+  fair [join_path_gives a, plain_gives a, under_gives a, plain_iff]
   by_cases h : p ≠ "" ∧ Plain q.toList
   · right; exact under_join (by simpa using h.1) h.2
   · left; grind
+
+theorem parent_is_shorter (a : Answers D F) : fact.«law(std.paths.parent_is_shorter)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
+  rintro _ ⟨p, rfl⟩
+  right
+  fair [parent_gives a, lengthV, members?]
+  by_cases h : p = "" ∨ p = "/"
+  · left; rcases h with rfl | rfl <;> decide
+  · right
+    simp only [not_or] at h
+    have hlt := parent_shorter (cs := p.toList) (by simpa using h.1) (by
+      intro e; exact h.2 (by rw [← String.ofList_toList (s := p), e]))
+    exact_mod_cast hlt
+
+theorem parent_ignores_trailing_slash (a : Answers D F) :
+    fact.«law(std.paths.parent_ignores_trailing_slash)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families]
+  rintro _ ⟨p, rfl⟩
+  right
+  rintro _ ⟨q, rfl⟩
+  right
+  fair [parent_gives a]
+  by_cases h : q = p ++ "/"
+  · left
+    subst h
+    have e : (p ++ "/").toList = p.toList ++ ['/'] := by simp
+    rw [e, parent_snoc_slash]
+  · exact .inr h
 
 /-! ### Every law -/
 
@@ -344,33 +432,36 @@ theorem join_lies_under : fact.«law(std.core.join_lies_under)».Holds D F ρ :=
 def assumed : List String :=
   ["law(std.git.one_ref_per_branch)", "promise(std.git.branch_ref)"]
 
-/-- Each law of std holds of every design, whatever its functions give, but for the laws
-assumed. A promise holds where the functions give what `Answers` says, as those of `answer`
-do. One the goal `std.promises` lists is never assumed. -/
+/-- Each law of std holds of every design where `Answers D F` gives std's functions and
+families, as `answer` does, but for the laws assumed. One the goal `std.promises` lists is
+never assumed. -/
 theorem laws : ∀ f ∈ facts, (f.2.from_ ∈ assumed ∧ f.1 ∉ ask.«std.promises».shares) ∨
-    ∀ D F ρ, (f.1 ∉ ask.«std».shares → Answers D F) → f.2.Holds D F ρ := by
+    ∀ D F ρ, Answers D F → f.2.Holds D F ρ := by
   simp only [facts, List.forall_mem_cons]
-  exact ⟨.inr fun _ _ _ _ => base_is_one_step, .inr fun _ _ _ _ => join_ends_in_base,
-    .inr fun _ _ _ _ => join_keeps_absolute, .inr fun _ _ _ _ => join_lies_under,
-    .inr fun _ _ _ _ => joined_starts_with, .inr fun _ _ _ _ => parent_and_base_join,
-    .inr fun _ _ _ _ => under_itself, .inr fun _ _ _ _ => under_passes_on,
+  exact ⟨.inr fun _ _ _ _ => joined_starts_with,
     .inr fun _ _ _ _ => unlike_lists_have_an_unlike_pair, .inl (by decide),
     .inr fun _ _ _ _ => abs_bounds, .inr fun _ _ _ _ => product_negatives,
     .inr fun _ _ _ _ => product_opposite, .inr fun _ _ _ _ => product_order,
     .inr fun _ _ _ _ => product_positive, .inr fun _ _ _ _ => quotient_order,
     .inr fun _ _ _ _ => quotient_share, .inr fun _ _ _ _ => quotient_sign,
+    .inr fun _ _ _ a => base_is_one_step a, .inr fun _ _ _ a => empty_holds_itself_alone a,
+    .inr fun _ _ _ a => join_ends_in_base a, .inr fun _ _ _ a => join_keeps_absolute a,
+    .inr fun _ _ _ a => join_lies_under a, .inr fun _ _ _ a => parent_and_base_join a,
+    .inr fun _ _ _ a => parent_ignores_trailing_slash a, .inr fun _ _ _ a => parent_is_shorter a,
+    .inr fun _ _ _ a => under_descendant a, .inr fun _ _ _ a => under_empty a,
+    .inr fun _ _ _ a => under_itself a, .inr fun _ _ _ a => under_passes_on a,
     .inr fun _ _ _ _ => inter_bounds,
     .inr fun _ _ _ _ => key_member, .inr fun _ _ _ _ => member_key, .inr fun _ _ _ _ => set_of_size,
     .inr fun _ _ _ _ => union_bounds, .inr fun _ _ _ _ => without_bounds,
-    .inr fun _ _ _ a => read_stored (a (by decide)),
-    .inr fun _ _ _ a => stored (a (by decide)), .inl (by decide),
-    .inr fun _ _ _ a => reach (a (by decide)), .inr fun _ _ _ a => denominator (a (by decide)),
-    .inr fun _ _ _ a => floor (a (by decide)), .inr fun _ _ _ a => dedupe (a (by decide)),
-    .inr fun _ _ _ _ => entries, .inr fun _ _ _ a => ordered_union (a (by decide)),
-    .inr fun _ _ _ a => rank (a (by decide)), .inr fun _ _ _ _ => values,
-    .inr fun _ _ _ a => chars (a (by decide)), .inr fun _ _ _ _ => decimal,
-    .inr fun _ _ _ a => hex_of (a (by decide)), .inr fun _ _ _ a => path_of (a (by decide)),
-    .inr fun _ _ _ a => split (a (by decide)), by simp⟩
+    .inr fun _ _ _ a => read_stored a,
+    .inr fun _ _ _ a => stored a, .inl (by decide),
+    .inr fun _ _ _ a => reach a, .inr fun _ _ _ a => denominator a,
+    .inr fun _ _ _ a => floor a, .inr fun _ _ _ a => dedupe a,
+    .inr fun _ _ _ _ => entries, .inr fun _ _ _ a => ordered_union a,
+    .inr fun _ _ _ a => rank a, .inr fun _ _ _ _ => values,
+    .inr fun _ _ _ a => chars a, .inr fun _ _ _ _ => decimal,
+    .inr fun _ _ _ a => hex_of a, .inr fun _ _ _ a => path_of a,
+    .inr fun _ _ _ a => split a, by simp⟩
 
 /-- The answer to each question of `std.json` is yes, so each rule it holds is shown. -/
 theorem yes : design.Yes := by

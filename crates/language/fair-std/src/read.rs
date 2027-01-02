@@ -25,10 +25,14 @@ const CORE: (Name, &str) = (
 
 /// The core types' other modules, each by its name and its text, in name
 /// order.
-const CORE_TYPES: [(Name, &str); 3] = [
+const CORE_TYPES: [(Name, &str); 4] = [
     (
         fair_base::fixed!(Name, "num"),
         include_str!("../std/num.fair"),
+    ),
+    (
+        fair_base::fixed!(Name, "paths"),
+        include_str!("../std/paths.fair"),
     ),
     (
         fair_base::fixed!(Name, "sets"),

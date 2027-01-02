@@ -978,19 +978,10 @@ fn native(op: fair_terms::Op, first: &Walked, rest: &[&Walked]) -> Walked {
         | Op::SplitOnce
         | Op::Split
         | Op::StartsWith
-        | Op::Under
-        | Op::PathText
         | Op::Lines
         | Op::SplitLines
         | Op::Trim
         | Op::Paragraphs
-        | Op::Absolute
-        | Op::Plain
-        | Op::Parent
-        | Op::Extension
-        | Op::BaseName
-        | Op::Stem
-        | Op::JoinPath
         | Op::Abs
         | Op::Fresh
         | Op::Head

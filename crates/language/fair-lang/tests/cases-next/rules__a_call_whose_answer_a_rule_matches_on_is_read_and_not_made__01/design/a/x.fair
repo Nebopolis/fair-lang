@@ -1,5 +1,6 @@
 # fair
 use std.observed
+use std.paths { path }
 enum ev = go | judged | troubled
 enum st = idle | busy | sorted | closed
 enum reason = no_title | empty_body | too_big

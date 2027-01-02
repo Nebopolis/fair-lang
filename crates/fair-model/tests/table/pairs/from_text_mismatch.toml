@@ -1,0 +1,24 @@
+of = "core.from_text: text mismatch"
+says = "A name of type `text` does not stand where a `via from_text` record is asked."
+guide = "6, Types and values: from_text"
+
+[both]
+"a.fair" = """
+# fair
+record slug { raw: text }
+  via from_text
+fn takes(s: slug) → text = s.raw
+const raw: text = "ok"
+"""
+
+[right]
+"b.fair" = """
+# fair
+const out: text = takes("ok")
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+const out: text = takes(raw)
+"""

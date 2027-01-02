@@ -5,6 +5,7 @@ guide = "9, Templates"
 [both]
 "a.fair" = """
 # fair
+use std.paths { path }
 record note_at { name: path }
 """
 

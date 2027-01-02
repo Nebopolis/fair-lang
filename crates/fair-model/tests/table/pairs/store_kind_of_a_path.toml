@@ -6,6 +6,7 @@ guide = "14, World facts; std.store"
 "b.fair" = """
 # fair
 use std.observed { observed }
+use std.paths { path }
 use std.store
 record by_name { name: text }
 store.dir room { path = "/tmp/room" }
@@ -19,6 +20,7 @@ fn look(p: path) → seen ∈ seen where self = gone ⇔ store.kind(p) = store.e
 [right]
 "a.fair" = """
 # fair
+use std.paths { path }
 use std.store
 rule r must then ∀ p ∈ path · look(p) = gone ⇒ store.size(p) = none
 """
@@ -26,6 +28,7 @@ rule r must then ∀ p ∈ path · look(p) = gone ⇒ store.size(p) = none
 [wrong]
 "a.fair" = """
 # fair
+use std.paths { path }
 use std.store
 rule r must then ∀ p ∈ path · look(p) = gone ⇒ store.kind(p) = store.entry_kind.regular
 """

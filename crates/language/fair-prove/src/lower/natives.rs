@@ -215,30 +215,11 @@ impl<'m, 's> Solving<'m, '_, 's> {
         let minus = self.engine.scale(-1, x)?;
         Ok(self.engine.ite(signed, Term::from(x), Term::from(minus))?)
     }
-
-    /// The path without its last segment: trailing `'/'` characters are
-    /// stripped first, then no `'/'` gives `""`, a last `'/'` at index 0 gives
-    /// `"/"`, and otherwise the prefix before that last `'/'`.
-    fn path_parent(&mut self, path: Sx<'s, SeqS>) -> Result<Term<'s>, NoTerm<'m>> {
-        let slash = self.engine.char('/');
-        let trimmed = self.engine.trim_end(path, slash)?;
-        let last = self.engine.last_index(trimmed, slash)?;
-        let zero = self.engine.int(0);
-        let none_found = self.engine.lt(last, zero)?;
-        let at_root = self.engine.same(last, zero)?;
-        let empty = self.engine.text("");
-        let root = self.engine.text("/");
-        let prefix = self.engine.take(path, last);
-        let found = self
-            .engine
-            .ite(at_root, Term::from(root), Term::from(prefix))?;
-        Ok(self.engine.ite(none_found, Term::from(empty), found)?)
-    }
 }
 
 /// The natives the theories own: the length, the optional reads of lists
-/// and maps, the sequences' operations and the paths' root test. Each of
-/// the others gives none, so the interpreter reads the call as any other.
+/// and maps, and the sequences' operations. Each of the others gives none,
+/// so the interpreter reads the call as any other.
 impl<'m, 's> CoreNatives<'m> for Solving<'m, '_, 's> {
     fn length(&mut self, of: Value<'m, 's>, sort: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
         Some(match of {
@@ -393,19 +374,6 @@ impl<'m, 's> CoreNatives<'m> for Solving<'m, '_, 's> {
         })
     }
 
-    fn under(
-        &mut self,
-        _: Value<'m, 's>,
-        _: Value<'m, 's>,
-        _: &Sort<'m, 's>,
-    ) -> Option<Value<'m, 's>> {
-        None
-    }
-
-    fn path_text(&mut self, path: Value<'m, 's>, sort: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        Some(path.map(|path| Lowered::of(path.term(), sort)))
-    }
-
     fn lines(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
         None
     }
@@ -419,45 +387,6 @@ impl<'m, 's> CoreNatives<'m> for Solving<'m, '_, 's> {
     }
 
     fn paragraphs(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        None
-    }
-
-    fn absolute(&mut self, path: Value<'m, 's>, sort: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        self.native([path], sort, |w, [path]| {
-            let root = w.engine.text("/");
-            Some(done(w.engine.starts_with(path.narrow().ok()?, root)))
-        })
-    }
-
-    fn plain(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        None
-    }
-
-    fn parent(&mut self, path: Value<'m, 's>, sort: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        self.native([path], sort, |w, [path]| {
-            let path = path.narrow().ok()?;
-            Some(w.path_parent(path))
-        })
-    }
-
-    fn extension(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        None
-    }
-
-    fn base_name(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        None
-    }
-
-    fn stem(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        None
-    }
-
-    fn join_path(
-        &mut self,
-        _: Value<'m, 's>,
-        _: Value<'m, 's>,
-        _: &Sort<'m, 's>,
-    ) -> Option<Value<'m, 's>> {
         None
     }
 

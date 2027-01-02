@@ -185,6 +185,4 @@ pub fn shares_values(had: Base, asked: Base) → Shared
   | _, _ when had = asked → Shared.always
   | Base.int, Base.ratio → Shared.always
   | Base.ratio, Base.int → Shared.whole
-  | Base.text, Base.path → Shared.always
-  | Base.path, Base.text → Shared.always
   | _, _ → Shared.never
