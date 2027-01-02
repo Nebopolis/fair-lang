@@ -18,7 +18,7 @@ use fair_value::Interim;
 use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
 use super::parts::Says;
-use super::session::{LocalBound, Meaning, Meant, Opens, Session};
+use super::session::{InstanceValue, LocalBound, Meaning, Meant, Opens, Session};
 use super::theory::{Readout, World};
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -471,10 +471,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             Err(ended) => ended,
         };
-        if let Some(one) = &self.head().instance.value
-            && declared.binds_instance()
-        {
-            return Ok(one.clone());
+        if declared.binds_instance() {
+            match &self.head().instance.value {
+                InstanceValue::None => {}
+                InstanceValue::One(one) => {
+                    if self.head().next.is_some() {
+                        return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+                    }
+                    return Ok(one.clone());
+                }
+                InstanceValue::Two { before, .. } => {
+                    return Ok(before.clone());
+                }
+                InstanceValue::AfterOnly {
+                    after,
+                    doer,
+                    starts,
+                } => {
+                    if starts.touches(|one| one.meets(doer)) {
+                        return Err(Why::NoInstanceBefore(at));
+                    }
+                    return Ok(after.clone());
+                }
+            }
         }
         if let Some(atom) = self.held_atom(declared, now) {
             return self.atom(&atom, ty, at, w);
@@ -498,7 +517,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// reads is a local of it.
     pub(super) fn held_atom(&self, local: LocalRef<'_>, moment: Moment) -> Option<Atom> {
         let instance = &self.head().instance;
-        if !local.binds_instance() || instance.value.is_some() {
+        if !local.binds_instance() || !matches!(instance.value, InstanceValue::None) {
             return None;
         }
         // A parameter and the value that answers are what a call gives,

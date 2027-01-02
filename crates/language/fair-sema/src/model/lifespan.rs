@@ -212,6 +212,22 @@ pub struct BadStartTarget {
     pub lifespan: Sym,
 }
 
+/// A start-outcome rule (`:=` / `:∈`) for a per-instance machine whose collection
+/// starts anew that reads an unprimed field of its instance not outliving the lifespan.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct BadStartRead {
+    /// The rule.
+    pub rule: RuleId,
+    /// Where the unprimed read stands.
+    pub at: NodeRef,
+    /// The instance place read.
+    pub place: Place,
+    /// The collection that starts anew.
+    pub collection: Place,
+    /// The lifespan root.
+    pub lifespan: Sym,
+}
+
 /// All lifespans of a design, their end steps, and structural lifespan findings.
 #[derive(Debug)]
 pub(crate) struct Lifespans {
@@ -223,6 +239,7 @@ pub(crate) struct Lifespans {
     start_outcome_rules: BTreeSet<RuleId>,
     unlifespanned: Vec<UnlifespannedWrite>,
     bad_start_targets: Vec<BadStartTarget>,
+    bad_start_reads: Vec<BadStartRead>,
     unheld_event_rules: Vec<(RuleId, Vec<VariantId>)>,
 }
 
@@ -592,6 +609,13 @@ impl Modelled {
         &self.lifespans().bad_start_targets
     }
 
+    /// Start-outcome rules (`:=` / `:∈`) for a per-instance machine whose collection starts anew
+    /// that read an unprimed field of the instance not outliving the lifespan.
+    #[must_use]
+    pub fn bad_start_reads(&self) -> &[BadStartRead] {
+        &self.lifespans().bad_start_reads
+    }
+
     /// Whether `variant` is the `ends` or `cuts` event of any `via lifespan` attribute type.
     #[must_use]
     pub fn is_lifespan_event(&self, variant: VariantId) -> bool {
@@ -697,6 +721,7 @@ struct EventRule {
     machine: Option<MachineId>,
     is_may: bool,
     stated_places: Vec<(NodeRef, Place)>,
+    unprimed_instance_reads: Vec<(NodeRef, Place)>,
     named_events: Vec<VariantId>,
     reads: Reach,
 }
@@ -721,6 +746,7 @@ impl Lifespans {
         let mut held_rules = BTreeSet::new();
         let mut start_outcome_rules = BTreeSet::new();
         let mut bad_start_targets = Vec::new();
+        let mut bad_start_reads = Vec::new();
         let mut supported: Vec<BTreeSet<VariantId>> = vec![BTreeSet::new(); event_rules.len()];
 
         for (idx, lifespan) in lifespans.iter_mut().enumerate() {
@@ -732,28 +758,16 @@ impl Lifespans {
                 &Reach::NOTHING,
                 &mut supported,
             );
-            for info in &event_rules {
-                if !info.stated_places.is_empty()
-                    && info
-                        .named_events
-                        .iter()
-                        .any(|ev| lifespan.kind.matches(*ev, true))
-                    && event_rule_attaches(info, idx, lifespan, &Reach::NOTHING)
-                {
-                    start_outcome_rules.insert(info.rule);
-                    held_rules.insert(info.rule);
-                    for (at, place) in &info.stated_places {
-                        if !lifespan.starts.touches(|one| one.holds(place)) {
-                            bad_start_targets.push(BadStartTarget {
-                                rule: info.rule,
-                                at: *at,
-                                place: place.clone(),
-                                lifespan: lifespan.root.sym(),
-                            });
-                        }
-                    }
-                }
-            }
+            let bad_read_rules = check_start_outcome_rules(
+                model,
+                idx,
+                lifespan,
+                &event_rules,
+                &mut start_outcome_rules,
+                &mut held_rules,
+                &mut bad_start_targets,
+                &mut bad_start_reads,
+            );
             let cuts = (lifespan.kind.cuts.is_some())
                 .then(|| cut_sources.get(&idx))
                 .flatten()
@@ -777,6 +791,7 @@ impl Lifespans {
                     writes_before,
                     &everywhere,
                     &event_rules,
+                    &bad_read_rules,
                 );
                 held_rules.extend(end.keeps.iter().map(|k| k.rule));
                 for &rule in end.says.iter().chain(&end.allows) {
@@ -798,6 +813,7 @@ impl Lifespans {
             start_outcome_rules,
             unlifespanned,
             bad_start_targets,
+            bad_start_reads,
             unheld_event_rules,
         }
     }
@@ -827,6 +843,72 @@ impl LifespanEnd {
     pub(crate) fn outcome_rules(&self) -> impl Iterator<Item = RuleId> + '_ {
         self.says.iter().chain(&self.allows).copied()
     }
+}
+
+/// Checks start-outcome rules attaching to `lifespan` for invalid targets (`steps.start_place`)
+/// and unprimed reads of reset instance fields on unkept collections (`steps.start_was`),
+/// returning the rules rejected for bad reads.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "records start-outcome rule findings into Lifespans::of accumulators"
+)]
+fn check_start_outcome_rules(
+    model: &Modelled,
+    idx: usize,
+    lifespan: &Lifespan,
+    event_rules: &[EventRule],
+    start_outcome_rules: &mut BTreeSet<RuleId>,
+    held_rules: &mut BTreeSet<RuleId>,
+    bad_start_targets: &mut Vec<BadStartTarget>,
+    bad_start_reads: &mut Vec<BadStartRead>,
+) -> BTreeSet<RuleId> {
+    let mut bad_read_rules = BTreeSet::new();
+    for info in event_rules {
+        if info.stated_places.is_empty()
+            || !info
+                .named_events
+                .iter()
+                .any(|ev| lifespan.kind.matches(*ev, true))
+            || !event_rule_attaches(info, idx, lifespan, &Reach::NOTHING)
+        {
+            continue;
+        }
+        start_outcome_rules.insert(info.rule);
+        held_rules.insert(info.rule);
+        for (at, place) in &info.stated_places {
+            if !lifespan.starts.touches(|one| one.holds(place)) {
+                bad_start_targets.push(BadStartTarget {
+                    rule: info.rule,
+                    at: *at,
+                    place: place.clone(),
+                    lifespan: lifespan.root.sym(),
+                });
+            }
+        }
+        let unkept_collection = info
+            .machine
+            .and_then(|m| model.machine(m)?.ok()?.collection().cloned())
+            .filter(|col| lifespan.starts.touches(|one| one.holds(col)));
+        if let Some(collection) = unkept_collection {
+            let mut has_bad_read = false;
+            for (at, place) in &info.unprimed_instance_reads {
+                if lifespan.starts.touches(|one| one.meets(place)) {
+                    has_bad_read = true;
+                    bad_start_reads.push(BadStartRead {
+                        rule: info.rule,
+                        at: *at,
+                        place: place.clone(),
+                        collection: collection.clone(),
+                        lifespan: lifespan.root.sym(),
+                    });
+                }
+            }
+            if has_bad_read {
+                bad_read_rules.insert(info.rule);
+            }
+        }
+    }
+    bad_read_rules
 }
 
 /// Walks parent declarations to find the nearest enclosing lifespan root.
@@ -1237,6 +1319,16 @@ fn collect_event_rules(
         if is_may && stated_places.is_empty() {
             continue;
         }
+        let mut unprimed_instance_reads = Vec::new();
+        if !stated_places.is_empty() && machine.is_some() {
+            for term_id in parts.when.into_iter().chain([parts.then]) {
+                collect_unprimed_instance_reads(
+                    opened.terms.term(term_id),
+                    &doer,
+                    &mut unprimed_instance_reads,
+                );
+            }
+        }
         let stands_in = machine
             .and_then(|m| lookup.of_sym(Some(m.symbol())))
             .or_else(|| lookup.of_sym(Some(rule.symbol())));
@@ -1246,6 +1338,7 @@ fn collect_event_rules(
             machine,
             is_may,
             stated_places,
+            unprimed_instance_reads,
             named_events,
             reads: kept_reads(
                 model,
@@ -1257,6 +1350,29 @@ fn collect_event_rules(
         });
     }
     out
+}
+
+/// Collects every unprimed read of the machine's instance (or any field of it)
+/// under `term`, skipping primed places.
+fn collect_unprimed_instance_reads(
+    term: fair_terms::TermRef<'_>,
+    doer: &Place,
+    out: &mut Vec<(NodeRef, Place)>,
+) {
+    if let Some(place_ref) = term.place() {
+        if let Some(place) = Place::of(&place_ref, doer)
+            && place.root() == doer.root()
+        {
+            out.push((place_ref.at, place));
+        }
+        return;
+    }
+    if matches!(term.form(), fair_terms::Form::Primed(_)) {
+        return;
+    }
+    for child in term.children() {
+        collect_unprimed_instance_reads(child, doer, out);
+    }
 }
 
 fn event_rule_attaches(
@@ -1367,6 +1483,10 @@ fn point_4_asks(reads: &Reach, starts: &Reach, changed: &Reach, clk: &Reach) -> 
 
 /// Builds one [`LifespanEnd`] step from design-wide rules (`everywhere`) and lifespan
 /// event rules (`event_rules`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "gathers rules and refinements for one lifespan end step"
+)]
 fn build_end_step(
     model: &Modelled,
     idx: usize,
@@ -1375,6 +1495,7 @@ fn build_end_step(
     writes_before: Reach,
     everywhere: &[Everywhere],
     event_rules: &[EventRule],
+    bad_read_rules: &BTreeSet<RuleId>,
 ) -> LifespanEnd {
     let is_cut = cut.is_some();
     let clk = clock(model);
@@ -1390,6 +1511,9 @@ fn build_end_step(
 
     // 1. Start-outcome rules (`:=` / `:∈`) and explicit event rules.
     for info in event_rules {
+        if bad_read_rules.contains(&info.rule) {
+            continue;
+        }
         match end_event_ask(info, idx, lifespan, is_cut, &writes_before) {
             StepAsk::Asked => {
                 if info.reads.places().is_some() {

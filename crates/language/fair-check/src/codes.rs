@@ -173,6 +173,11 @@ pub(crate) enum StepsCode {
     /// not starting anew in that lifespan.
     #[codes(code = "start_place", severity = Error)]
     StartPlace,
+    /// A start rule (`:=` or `:∈` on a lifespan event) for a per-instance
+    /// machine whose collection starts anew that reads an unprimed field of
+    /// its instance not outliving the lifespan.
+    #[codes(code = "start_was", severity = Error)]
+    StartWas,
 }
 
 /// The codes of the `flows` kind: flow ends, the items each flow carries,

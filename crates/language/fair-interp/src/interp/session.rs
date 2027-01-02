@@ -269,12 +269,92 @@ pub(super) enum CallReading<'m> {
     Quantified(TermRef<'m>),
 }
 
+/// The value(s) a binder gives to a frame's instance.
+pub(super) enum InstanceValue<'m, W: Theory<'m>> {
+    /// No bound value: read from `Instance::place` at the frame's moment(s).
+    None,
+    /// One bound value, where the frame has one moment.
+    One(Meant<'m, W>),
+    /// Two bound values (`before` for unprimed reads, `after` for primed reads),
+    /// where the frame has two moments and the member is kept across the step.
+    Two {
+        before: Meant<'m, W>,
+        after: Meant<'m, W>,
+    },
+    /// Only the member after the end (`after` for primed reads), where the frame
+    /// has two moments and the collection starts anew. Unprimed reads give a value
+    /// only where the place read outlives the lifespan (not in `starts`), and are
+    /// refused with [`Why::NoInstanceBefore`] otherwise.
+    AfterOnly {
+        after: Meant<'m, W>,
+        doer: Place,
+        starts: &'m Reach,
+    },
+}
+
+impl<'m, W: Theory<'m>> Clone for InstanceValue<'m, W> {
+    fn clone(&self) -> Self {
+        match self {
+            InstanceValue::None => InstanceValue::None,
+            InstanceValue::One(one) => InstanceValue::One(one.clone()),
+            InstanceValue::Two { before, after } => InstanceValue::Two {
+                before: before.clone(),
+                after: after.clone(),
+            },
+            InstanceValue::AfterOnly {
+                after,
+                doer,
+                starts,
+            } => InstanceValue::AfterOnly {
+                after: after.clone(),
+                doer: doer.clone(),
+                starts,
+            },
+        }
+    }
+}
+
 /// The instance a frame's body reads.
 pub(super) struct Instance<'m, W: Theory<'m>> {
     /// The place it is held in.
     pub(super) place: Place,
-    /// Its value, where a binder gives it.
-    pub(super) value: Option<Meant<'m, W>>,
+    /// Its bound value(s), where a binder gives them.
+    pub(super) value: InstanceValue<'m, W>,
+}
+
+impl<'m, W: Theory<'m>> Instance<'m, W> {
+    /// An instance bound to one value, for a frame with one moment.
+    pub(super) const fn at(place: Place, value: Meant<'m, W>) -> Self {
+        Instance {
+            place,
+            value: InstanceValue::One(value),
+        }
+    }
+
+    /// An instance bound to its value before and after, for a frame with two moments.
+    pub(super) const fn across(place: Place, before: Meant<'m, W>, after: Meant<'m, W>) -> Self {
+        Instance {
+            place,
+            value: InstanceValue::Two { before, after },
+        }
+    }
+
+    /// An instance bound only to its value after an end, for a collection that starts anew.
+    pub(super) const fn after_only(
+        place: Place,
+        after: Meant<'m, W>,
+        doer: Place,
+        starts: &'m Reach,
+    ) -> Self {
+        Instance {
+            place,
+            value: InstanceValue::AfterOnly {
+                after,
+                doer,
+                starts,
+            },
+        }
+    }
 }
 
 impl<'m, W: Theory<'m>> Clone for Instance<'m, W> {
@@ -288,7 +368,10 @@ impl<'m, W: Theory<'m>> Clone for Instance<'m, W> {
 
 impl<'m, W: Theory<'m>> From<Place> for Instance<'m, W> {
     fn from(place: Place) -> Self {
-        Instance { place, value: None }
+        Instance {
+            place,
+            value: InstanceValue::None,
+        }
     }
 }
 
@@ -398,12 +481,63 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             Opens::Goal | Opens::Moment | Opens::Member => self.brought.clone(),
             Opens::Callee | Opens::Law => None,
         };
+        let value = match (&self.instance.value, next) {
+            (InstanceValue::None, _) => InstanceValue::None,
+            // Keeping `One` in a two-moment frame causes any read of the instance to fail
+            // with `CheckerFault::UnexpectedForm` rather than silently reading another place.
+            (InstanceValue::One(one), _) => InstanceValue::One(one.clone()),
+            (InstanceValue::Two { before, after }, Some(_)) => InstanceValue::Two {
+                before: before.clone(),
+                after: after.clone(),
+            },
+            (InstanceValue::Two { before, after }, None) => {
+                let chosen = if Some(now) == self.next {
+                    after
+                } else {
+                    before
+                };
+                InstanceValue::One(chosen.clone())
+            }
+            (
+                InstanceValue::AfterOnly {
+                    after,
+                    doer,
+                    starts,
+                },
+                Some(_),
+            ) => InstanceValue::AfterOnly {
+                after: after.clone(),
+                doer: doer.clone(),
+                starts,
+            },
+            (
+                InstanceValue::AfterOnly {
+                    after,
+                    doer,
+                    starts,
+                },
+                None,
+            ) => {
+                if Some(now) == self.next {
+                    InstanceValue::One(after.clone())
+                } else {
+                    InstanceValue::AfterOnly {
+                        after: after.clone(),
+                        doer: doer.clone(),
+                        starts,
+                    }
+                }
+            }
+        };
         Opening {
             opens,
             types: Vec::new(),
             now,
             next,
-            instance: self.instance.clone(),
+            instance: Instance {
+                place: self.instance.place.clone(),
+                value,
+            },
             run: self.run.clone(),
             reading: self.reading,
             gave_of: self.gave_of.clone(),

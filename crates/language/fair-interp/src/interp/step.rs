@@ -2385,10 +2385,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let holds_of = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
-            let instance = Instance {
-                place: of.any_member(),
-                value: Some(one),
-            };
+            let instance = Instance::at(of.any_member(), one);
             let head = Opening {
                 instance,
                 ..s.head().over(Opens::Callee, (moment, None))

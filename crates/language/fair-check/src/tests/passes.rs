@@ -533,3 +533,208 @@ effect clear_mark writes claim.stored
         "mid-step crashes after write_mark and clear_mark must break: {findings:?}"
     );
 }
+
+#[test]
+fn start_was_reports_must_and_may_and_gives_the_check_nothing() {
+    for grade in ["must", "may"] {
+        let design = format!(
+            "\
+use std.observed {{ observed }}
+use std.process
+via process.runs
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {{
+  id: text via unique,
+  phase: Phase,
+  tally: (int where self ≥ 0)
+}}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule stays for job_life {grade} when process.process_event.restarted then tally' := tally + 1
+rule impossible must when process.process_event.restarted then (
+  ∀ b ∈ jobs' · b.tally = 0 ∧ b.id = \"no\"
+)
+"
+        );
+        let findings = found(&design);
+        assert!(
+            findings.iter().any(|(code, text)| code == "steps.start_was"
+                && text.contains("starts anew")
+                && text.contains("via unique")),
+            "expected steps.start_was for `{grade}` rule: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|(code, text)| code == "steps.breaks" && text.contains("impossible")),
+            "rule with steps.start_was must give the check nothing (`{grade}`): {findings:?}"
+        );
+        assert!(
+            !findings.iter().any(|(code, _)| code == "steps.unasked"),
+            "rule with steps.start_was must not also emit steps.unasked (`{grade}`): {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn start_was_checks_when_clause_and_allows_kept_fields() {
+    let in_when = "\
+use std.observed { observed }
+use std.process
+via process.runs
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique,
+  phase: Phase,
+  tally: (int where self ≥ 0)
+}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule cond for job_life must when process.process_event.restarted ∧ phase = Phase.busy then tally' := 0
+";
+    let findings = found(in_when);
+    assert!(
+        findings.iter().any(|(code, _)| code == "steps.start_was"),
+        "expected steps.start_was on unprimed field in `when`: {findings:?}"
+    );
+    let kept_field = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = \".x\" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique,
+  phase: Phase,
+  stored: bool via store.kept { in = home }
+}
+var jobs: list[job]
+fn phase_of(b: bool) → Phase = match b | true → Phase.busy | false → Phase.idle
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule from_disk for job_life must when process.process_event.restarted then phase' := phase_of(stored)
+";
+    let findings = found(kept_field);
+    assert!(
+        !findings.iter().any(|(code, _)| code == "steps.start_was"),
+        "outliving field must not emit steps.start_was: {findings:?}"
+    );
+}
+
+#[test]
+fn start_was_catches_hidden_unprimed_reads_through_op_fn_and_definition() {
+    let cases = [
+        (
+            "record_op",
+            "",
+            "  op cur(self) → int = self.tally\n",
+            "tally' := j.cur() + 1",
+        ),
+        (
+            "whole_instance_fn",
+            "fn next_tally(x: job) → int = x.tally + 1\n",
+            "",
+            "tally' := next_tally(j)",
+        ),
+        (
+            "provider_def",
+            "interface Counter\n  op cur() → int\nfn read_counter(c: Counter) → int = c.cur()\n",
+            "  provides Counter\n    op cur = this.tally\n",
+            "tally' := read_counter(j) + 1",
+        ),
+    ];
+    for (name, extra_top, extra_record, assign) in cases {
+        let design = format!(
+            "\
+use std.observed {{ observed }}
+use std.process
+via process.runs
+{extra_top}enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {{
+  id: text via unique,
+  phase: Phase,
+  tally: (int where self ≥ 0)
+}}
+{extra_record}var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule stays for job_life must when process.process_event.restarted then {assign}
+rule impossible must when process.process_event.restarted then (
+  ∀ b ∈ jobs' · b.tally = 0 ∧ b.id = \"no\"
+)
+"
+        );
+        let findings = found(&design);
+        assert!(
+            findings.iter().any(|(code, _)| code == "steps.start_was"),
+            "{name}: expected steps.start_was: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|(code, text)| code == "steps.breaks" && text.contains("impossible")),
+            "{name}: false rule must still break: {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn kept_machine_state_with_kept_members_reads_before_and_after_in_start_rule() {
+    let design = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = \".x\" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  phase: Phase via store.kept { in = home },
+  tally: (int where self ≥ 0)
+}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule stays for job_life must when process.process_event.restarted then tally' := tally + 1
+rule good must when process.process_event.restarted then (
+  ∀ b ∈ jobs' · ∀ c ∈ jobs · b.id = c.id ⇒ b.tally = c.tally + 1 ∧ b.phase = c.phase
+)
+rule bad must when process.process_event.restarted then (
+  ∀ b ∈ jobs' · b.tally = 0
+)
+";
+    let findings = found(design);
+    assert!(
+        !findings.iter().any(|(_, text)| text.contains("good")),
+        "good rule must hold: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|(code, text)| code == "steps.breaks" && text.contains("bad")),
+        "bad rule must break: {findings:?}"
+    );
+}
