@@ -1,0 +1,37 @@
+of = "core.lifespan (start rule state outside machine subset)"
+says = "A start rule giving a state outside the machine's state subset breaks the refinement."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+via process.runs
+enum Phase = unclaimed | held | archived
+  subset Live = unclaimed | held
+enum Ev = take via observed | release via observed
+record Claim { phase: Phase.Live }
+var claim: Claim
+machine claiming over claim.phase on Ev initial unclaimed
+  unclaimed on take → held
+  held on release → unclaimed
+  unclaimed on release → stay
+  held on take → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_start for claiming must when process.process_event.restarted then claim.phase' := Phase.held
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_start for claiming must when process.process_event.restarted then (
+  claim.phase' := Phase.archived
+)
+"""

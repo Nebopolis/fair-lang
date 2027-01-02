@@ -513,6 +513,21 @@ impl Modelled {
         })
     }
 
+    /// Lifespan end steps whose start-outcome rules state `machine`'s state or collection.
+    pub fn start_ends_of<'m>(
+        &'m self,
+        machine: MachineRef<'m>,
+    ) -> impl Iterator<Item = EndStep<'m>> + use<'m> {
+        self.lifespan_ends().filter(move |end| {
+            end.has_start_rules()
+                && end.starting_machines().any(|m| m == machine)
+                && (end.stated().touches(|p| p.meets(machine.state()))
+                    || machine
+                        .collection()
+                        .is_some_and(|each| end.stated().touches(|p| p.meets(each))))
+        })
+    }
+
     /// Components and folders that live in no lifespan yet have a step writing what outlives memory.
     #[must_use]
     pub fn unlifespanned_writes(&self) -> &[UnlifespannedWrite] {

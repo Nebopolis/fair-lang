@@ -8,9 +8,21 @@ record LifespanKind { attr: RecordId, ends: VariantId, cuts: VariantId? }
     event = self.ends ∨ (is_cut ∧ self.cuts = event)
   )
 
-record LifespanEndSpec { kind: LifespanKind, starts: Reach, writes_before: Reach, is_cut: bool }
+record LifespanEndSpec {
+  kind: LifespanKind,
+  starts: Reach,
+  stated: Reach,
+  writes_before: Reach,
+  is_cut: bool
+}
   op changed(self) → Reach = self.writes_before.join(self.starts)
   op machine_starts(self, state: Place) → bool = self.starts.frame(state) = Frame.written
+  op defaults_to_initial(self, state: Place, stated_here: bool) → bool = (
+    self.machine_starts(state) ∧ ¬ stated_here
+  )
+  op starts_from_rule(self, state: Place) → bool = (
+    self.machine_starts(state) ∧ self.stated.meets(Reach.places { each = { state } })
+  )
   op leaves_kept(self, `reads`: Reach, clock: Place) → bool = (
     match `reads`
     | Reach.everything { etc } → true

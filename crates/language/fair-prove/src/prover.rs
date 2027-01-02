@@ -510,6 +510,8 @@ impl<K: Ord, V: Clone> Once<K, V> {
 struct AskedOnce<'a> {
     /// How the guard of each case lets it be taken.
     guards: Once<StepRef<'a>, Taken<'a>>,
+    /// Whether a start rule of a lifespan end can enter each state of a machine.
+    start_entries: Once<State<'a>, Taken<'a>>,
     /// How many guards were asked of the solver.
     #[cfg(test)]
     guards_asked: std::sync::atomic::AtomicUsize,
@@ -525,6 +527,7 @@ impl AskedOnce<'_> {
     const fn new() -> Self {
         AskedOnce {
             guards: Once::new(),
+            start_entries: Once::new(),
             #[cfg(test)]
             guards_asked: std::sync::atomic::AtomicUsize::new(0),
             rules: Once::new(),
@@ -1182,7 +1185,11 @@ impl<'a> BySolver<'_, 'a> {
     fn reach(&self, goal: ReachGoal<'a>) -> Concluding<'a> {
         let within = self.within;
         goal.branded(|m, asked| {
-            let guards = Guards::of(m, |step| self.prover.guard(m, step));
+            let guards = Guards::of(
+                m,
+                |step| self.prover.guard(m, step),
+                |state| self.prover.start_entry(m, state),
+            );
             self.solve(|w| {
                 let mut s = Interpreting::over_machine(within, m, self.trusted)?;
                 Machine::new(w, &mut s, m).reach(&guards, asked)
@@ -1195,7 +1202,11 @@ impl<'a> BySolver<'_, 'a> {
     /// states they do not tell it of.
     fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
         machine.branded(|m| {
-            let guards = Guards::of(m, |step| self.prover.guard(m, step));
+            let guards = Guards::of(
+                m,
+                |step| self.prover.guard(m, step),
+                |state| self.prover.start_entry(m, state),
+            );
             let mut choice_used = Vec::new();
             let mut taken_used = Vec::new();
             let mut may_choose = BTreeMap::new();
@@ -2366,6 +2377,70 @@ impl<'a> Prover<'a> {
                 });
                 matches!(implied, Ok(Concluded::Holds(_)))
             })
+        })
+    }
+
+    /// Whether a start rule of a lifespan end can enter `state` of `m`. Asked once.
+    fn start_entry<'b>(&self, m: Branded<'a, 'b>, state: Own<'b, State<'a>>) -> Taken<'a> {
+        let machine = m.machine();
+        if !m.initial().is_ok_and(|set| set.chooses()) && machine.initial_states().contains(&*state)
+        {
+            return Taken::Never;
+        }
+        let ends: Vec<_> = self.within.model().start_ends_of(machine).collect();
+        if ends.is_empty() {
+            return Taken::Never;
+        }
+        self.asked.start_entries.get(*state, || {
+            let within = self.within;
+            let mut clean_seen = Vec::new();
+            let mut undecided = None;
+            for end in ends {
+                let key = (end.says(), end.allows());
+                if end.cut().is_none() {
+                    clean_seen.push(key);
+                } else if clean_seen.contains(&key) {
+                    continue;
+                }
+                let mut candidates = Vec::new();
+                if !end.says().is_empty() {
+                    candidates.push(None);
+                }
+                for nth in 0..end.allows().len() {
+                    candidates.push(Some(nth));
+                }
+                for may_nth in candidates {
+                    let asker = Asker::of_file(end.model(), end.at().file);
+                    let taken = self.with_solver(1, |by| {
+                        by.rested(|by| {
+                            let res = by.solve(|w| {
+                                let mut s = Interpreting::across_end(
+                                    within,
+                                    (end, end),
+                                    true,
+                                    asker,
+                                    by.trusted,
+                                )?;
+                                let holds = s.end_enters(machine, *state, may_nth, w.domain());
+                                w.satisfy(&mut s, holds, KeepsCalls::Kept, |_, _| Ok(()))
+                            });
+                            match res {
+                                Ok(Satisfied::Can) => Ok(Taken::Can),
+                                Ok(Satisfied::Cannot(_)) => Ok(Taken::Never),
+                                Err(why) => Err(why),
+                            }
+                        })
+                    });
+                    match taken {
+                        Ok(Taken::Can) => return Taken::Can,
+                        Ok(Taken::Never | Taken::Always) => {}
+                        Ok(Taken::Maybe(why)) | Err(why) => {
+                            undecided.get_or_insert(why);
+                        }
+                    }
+                }
+            }
+            undecided.map_or(Taken::Never, Taken::Maybe)
         })
     }
 

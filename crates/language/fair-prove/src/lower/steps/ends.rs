@@ -155,7 +155,7 @@ pub(crate) fn ways_on<'m, 'b>(
             return Ok(false);
         }
         let mut takers = Vec::new();
-        for (step, taken) in guards.0.iter() {
+        for (step, taken) in guards.cases.iter() {
             let goes_on = step_goes_on(step, state, known, has_end, &mut may_be);
             let Some(taken) = taken.as_ref().filter(|_| goes_on) else {
                 continue;
@@ -185,7 +185,7 @@ pub(crate) fn ways_on<'m, 'b>(
         return Ok(WaysOn::Each);
     }
     // One that a case with an error leaves may be left by it once that is read.
-    let failed = guards.0.iter().find_map(|(step, taken)| match taken {
+    let failed = guards.cases.iter().find_map(|(step, taken)| match taken {
         Some(Taken::Maybe(why @ NoTerm::Failed(_))) => (untold.iter())
             .any(|state| step.leaves(*state))
             .then(|| why.clone()),

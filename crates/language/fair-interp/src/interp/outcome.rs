@@ -1835,6 +1835,69 @@ impl<'m, W: World<'m>> Session<'m, W> {
         in_places || in_ever
     }
 
+    /// Where something ending at `atom`'s moment stated `atom` (or a place holding it),
+    /// returning `None` if an unsettled rule prevented tracking or a rule stated it
+    /// unconditionally.
+    pub(super) fn stated_truth(&self, atom: &Atom, w: &mut W) -> Option<W::Truth> {
+        let (root, to) = atom.held_at()?;
+        if self.no_stay_all.contains(&to) || self.no_stay.contains(&(to, root)) {
+            return None;
+        }
+        let place = Place::at(root, &atom.parts);
+        let mut matched = Vec::new();
+        for one in &self.stated_places {
+            if matches!(Stands::of(&one.atom, atom), Stands::Same | Stands::Whole)
+                && !one.but.iter().any(|but| but.holds(&place))
+            {
+                if is_known(&one.there, true, w) {
+                    return None;
+                }
+                matched.push(one.there.clone());
+            }
+        }
+        Some(truths::any(matched, w))
+    }
+
+    /// Where any of `rules` states `target` (or a place holding it), evaluated in each
+    /// rule's own frame (including when `instance.value` is bound to a member).
+    pub(super) fn rules_state_place(
+        &mut self,
+        rules: &[CallRule<'m, W>],
+        doer: &Place,
+        target: &Place,
+        w: &mut W,
+    ) -> Result<W::Truth, Why> {
+        let mut matched = Vec::new();
+        for rule in rules {
+            let mut each = |s: &mut Self, part: Part<'m, W::Truth>, _: &mut W| {
+                if let Some((left, becomes)) = part.term.outcome() {
+                    let valid = match becomes {
+                        Becomes::Value(_) => true,
+                        Becomes::Any(of_ty) => s.model.signed().asks(s.resolved(of_ty)).is_empty(),
+                    };
+                    if valid
+                        && let Some((place_ref, _)) = as_written(left).place_after()
+                        && let Some((rooted, fields)) = place_ref.rooted()
+                    {
+                        let place = match rooted {
+                            fair_terms::Rooted::Instance => Some(doer.under_fields(fields)),
+                            fair_terms::Rooted::Held(held) => {
+                                Some(Place::at_fields(s.model.root(held), fields))
+                            }
+                            _ => None,
+                        };
+                        if place.is_some_and(|place| place.holds(target)) {
+                            matched.push(part.there);
+                        }
+                    }
+                }
+                Ok(None)
+            };
+            self.each_part(rule, Reads::Stated, &mut each, w)?;
+        }
+        Ok(truths::any(matched, w))
+    }
+
     /// The one stay sentence for `atom` at its moment:
     /// `(something that ends at this moment states atom, here) ∨ atom = before`.
     pub(super) fn stay_for(
@@ -1847,10 +1910,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some((root, to)) = atom.held_at() else {
             return Ok(None);
         };
-        if root.is_var(self.model.vocab().now())
-            || self.no_stay_all.contains(&to)
-            || self.no_stay.contains(&(to, root))
-        {
+        if root.is_var(self.model.vocab().now()) {
             return Ok(None);
         }
         let place = Place::at(root, &atom.parts);
@@ -1861,18 +1921,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         {
             return Ok(None);
         }
-        let mut matched = Vec::new();
-        for one in &self.stated_places {
-            if matches!(Stands::of(&one.atom, atom), Stands::Same | Stands::Whole)
-                && !one.but.iter().any(|but| but.holds(&place))
-            {
-                if is_known(&one.there, true, w) {
-                    return Ok(None);
-                }
-                matched.push(one.there.clone());
-            }
-        }
-        let stated = truths::any(matched, w);
+        let Some(stated) = self.stated_truth(atom, w) else {
+            return Ok(None);
+        };
         let was = self.atom(&atom.at(self.moment_before(to)), ty, at, w)?;
         if let Some(case) = self.case.clone().filter(Case::finds)
             && is_known(&stated, false, w)

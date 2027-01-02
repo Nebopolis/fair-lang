@@ -1,0 +1,46 @@
+of = "core.lifespan (conditional start rule for machine state)"
+says = "A conditional start rule sets the machine's state where its condition holds and falls back to the initial state where it does not; swapping the condition breaks the record invariant."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+enum Phase = unclaimed | held
+enum ClaimEvent = take via observed | release via observed
+record Claim { phase: Phase, stored: text? via store.kept { in = claim_file } } where (
+  phase = Phase.held ⇔ stored ≠ none
+)
+var claim: Claim
+machine claiming over claim.phase on ClaimEvent initial unclaimed
+  unclaimed on take → held do write_mark
+  held on release → unclaimed do clear_mark
+  unclaimed on release → stay
+  held on take → stay
+effect write_mark writes claim.stored
+  rule says_who must then claim.stored' := "me"
+effect clear_mark writes claim.stored
+  rule says_nobody must then claim.stored' := none
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_recover for claiming must when (
+  process.process_event.restarted ∧ claim.stored ≠ none
+) then claim.phase' := Phase.held
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_recover for claiming must when (
+  process.process_event.restarted ∧ claim.stored = none
+) then claim.phase' := Phase.held
+"""

@@ -1406,6 +1406,17 @@ impl<'m, W: World<'m>, Over: Standing<'m>> std::ops::DerefMut for Interpreting<'
     }
 }
 
+/// Which `may` start rules of a lifespan end are active in the current pass.
+#[derive(Clone, Copy)]
+pub(super) enum EndMay {
+    /// Normal lifespan-end handling: collect all `allows` as `may` rules.
+    Normal,
+    /// Reach probe running only `says` (no `may` start rules).
+    None,
+    /// Reach probe assuming `says` together with `allows[nth]`.
+    Only(usize),
+}
+
 /// One goal's interpretation over the domain `W`, wherever it stands: what
 /// interprets a term is compiled once for each domain, and not again for
 /// each thing a session is opened over.
@@ -1469,6 +1480,8 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) no_stay_all: HashSet<Moment>,
     /// Whether a `may` rule is currently being read to collect stated places, with its call depth.
     pub(super) in_may: Option<usize>,
+    /// Which `may` start rules of a lifespan end are active in this pass.
+    pub(super) end_may: EndMay,
     /// Atoms whose stay sentence has already been emitted (one per place and moment).
     pub(super) emitted_stays: HashSet<Atom>,
     /// Stay sentences assumed so far, checked by readback.
@@ -1649,6 +1662,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             no_stay: HashSet::new(),
             no_stay_all: HashSet::new(),
             in_may: None,
+            end_may: EndMay::Normal,
             emitted_stays: HashSet::new(),
             stays: Vec::new(),
             unordered: Vec::new(),

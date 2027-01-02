@@ -1,0 +1,46 @@
+of = "core.lifespan (start rule for per-instance machine)"
+says = "A start rule with `:=` sets the state of each instance of a per-instance machine on restart, while plain `=` gives nothing and resets each instance to initial."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file state_file { path = "state.json", holds = bool }
+enum Phase = unclaimed | held
+enum Ev = take via observed | release via observed
+record Claim { phase: Phase, stored: text? }
+var jobs: set[Claim]
+var held_on_disk: bool
+  via store.kept { in = state_file }
+fn phase_of(b: bool) → Phase = match b | true → Phase.held | false → Phase.unclaimed
+machine claiming over Claim.phase on Ev initial unclaimed for j ∈ jobs
+  unclaimed on take → held
+  held on release → unclaimed
+  unclaimed on release → stay
+  held on take → stay
+rule r_all_match must when process.process_event.restarted then (
+  ∀ j ∈ jobs' · j.phase = phase_of(held_on_disk)
+)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_start for claiming must when process.process_event.restarted then (
+  phase' := phase_of(held_on_disk)
+)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_start for claiming must when process.process_event.restarted then (
+  phase' = phase_of(held_on_disk)
+)
+"""
