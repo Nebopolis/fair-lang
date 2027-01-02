@@ -233,7 +233,7 @@
 0rsj3dcj	rule	language		r_a_taken_text_leaves_every_other_file_alone	9645c002
 0rv7kz9r	fn	language/check		rows_of	61ac7e9a
 0s4vny1c	type	language/types		TyId	43d644c9
-0s9z5dp9	fn	language/prove		decided	69140528
+0s9z5dp9	fn	language/prove		decided	87c4b67d
 0sfkr7zz	fn	language/deliverables		written_in	c5bae510
 0snh77wd	rule	language/syntax		a_row_of_one_level_repeats_on_one_side	edbea8a1
 0sxqzjtk	enum	language/syntax		Gram	d8b10f1e
@@ -7610,6 +7610,7 @@ v5c71h29	fn	language/syntax		start_of_any	148b16fb
 v5gpf1bp	section	language/elab		what_a_model_says_of_each_body	a2facb69
 v5hjtsst	case	foundation/os	qhj2348j		2eabc90b
 v5k637ct	fn	language/terms		places_of	1c4b3667
+v5qb99cv	fn	language/prove		at_whole_values	d7084d75
 v5qy12hf	case	language/types	w294m30g		f45d560b
 v5r25k8h	op	language/syntax	vwc6jbyp	in_prose	91dbaa19
 v5rq0wdh	op	language/base	2mt0p2y9	open	7b9f96bd

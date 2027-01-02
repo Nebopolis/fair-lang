@@ -41,15 +41,15 @@ pub(super) struct Inducting {
 pub struct Trial<'m> {
     /// The function or the definition.
     of: Callable,
-    params: Vec<TrialParam<'m>>,
+    pub(super) params: Vec<TrialParam<'m>>,
     /// What the rule reads as the function's value.
-    gives: Gives<'m>,
+    pub(super) gives: Gives<'m>,
     /// The rule, or the law's body where the function is a law.
-    rule: ClaimRule<'m>,
+    pub(super) rule: ClaimRule<'m>,
     /// The node of what the rule states.
     at: NodeRef,
     /// The rule's `result` or `answer`, where it reads it.
-    result: Option<LocalRef<'m>>,
+    pub(super) result: Option<LocalRef<'m>>,
     /// The definition whose op the rule is on, where it is on one.
     on_op: Option<AnswerId>,
     /// The function, rule, and mutual-recursion SCC where the rule is asked of
@@ -59,22 +59,22 @@ pub struct Trial<'m> {
 
 /// One input of the function or the definition a rule is asked of.
 #[derive(Clone, Debug)]
-struct TrialParam<'m> {
+pub(super) struct TrialParam<'m> {
     /// The symbol the domain's value of it is read by: the parameter's,
     /// or that of the local the definition binds.
-    symbol: Sym,
-    ty: TyId,
+    pub(super) symbol: Sym,
+    pub(super) ty: TyId,
     /// Its local in the body, and in the rule where the rule reads it.
-    locals: [Option<LocalRef<'m>>; 2],
+    pub(super) locals: [Option<LocalRef<'m>>; 2],
     /// The provisions the rule reads it through as a value of the interface
     /// the body's provider provides, where it does: `this` in a rule on the op.
-    provided: Option<Provisions>,
+    pub(super) provided: Option<Provisions>,
 }
 
 /// What a trial asks of a function's inputs: a rule's contract, or a law's
 /// own body.
 #[derive(Clone, Copy, Debug)]
-enum ClaimRule<'m> {
+pub(super) enum ClaimRule<'m> {
     Contract(Contract<'m>),
     Body(TermRef<'m>),
 }
@@ -83,7 +83,7 @@ enum ClaimRule<'m> {
 /// body's, or, for a definition with no body, a value of which its own
 /// rules hold.
 #[derive(Clone, Debug)]
-enum Gives<'m> {
+pub(super) enum Gives<'m> {
     /// Its body's value.
     Body(TermRef<'m>),
     /// A definition with no body.
@@ -103,7 +103,7 @@ impl<'m> Gives<'m> {
 /// A definition with no body, read by its own rules: they hold of its
 /// value at every input, as at a call of it.
 #[derive(Clone, Debug)]
-struct Unbodied<'m> {
+pub(super) struct Unbodied<'m> {
     /// The definition.
     of: AnswerId,
     /// Its first rule's `this` and `input`.

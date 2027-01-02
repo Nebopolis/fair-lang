@@ -527,20 +527,55 @@ impl Terms {
         })
     }
 
-    /// Every type that a test, `x ∈ T`, or a case, `∈ T`, of the body tests a value against.
+    /// Every type that a test, `x ∈ T`, or a case, `∈ T`, of the body tests a value against,
+    /// together with the type of each value so tested.
     pub fn types_tested(&self) -> impl Iterator<Item = TyId> + '_ {
-        let tests = (self.arena.ids()).filter_map(|id| match &self.arena.get(id).kind {
-            Form::Op(Operation::Member {
-                of: MemberIn::Type(ty, _),
-                ..
-            }) => Some(*ty),
-            _ => None,
-        });
-        let cases = (self.pats.ids()).filter_map(|id| match &self.pats.get(id).kind {
-            Pat::Test(Test::InType(_, ty), _) => Some(*ty),
-            _ => None,
-        });
-        tests.chain(cases)
+        let mut types = Vec::new();
+        for id in self.arena.ids() {
+            match &self.arena.get(id).kind {
+                Form::Op(Operation::Member {
+                    elem,
+                    of: MemberIn::Type(ty, _),
+                    ..
+                }) => types.extend([*ty, self.arena.get(elem.0).ty]),
+                Form::Match(subjects, arms) => {
+                    for arm in arms {
+                        for (&s, &p) in subjects.iter().zip(arm.pats.iter()) {
+                            if self.pat_tests_type(p) {
+                                types.push(self.arena.get(s.0).ty);
+                            }
+                        }
+                    }
+                }
+                Form::Takes(pairs) => {
+                    for &(s, p) in pairs {
+                        if self.pat_tests_type(p) {
+                            types.push(self.arena.get(s.0).ty);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        types.extend(
+            (self.pats.ids()).filter_map(|id| match &self.pats.get(id).kind {
+                Pat::Test(Test::InType(_, ty), _) => Some(*ty),
+                _ => None,
+            }),
+        );
+        types.into_iter()
+    }
+
+    fn pat_tests_type(&self, root: PatId) -> bool {
+        let mut stack = vec![root];
+        while let Some(pat) = stack.pop() {
+            let kind = &self.pats.get(pat.0).kind;
+            if matches!(kind, Pat::Test(Test::InType(..), _)) {
+                return true;
+            }
+            stack.extend(Parts::<PatId>::all_parts(kind));
+        }
+        false
     }
 
     /// The type of each value that the body reads as one of another type, with how.

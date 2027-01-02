@@ -287,3 +287,189 @@ fn a_size_no_value_of_which_meets_what_is_given_says_so() {
     assert_eq!(code, "steps.undecided", "{words}");
     assert!(words.contains("no value up to size 3 meets"), "{words}");
 }
+
+#[test]
+fn a_rule_fixing_a_declared_name_computes_at_it() {
+    let base = "record row { at: int }\nrow one { at = 4 }\nrow two { at = 5 }\n\
+                fn at_of(name: NAME[row]) → int = name.at\n\
+                fn uses(name: NAME[row]) → int = at_of(name)\n";
+    let got = found(&format!(
+        "{base}  rule r_top must when name = one then result = 4\n"
+    ));
+    assert!(got.is_empty(), "{got:?}");
+    let (code, words) = only(&format!(
+        "{base}  rule r_top must when name = one then result = 5\n"
+    ));
+    assert_eq!(code, "steps.breaks", "{words}");
+    assert!(words.contains("one"), "{words}");
+}
+
+#[test]
+fn a_rule_fixing_a_map_decides_map_type_membership() {
+    let base = "fn is_of(x: map[int?, bool]) → bool = x ∈ map[int ∪ text, bool]\n";
+    let trues = format!(
+        "{base}  rule holds must when x = {{}} then result\n\
+         \x20 rule none_there must when x = {{none: true}} then ¬ result\n\
+         \x20 rule one_there must when x = {{1: true}} then result\n"
+    );
+    assert!(found(&trues).is_empty(), "{:?}", found(&trues));
+    for wrong in [
+        "  rule holds must when x = {} then ¬ result\n",
+        "  rule none_there must when x = {none: true} then result\n",
+        "  rule one_there must when x = {1: true} then ¬ result\n",
+    ] {
+        let (code, words) = only(&format!("{base}{wrong}"));
+        assert_eq!(code, "steps.breaks", "{wrong}: {words}");
+    }
+}
+
+#[test]
+fn a_rule_fixing_the_count_decides_a_recursive_generic_type_test() {
+    let base = "type nat = int where self ≥ 0\n\
+                fn left[T, U](x: T, y: U, n: nat) → int = (match n > 0 | true → right[U, T](y, x, n - 1) | false → (match x | ∈ int → 1 | _ → 0))\n\
+                fn right[T, U](x: T, y: U, n: nat) → int = (match n > 0 | true → left[U, T](y, x, n - 1) | false → (match x | ∈ int → 1 | _ → 0))\n\
+                fn asks(n: nat) → int = left[int, text](1, \"a\", n)\n";
+    let trues = format!(
+        "{base}  rule at_none must when n = 0 then result = 1\n\
+         \x20 rule at_one must when n = 1 then result = 0\n"
+    );
+    assert!(found(&trues).is_empty(), "{:?}", found(&trues));
+    for wrong in [
+        "  rule at_none must when n = 0 then result = 0\n",
+        "  rule at_one must when n = 1 then result = 1\n",
+    ] {
+        let (code, words) = only(&format!("{base}{wrong}"));
+        assert_eq!(code, "steps.breaks", "{wrong}: {words}");
+    }
+}
+
+#[test]
+fn a_generic_sum_arm_coerces_and_tests_at_the_calls_type() {
+    let base = "interface sized\n  op size() → int\n\
+                record bag { n: int }\n  provides sized\n    op size = this.n\n\
+                record sack { n: int }\n\
+                fn wide[T](x: (T ∪ bag)) → (T ∪ sized) = x\n\
+                fn plain_wide(x: (sack ∪ bag)) → (sack ∪ sized) = x\n";
+    let false_design = format!(
+        "{base}fn keeps(a: sack) → bool = wide[sack](a) ∈ sack\n  rule r_false must then ¬ result\n\
+         fn keeps_plain(a: sack) → bool = plain_wide(a) ∈ sack\n  rule r_false must then ¬ result\n"
+    );
+    let codes = steps(&false_design);
+    assert_eq!(
+        codes,
+        ["steps.breaks", "steps.breaks"],
+        "{:?}",
+        found(&false_design)
+    );
+    let true_design = format!(
+        "{base}fn keeps(a: sack) → bool = wide[sack](a) ∈ sack\n  rule r_true must then result\n\
+         fn keeps_plain(a: sack) → bool = plain_wide(a) ∈ sack\n  rule r_true must then result\n"
+    );
+    assert!(found(&true_design).is_empty(), "{:?}", found(&true_design));
+
+    let boxed = "interface sized\n  op size() → int\n\
+                 type low = int where self < 10\n\
+                 record bag { n: int }\n  provides sized\n    op size = this.n\n\
+                 record box[T] { v: T }\n\
+                 type ints = box[int]\n  provides sized\n    op size = 1\n\
+                 fn is_sized[T](x: (T ∪ bag)) → bool = x ∈ sized\n\
+                 fn compares(a: box[int], b: box[low]) → bool = is_sized[box[int]](a) = is_sized[box[low]](b)\n";
+    let got = found(&format!(
+        "{boxed}  rule r_diff must when a.v = 5 ∧ b.v = 5 then ¬ result\n"
+    ));
+    assert!(got.is_empty(), "{got:?}");
+    let (code, words) = only(&format!(
+        "{boxed}  rule r_same must when a.v = 5 ∧ b.v = 5 then result\n"
+    ));
+    assert_eq!(code, "steps.breaks", "{words}");
+}
+
+#[test]
+fn a_rule_fixing_a_providers_field_decides_interface_equality() {
+    let base = "interface sized\n  op size() → int\n\
+                record box { v: int }\n  provides sized\n    op size = 1\n\
+                record sizes { k: sized }\n\
+                fn size(k: sized) → sizes = sizes { k = k }\n\
+                fn at(v: int) → box = box { v = v }\n\
+                fn mixed(b: box) → bool = size(at(5)) = size(b)\n";
+    let design = format!(
+        "{base}  rule r_not must then ¬ result\n\
+         \x20 rule r_five must when b.v = 5 then result\n\
+         \x20 rule r_four must when b.v = 4 then ¬ result\n"
+    );
+    let (code, words) = only(&design);
+    assert_eq!(code, "steps.breaks", "{words}");
+    for wrong in [
+        "  rule r_five must when b.v = 5 then ¬ result\n",
+        "  rule r_four must when b.v = 4 then result\n",
+    ] {
+        let (code, words) = only(&format!("{base}{wrong}"));
+        assert_eq!(code, "steps.breaks", "{wrong}: {words}");
+    }
+}
+
+#[test]
+fn a_known_generic_provider_dispatches_at_its_concrete_type() {
+    let base = "interface sized\n  op size(least: int) → int\n\
+                record tree[T] { v: T, kids: list[tree[T]] }\n  provides sized\n\
+                \x20   op size = least + (sum k ∈ this.kids · k.size(1))\n\
+                fn asks(k: sized, n: int) → int = k.size(n)\n\
+                fn at_int(v: int) → tree[int] = tree { v = v, kids = [] }\n\
+                fn at_bool(v: bool) → tree[bool] = tree { v = v, kids = [tree { v = v, kids = [] }] }\n";
+    let trues = format!(
+        "{base}fn known_one(n: int) → int = asks(at_int(3), n)\n  rule r_one_true must then result = n\n\
+         fn known_two(n: int) → int = asks(at_bool(true), n)\n  rule r_two_true must then result = n + 1\n"
+    );
+    assert!(found(&trues).is_empty(), "{:?}", found(&trues));
+    for wrong in [
+        "fn known_one(n: int) → int = asks(at_int(3), n)\n  rule r_one_false must then result = n + 1\n",
+        "fn known_two(n: int) → int = asks(at_bool(true), n)\n  rule r_two_false must then result = n\n",
+    ] {
+        let (code, words) = only(&format!("{base}{wrong}"));
+        assert_eq!(code, "steps.breaks", "{wrong}: {words}");
+    }
+}
+
+#[test]
+fn dependent_inputs_match_patterns_and_partial_fields_compute_whole() {
+    // Dependent input b = a + 2 with a fixed, and match pattern fixing fields.
+    let dep = "record pair { a: int, b: bool }\n\
+               fn total(x: int, y: int) → int = x + y\n\
+               \x20 rule r_dep must when y = x + 2 ∧ x = 3 then result = 8\n\
+               fn matched(p: pair) → int = p.a + (match p.b | true → 1 | false → 0)\n\
+               \x20 rule r_match must when (match p | pair { a = 10, b = true } → true | _ → false) then result = 11\n\
+               \x20 rule r_partial must when p.a = 10 then result ≥ 10\n";
+    assert!(found(dep).is_empty(), "{:?}", found(dep));
+    let (code, words) = only(
+        "record pair { a: int, b: bool }\n\
+         fn matched(p: pair) → int = p.a + (match p.b | true → 1 | false → 0)\n\
+         \x20 rule r_partial_false must when p.a = 10 then result = 10\n",
+    );
+    assert_eq!(code, "steps.breaks", "{words}");
+    // Cyclic equalities (a = b ∧ b = a) leave one free rather than looping, and standalone ∀ rules fix inputs too.
+    let cyclic = "fn same(a: bool, b: bool) → bool = a = b\n\
+                  \x20 rule r_cyc must when a = b ∧ b = a then result\n\
+                  fn double(n: int) → int = n + n\n\
+                  rule r_forall must then ∀ n ∈ int · n = 6 ⇒ double(n) = 12\n";
+    assert!(found(cyclic).is_empty(), "{:?}", found(cyclic));
+}
+
+#[test]
+fn an_unread_type_test_on_a_fixed_input_does_not_refuse_the_case() {
+    // `b = f[T](a)`: at `a = true`, `b = none` passes `is_of`; at `a = false`,
+    // `b = 1` hits `Err(NoValue::Unread(T))` in `is_of` and must not drop out
+    // as refused while letting `r_false` pass.
+    let by_is_of = "fn f[T](a: bool) → (int ∪ T)? = (match a | true → none | false → 1)\n\
+                    fn check[T](a: bool, b: (int ∪ T)?) → bool = a\n\
+                    \x20 rule r_false must when b = f[T](a) then result\n";
+    let (code, words) = only(by_is_of);
+    assert_eq!(code, "steps.breaks", "{words}");
+
+    // Refinement `allows` unreadable at `a = false` (open call), readable at `a = true`.
+    let by_allows = "fn open_ok(x: int) → bool\n\
+                     type sub = int where (match self > 0 | true → true | false → open_ok(self))\n\
+                     fn f(a: bool) → int = (match a | true → 1 | false → 0)\n\
+                     fn check(a: bool, b: sub) → bool = a\n\
+                     \x20 rule r_false must when b = f(a) then result\n";
+    assert_eq!(steps(by_allows), ["steps.breaks"], "{:?}", found(by_allows));
+}

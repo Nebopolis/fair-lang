@@ -2645,14 +2645,47 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        let resolved: Vec<(TyId, Vec<TyId>, &Coercion)> = each
+            .iter()
+            .map(|(arm, how)| {
+                let ty = self.resolved(*arm);
+                let arms = (self.model.signed().types().ty(ty).arms_of().into_iter())
+                    .map(fair_types::kind::Ty::id)
+                    .collect();
+                (ty, arms, how)
+            })
+            .collect();
+        let is_another = each.iter().any(|(_, how)| how.changes_value());
+        let preserve = |read: Meant<'m, W>| match value.placed() {
+            Some(was) if !is_another => read.placed_from(was.clone()),
+            _ => read,
+        };
+        if !self.is_sum(from) {
+            for &(ty, ref sub, how) in &resolved {
+                if ty == from {
+                    return self
+                        .coerced(how, value.clone(), (from, to), at, w)
+                        .map(preserve);
+                }
+                if sub.contains(&from) {
+                    return self.read_into(value.clone(), to, at, w).map(preserve);
+                }
+            }
+            return self.first_holding(to, false, |_, _| None, w).map(preserve);
+        }
         let arms = self.sum_arms(from)?;
-        let covers = (0..arms.len()).all(|nth| {
-            let at_nth = arms.get(nth);
-            each.iter().any(|(arm, _)| Some(arm) == at_nth)
-        });
-        let mut cases = Vec::with_capacity(each.len());
-        for (arm, how) in each {
-            let Some(nth) = arms.iter().position(|one| one == arm) else {
+        let mut cases = Vec::with_capacity(arms.len());
+        for (nth, &target) in arms.iter().enumerate() {
+            let matched = resolved.iter().find_map(|&(ty, ref sub, how)| {
+                if ty == target {
+                    Some((how, true))
+                } else if sub.contains(&target) {
+                    Some((how, false))
+                } else {
+                    None
+                }
+            });
+            let Some((how, exact)) = matched else {
                 continue;
             };
             let is = self.sum_is(value.clone(), from, nth, w)?;
@@ -2660,19 +2693,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 is,
                 |s, w| {
                     let there = s.sum_part(value.clone(), from, nth, w)?;
-                    s.coerced(how, there, (*arm, to), at, w)
+                    if exact {
+                        s.coerced(how, there, (target, to), at, w)
+                    } else {
+                        s.read_into(there, to, at, w)
+                    }
                 },
                 w,
             )?;
             cases.push(case);
         }
+        let covers = cases.len() == arms.len();
         let mut cases = cases.into_iter();
         let read = self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)?;
-        let is_another = each.iter().any(|(_, how)| how.changes_value());
-        Ok(match value.placed() {
-            Some(was) if !is_another => read.placed_from(was.clone()),
-            _ => read,
-        })
+        Ok(preserve(read))
     }
 
     /// The collection of `to` of each element of `value` as `one` reads it.
