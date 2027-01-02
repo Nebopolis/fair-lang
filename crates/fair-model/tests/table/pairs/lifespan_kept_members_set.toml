@@ -1,0 +1,58 @@
+of = "core.lifespan (set with kept unique key)"
+says = "A set of records whose `via unique` field outlives the lifespan keeps its members and their kept fields across a restart, whereas a non-kept key lets the set start at any value."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+enum Phase = unclaimed | held
+enum ClaimEvent = take via observed | release via observed
+var claims: set[Claim]
+fn phase_of(stored: text?) → Phase = match stored | none → Phase.unclaimed | _ → Phase.held
+machine claiming over Claim.phase on ClaimEvent initial unclaimed for c ∈ claims
+  unclaimed on take → held do write_mark(c)
+  held on release → unclaimed do clear_mark(c)
+  unclaimed on release → stay
+  held on take → stay
+  rule r_a_start_reads_the_phase_from_the_file must when process.process_event.restarted then (
+    c.phase' := phase_of(c.stored)
+  )
+  rule r_held_has_ignore must then c.stored ≠ none ⇒ c.ignore_file
+effect write_mark(c: Claim) writes c.stored, c.ignore_file
+  rule says_who must then c.stored' := "me" ∧ c.ignore_file' := true
+effect clear_mark(c: Claim) writes c.stored
+  rule says_nobody must then c.stored' := none
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+record Claim {
+  root: text via unique via store.kept { in = claim_file },
+  phase: Phase,
+  stored: text? via store.kept { in = claim_file },
+  ignore_file: bool via store.kept { in = claim_file }
+} where (
+  phase = Phase.held ⇔ stored ≠ none
+)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+record Claim {
+  root: text via unique,
+  phase: Phase,
+  stored: text? via store.kept { in = claim_file },
+  ignore_file: bool via store.kept { in = claim_file }
+} where (
+  phase = Phase.held ⇔ stored ≠ none
+)
+"""

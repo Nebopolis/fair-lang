@@ -119,6 +119,12 @@ pub struct CheckPart {
 }
 
 impl CheckPart {
+    /// Whether this is the first part (`1/N`).
+    #[must_use]
+    pub const fn is_first(self) -> bool {
+        self.first == 0
+    }
+
     /// Whether the goal at `turn`, counted from 0, is in it.
     fn holds(self, turn: usize) -> bool {
         turn % self.step == self.first

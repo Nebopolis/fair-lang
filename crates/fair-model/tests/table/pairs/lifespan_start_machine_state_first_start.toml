@@ -1,0 +1,33 @@
+of = "core.lifespan (first start stays in initial state)"
+says = "Even when a restart rule sets a machine to a non-initial state, the first start of all still begins in the initial state."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+via process.runs
+enum Phase = unclaimed | held
+enum Ev = take via observed | release via observed
+record Claim { phase: Phase }
+var claim: Claim
+machine claiming over claim.phase on Ev initial unclaimed
+  unclaimed on take → held
+  held on release → unclaimed
+  unclaimed on release → stay
+  held on take → stay
+  rule r_start must when process.process_event.restarted then claim.phase' := Phase.held
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_first for claiming must then phase ∈ { Phase.unclaimed, Phase.held }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_first for claiming must then phase = Phase.held
+"""

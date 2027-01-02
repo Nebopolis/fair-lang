@@ -510,6 +510,8 @@ impl<K: Ord, V: Clone> Once<K, V> {
 struct AskedOnce<'a> {
     /// How the guard of each case lets it be taken.
     guards: Once<StepRef<'a>, Taken<'a>>,
+    /// Whether a start rule of a lifespan end can enter each state of a machine.
+    start_entries: Once<State<'a>, Taken<'a>>,
     /// How many guards were asked of the solver.
     #[cfg(test)]
     guards_asked: std::sync::atomic::AtomicUsize,
@@ -525,6 +527,7 @@ impl AskedOnce<'_> {
     const fn new() -> Self {
         AskedOnce {
             guards: Once::new(),
+            start_entries: Once::new(),
             #[cfg(test)]
             guards_asked: std::sync::atomic::AtomicUsize::new(0),
             rules: Once::new(),
@@ -1182,7 +1185,11 @@ impl<'a> BySolver<'_, 'a> {
     fn reach(&self, goal: ReachGoal<'a>) -> Concluding<'a> {
         let within = self.within;
         goal.branded(|m, asked| {
-            let guards = Guards::of(m, |step| self.prover.guard(m, step));
+            let guards = Guards::of(
+                m,
+                |step| self.prover.guard(m, step),
+                |state| self.prover.start_entry(m, state),
+            );
             self.solve(|w| {
                 let mut s = Interpreting::over_machine(within, m, self.trusted)?;
                 Machine::new(w, &mut s, m).reach(&guards, asked)
@@ -1195,7 +1202,11 @@ impl<'a> BySolver<'_, 'a> {
     /// states they do not tell it of.
     fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
         machine.branded(|m| {
-            let guards = Guards::of(m, |step| self.prover.guard(m, step));
+            let guards = Guards::of(
+                m,
+                |step| self.prover.guard(m, step),
+                |state| self.prover.start_entry(m, state),
+            );
             let mut choice_used = Vec::new();
             let mut taken_used = Vec::new();
             let mut may_choose = BTreeMap::new();
@@ -1273,38 +1284,77 @@ impl<'a> BySolver<'_, 'a> {
     /// state wherever the step makes it, in an order that is said.
     fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
         let within = self.within;
-        let stated = Concluded::Holds(Evidence::Unstated);
-        let Some((may_be_unordered, checks)) = self.stated_calls(goal)? else {
-            return Ok(stated);
+        let Some((may_be_unordered, reads_call_gave, checks)) = self.stated_calls(goal)? else {
+            return Ok(Concluded::Holds(Evidence::Unstated));
         };
         // Whoever makes a call meets what it asks, which some state has to allow.
+        // Where a step no machine takes asks nothing beyond the types of its parameters
+        // and of the places it reads, each type is asked for a value on its own.
         let allowed = match goal.step {
-            goal::Taken::Machine(_) | goal::Taken::End(_) => Ok(stated),
+            goal::Taken::Machine(_) | goal::Taken::End(_) => Ok(None),
             goal::Taken::Lone(step) => {
-                let before = CallCheck::before(step.model());
                 let asker = Asker::Folder(step.declared().module().id());
-                self.solve(|w| {
-                    let mut s =
-                        Interpreting::across_lone(within, (step, step), asker, self.trusted)?;
-                    lower::across::can_be_called(w, &mut s, &before)
-                })
+                let only_types = !reads_call_gave
+                    && self
+                        .solve(|w| {
+                            let mut s = Interpreting::across_lone(
+                                within,
+                                (step, step),
+                                asker,
+                                self.trusted,
+                            )?;
+                            Ok(s.before_is_only_types(w.domain()).then_some(()))
+                        })?
+                        .is_some();
+                if only_types {
+                    Ok(None)
+                } else {
+                    let before = CallCheck::before(step.model());
+                    let checked = self.solve(|w| {
+                        let mut s =
+                            Interpreting::across_lone(within, (step, step), asker, self.trusted)?;
+                        lower::across::can_be_called(w, &mut s, &before)
+                    });
+                    match checked {
+                        Ok(Concluded::Holds(_)) => Ok(None),
+                        Ok(Concluded::Breaks(witness)) => Ok(Some(witness)),
+                        Err(why) => Err(why),
+                    }
+                }
             }
         };
-        if matches!(allowed, Ok(Concluded::Breaks(_))) {
-            return allowed;
+        if let Ok(Some(witness)) = allowed {
+            return Ok(Concluded::Breaks(witness));
         }
         // What a step leaves says nothing where the order of its calls is not said.
+        let mut by = Vec::new();
         if may_be_unordered {
             let ordered = self.of_calls(goal, OfCalls::Order)?;
-            if matches!(ordered, Concluded::Breaks(_)) {
-                return Ok(ordered);
+            match ordered {
+                Concluded::Holds(evidence) => by.push(evidence),
+                Concluded::Breaks(witness) => return Ok(Concluded::Breaks(witness)),
             }
         }
         let met = self.each_met(goal, &checks);
+        let is_all = checks.is_empty();
+        // For a step no machine takes, where each_met shows every outcome and no rule reads
+        // another call's result/answer (which as_a_whole checks is actually made), the rules
+        // hold together wherever the step is taken; ask as_a_whole only where each_met does
+        // not show it, so contradictions are still told of by their names.
+        let lone_shown = matches!(
+            goal.step,
+            goal::Taken::Lone(step) if !is_all && !reads_call_gave && !step.is_asked_in_place()
+        ) && matches!(met, Ok(Concluded::Holds(_)));
+        if lone_shown {
+            allowed?;
+            if let Ok(Concluded::Holds(evidence)) = met {
+                by.push(evidence);
+            }
+            return Ok(Concluded::Holds(Evidence::all(&by)));
+        }
         // What contradicts itself in every state is told of by its names, also where each call
         // has an outcome and the step's target is what does not go with them. Where no call is
         // asked for an outcome, nothing else is asked of the step.
-        let is_all = checks.is_empty();
         let whole = self.budget.get();
         let share = if is_all { whole } else { whole / FIRST_SHARE };
         match (
@@ -1313,7 +1363,20 @@ impl<'a> BySolver<'_, 'a> {
         ) {
             (whole @ Ok(Concluded::Breaks(_)), _) => whole,
             (Err(why), Ok(Concluded::Holds(_))) if is_all => Err(why),
-            (_, Ok(Concluded::Holds(_))) => allowed,
+            (whole, Ok(Concluded::Holds(met_ev))) => {
+                allowed?;
+                if is_all {
+                    if let Ok(Concluded::Holds(whole_ev)) = whole {
+                        if by.is_empty() {
+                            return Ok(Concluded::Holds(whole_ev));
+                        }
+                        by.push(whole_ev);
+                    }
+                } else {
+                    by.push(met_ev);
+                }
+                Ok(Concluded::Holds(Evidence::all(&by)))
+            }
             (_, met) => met,
         }
     }
@@ -1327,31 +1390,32 @@ impl<'a> BySolver<'_, 'a> {
         self.of_calls(goal, asks)
     }
 
-    /// Whether the calls of the step `goal` is of may have no order, and each question about
-    /// their rules: none where no call states anything.
+    /// Whether the calls of the step `goal` is of may have no order, whether any rule read
+    /// across it reads another call's result/answer, and each question about their rules:
+    /// none where no call states anything.
     fn stated_calls(
         &self,
         goal: &CanTake<'a>,
-    ) -> Result<Option<(bool, Vec<CallCheck<'a>>)>, NoTerm<'a>> {
+    ) -> Result<Option<(bool, bool, Vec<CallCheck<'a>>)>, NoTerm<'a>> {
         let within = self.within;
         self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
-                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.reads_call_gave(), s.call_checks())))
             }
             goal::Taken::Lone(step) => {
                 let asker = Asker::Folder(step.declared().module().id());
                 let mut s = Interpreting::across_lone(within, (step, step), asker, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
-                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.reads_call_gave(), s.call_checks())))
             }
             goal::Taken::End(step) => {
                 let asker = Asker::of_file(step.model(), step.at().file);
                 let mut s =
                     Interpreting::across_end(within, (step, step), false, asker, self.trusted)?;
                 let is_stated = s.states_calls(w.domain());
-                Ok(is_stated.then(|| (s.may_be_unordered(), s.call_checks())))
+                Ok(is_stated.then(|| (s.may_be_unordered(), s.reads_call_gave(), s.call_checks())))
             }
         })
     }
@@ -1359,7 +1423,7 @@ impl<'a> BySolver<'_, 'a> {
     /// The first place or result that the rules of a call of the step limit and none states,
     /// as reading them shows: none where they state each.
     fn unsaid(&self, goal: &CanTake<'a>) -> Option<Blocker<'a>> {
-        let (_, checks) = self.stated_calls(goal).ok().flatten()?;
+        let (_, _, checks) = self.stated_calls(goal).ok().flatten()?;
         checks.iter().find_map(|check| {
             match self.of_calls(goal, OfCalls::Said(check)) {
                 Err(NoTerm::Undecided(why @ Blocker::Unsaid(_))) => Some(why),
@@ -2366,6 +2430,70 @@ impl<'a> Prover<'a> {
                 });
                 matches!(implied, Ok(Concluded::Holds(_)))
             })
+        })
+    }
+
+    /// Whether a start rule of a lifespan end can enter `state` of `m`. Asked once.
+    fn start_entry<'b>(&self, m: Branded<'a, 'b>, state: Own<'b, State<'a>>) -> Taken<'a> {
+        let machine = m.machine();
+        if !m.initial().is_ok_and(|set| set.chooses()) && machine.initial_states().contains(&*state)
+        {
+            return Taken::Never;
+        }
+        let ends: Vec<_> = self.within.model().start_ends_of(machine).collect();
+        if ends.is_empty() {
+            return Taken::Never;
+        }
+        self.asked.start_entries.get(*state, || {
+            let within = self.within;
+            let mut clean_seen = Vec::new();
+            let mut undecided = None;
+            for end in ends {
+                let key = (end.says(), end.allows());
+                if end.cut().is_none() {
+                    clean_seen.push(key);
+                } else if clean_seen.contains(&key) {
+                    continue;
+                }
+                let mut candidates = Vec::new();
+                if !end.says().is_empty() {
+                    candidates.push(None);
+                }
+                for nth in 0..end.allows().len() {
+                    candidates.push(Some(nth));
+                }
+                for may_nth in candidates {
+                    let asker = Asker::of_file(end.model(), end.at().file);
+                    let taken = self.with_solver(1, |by| {
+                        by.rested(|by| {
+                            let res = by.solve(|w| {
+                                let mut s = Interpreting::across_end(
+                                    within,
+                                    (end, end),
+                                    true,
+                                    asker,
+                                    by.trusted,
+                                )?;
+                                let holds = s.end_enters(machine, *state, may_nth, w.domain());
+                                w.satisfy(&mut s, holds, KeepsCalls::Kept, |_, _| Ok(()))
+                            });
+                            match res {
+                                Ok(Satisfied::Can) => Ok(Taken::Can),
+                                Ok(Satisfied::Cannot(_)) => Ok(Taken::Never),
+                                Err(why) => Err(why),
+                            }
+                        })
+                    });
+                    match taken {
+                        Ok(Taken::Can) => return Taken::Can,
+                        Ok(Taken::Never | Taken::Always) => {}
+                        Ok(Taken::Maybe(why)) | Err(why) => {
+                            undecided.get_or_insert(why);
+                        }
+                    }
+                }
+            }
+            undecided.map_or(Taken::Never, Taken::Maybe)
         })
     }
 

@@ -1481,6 +1481,22 @@ impl<K: Clone + Eq + Hash> Store<K> {
         (self.is_constant(a) && self.is_constant(b)).then_some(false)
     }
 
+    /// Whether two terms are one value, where what is written of them tells
+    /// it: constants, ints, and sequences element by element.
+    fn told_same(&self, a: TermId, b: TermId) -> Option<bool> {
+        if let Some(known) = self.known_same(a, b) {
+            return Some(known);
+        }
+        if let (Some(a), Some(b)) = (self.int_of(a), self.int_of(b)) {
+            return Some(a == b);
+        }
+        let (xs, ys) = (self.written(a)?, self.written(b)?);
+        if xs.len() != ys.len() {
+            return Some(false);
+        }
+        all_same(xs, ys, |&x, &y| self.told_same(x, y))
+    }
+
     /// The leaf of equality over two terms, whatever their sort.
     pub(crate) fn same_leaf(&mut self, a: TermId, b: TermId) -> TermId {
         if let Some(known) = self.known_same(a, b) {
@@ -1960,13 +1976,24 @@ impl<K: Clone + Eq + Hash> Store<K> {
                     concrete.then(|| self.listed(inner, &all))
                 }
             },
-            (op, Some(xs), ys) => match op.folded(&xs, (n, ys.as_deref())) {
-                Some(Folded::Elements(each)) => Some(self.listed(sort, &each)),
-                Some(Folded::Element(one)) => Some(one),
-                Some(Folded::Length(count)) => i128::try_from(count).ok().map(|n| self.int(n)),
-                Some(Folded::Members(set, each)) => Some(self.set_op(SetOp::listed(set), &each)),
-                None => None,
-            },
+            (op, Some(xs), ys) => {
+                let beside = Beside {
+                    place: n,
+                    second: ys.as_deref(),
+                    element: args.get(1).filter(|_| op.reads_element()),
+                };
+                let folded = op.folded(&xs, &beside, |&a, &b| self.told_same(a, b));
+                folded.and_then(|folded| match folded {
+                    Folded::Elements(each) => Some(self.listed(sort, &each)),
+                    Folded::Element(one) => Some(one),
+                    Folded::Length(count) => i128::try_from(count).ok().map(|n| self.int(n)),
+                    Folded::Place(at) => {
+                        at.map_or(Ok(-1), i128::try_from).ok().map(|n| self.int(n))
+                    }
+                    Folded::Truth(holds) => Some(self.konst(holds)),
+                    Folded::Members(set, each) => Some(self.set_op(SetOp::listed(set), &each)),
+                })
+            }
             (_, None, _) => None,
         };
         folded.unwrap_or_else(|| self.intern(applied(seq_head(sort, op), args.into())))
@@ -3074,40 +3101,109 @@ pub(crate) enum Folded<T> {
     Element(T),
     /// A count of elements.
     Length(usize),
+    /// The place of an element, and none where there is no such element.
+    Place(Option<usize>),
+    /// Whether something is so of the elements.
+    Truth(bool),
     /// The members of a set of the sort.
     Members(SetSort, Vec<T>),
 }
 
+/// What a sequence operation reads beside its first sequence, each where it
+/// reads one and it is known.
+pub(crate) struct Beside<'a, T> {
+    pub(crate) place: Option<i128>,
+    pub(crate) second: Option<&'a [T]>,
+    pub(crate) element: Option<&'a T>,
+}
+
 impl SeqOp {
-    /// What it gives of the elements `xs`, where the int it reads is `n`
-    /// and the elements it joins are `ys`: the one meaning of each
-    /// operation the store folds and a model's evaluation computes. None
-    /// where it reads an operand not given or a place `xs` has no element
-    /// at, or the store does not fold it.
+    /// What it gives of the elements `xs`, where `same` tells of two elements
+    /// whether they are one value: the one meaning of each operation the
+    /// store folds and a model's evaluation computes. None where it reads an
+    /// operand not given or a place `xs` has no element at, where it turns on
+    /// two elements of which `same` tells nothing, or where the store does
+    /// not fold it.
     pub(crate) fn folded<T: Clone>(
         self,
         xs: &[T],
-        (n, ys): (Option<i128>, Option<&[T]>),
+        beside: &Beside<'_, T>,
+        same: impl Fn(&T, &T) -> Option<bool>,
     ) -> Option<Folded<T>> {
+        let &Beside {
+            place,
+            second,
+            element: one,
+        } = beside;
         let cut = |n: i128| clamp(n, xs.len());
         Some(match self {
             SeqOp::Length => Folded::Length(xs.len()),
-            SeqOp::At => Folded::Element(element(xs, n?)?),
-            SeqOp::Moves(Moving::Join) => Folded::Elements(xs.iter().chain(ys?).cloned().collect()),
-            SeqOp::Moves(Moving::Take) => Folded::Elements(xs.get(..cut(n?))?.to_vec()),
-            SeqOp::Moves(Moving::Drop) => Folded::Elements(xs.get(cut(n?)..)?.to_vec()),
+            SeqOp::At => Folded::Element(element(xs, place?)?),
+            SeqOp::Moves(Moving::Join) => {
+                Folded::Elements(xs.iter().chain(second?).cloned().collect())
+            }
+            SeqOp::Moves(Moving::Take) => Folded::Elements(xs.get(..cut(place?))?.to_vec()),
+            SeqOp::Moves(Moving::Drop) => Folded::Elements(xs.get(cut(place?)..)?.to_vec()),
             SeqOp::Members(set) => Folded::Members(set, xs.to_vec()),
+            SeqOp::Index => Folded::Place(first_told(0..xs.len(), |at| same(&xs[at], one?))?),
+            SeqOp::LastIndex => {
+                Folded::Place(first_told((0..xs.len()).rev(), |at| same(&xs[at], one?))?)
+            }
+            SeqOp::TrimEnd => {
+                let is_kept = |at: usize| same(&xs[at], one?).map(|is_it| !is_it);
+                let last = first_told((0..xs.len()).rev(), is_kept)?;
+                Folded::Elements(xs.get(..last.map_or(0, |last| last + 1))?.to_vec())
+            }
+            SeqOp::Contains => {
+                let part = second?;
+                let starts = 0..(xs.len() + 1).saturating_sub(part.len());
+                let is_there = |from: usize| all_same(&xs[from..from + part.len()], part, &same);
+                let mut open = false;
+                for from in starts {
+                    match is_there(from) {
+                        Some(true) => return Some(Folded::Truth(true)),
+                        Some(false) => {}
+                        None => open = true,
+                    }
+                }
+                if open {
+                    return None;
+                }
+                Folded::Truth(false)
+            }
             SeqOp::Listed
             | SeqOp::Moves(Moving::Replace | Moving::Insert | Moving::Singly(_))
-            | SeqOp::Index
-            | SeqOp::LastIndex
-            | SeqOp::TrimEnd
-            | SeqOp::Contains
-            | SeqOp::Flatten(_) => {
-                return None;
-            }
+            | SeqOp::Flatten(_) => return None,
         })
     }
+}
+
+/// The first of `places` that `is_so` holds at, and none where it holds at
+/// none of them. None where it tells nothing of one before.
+#[expect(clippy::option_option, reason = "not known, and known to be none")]
+fn first_told(
+    places: impl IntoIterator<Item = usize>,
+    is_so: impl Fn(usize) -> Option<bool>,
+) -> Option<Option<usize>> {
+    for at in places {
+        if is_so(at)? {
+            return Some(Some(at));
+        }
+    }
+    Some(None)
+}
+
+/// Whether the two rows of as many elements are one, where `same` tells it.
+fn all_same<T>(xs: &[T], ys: &[T], same: impl Fn(&T, &T) -> Option<bool>) -> Option<bool> {
+    let mut all = Some(true);
+    for (x, y) in xs.iter().zip(ys) {
+        match same(x, y) {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => all = None,
+        }
+    }
+    all
 }
 
 /// What writing a model value out does at each form: a store read checks

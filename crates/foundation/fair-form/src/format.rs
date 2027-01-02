@@ -290,6 +290,106 @@ impl<T: serde::Serialize> Print for Toml<T> {
     }
 }
 
+/// A TOML file read into `T`, with where each of its lines starts, so a refusal at one of its values names the value's 1-based line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinedToml<T> {
+    value: T,
+    starts: Vec<usize>,
+}
+
+/// Why a TOML file does not read as its type, with the 1-based line when the decoder names one.
+#[derive(Debug)]
+pub struct LinedFault {
+    line: Option<usize>,
+    fault: Fault,
+}
+
+impl LinedFault {
+    /// The 1-based line where the fault occurred, when known.
+    #[must_use]
+    pub const fn line(&self) -> Option<usize> {
+        self.line
+    }
+
+    /// A short, single-line description of the fault without surrounding source snippets.
+    #[must_use]
+    pub fn summary(&self) -> impl fmt::Display + '_ {
+        self.fault.summary()
+    }
+}
+
+impl From<Fault> for LinedFault {
+    fn from(fault: Fault) -> LinedFault {
+        LinedFault { line: None, fault }
+    }
+}
+
+impl fmt::Display for LinedFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.summary(), f)
+    }
+}
+
+impl std::error::Error for LinedFault {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.fault)
+    }
+}
+
+impl<T: serde::de::DeserializeOwned> Format for LinedToml<T> {
+    type Fault = LinedFault;
+
+    fn read(raw: Raw<'_>) -> Result<LinedToml<T>, LinedFault> {
+        let text = raw.text()?;
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
+        match Toml::<T>::read(raw) {
+            Ok(Toml(value)) => Ok(LinedToml { value, starts }),
+            Err(fault) => Err(LinedFault {
+                line: line_of(&starts, fault.span()),
+                fault,
+            }),
+        }
+    }
+}
+
+impl<T: Default> LinedToml<T> {
+    /// The value of no file, as an empty file reads.
+    #[must_use]
+    pub fn absent() -> LinedToml<T> {
+        LinedToml {
+            value: T::default(),
+            starts: vec![0],
+        }
+    }
+}
+
+impl<T> LinedToml<T> {
+    /// The decoded value.
+    #[must_use]
+    pub const fn value(&self) -> &T {
+        &self.value
+    }
+
+    /// The 1-based line that `span` starts on, or `None` when `span` is absent.
+    #[must_use]
+    pub fn line_of(&self, span: Option<std::ops::Range<usize>>) -> Option<usize> {
+        line_of(&self.starts, span)
+    }
+
+    /// The decoded value, and a closure mapping a byte span in the file to its 1-based line.
+    pub fn parts(self) -> (T, impl Fn(Option<std::ops::Range<usize>>) -> Option<usize>) {
+        let LinedToml { value, starts } = self;
+        (value, move |at| line_of(&starts, at))
+    }
+}
+
+/// The 1-based line that `at` starts on in a file whose lines start at `starts`.
+fn line_of(starts: &[usize], at: Option<std::ops::Range<usize>>) -> Option<usize> {
+    at.map(|span| starts.partition_point(|start| *start <= span.start))
+}
+
 /// The part of another program's JSON record an owner keeps and does not read, such as the keys of a config file this tool writes back with its own change: read by `#[serde(flatten)]` beside the fields the owner reads, and written back only through `Serialize`, as that program wrote it. Its bytes are private and it has no accessor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnreadJson(Vec<u8>);

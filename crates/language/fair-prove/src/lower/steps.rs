@@ -210,8 +210,12 @@ impl Level {
     }
 }
 
-/// Each case of a machine, with how its guard lets it be taken.
-pub(crate) struct Guards<'m, 'b>(Per<'m, 'b, StepRef<'m>, Option<Taken<'m>>>);
+/// Each case of a machine and each state a lifespan start rule may enter, with
+/// how its guard or start rule lets it be taken.
+pub(crate) struct Guards<'m, 'b> {
+    cases: Per<'m, 'b, StepRef<'m>, Option<Taken<'m>>>,
+    starts: Per<'m, 'b, State<'m>, Taken<'m>>,
+}
 
 impl<'m, 'b> Guards<'m, 'b> {
     /// The cases that `level` admits.
@@ -222,24 +226,32 @@ impl<'m, 'b> Guards<'m, 'b> {
                 .is_some_and(|taken| level.admits(taken))
                 .then_some(step)
         };
-        self.0.iter().filter_map(admitted)
+        self.cases.iter().filter_map(admitted)
     }
 
-    /// Whether the two levels admit the same cases.
+    /// Whether a start rule of the machine's lifespan may enter `state` at `level`.
+    fn starts_in(&self, state: Own<'b, State<'m>>, level: Level) -> bool {
+        level.admits(self.starts.get(state))
+    }
+
+    /// Whether the two levels admit the same cases and start entries.
     fn same(&self, a: Level, b: Level) -> bool {
-        (self.0.iter())
+        (self.cases.iter())
             .filter_map(|(_, taken)| taken.as_ref())
+            .chain(self.starts.iter().map(|(_, taken)| taken))
             .all(|taken| a.admits(taken) == b.admits(taken))
     }
 
-    /// Why the first case whose guard is not decided is not.
+    /// Why the first case or start entry that is not decided is not.
     fn undecided(&self) -> NoTerm<'m> {
         let maybe = |taken: &Taken<'m>| match taken {
             Taken::Maybe(why) => Some(why.clone()),
             Taken::Always | Taken::Can | Taken::Never => None,
         };
-        (self.0.iter())
-            .find_map(|(_, taken)| taken.as_ref().and_then(maybe))
+        (self.cases.iter())
+            .filter_map(|(_, taken)| taken.as_ref())
+            .chain(self.starts.iter().map(|(_, taken)| taken))
+            .find_map(maybe)
             .unwrap_or(NoTerm::NO_TACTIC)
     }
 
@@ -253,13 +265,14 @@ impl<'m, 'b> Guards<'m, 'b> {
         }
     }
 
-    /// How each case of `model` lets it be taken, the guard of each that
-    /// has one as `taken` asks it alone.
+    /// How each case of `m` lets it be taken, and which states a lifespan start
+    /// rule can enter, each asked once.
     pub(crate) fn of(
         m: Branded<'m, 'b>,
         mut taken: impl FnMut(Own<'b, StepRef<'m>>) -> Taken<'m>,
+        start_entry: impl FnMut(Own<'b, State<'m>>) -> Taken<'m>,
     ) -> Guards<'m, 'b> {
-        Guards(m.per_step(|step| {
+        let cases = m.per_step(|step| {
             if !step.is_case() {
                 return None;
             }
@@ -268,19 +281,25 @@ impl<'m, 'b> Guards<'m, 'b> {
                 StepTaking::Guarded => taken(step),
                 StepTaking::Failed(why) => Taken::Maybe(NoTerm::Failed(why.clone())),
             })
-        }))
+        });
+        let starts = m.per_state(start_entry);
+        Guards { cases, starts }
     }
 }
 
-/// Which states the initial one reaches through the cases `level`
-/// admits, each by the truth that it does.
+/// Which states the initial states and lifespan start rules reach through the
+/// cases `level` admits, each by the truth that it does.
 fn reached<'m, 'b, X: Truths<'m, 'b>>(
     x: &mut X,
     m: Branded<'m, 'b>,
     (guards, level): (&Guards<'m, 'b>, Level),
 ) -> Result<Per<'m, 'b, State<'m>, X::T>, NoTerm<'m>> {
     let initial = m.initial().map_err(|why| NoTerm::Failed(why.clone()))?;
-    let mut now = each_state(m, x, |x, state| x.is_in(initial, state))?;
+    let mut now = each_state(m, x, |x, state| {
+        let first = x.is_in(initial, state)?;
+        let started = x.truth(guards.starts_in(state, level));
+        Ok(x.any(&[first, started]))
+    })?;
     // A path that reaches a state passes each state at most once.
     for _ in m.states() {
         let next = each_state(m, x, |x, state| {

@@ -324,6 +324,12 @@ impl Shapes {
             .copied()
     }
 
+    /// Whether `field` carries `via unique`.
+    #[must_use]
+    pub fn is_unique(&self, field: FieldId) -> bool {
+        self.unique_at(field).is_some()
+    }
+
     /// The one required `text` field of `record` when it carries a valid `via from_text`.
     #[must_use]
     pub fn from_text_field(&self, record: RecordId) -> Option<FieldId> {

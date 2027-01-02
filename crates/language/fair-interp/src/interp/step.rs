@@ -1897,6 +1897,27 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     pub fn call_checks(&self) -> Vec<CallCheck<'m>> {
         self.session.call_checks()
     }
+
+    /// Whether any rule read across this step reads what another call gave (`.result` / `.answer`).
+    #[must_use]
+    pub const fn reads_call_gave(&self) -> bool {
+        self.session.gave_reads > 0
+    }
+}
+
+impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, fair_sema::model::lone::Lone<'m>>> {
+    /// Whether asking if this step no machine takes can be called is only the
+    /// question whether its parameters' and read places' own types have a value:
+    /// no state rule is given before it, its own rules ask nothing of the state
+    /// before, and each of those types is checked on its own and reads no other
+    /// parameter, state, or free `const`.
+    pub fn before_is_only_types(&mut self, w: &mut W) -> bool {
+        let step = self.over.of;
+        step.before().next().is_none()
+            && step.member().is_none()
+            && step.types_checked_alone()
+            && !self.session.asks_before_lone(step, w)
+    }
 }
 
 /// Whether an event takes an occasion, with whether what a rule states holds

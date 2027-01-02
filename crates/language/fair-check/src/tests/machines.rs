@@ -453,3 +453,38 @@ fn a_target_hole_narrows_to_its_bound_states() {
         );
     }
 }
+
+#[test]
+fn a_state_only_a_start_rule_enters_with_no_exit_is_a_dead_end_and_not_unreachable() {
+    let text = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file state_file { path = \"state.json\", holds = bool }
+enum Phase = starting | live | stuck
+enum Ev = go via observed
+record Job { phase: Phase, had_work: bool via store.kept { in = state_file } }
+var job: Job
+machine worker over job.phase on Ev initial starting terminal live
+  starting on go → live
+  stuck on go → stay
+  rule r_start must when process.process_event.restarted ∧ job.had_work then (
+    job.phase' := Phase.stuck
+  )
+";
+    design(text, |_, checked| {
+        let codes: Vec<_> = checked
+            .findings()
+            .map(|shown| shown.code().to_string())
+            .collect();
+        assert!(
+            !codes.iter().any(|c| c == "machines.unreachable"),
+            "start-entered state must count as reached: {codes:?}"
+        );
+        assert!(
+            codes.iter().any(|c| c == "machines.dead_end"),
+            "start-entered non-terminal state with no exit must be dead_end: {codes:?}"
+        );
+    });
+}

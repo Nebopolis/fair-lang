@@ -265,6 +265,9 @@ impl<'m> StepPlan<'m> {
             }
         }
         let mut target = end.starts().clone();
+        target.join(Reach::from_iter(
+            end.kept_collections().iter().map(|col| col.place.clone()),
+        ));
         target.join(layer.clock());
         self.stretches.push(Stretch::Writes(target));
     }

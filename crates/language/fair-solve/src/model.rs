@@ -24,7 +24,7 @@ use crate::store::node::{Node, forms};
 use crate::store::sort::held::{Data, FnSym, Sort};
 use crate::store::sort::sealed::SortKind;
 use crate::store::sort::{BoolS, MapS, RatS, SeqS, SetS, SortForm, SortTag, TermId, TimeS};
-use crate::store::term::{Folded, Store, Telling, clamp};
+use crate::store::term::{Beside, Folded, Store, Telling, clamp};
 use crate::store::value::Value;
 use crate::theory::{Budget, HoldsTheory, TheorySet};
 
@@ -1606,7 +1606,17 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         } else {
             None
         };
-        Ok(op.folded(&a, (place, other.as_deref())))
+        let one = if op.reads_element() {
+            Some(self.value(args[1])?)
+        } else {
+            None
+        };
+        let beside = Beside {
+            place,
+            second: other.as_deref(),
+            element: one.as_ref(),
+        };
+        Ok(op.folded(&a, &beside, |a, b| Some(a == b)))
     }
 
     /// What the store folds of the elements, as a value: none where it
@@ -1619,6 +1629,9 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
             Folded::Elements(each) => Value::Seq(each),
             Folded::Element(one) => one,
             Folded::Length(count) => Self::count(count)?,
+            Folded::Place(None) => Value::int(-1),
+            Folded::Place(Some(at)) => Self::count(at)?,
+            Folded::Truth(holds) => Value::Bool(holds),
             Folded::Members(_, each) => Value::Set(each.into_iter().collect()),
         }))
     }
@@ -1673,6 +1686,10 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
             SeqOp::Length
             | SeqOp::At
             | SeqOp::Members(_)
+            | SeqOp::Index
+            | SeqOp::LastIndex
+            | SeqOp::TrimEnd
+            | SeqOp::Contains
             | SeqOp::Moves(Moving::Join | Moving::Take | Moving::Drop) => self.fold(op, args),
             SeqOp::Moves(Moving::Replace) => {
                 let (mut a, i, x) = self.put(args)?;
@@ -1690,38 +1707,6 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
                 let each = self.of::<SeqS>(args[0])?.into_iter();
                 let each = each.map(|x| Value::Seq(vec![x]));
                 Ok(Some(Value::Seq(each.collect())))
-            }
-            SeqOp::Index => {
-                let a = self.of::<SeqS>(args[0])?;
-                let x = self.value(args[1])?;
-                let at = a.iter().position(|one| *one == x);
-                Ok(Some(Value::int(
-                    at.map_or(Ok(-1), i128::try_from)
-                        .map_err(|_| Unknown::limit(Limit::Range))?,
-                )))
-            }
-            SeqOp::LastIndex => {
-                let a = self.of::<SeqS>(args[0])?;
-                let x = self.value(args[1])?;
-                let at = a.iter().rposition(|one| *one == x);
-                Ok(Some(Value::int(
-                    at.map_or(Ok(-1), i128::try_from)
-                        .map_err(|_| Unknown::limit(Limit::Range))?,
-                )))
-            }
-            SeqOp::TrimEnd => {
-                let mut a = self.of::<SeqS>(args[0])?;
-                let x = self.value(args[1])?;
-                while a.last() == Some(&x) {
-                    a.pop();
-                }
-                Ok(Some(Value::Seq(a)))
-            }
-            SeqOp::Contains => {
-                let (a, b) = (self.of::<SeqS>(args[0])?, self.of::<SeqS>(args[1])?);
-                Ok(Some(Value::Bool(
-                    b.is_empty() || a.windows(b.len()).any(|w| w == &b[..]),
-                )))
             }
             SeqOp::Flatten(_) => {
                 let outer = self.of::<SeqS>(args[0])?;

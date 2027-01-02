@@ -1,0 +1,19 @@
+of = "effect: two parameters that leave each other no value"
+says = "Two parameters of an effect each have a value on their own but read state that leaves them none together."
+guide = "6, Refinements; 14, Steps no machine takes"
+
+[right]
+"a.fair" = """
+# fair
+var v: int
+effect put(a: (int where v > 0), b: (int where v > 1)) writes v
+  rule r_put must then v' := a + b
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+var v: int
+effect put(a: (int where v > 0), b: (int where v < 0)) writes v
+  rule r_put must then v' := a + b
+"""

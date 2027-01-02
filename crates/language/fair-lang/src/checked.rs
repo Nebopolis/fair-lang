@@ -264,6 +264,36 @@ impl Finding {
         Finding::on(code, at, place, &text)
     }
 
+    /// The finding that what the design rests on in the imported library `name` does not stand, as `why` says.
+    /// Keyed by `(name, item_key)` so every failing finding in a library has a distinct key independent of prose text.
+    pub(crate) fn import_broken(
+        home: &DesignHome,
+        name: &fair_base::Name,
+        item_key: &str,
+        why: &str,
+    ) -> Finding {
+        struct ImportKey<'a>(&'a fair_base::Name, &'a str);
+        impl Word for ImportKey<'_> {
+            fn word(&self) -> impl fmt::Display + '_ {
+                fmt::from_fn(move |f| write!(f, "{}:{}", self.0, self.1))
+            }
+        }
+        let at = Located::whole(DesignFile::Settings);
+        let key = FindingKey {
+            code: crate::imported::ImportsCode::Broken.declared(),
+            place: FindingPlace::File(DesignFile::Settings),
+            subject: SubjectKey::stated(RowKey::of(&ImportKey(name, item_key))),
+        };
+        let text: crate::FindingWords = fair_base::said!(
+            CitedText::new()
+                .text("the design rests on a part of the import `")
+                .text(name.as_str())
+                .text("` that does not stand: ")
+                .text(why)
+        );
+        Finding::ungraded(key, Whereabouts::design(at, home.clone()), None, text)
+    }
+
     /// A finding of the language's own of `code` on the node at `place`,
     /// written on the line `at` of the design at `home`, at the severity its
     /// declaration states.

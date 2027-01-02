@@ -14,16 +14,24 @@ const undeclared: DeclaredCode = DeclaredCode {
   weight = Weight.fixed { severity = Severity.error },
   says = "A finding a crate stated under a code none of the declarations std was loaded over holds."
 }
+const imports_broken: DeclaredCode = DeclaredCode {
+  kind = CodeKind { spelled = "imports" },
+  code = "broken",
+  weight = Weight.fixed { severity = Severity.error },
+  says = "A failing finding in an imported library on a node the design rests on, or on what that node reads."
+}
 const parse_word: text = "parse"
 
 fn language_kinds → list[list[DeclaredCode]] ∈ list[list[DeclaredCode]] where (
   DeclaredCode.twice(self) = none
   ∧ undeclared ∈ flatten(self)
+  ∧ imports_broken ∈ flatten(self)
   ∧ (∃ c ∈ flatten(self) · c.kind.spelled = parse_word ∧ c.is_always_error())
 )
   via met_by {
     answer = [
       [undeclared],
+      [imports_broken],
       [DeclaredCode { ...undeclared, kind = CodeKind { spelled = parse_word }, code = "error" }]
     ]
   }

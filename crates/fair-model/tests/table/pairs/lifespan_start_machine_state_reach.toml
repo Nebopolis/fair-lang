@@ -1,0 +1,40 @@
+of = "core.lifespan (reach through start rule)"
+says = "A state entered only by a lifespan start rule counts as reached; when the start rule cannot produce it, the state is `machines.unreachable`."
+guide = "11, Reach"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file state_file { path = "state.json", holds = bool }
+enum Phase = starting | live | recovering
+enum Ev = go via observed | finish via observed
+record Job { phase: Phase, had_work: bool via store.kept { in = state_file } }
+var job: Job
+machine worker over job.phase on Ev initial starting terminal live
+  starting on go → live
+  starting on finish → stay
+  recovering on finish → live
+  recovering on go → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_recover for worker must when process.process_event.restarted ∧ job.had_work then (
+  job.phase' := Phase.recovering
+)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_recover for worker must when process.process_event.restarted ∧ job.had_work then (
+  job.phase' := Phase.starting
+)
+"""

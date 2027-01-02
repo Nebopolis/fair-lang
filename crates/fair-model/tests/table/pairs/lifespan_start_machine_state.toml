@@ -1,0 +1,47 @@
+of = "core.lifespan (start rule for machine state)"
+says = "A start rule with `:=` sets a machine's state across a lifespan end, while plain `=` gives nothing so the machine resets to initial and breaks."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+enum Phase = unclaimed | held
+enum ClaimEvent = take via observed | release via observed
+record Claim { phase: Phase, stored: text? via store.kept { in = claim_file } } where (
+  phase = Phase.held ⇔ stored ≠ none
+)
+var claim: Claim
+fn phase_of(stored: text?) → Phase = match stored | none → Phase.unclaimed | _ → Phase.held
+machine claiming over claim.phase on ClaimEvent initial unclaimed
+  unclaimed on take → held do write_mark
+  held on release → unclaimed do clear_mark
+  unclaimed on release → stay
+  held on take → stay
+effect write_mark writes claim.stored
+  rule says_who must then claim.stored' := "me"
+effect clear_mark writes claim.stored
+  rule says_nobody must then claim.stored' := none
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule r_a_start_reads_the_phase_from_the_file for claiming must when (
+  process.process_event.restarted
+) then claim.phase' := phase_of(claim.stored)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule r_a_start_reads_the_phase_from_the_file for claiming must when (
+  process.process_event.restarted
+) then claim.phase' = phase_of(claim.stored)
+"""

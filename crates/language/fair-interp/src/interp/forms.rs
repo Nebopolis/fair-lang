@@ -1581,6 +1581,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         return self.atom(&any, t.ty(), at, w);
                     }
                     Err(_) => {
+                        if let Some(one) = self.head().instance.value.clone()
+                            && declared.binds_instance()
+                        {
+                            let mut held = one;
+                            for &field in &path.fields {
+                                let holder = held.ty;
+                                held = self.carried_field(held, field, holder, w)?;
+                            }
+                            return Ok(held);
+                        }
                         return match self.held_atom(declared, next) {
                             Some(atom) => self.through(atom, declared.ty(), &path.fields, t, w),
                             None => self.atom(&any, t.ty(), at, w),

@@ -2022,3 +2022,260 @@ fn assert_each_holds(text: &str) {
         assert_eq!(decision, Decision::Holds, "{}", rule.name().as_str());
     }
 }
+
+fn decide_first_lone_can_take(text: &str) -> (crate::Ruling, String) {
+    use crate::{CanTake, Taken};
+
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let step = design
+        .model()
+        .lone_steps()
+        .find(fair_sema::model::lone::Lone::is_first)
+        .expect("one lone step");
+    let decided = prover
+        .decide(Goal::from(CanTake {
+            step: Taken::Lone(step),
+        }))
+        .expect("can_take decides");
+    let words = fair_base::Plainly(&decided.words()).to_string();
+    (decided.ruling(), words)
+}
+
+#[test]
+fn lone_call_skips_state_search_only_when_only_types_are_asked() {
+    use crate::{CanGive, EvidenceKind, Ruling};
+
+    // Plain writing op: skips can_be_called and as_a_whole, holds as Proved (not Unstated).
+    let (ruling, words) = decide_first_lone_can_take(
+        "# fair\n\
+         type pos = int where self > 0\n\
+         record box { n: pos }\n\
+         \x20\x20op set(self, x: pos) writes self\n\
+         \x20\x20\x20\x20rule r_set must then self.n' := x\n",
+    );
+    assert_eq!(
+        ruling,
+        Ruling::Holds(EvidenceKind::Proved),
+        "expected Proved (not Unstated), got {ruling:?}: {words}"
+    );
+
+    // 1. Named empty type and inline empty parameter type break on CanGive::of_refined.
+    for (label, text) in [
+        (
+            "named empty type",
+            "# fair\n\
+             type empty = int where self > 0 ∧ self < 0\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, x: empty) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := x\n",
+        ),
+        (
+            "inline empty param",
+            "# fair\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, x: (int where self > 0 ∧ self < 0)) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := x\n",
+        ),
+    ] {
+        let design = fixture::design(&[("a/x.fair", text)]);
+        let prover = Prover::over(&design.interpreted);
+        let breaks = design.model().declared_refinements().any(|refined| {
+            prover
+                .decide(Goal::from(CanGive::of_refined(refined)))
+                .is_ok_and(|d| d.decision() == Decision::Breaks)
+        });
+        assert!(breaks, "{label}: expected CanGive::of_refined to break");
+    }
+
+    // 3. An op whose condition no state meets.
+    let (ruling, words) = decide_first_lone_can_take(
+        "# fair\n\
+         record box { n: int }\n\
+         \x20\x20op bump(self) writes self\n\
+         \x20\x20\x20\x20rule r_bump must then self.n > 0 ∧ self.n < 0 ∧ self.n' := self.n + 1\n",
+    );
+    assert_eq!(ruling, Ruling::Breaks, "unmet condition: {words}");
+
+    // 4. An op whose rules contradict each other: still told of by both rule names.
+    let (ruling, words) = decide_first_lone_can_take(
+        "# fair\n\
+         record box { n: int }\n\
+         \x20\x20op set(self) writes self\n\
+         \x20\x20\x20\x20rule r_one must then self.n' := 1\n\
+         \x20\x20\x20\x20rule r_neg must then self.n' < 0\n",
+    );
+    assert_eq!(ruling, Ruling::Breaks, "contradicting rules: {words}");
+    assert!(
+        words.contains("r_one") && words.contains("r_neg"),
+        "contradicting rules must be named: {words}"
+    );
+
+    // 5. An effect on a var whose state rules leave no state.
+    let (ruling, words) = decide_first_lone_can_take(
+        "# fair\n\
+         var n: int\n\
+         rule r_pos must then n > 0\n\
+         rule r_neg must then n < 0\n\
+         effect bump writes n\n\
+         \x20\x20rule r_bump must then n' := n + 1\n",
+    );
+    assert_eq!(ruling, Ruling::Breaks, "clashing var rules: {words}");
+    assert!(
+        words.contains("r_pos") && words.contains("r_neg"),
+        "clashing var rules must be named: {words}"
+    );
+}
+
+#[test]
+fn lone_call_checks_generic_instantiations_for_empty_invariants() {
+    use crate::Ruling;
+
+    for (label, text) in [
+        (
+            "generic wrapper of empty inline type",
+            "# fair\n\
+             record wrap[T] { val: T }\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, w: wrap[(int where self > 0 ∧ self < 0)]) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+        (
+            "generic record invariant depending on type param",
+            "# fair\n\
+             record pair[T] { a: T, b: T } where a ≠ b\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, p: pair[(int where self = 0)]) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+        (
+            "enum variant holding generic record with T-dependent invariant",
+            "# fair\n\
+             record pair[T] { a: T, b: T } where a ≠ b\n\
+             enum only = one { p: pair[(int where self = 0)] }\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, e: only) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+        (
+            "opaque record holding generic record with T-dependent invariant",
+            "# fair\n\
+             record pair[T] { a: T, b: T } where a ≠ b\n\
+             opaque record hidden { p: pair[(int where self = 0)] }\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, h: hidden) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+        (
+            "union arms each holding generic record with T-dependent invariant",
+            "# fair\n\
+             record pair[T] { a: T, b: T } where a ≠ b\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, u: pair[(int where self = 0)] ∪ pair[(int where self = 1)]) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+        (
+            "record spreading generic record with T-dependent invariant",
+            "# fair\n\
+             record pair[T] { a: T, b: T } where a ≠ b\n\
+             record child { ...pair[(int where self = 0)] }\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, c: child) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+        (
+            "generic refined type alias instantiated with empty element type",
+            "# fair\n\
+             type non_empty[T] = list[T] where self ≠ []\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, xs: non_empty[(int where self > 0 ∧ self < 0)]) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := self.n\n",
+        ),
+    ] {
+        let (ruling, words) = decide_first_lone_can_take(text);
+        assert_eq!(ruling, Ruling::Breaks, "{label}: {words}");
+    }
+}
+
+#[test]
+fn lone_call_checks_shared_state_and_free_const_refinements() {
+    use crate::{CanGive, CanTake, EvidenceKind, Ruling, Taken};
+
+    // Two distinct refinements reading state or a shared free const stay checked in CanTake.
+    for (label, text) in [
+        (
+            "two params clashing through state var",
+            "# fair\n\
+             var v: int\n\
+             effect set(a: (int where v > 0), b: (int where v < 0)) writes v\n\
+             \x20\x20rule r_set must then v' := a + b\n",
+        ),
+        (
+            "two params clashing through free const",
+            "# fair\n\
+             const c: int ∈ int\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, a: (int where c > 0), b: (int where c < 0)) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := a + b\n",
+        ),
+    ] {
+        let (ruling, words) = decide_first_lone_can_take(text);
+        assert_eq!(ruling, Ruling::Breaks, "{label}: {words}");
+    }
+
+    // Two parameters of one refined type reading a free const are let through
+    // (one refinement cannot conflict with itself).
+    {
+        let design = fixture::design(&[(
+            "a/x.fair",
+            "# fair\n\
+             const c: int ∈ int\n\
+             type above_c = int where self > c\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, a: above_c, b: above_c) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := a + b\n",
+        )]);
+        let step = design
+            .model()
+            .lone_steps()
+            .find(fair_sema::model::lone::Lone::is_first)
+            .expect("one lone step");
+        assert!(
+            step.types_checked_alone(),
+            "two params of one refined type reading a free const should skip can_be_called"
+        );
+        let prover = Prover::over(&design.interpreted);
+        let decided = prover
+            .decide(Goal::from(CanTake {
+                step: Taken::Lone(step),
+            }))
+            .expect("can_take decides");
+        assert_eq!(
+            decided.ruling(),
+            Ruling::Holds(EvidenceKind::Proved),
+            "two params of one refined type reading a free const should hold"
+        );
+    }
+
+    // A single parameter whose refinement over a free const has no value breaks on CanGive::of_refined.
+    {
+        let design = fixture::design(&[(
+            "a/x.fair",
+            "# fair\n\
+             const c: int ∈ int\n\
+             record box { n: int }\n\
+             \x20\x20op set(self, x: (int where self > c ∧ self < c)) writes self\n\
+             \x20\x20\x20\x20rule r_set must then self.n' := x\n",
+        )]);
+        let prover = Prover::over(&design.interpreted);
+        let breaks = design.model().declared_refinements().any(|refined| {
+            prover
+                .decide(Goal::from(CanGive::of_refined(refined)))
+                .is_ok_and(|d| d.decision() == Decision::Breaks)
+        });
+        assert!(
+            breaks,
+            "empty inline param reading a free const must break on CanGive::of_refined"
+        );
+    }
+}

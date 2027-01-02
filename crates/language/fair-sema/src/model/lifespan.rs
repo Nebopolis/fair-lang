@@ -8,13 +8,13 @@ use fair_base::{Cited, CitedText};
 use fair_lang_base::{Diagnosed, MapParts, Reported};
 use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
-    ComponentId, Group as _, Holder, MachineId, ModuleId, OfHolder as _, RecordId, RuleId, Sym,
-    ValueId, VarId, VariantId,
+    ComponentId, FieldId, Group as _, Holder, MachineId, ModuleId, OfHolder as _, RecordId, RuleId,
+    Sym, ValueId, VarId, VariantId,
 };
-use fair_syntax::NodeRef;
+use fair_syntax::{CollectionKind, NodeRef};
 use fair_terms::CallRef;
 use fair_types::asks::Ask;
-use fair_types::kind::TyId;
+use fair_types::kind::{TyForm, TyId};
 
 use super::Modelled;
 use super::applied::{Applied, HasAttrs as _};
@@ -136,6 +136,45 @@ pub(crate) struct LifespanEnd {
     asks: Vec<(Place, TyId, Ask)>,
 }
 
+/// The shape of a collection whose members outlive a lifespan by a kept `via unique` field.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeptCollectionKind {
+    /// `list[R]`: members and kept fields stay; list order is not guaranteed.
+    List {
+        /// The element record type `R`.
+        member: TyId,
+    },
+    /// `set[R]`: members and kept fields stay.
+    Set {
+        /// The element record type `R`.
+        member: TyId,
+    },
+    /// `map[K, R]`: keys and kept fields of each value stay.
+    Map {
+        /// The map key type `K`.
+        key: TyId,
+        /// The value record type `R`.
+        member: TyId,
+    },
+}
+
+/// A collection place in a lifespan whose member record carries a `via unique` field
+/// that outlives the lifespan, and that still has parts changing on end (non-kept
+/// fields or list order).
+#[derive(Clone, Debug)]
+pub struct KeptCollection {
+    /// The place holding the collection (`var`, field, etc.).
+    pub place: Place,
+    /// The collection's type (`list[R]`, `set[R]`, or `map[K, R]`, possibly refined).
+    pub ty: TyId,
+    /// Whether it is a list, set, or map, with its element/key types.
+    pub kind: KeptCollectionKind,
+    /// `via unique` fields of the member record that outlive the lifespan.
+    pub kept_unique: Box<[FieldId]>,
+    /// Field paths inside the member record that outlive the lifespan.
+    pub kept_fields: Box<[Box<[FieldId]>]>,
+}
+
 /// One lifespan declared in the design.
 #[derive(Debug)]
 pub(crate) struct Lifespan {
@@ -145,6 +184,7 @@ pub(crate) struct Lifespan {
     pub(crate) machines: Box<[MachineId]>,
     pub(crate) holds: Reach,
     pub(crate) starts: Reach,
+    pub(crate) kept_collections: Vec<KeptCollection>,
     pub(crate) ends: Vec<LifespanEnd>,
 }
 
@@ -287,6 +327,13 @@ impl<'m> EndStep<'m> {
         &self.lifespan.starts
     }
 
+    /// Collection places in this lifespan whose members stay by a kept `via unique`
+    /// field while non-kept fields (or list order) start anew.
+    #[must_use]
+    pub fn kept_collections(&self) -> &'m [KeptCollection] {
+        &self.lifespan.kept_collections
+    }
+
     /// Places stated by start-outcome rules (`:=` / `:∈`) for this end step.
     #[must_use]
     pub const fn stated(&self) -> &'m Reach {
@@ -349,7 +396,12 @@ impl<'m> EndStep<'m> {
     /// Whether this end step or cut may change any place in `reads`.
     #[must_use]
     pub(super) fn writes_any(&self, reads: &Reach) -> bool {
-        self.end.writes_before.meets(reads) || self.starts().meets(reads)
+        self.end.writes_before.meets(reads)
+            || self.starts().meets(reads)
+            || self
+                .kept_collections()
+                .iter()
+                .any(|col| reads.touches(|one| one.meets(&col.place)))
     }
 
     /// The places read by this end step's cut step and start-outcome rules.
@@ -513,6 +565,21 @@ impl Modelled {
         })
     }
 
+    /// Lifespan end steps whose start-outcome rules state `machine`'s state or collection.
+    pub fn start_ends_of<'m>(
+        &'m self,
+        machine: MachineRef<'m>,
+    ) -> impl Iterator<Item = EndStep<'m>> + use<'m> {
+        self.lifespan_ends().filter(move |end| {
+            end.has_start_rules()
+                && end.starting_machines().any(|m| m == machine)
+                && (end.stated().touches(|p| p.meets(machine.state()))
+                    || machine
+                        .collection()
+                        .is_some_and(|each| end.stated().touches(|p| p.meets(each))))
+        })
+    }
+
     /// Components and folders that live in no lifespan yet have a step writing what outlives memory.
     #[must_use]
     pub fn unlifespanned_writes(&self) -> &[UnlifespannedWrite] {
@@ -579,10 +646,10 @@ impl Modelled {
 
     /// Whether any lifespan end step changes `place`.
     pub(super) fn resets_in_lifespan(&self, place: &Place) -> bool {
-        self.lifespans()
-            .entries
-            .iter()
-            .any(|one| one.starts.touches(|s| s.meets(place)))
+        self.lifespans().entries.iter().any(|one| {
+            one.starts.touches(|s| s.meets(place))
+                || one.kept_collections.iter().any(|c| c.place.meets(place))
+        })
     }
 
     /// Whether `reads` touches any place that lives in no lifespan and is not
@@ -601,7 +668,7 @@ impl Modelled {
             if matches!(place.root().state_place(), Some(StatePlace::Var(v)) if v == clock_var) {
                 return false;
             }
-            !self.resets_in_lifespan(place) && !outlives.outlives(place)
+            !self.resets_in_lifespan(place) && !outlives.outlives_whole(place)
         })
     }
 
@@ -839,6 +906,7 @@ fn collect_lifespans(
             machines: Box::default(),
             holds: Reach::NOTHING,
             starts: Reach::NOTHING,
+            kept_collections: Vec::new(),
             ends: Vec::new(),
         });
     }
@@ -866,6 +934,7 @@ fn populate_lifespan_places(
                 place.clone(),
                 sigs.of(var).ok().copied(),
                 &mut lifespans[idx].starts,
+                &mut lifespans[idx].kept_collections,
             );
         }
         lifespans[idx].holds.add(place);
@@ -889,13 +958,30 @@ fn populate_lifespan_places(
             continue;
         };
         by_lifespan[idx].push(machine);
+        let modelled = model.machine(machine).and_then(Result::ok);
+        let is_many = modelled.is_some_and(|m| m.collection().is_some());
         let instance = Place::instance(model, machine);
         let ty = sigs.of(machine).ok().and_then(|sig| sig.instance);
         if !outlives.outlives(&instance) {
-            outlives.resets(instance.clone(), ty, &mut lifespans[idx].starts);
+            if is_many {
+                let mut ignored = Vec::new();
+                outlives.resets(
+                    instance.clone(),
+                    ty,
+                    &mut lifespans[idx].starts,
+                    &mut ignored,
+                );
+            } else {
+                outlives.resets(
+                    instance.clone(),
+                    ty,
+                    &mut lifespans[idx].starts,
+                    &mut lifespans[idx].kept_collections,
+                );
+            }
         }
         lifespans[idx].holds.add(instance);
-        if let Some(Ok(modelled)) = model.machine(machine) {
+        if let Some(modelled) = modelled {
             let state = modelled.state().clone();
             if !outlives.outlives(&state) {
                 lifespans[idx].starts.add(state.clone());
@@ -903,7 +989,16 @@ fn populate_lifespan_places(
             lifespans[idx].holds.add(state);
             if let Some(each) = modelled.collection() {
                 if !outlives.outlives(each) {
-                    lifespans[idx].starts.add(each.clone());
+                    let each_ty = each
+                        .root()
+                        .ty(sigs, None)
+                        .and_then(|root_ty| field_ty(model, root_ty, each.path()));
+                    outlives.resets(
+                        each.clone(),
+                        each_ty,
+                        &mut lifespans[idx].starts,
+                        &mut lifespans[idx].kept_collections,
+                    );
                 }
                 lifespans[idx].holds.add(each.clone());
             }
@@ -1284,6 +1379,9 @@ fn build_end_step(
     let is_cut = cut.is_some();
     let clk = clock(model);
     let mut changed = lifespan.starts.clone();
+    for col in &lifespan.kept_collections {
+        changed.add(col.place.clone());
+    }
     changed.join(writes_before.clone());
 
     let (mut says, mut allows, mut keeps) = (Vec::new(), Vec::new(), Vec::new());
@@ -1532,8 +1630,9 @@ fn writes_outliving(
             .ty(sigs, None)
             .and_then(|root_ty| field_ty(model, root_ty, place.path()));
         let mut sink = Reach::NOTHING;
+        let mut kept_sink = Vec::new();
         if outlives.outlives(place)
-            || outlives.resets(place.clone(), ty, &mut sink)
+            || outlives.resets(place.clone(), ty, &mut sink, &mut kept_sink)
             || matches!(
                 place.root().state_place(),
                 Some(StatePlace::Var(var)) if lookup.of_sym(Some(var.symbol())).is_some()
@@ -1545,9 +1644,20 @@ fn writes_outliving(
     writes_any
 }
 
+/// How a collection place outlives a lifespan by a kept `via unique` field on its member record.
+enum CollectionOutlives {
+    /// No `via unique` field of the member record outlives: the collection starts anew.
+    None,
+    /// A `set[R]` or `map[K, R]` whose every member field outlives (closed record): stays equal.
+    Whole,
+    /// Members and kept fields stay; non-kept fields or list order start anew.
+    Members(KeptCollection),
+}
+
 /// Which places stay as they were when their lifespan ends: what carries an
-/// attribute whose record carries `std.core.outlives`, or is declared by a
-/// record carrying `std.core.outlives`.
+/// attribute whose record carries `std.core.outlives`, is declared by a record
+/// carrying `std.core.outlives`, or is a collection whose member record has a
+/// `via unique` field that outlives.
 struct Outlives<'a, L: ?Sized> {
     layer: &'a L,
     attrs: &'a Applied,
@@ -1609,8 +1719,156 @@ impl<L: HasTerms + ?Sized> Outlives<'_, L> {
             .is_some_and(|each| self.outlives_direct(&each))
     }
 
-    /// Adds to `out` what a start sets of `place` (each part not outliving).
-    fn resets(&self, place: Place, ty: Option<TyId>, out: &mut Reach) -> bool {
+    fn field_fully_outlives(&self, field: FieldId, ty: TyId, seen: &mut Vec<RecordId>) -> bool {
+        if self.carries_outliving(field.symbol()) {
+            return true;
+        }
+        self.record_fully_outlives(ty, seen)
+    }
+
+    fn record_fully_outlives(&self, ty: TyId, seen: &mut Vec<RecordId>) -> bool {
+        let signed = self.layer.signed();
+        let Some(rec) = signed.types().ty(ty).laid_out_by() else {
+            return false;
+        };
+        if seen.contains(&rec) {
+            return false;
+        }
+        if self.record_outlives(rec) {
+            return true;
+        }
+        let Some(Ok(fields)) = signed.fields(rec) else {
+            return false;
+        };
+        if fields.is_empty() {
+            return false;
+        }
+        let is_open = signed
+            .names()
+            .symbols()
+            .node(rec.symbol())
+            .is_some_and(|node| signed.names().is_open(node));
+        if is_open {
+            return false;
+        }
+        seen.push(rec);
+        let all = fields
+            .into_iter()
+            .all(|(f, f_ty)| self.field_fully_outlives(f, f_ty, seen));
+        seen.pop();
+        all
+    }
+
+    fn kept_field_paths(&self, ty: TyId, prefix: &mut Vec<FieldId>, out: &mut Vec<Box<[FieldId]>>) {
+        let signed = self.layer.signed();
+        let Some(fields) = signed
+            .types()
+            .ty(ty)
+            .laid_out_by()
+            .and_then(|rec| signed.fields(rec)?.ok())
+        else {
+            return;
+        };
+        for (field, field_ty) in fields {
+            if prefix.contains(&field) {
+                continue;
+            }
+            prefix.push(field);
+            let outlives = self.carries_outliving(field.symbol())
+                || signed
+                    .types()
+                    .ty(field_ty)
+                    .laid_out_by()
+                    .is_some_and(|rec| self.record_outlives(rec));
+            if outlives {
+                out.push(prefix.as_slice().into());
+            } else {
+                self.kept_field_paths(field_ty, prefix, out);
+            }
+            prefix.pop();
+        }
+    }
+
+    fn collection_outliving(&self, place: &Place, ty: TyId) -> CollectionOutlives {
+        let signed = self.layer.signed();
+        let types = signed.types();
+        let kind = match types.kind(types.unrefined(ty)) {
+            TyForm::Listed(listed) => match listed.kind {
+                CollectionKind::List => KeptCollectionKind::List { member: listed.of },
+                CollectionKind::Set => KeptCollectionKind::Set { member: listed.of },
+            },
+            TyForm::Map(map) => KeptCollectionKind::Map {
+                key: map.key,
+                member: map.value,
+            },
+            _ => return CollectionOutlives::None,
+        };
+        let member = match kind {
+            KeptCollectionKind::List { member }
+            | KeptCollectionKind::Set { member }
+            | KeptCollectionKind::Map { member, .. } => member,
+        };
+        let Some(fields) = types
+            .ty(member)
+            .laid_out_by()
+            .and_then(|rec| signed.fields(rec)?.ok())
+        else {
+            return CollectionOutlives::None;
+        };
+        let shapes = signed.shapes();
+        let mut seen = Vec::new();
+        let kept_unique: Vec<FieldId> = fields
+            .iter()
+            .filter(|&&(field, field_ty)| {
+                shapes.is_unique(field) && self.field_fully_outlives(field, field_ty, &mut seen)
+            })
+            .map(|&(field, _)| field)
+            .collect();
+        if kept_unique.is_empty() {
+            return CollectionOutlives::None;
+        }
+        if matches!(
+            kind,
+            KeptCollectionKind::Set { .. } | KeptCollectionKind::Map { .. }
+        ) && self.record_fully_outlives(member, &mut seen)
+        {
+            return CollectionOutlives::Whole;
+        }
+        let mut kept_fields = Vec::new();
+        self.kept_field_paths(member, &mut Vec::new(), &mut kept_fields);
+        CollectionOutlives::Members(KeptCollection {
+            place: place.clone(),
+            ty,
+            kind,
+            kept_unique: kept_unique.into_boxed_slice(),
+            kept_fields: kept_fields.into_boxed_slice(),
+        })
+    }
+
+    /// Adds to `out` what a start sets of `place` (each part not outliving),
+    /// and to `kept_collections` any collection whose members outlive by a kept `via unique` field.
+    fn resets(
+        &self,
+        place: Place,
+        ty: Option<TyId>,
+        out: &mut Reach,
+        kept_collections: &mut Vec<KeptCollection>,
+    ) -> bool {
+        if let Some(ty) = ty {
+            match self.collection_outliving(&place, ty) {
+                CollectionOutlives::Whole => return true,
+                CollectionOutlives::Members(col) => {
+                    if !kept_collections
+                        .iter()
+                        .any(|existing| existing.place == col.place)
+                    {
+                        kept_collections.push(col);
+                    }
+                    return true;
+                }
+                CollectionOutlives::None => {}
+            }
+        }
         let signed = self.layer.signed();
         let fields = ty
             .and_then(|ty| signed.types().ty(ty).laid_out_by())
@@ -1619,8 +1877,8 @@ impl<L: HasTerms + ?Sized> Outlives<'_, L> {
         for (field, ty) in fields.into_iter().flatten() {
             let at = place.under_fields(&[field]);
             if at != place {
-                keeps |=
-                    self.carries_outliving(field.symbol()) || self.resets(at, Some(ty), &mut set);
+                keeps |= self.carries_outliving(field.symbol())
+                    || self.resets(at, Some(ty), &mut set, kept_collections);
             }
         }
         if keeps {
@@ -1629,5 +1887,26 @@ impl<L: HasTerms + ?Sized> Outlives<'_, L> {
             out.add(place);
         }
         keeps
+    }
+}
+
+impl Outlives<'_, Modelled> {
+    /// Whether `place` outlives directly or as a wholly-kept `set`/`map` collection.
+    fn outlives_whole(&self, place: &Place) -> bool {
+        if self.outlives(place) {
+            return true;
+        }
+        let signed = self.layer.signed();
+        let Some(ty) = place
+            .root()
+            .ty(signed.sigs(), None)
+            .and_then(|root_ty| field_ty(self.layer, root_ty, place.path()))
+        else {
+            return false;
+        };
+        matches!(
+            self.collection_outliving(place, ty),
+            CollectionOutlives::Whole
+        )
     }
 }

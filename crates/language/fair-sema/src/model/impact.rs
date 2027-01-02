@@ -1019,7 +1019,8 @@ impl ImpactGraph {
                 .places()
                 .into_iter()
                 .flatten()
-                .chain(lifespan.starts.places().into_iter().flatten());
+                .chain(lifespan.starts.places().into_iter().flatten())
+                .chain(lifespan.kept_collections.iter().map(|c| &c.place));
             for place in places {
                 if let Some(p_sym) = place_root_sym(place) {
                     self.add_bi_edge(root_sym, p_sym);

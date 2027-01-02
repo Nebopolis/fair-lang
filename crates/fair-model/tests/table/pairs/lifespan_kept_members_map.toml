@@ -1,0 +1,49 @@
+of = "core.lifespan (map with kept unique key)"
+says = "A map of records whose `via unique` field outlives the lifespan keeps its keys and each value's kept fields across a restart, whereas a non-kept key lets the map start at any value."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.sets
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+var claims: map[text, Claim]
+rule r_same_keys must when process.process_event.restarted then (
+  sets.keys(claims') = sets.keys(claims)
+  ∧ (
+    ∀ k ∈ sets.keys(claims)
+    · match lookup(claims, k)
+      | none → false
+      | @c_before → (
+        match lookup(claims', k)
+        | none → false
+        | @c_after → c_after.stored = c_before.stored
+      )
+  )
+)
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+record Claim {
+  root: text via unique via store.kept { in = claim_file },
+  phase: int,
+  stored: text? via store.kept { in = claim_file }
+}
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+record Claim {
+  root: text via unique,
+  phase: int,
+  stored: text? via store.kept { in = claim_file }
+}
+"""

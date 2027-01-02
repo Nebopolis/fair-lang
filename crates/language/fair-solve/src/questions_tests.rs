@@ -1610,6 +1610,36 @@ fn constructed_data_rejects_merged_distinct_text_fields() -> Tested {
 }
 
 #[test]
+fn what_is_asked_of_a_text_written_out_is_computed() -> Tested {
+    Engine::<Key>::with(|e, _| {
+        let (yes, no) = (e.truth(true), e.truth(false));
+        let (letters, slash, part) = (e.text("abcab"), e.text("/"), e.text("ca"));
+        assert_eq!(e.contains(letters, slash)?, no);
+        assert_eq!(e.contains(letters, part)?, yes);
+        assert_eq!(e.contains(part, letters)?, no);
+
+        let [a, mark] = ['a', '/'].map(|c| e.char(c));
+        let [first, last, none] = [0, 3, -1].map(|n| e.int(n));
+        assert_eq!(e.index(letters, a)?, first);
+        assert_eq!(e.last_index(letters, a)?, last);
+        assert_eq!(e.index(letters, mark)?, none);
+        let (folder, bare) = (e.text("/a//"), e.text("/a"));
+        assert_eq!(e.trim_end(folder, mark)?, bare);
+
+        // A letter that is not known may be the one that is looked for.
+        let texts = e.text_sort();
+        let open = Term::from(e.var(CharS, Key::Held));
+        let some = e.list(texts, &[open, a])?;
+        let holds = e.contains(some, slash)?;
+        assert!(holds != yes && holds != no);
+        let places = [e.index(some, mark)?, e.index(some, a)?];
+        assert!(places.iter().all(|at| ![first, none].contains(at)));
+        assert_eq!(e.trim_end(some, mark)?, some);
+        Ok(())
+    })
+}
+
+#[test]
 fn at_membership_is_sound_out_of_bounds_and_terminates() -> Tested {
     Engine::<Key>::with(|e, asks| {
         let seqs = e.seq_sort(Sort::INT);
