@@ -35,7 +35,7 @@ fn owes_an_interim(hole: Hole) → bool = (
   | _ → false
 )
 
-enum Looking = deliver | waits
+enum Looking = waits
 
 section rulebook_what_each_check_finds
 
@@ -91,10 +91,7 @@ const plain_errors: set[text] = {
   "flows.unnamed",
   "shapes.degenerate_fn",
   "shapes.bool_table",
-  "shapes.prose_comment",
-  "deliver.place",
-  "deliver.path",
-  "deliver.check"
+  "shapes.prose_comment"
 }
 const plain_warnings: set[text] = { "flows.unraised", "shapes.open_record", "shapes.unused_hole" }
 const plain_notes: set[text] = { "flows.unsent", "flows.unbrought" }

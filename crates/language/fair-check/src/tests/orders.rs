@@ -6,7 +6,7 @@ use super::{Decision, Design, Goal, ModelCheck, find};
 use crate::ProverLimits;
 use crate::run::{EachBelow, one_by_one};
 use fair_base::Plainly;
-use fair_deliver::DeliveredDesign;
+use fair_interp::interp::interpreted::Interpreted;
 use fair_prove::Holds;
 use fair_sema::model::declared::kind;
 
@@ -19,11 +19,11 @@ fn last_to_first(count: usize, one: &(dyn Fn(usize) + Sync)) {
 #[track_caller]
 fn in_either_order<T: PartialEq + Debug>(
     text: &str,
-    read: impl Fn(&Design, &ModelCheck<'_, DeliveredDesign>) -> T,
+    read: impl Fn(&Design, &ModelCheck<'_, Interpreted>) -> T,
 ) -> T {
     let decided_by = |each: EachBelow| {
         let design = Design::load(text);
-        let checked = crate::check_with_limits(&design.delivered, ProverLimits::defaults(), each)
+        let checked = crate::check_with_limits(&design.interpreted, ProverLimits::defaults(), each)
             .expect("std holds what the checks read");
         read(&design, &checked)
     };

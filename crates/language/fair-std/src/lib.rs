@@ -11,7 +11,7 @@
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
 mod deliver;
-#[cfg(feature = "fixture")]
+#[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 mod natives;
 mod read;

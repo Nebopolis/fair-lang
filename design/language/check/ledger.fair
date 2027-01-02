@@ -55,7 +55,7 @@ fn why_unasked(route: language.sema.Route, its: Steps) → Skip? = (
 
 record Draft { found: map[Key, Finding], entries: list[Entry] }
 
-fn drafted(design: Delivered) → Result[Draft, StdError]
+fn drafted(design: Model) → Result[Draft, StdError]
   rule asks_all_that_is_owed must then (
     match result | Result.ok { value = @draft } → owed_by(draft.entries) = design.owed | _ → true
   )
@@ -85,7 +85,7 @@ fn is_well_filed(owed: Owed, undecided: Code, asked: Result[Obliged, Skip]) → 
   )
 )
 
-fn is_of_what_was_seen(design: Delivered, key: Key, finding: Finding?) → bool = (
+fn is_of_what_was_seen(design: Model, key: Key, finding: Finding?) → bool = (
   match finding
   | none → true
   | @one → (
@@ -194,7 +194,7 @@ rule a_question_uses_what_its_goal_may_rest_on must then (
 
 fn used_by(one: Compared) → set[Law] = match one | Compared.holds { @used } → used | _ → {}
 
-record AnySize { design: Delivered }
+record AnySize { design: Model }
   provides Shows
     op shows = (
       match compared(goal, steps) ≠ [] ∧ (∀ one ∈ compared(goal, steps) · one is holds)
@@ -202,7 +202,7 @@ record AnySize { design: Delivered }
       | false → none
     )
 
-fn prover_with(design: Delivered, limits: ProverLimits) → Prover = Prover.over().with_limits(
+fn prover_with(design: Model, limits: ProverLimits) → Prover = Prover.over().with_limits(
   limits
 ).shown_by(AnySize { design })
 

@@ -259,8 +259,8 @@ pub opaque record Asking { found: map[Key, Finding], entries: list[Entry] }
     · match entry.asked | Result.ok { value = @obliged } → [obliged.goal] | _ → []
   )
 
-pub fn goals(design: HoldsDelivered) → Result[list[Goal], StdError] = (
-  match drafted(design.delivered())
+pub fn goals(design: HoldsModel) → Result[list[Goal], StdError] = (
+  match drafted(design.interpreted())
   | Result.err { @error } → Result.err { error }
   | Result.ok { value = @draft } → Result.ok {
     value = Asking { found = draft.found, entries = draft.entries }.goals()

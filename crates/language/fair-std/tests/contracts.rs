@@ -192,7 +192,7 @@ fn holds(text: &str) -> Result<bool, String> {
 fn what_std_states_of_a_function_with_no_proof_holds_of_what_is_computed() {
     let mut met = BTreeSet::new();
     let mut wrong = Vec::new();
-    for (module, source) in fair_deliver::fixture::std().modules() {
+    for (module, source) in fair_std::fixture::std().modules() {
         let module = module.as_str();
         for stated in source.split("\nfn ").skip(1).filter_map(Stated::of) {
             let Some((name, inputs)) = INPUTS.iter().find(|(name, _)| *name == stated.name) else {

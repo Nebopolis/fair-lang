@@ -331,7 +331,7 @@ impl Finding {
             severity: found.severity(),
             at,
             name,
-            text: found.message(),
+            text: found.message().widen(),
         }
     }
 

@@ -2,7 +2,7 @@
 
 use super::{Decided, Decision, Design, Goal, ModelCheck, Outcome, Read as _, decided_of, find};
 use fair_base::DeclaredCode;
-use fair_deliver::DeliveredDesign;
+use fair_interp::interp::interpreted::Interpreted;
 use fair_prove::{Disjoint, Holds, PairCovered, Reached};
 use fair_sema::codes::MachinesCode;
 use fair_sema::model::declared::{Declared, kind};
@@ -14,7 +14,7 @@ type Modelled = fair_sema::model::Modelled;
 /// checked.
 fn design<T>(
     text: &str,
-    look: impl for<'m> FnOnce(&'m Modelled, &ModelCheck<'m, DeliveredDesign>) -> T,
+    look: impl for<'m> FnOnce(&'m Modelled, &ModelCheck<'m, Interpreted>) -> T,
 ) -> T {
     let design = Design::load(text);
     look(design.modelled(), &design.checked())

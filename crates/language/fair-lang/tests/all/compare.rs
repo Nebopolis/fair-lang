@@ -1593,7 +1593,7 @@ flow desk1 → carrier { Courier.Ship }
 }
 
 #[test]
-fn ids_only_deliverables_edit_rechecks_d_public_members_and_reflecting_rule() {
+fn ids_only_deliverables_edit_rechecks_deliver_import() {
     let before = keyed_of(&[
         (
             "ws/pub.fair",
@@ -1607,33 +1607,21 @@ fn ids_only_deliverables_edit_rechecks_d_public_members_and_reflecting_rule() {
             "caller/caller.fair",
             "# fair\nuse ws.priv_crate { v }\npub const c: int = v\n",
         ),
-        (
-            "refl/refl.fair",
-            "# fair\nuse std.deliver\nuse ws.priv_crate\nrule r_grouped must then deliver.group_of(ws.priv_crate) ≠ none\n",
-        ),
     ]);
     let after = with_ids_without(&before, "\tvia\tws\t");
     assert_ne!(before.deliverables(), after.deliverables());
 
     let cmp_drop = assert_matches_full(&before, &after, ComparePath::Deliverables);
-    assert!(!before.check(Vec::new()).findings().iter().any(|f| {
-        f.at().to_string().contains("refl/refl.fair")
-            && fair_base::Plainly(f.text())
-                .to_string()
-                .contains("r_grouped")
-    }));
-    assert!(!cmp_drop.cleared.is_empty(), "{cmp_drop:?}");
     assert!(
-        has_file(&cmp_drop.refused, "refl/refl.fair"),
+        has_file_code(&cmp_drop.cleared, "caller/caller.fair", "deliver.import"),
         "{cmp_drop:?}"
     );
 
     let cmp_restore = assert_matches_full(&after, &before, ComparePath::Deliverables);
     assert!(
-        has_file(&cmp_restore.cleared, "refl/refl.fair"),
+        has_file_code(&cmp_restore.refused, "caller/caller.fair", "deliver.import"),
         "{cmp_restore:?}"
     );
-    assert!(!cmp_restore.refused.is_empty(), "{cmp_restore:?}");
 }
 
 #[test]
@@ -1842,37 +1830,6 @@ fn a_rule_a_definition_that_reads_the_design_shares_with_another_matches_full() 
             "tally/tally.fair"
         ));
         let compared = assert_scoped(was, now);
-        assert!(!has_file(&compared.cleared, "tally/tally.fair"));
-        assert!(!has_file(&compared.refused, "tally/tally.fair"));
-    }
-}
-
-#[test]
-fn a_rule_a_definition_that_reads_the_deliverables_shares_with_another_matches_full() {
-    let whole = "# fair\nuse std.deliver\nuse ws.priv_crate\nuse tally { Tally }\n\
-                 record Whole { n: int }\n  provides Tally\n    \
-                 op told = match deliver.group_of(ws.priv_crate) | none → 1 | _ → 0\n";
-    let before = two_providers(
-        whole,
-        &[
-            (
-                "ws/pub.fair",
-                "# fair\nvia deliver.workspace { path = \"../ws\", public = {} }\n",
-            ),
-            (
-                "ws/priv_crate/pub.fair",
-                "# fair\nvia deliver.crate { path = \"../ws/priv_crate\" }\n",
-            ),
-        ],
-    );
-    let after = with_ids_without(&before, "\tvia\tws\t");
-    assert_ne!(before.deliverables(), after.deliverables());
-    for (was, now) in [(&before, &after), (&after, &before)] {
-        assert!(has_file(
-            was.check(Vec::new()).findings(),
-            "tally/tally.fair"
-        ));
-        let compared = assert_matches_full(was, now, ComparePath::Deliverables);
         assert!(!has_file(&compared.cleared, "tally/tally.fair"));
         assert!(!has_file(&compared.refused, "tally/tally.fair"));
     }

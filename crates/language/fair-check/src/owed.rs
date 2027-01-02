@@ -29,7 +29,7 @@ impl Found for Owes {
     }
 }
 
-fair_base::words!(Owes: fair_deliver::FindingCites {
+fair_base::words!(Owes: fair_base::Cited {
     Owes::Interim => ["a hole chosen among a set names the `interim` the code implements"],
     Owes::Outside => ["the `interim` of this hole is none of the values the hole may take"],
 });

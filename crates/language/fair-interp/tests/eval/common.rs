@@ -11,7 +11,7 @@ pub(crate) struct ModelDesign {
 
 pub(crate) fn design(files: &[(&str, &str)]) -> ModelDesign {
     ModelDesign {
-        interpreted: fair_deliver::fixture::design(files).interpreted,
+        interpreted: fair_std::fixture::design(files).interpreted,
     }
 }
 

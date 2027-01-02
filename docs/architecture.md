@@ -87,7 +87,7 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 | `fair-interp` | One meaning for each form of core term, over any *domain*: plain values, walks or solver formulas | The model |
 | `fair-extra` | `.fair` texts about Claude Code, Anthropic, Linux and systemd, versioned apart from std | The facts it states of those products |
 | `fair-std` | The texts of std and the functions that std computes in Rust | `fair-elab` to read them |
-| `fair-deliver` | What a project ships, read from the `deliver` records of a design | The kinds that a caller declares |
+| `fair-deliver` | What a project ships, read from the `deliver` records of a design, and the deliverables check | The kinds that a caller declares |
 | `fair-edit` | A node keeps its key across an edit. It also formats a design and compares two of them | The outline of `fair-syntax` |
 
 ### Proving
@@ -191,7 +191,7 @@ You load `Std` once and share it between designs. A `Design` is a cheap handle o
 | Field of `DesignRead` | What it keeps |
 |---|---|
 | `designed` | The model and its interpretation |
-| `delivered` | The model, with the *deliverables* resolved: what the project says it ships |
+| `deliverables` | The *deliverables* resolved over the model: what the project says it ships |
 | `uses` | Every name that the design's files write |
 | `found` | The findings and the ledger of the check |
 
@@ -237,12 +237,12 @@ To see how an operator is recorded, run `fair questions DIR` on a small design t
 
 ### A finding code
 
-`deliver.path` reports a deliverable whose path is invalid, so it is left out. A finding code touches five places:
+`deliver.path` reports a deliverable whose path is invalid, so it is left out. A deliverables finding code lives in `crates/language/fair-deliver/src/findings.rs` (`DeliverCode`, exported through `CODES` and joined into `LANGUAGE` in `crates/language/fair-lang/src/language.rs`). A language finding code touches five places:
 
-1. The code is a variant of `DeliverCode` in `crates/language/fair-check/src/codes.rs`. Its attribute gives the word and the severity, and its doc comment is the text that `fair reference kinds` prints.
+1. The code is a variant of an enum in `crates/language/fair-check/src/codes.rs`. Its attribute gives the word and the severity, and its doc comment is the text that `fair reference kinds` prints.
 2. `KINDS` in the same file lists the enum. `crates/language/fair-lang/src/language.rs` gathers the kinds of every crate, and does not compile when two codes have the same spelling.
-3. The check is `crates/language/fair-check/src/deliver.rs`. `Undelivered` says which code it has and what sentence it prints, and `Deliver::check` puts it in the `Report`.
-4. `run` in `crates/language/fair-check/src/suite.rs` calls the check. It passes each check a `Report` to add findings to. A check that needs proofs gets an `Asked` instead, and adds goals to it.
+3. The check puts findings in the `Report` (or adds goals to `Asked`).
+4. `run` in `crates/language/fair-check/src/suite.rs` calls the check.
 5. The tests live in `crates/language/fair-check/src/tests/`.
 
 Parsing, names, types, elaboration and the model declare codes of their own. Look in `src/code.rs` of `fair-syntax`, and in `src/codes.rs` of `fair-names`, `fair-types`, `fair-elab` and `fair-sema`.

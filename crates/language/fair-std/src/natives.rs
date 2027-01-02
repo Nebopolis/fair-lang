@@ -3,8 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use fair_base::FolderPath;
-use fair_interp::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
+use fair_interp::library::{Evaluating, NativeCall, Natives};
 use fair_lang_derive::Role;
 use fair_names::language::OwnEnum as _;
 use fair_names::marks::{Role as _, Words};
@@ -18,8 +17,7 @@ use fair_value::{Bound, EvalValue, Evaluated, NoValue};
 use crate::wire::WireCase;
 
 /// The functions of std the natives compute besides the core's `reach`,
-/// which std marks with their words: the library's, and those of the
-/// `deliver` module.
+/// which std marks with their words.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 #[role(fn)]
 pub(crate) enum NativeFn {
@@ -47,12 +45,6 @@ pub(crate) enum NativeFn {
     TopoOrder,
     /// Whether one version string comes after another.
     VersionAfter,
-    /// The folder of the grouping deliverable whose scope holds a folder.
-    GroupOf,
-    /// The folder of the member whose scope holds a folder.
-    MemberOf,
-    /// The folders of the members a grouping deliverable names public.
-    PublicOf,
 }
 
 impl NativeFn {
@@ -71,7 +63,6 @@ impl NativeFn {
             | NativeFn::SpellWire
             | NativeFn::TopoOrder
             | NativeFn::VersionAfter => false,
-            NativeFn::GroupOf | NativeFn::MemberOf | NativeFn::PublicOf => true,
         }
     }
 }
@@ -118,8 +109,8 @@ pub const fn words() -> &'static [Words] {
     ]
 }
 
-/// Std's natives: the library's functions, the core's `reach`, and the
-/// `deliver` module's. They hold nothing: each call is handed its function.
+/// Std's natives: the library's functions and the core's `reach`. They hold
+/// nothing: each call is handed its function.
 #[derive(Debug)]
 pub(crate) struct StdNatives;
 
@@ -211,28 +202,6 @@ impl Natives for StdNatives {
             }
             NativeFn::TopoOrder => topo_order(&call, eval),
             NativeFn::VersionAfter => version_after(&call),
-            NativeFn::GroupOf => {
-                let read = DeliverCall::over(call, eval);
-                match read.folder(0)? {
-                    Some(folder) => Ok(read.one(read.delivered()?.group_of(&folder))),
-                    None => Ok(EvalValue::None),
-                }
-            }
-            NativeFn::MemberOf => {
-                let read = DeliverCall::over(call, eval);
-                match read.folder(0)? {
-                    Some(folder) => Ok(read.one(read.delivered()?.member_of(&folder))),
-                    None => Ok(EvalValue::None),
-                }
-            }
-            // No grouping deliverable names no member public.
-            NativeFn::PublicOf => {
-                let read = DeliverCall::over(call, eval);
-                match read.folder(0)? {
-                    Some(group) => read.set(read.delivered()?.public_of(&group)),
-                    None => Ok(EvalValue::Set(BTreeSet::new())),
-                }
-            }
         }
     }
 
@@ -488,62 +457,6 @@ fn topo_order(call: &NativeCall<'_>, eval: &dyn Evaluating) -> Evaluated {
         placed.push(left.remove(next).clone());
     }
     Ok(EvalValue::List(placed.into()))
-}
-
-/// A call of a native of the `deliver` module, with what the design being
-/// evaluated holds of its folders and its deliverables.
-struct DeliverCall<'c> {
-    call: NativeCall<'c>,
-    folders: Option<Folders<'c>>,
-    delivered: Option<&'c dyn Delivered>,
-}
-
-impl<'c> DeliverCall<'c> {
-    /// The call `call`, read in the evaluation `eval`.
-    fn over(call: NativeCall<'c>, eval: &'c dyn Evaluating) -> Self {
-        DeliverCall {
-            call,
-            folders: eval.folders(),
-            delivered: eval.delivered(),
-        }
-    }
-
-    /// The design's deliverables; faults when called in an interpretation with no bound deliverables.
-    fn delivered(&self) -> Result<&dyn Delivered, NoValue> {
-        self.delivered
-            .ok_or(NoValue::Fault(fair_value::CheckerFault::UnboundEnv))
-    }
-}
-
-impl DeliverCall<'_> {
-    /// The design's folders; none where std alone is evaluated.
-    fn folders(&self) -> Result<Folders<'_>, NoValue> {
-        self.folders.ok_or_else(|| self.call.outside())
-    }
-
-    /// The folder the argument at `nth` names; none for `none` or an external folder.
-    fn folder(&self, nth: usize) -> Result<Option<FolderPath>, NoValue> {
-        // `KIND[folder]?` fixes `none` and a node.
-        let value = self.call.get(nth)?;
-        match value {
-            EvalValue::None => Ok(None),
-            EvalValue::Node(_) => Ok(self.folders()?.folder(value)),
-            _ => Err(self.call.outside()),
-        }
-    }
-
-    /// The set of the values that name `each`.
-    fn set(&self, each: Vec<&FolderPath>) -> Evaluated {
-        let folders = self.folders()?;
-        let values = each.into_iter().filter_map(|one| folders.value(one));
-        Ok(EvalValue::Set(values.collect()))
-    }
-
-    /// The value that names `found`, or `none`.
-    fn one(&self, found: Option<&FolderPath>) -> EvalValue {
-        let value = found.and_then(|one| self.folders.and_then(|folders| folders.value(one)));
-        value.unwrap_or(EvalValue::None)
-    }
 }
 
 /// The ends of each edge of the set that is the first argument, read

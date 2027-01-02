@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 # Names, paths, parts, keys, words, and the finding codes a kind declares.
 fair-base = { path = "../../foundation/fair-base" }
-# The interpretation handle, folders view, and delivered trait bound over resolved deliverables.
+# The interpretation handle and folders view.
 fair-interp = { path = "../fair-interp" }
 # The error a line that declares no deliverable rests on.
 fair-lang-base = { path = "../fair-lang-base" }

@@ -4530,7 +4530,7 @@ mod tests {
 
     #[test]
     fn empty_match_asks_the_domain_like_first_holding() {
-        let read = fair_deliver::fixture::design(&[("a/x.fair", "# fair\nconst n: int = 1\n")]);
+        let read = fair_std::fixture::design(&[("a/x.fair", "# fair\nconst n: int = 1\n")]);
         let within = Interpreted::for_test(Arc::clone(read.model()));
         let constant = within
             .model()

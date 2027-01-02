@@ -5,11 +5,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use fair_base::{Codes, FolderPath, Name};
-use fair_interp::interp::interpreted::Interpreted;
-use fair_sema::model::Modelled;
+use fair_base::{Codes, Name};
 use fair_std::{DeliverModule, Std};
-use fair_syntax::{FileIds, Language, Parsed};
+use fair_syntax::Language;
 
 use crate::{
     CodeFolder, Covering, Error, Extension, FieldType, Grouping, HeadedFile, KindDecl, KindField,
@@ -106,77 +104,21 @@ pub fn module() -> Result<DeliverModule, Error> {
     Ok(crate::deliver_module(&kinds()?))
 }
 
-/// The language every test reads by, and std as it ships over the language's
-/// test kinds, read once.
-fn loaded() -> &'static (Arc<Language>, Std) {
-    static STD: OnceLock<(Arc<Language>, Std)> = OnceLock::new();
+/// Std as it ships over the language's test kinds, read once.
+///
+/// # Panics
+/// The test kinds or std fail to read.
+#[must_use]
+pub fn std() -> &'static Std {
+    static STD: OnceLock<Std> = OnceLock::new();
     STD.get_or_init(|| {
         let language = Arc::new(Language::new());
         let Ok(deliver) = module() else {
             panic!("the test kinds read");
         };
-        let std = match Std::read(&language, deliver) {
+        match Std::read(&language, deliver) {
             Ok(std) => std,
             Err(err) => panic!("std reads: {err:?}"),
-        };
-        (language, std)
+        }
     })
-}
-
-/// The language every test reads by.
-#[must_use]
-pub fn language() -> &'static Arc<Language> {
-    &loaded().0
-}
-
-/// Std as it ships over the language's test kinds, read once.
-#[must_use]
-pub fn std() -> &'static Std {
-    &loaded().1
-}
-
-/// A test design read over [`std`], with its bare interpretation and the
-/// ids table mapping each file path to its `FileId`.
-#[derive(Debug)]
-pub struct FixtureDesign {
-    /// The design modelled over std and interpreted with std's natives.
-    pub interpreted: Interpreted,
-    /// The file ids minted for each written path.
-    pub ids: FileIds<String>,
-}
-
-impl FixtureDesign {
-    /// The design's finished model.
-    #[must_use]
-    pub fn model(&self) -> &Arc<Modelled> {
-        self.interpreted.model()
-    }
-}
-
-/// Reads `files`, each a path under the top folder and its `.fair` text, over
-/// [`std`].
-///
-/// # Panics
-/// A file's folder prefix is not a valid [`FolderPath`].
-#[must_use]
-pub fn design<'t>(files: &[(&str, &'t str)]) -> FixtureDesign {
-    let mut ids = FileIds::design();
-    let file = |(path, text): &(&str, &'t str)| {
-        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
-        let Ok(folder) = folder.parse::<FolderPath>() else {
-            panic!("a folder path: {folder}");
-        };
-        ((*path).to_owned(), folder, *text)
-    };
-    let parsed = Parsed::read(
-        language(),
-        FolderPath::top().name(),
-        &mut ids,
-        files.iter().map(file),
-    );
-    let designed = std().design(&[], parsed);
-    FixtureDesign {
-        interpreted: designed.interpreted,
-        ids,
-    }
 }

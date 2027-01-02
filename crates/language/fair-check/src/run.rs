@@ -16,8 +16,7 @@ use fair_sema::model::impact::SpanSet;
 use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
-use crate::check::{HoldsDelivered, ModelCheck, ModelFindings};
-use crate::deliver::Deliver;
+use crate::check::{HoldsModel, ModelCheck, ModelFindings};
 use crate::finding::{Findings, OpenItems};
 use crate::layer::Cx;
 use crate::ledger::{HeldBy, Ledger, Row};
@@ -199,14 +198,13 @@ impl Proving {
 }
 
 /// Shows every diagnostic the stages of `design`'s model hold, runs every
-/// check of the language over its [`fair_deliver::DeliveredDesign`], proves
-/// what the checks ask, and renders the ledger beside what they found, each
-/// against `design`.
+/// check of the language over its interpretation, proves what the checks ask,
+/// and renders the ledger beside what they found, each against `design`.
 ///
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn check<D: HoldsDelivered + ?Sized>(design: &D) -> Result<ModelCheck<'_, D>, StdError> {
+pub fn check<D: HoldsModel + ?Sized>(design: &D) -> Result<ModelCheck<'_, D>, StdError> {
     check_with_limits(design, ProverLimits::defaults(), one_by_one)
 }
 
@@ -216,7 +214,7 @@ pub fn check<D: HoldsDelivered + ?Sized>(design: &D) -> Result<ModelCheck<'_, D>
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn check_with_limits<D: HoldsDelivered + ?Sized>(
+pub fn check_with_limits<D: HoldsModel + ?Sized>(
     design: &D,
     limits: ProverLimits,
     each: EachBelow,
@@ -235,7 +233,7 @@ pub fn check_with_limits<D: HoldsDelivered + ?Sized>(
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn check_part<D: HoldsDelivered + ?Sized>(
+pub fn check_part<D: HoldsModel + ?Sized>(
     design: &D,
     limits: ProverLimits,
     each: EachBelow,
@@ -255,7 +253,7 @@ pub fn check_part<D: HoldsDelivered + ?Sized>(
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
+pub fn findings_selected<'d, D: HoldsModel + Sync + ?Sized, const N: usize>(
     asked: [(&'d D, &GoalSelection); N],
     each: EachBelow,
 ) -> [Result<ModelFindings<'d, D>, StdError>; N] {
@@ -293,8 +291,8 @@ pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
 
 /// What the stages below the checks hold against `design`, found with no check run and no goal
 /// asked.
-pub fn staged<D: HoldsDelivered + ?Sized>(design: &D) -> ModelFindings<'_, D> {
-    let model = design.delivered().interpreted().model();
+pub fn staged<D: HoldsModel + ?Sized>(design: &D) -> ModelFindings<'_, D> {
+    let model = design.interpreted().model();
     ModelFindings::of(design, Findings::staged(model))
 }
 
@@ -305,7 +303,7 @@ pub fn staged<D: HoldsDelivered + ?Sized>(design: &D) -> ModelFindings<'_, D> {
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn check_profiled<D: HoldsDelivered + ?Sized>(
+pub fn check_profiled<D: HoldsModel + ?Sized>(
     design: &D,
     limits: ProverLimits,
     each: EachBelow,
@@ -315,12 +313,12 @@ pub fn check_profiled<D: HoldsDelivered + ?Sized>(
         profiled: true,
         ..Proving::within(limits, each)
     };
-    let model = design.delivered().interpreted().model();
+    let model = design.interpreted().model();
     let about = |node| keep(model.span(node));
     Ok(check_with(design, proving, GoalFilter::About(&about)))
 }
 
-fn check_with<'d, D: HoldsDelivered + ?Sized>(
+fn check_with<'d, D: HoldsModel + ?Sized>(
     design: &'d D,
     proving: Proving,
     filter: GoalFilter<'_>,
@@ -328,19 +326,15 @@ fn check_with<'d, D: HoldsDelivered + ?Sized>(
     drafted(design, proving, filter).checked(design, proving.each)
 }
 
-fn drafted<'d, D: HoldsDelivered + ?Sized>(
+fn drafted<'d, D: HoldsModel + ?Sized>(
     design: &'d D,
     proving: Proving,
     filter: GoalFilter<'_>,
 ) -> Drafted<'d> {
-    let stage = design.delivered();
-    let within = stage.interpreted();
+    let within = design.interpreted();
     let model: &Modelled = within.model();
-    let deliver = Some(Deliver {
-        delivered: stage.deliverables(),
-    });
     let staged = Findings::staged(model);
-    Drafted::of(within, deliver, staged, proving, filter)
+    Drafted::of(within, true, staged, proving, filter)
 }
 
 /// Runs every check over std's own text, which `within` interprets, and gives
@@ -349,7 +343,7 @@ fn drafted<'d, D: HoldsDelivered + ?Sized>(
 pub(crate) fn over_std<'m>(within: &'m Interpreted, keep: &dyn Fn(NodeRef) -> bool) -> Ledger<'m> {
     let proving = Proving::within(ProverLimits::defaults(), one_by_one);
     let (kept, none) = (GoalFilter::About(keep), Findings::default());
-    let (_, _, ledger) = Drafted::of(within, None, none, proving, kept).proved();
+    let (_, _, ledger) = Drafted::of(within, false, none, proving, kept).proved();
     ledger
 }
 
@@ -365,13 +359,13 @@ pub(crate) struct Drafted<'m> {
 impl<'m> Drafted<'m> {
     fn of(
         within: &'m Interpreted,
-        design: Option<Deliver<'_>>,
+        is_design: bool,
         mut findings: Findings<'m>,
         proving: Proving,
         filter: GoalFilter<'_>,
     ) -> Drafted<'m> {
         let mut draft = GoalDraft::default();
-        suite::run(&Cx::of(within), design, &mut findings, &mut draft);
+        suite::run(&Cx::of(within), is_design, &mut findings, &mut draft);
         apply_filter(&mut draft, within.model(), filter);
         Drafted::over(within, proving, findings, draft.entries)
     }
@@ -404,7 +398,7 @@ impl<'m> Drafted<'m> {
     }
 
     /// The check of `design` that they make, each goal decided by `each`.
-    pub(crate) fn checked<D: HoldsDelivered + ?Sized>(
+    pub(crate) fn checked<D: HoldsModel + ?Sized>(
         self,
         design: &'m D,
         each: EachBelow,

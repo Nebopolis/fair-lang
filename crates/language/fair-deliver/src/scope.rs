@@ -12,7 +12,7 @@
 //! Among the deliverables declared on that one folder, it belongs to a code
 //! package first, else a grouping deliverable, else another covering
 //! deliverable: a package's check before its workspace's, and a workspace's
-//! before a page's. The facts the `deliver` module's rules read come from the
+//! before a page's. The group, member and public-member queries read the
 //! scopes resolved here.
 
 use fair_names::codes::CheckCode;
@@ -23,18 +23,19 @@ use fair_base::{
     Cited, CitedText, DesignHome, FolderPath, KeptFolder, Located, Name, NodeKey, PartKey,
     PathRefused, Refusing, RepoDir, RepoEntry, RepoPath, Word as _,
 };
-use fair_interp::library::{Delivered, Folders};
+use fair_interp::library::Folders;
 use fair_lang_base::{Diags, Reported};
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_syntax::NodeRef;
 
+use crate::check::ReservedCheck;
 use crate::kinds::sealed::{CoveringScope, GroupingScope, Scoping as _};
 use crate::kinds::{CoverOn, DeclRef, Scope, Ships, StatedScope};
 use crate::{
     CheckName, CodeFolder, Covering, DeclaredCheck, DeliverReach, DeliverReads, FieldValue, Form,
     Grouping, HeadedFile, HeadedPath, HeadedTarget, Kind, KindDecl, KindField, KindName,
-    PlainFolder, ReservedCheck, Rule, WrittenCheck,
+    PlainFolder, Rule, WrittenCheck,
 };
 
 /// A covering deliverable, as [`DeliverableOf::covered`] gives it: the
@@ -423,7 +424,7 @@ impl<S> Written<S> {
 
 /// Why [`resolve`] left a deliverable out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LeftOutCause {
+pub(crate) enum LeftOutCause {
     /// An earlier deliverable on its folder writes a place the same way.
     Place,
     /// Its path is left out: absolute, climbing above the repository's top,
@@ -447,18 +448,18 @@ enum LeftOutWhy {
 
 /// A deliverable [`resolve`] left out, with where its line is and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LeftOut {
+pub(crate) struct LeftOut {
     /// The key of the line that declares it.
     key: NodeKey,
     /// The node of the model the line that declares it is.
-    pub node: NodeRef,
+    pub(crate) node: NodeRef,
     why: LeftOutWhy,
 }
 
 impl LeftOut {
     /// Why it was left out: for its place or for its path.
     #[must_use]
-    pub const fn cause(&self) -> LeftOutCause {
+    pub(crate) const fn cause(&self) -> LeftOutCause {
         match self.why {
             LeftOutWhy::Place { .. } => LeftOutCause::Place,
             LeftOutWhy::Path { .. } => LeftOutCause::Path,
@@ -1014,19 +1015,19 @@ impl FailedKey<'_> {
 
 /// Each deliverable left out for its place or its path, with where it is declared.
 #[must_use]
-pub fn left_out(delivered: &Deliverables) -> &[LeftOut] {
+pub(crate) fn left_out(delivered: &Deliverables) -> &[LeftOut] {
     &delivered.left_out
 }
 
 /// Each line or check that declares nothing because a value of it did not compute.
 #[must_use]
-pub fn unread(delivered: &Deliverables) -> &[UnreadValue] {
+pub(crate) fn unread(delivered: &Deliverables) -> &[UnreadValue] {
     &delivered.unread
 }
 
 /// Each check left out for taking the design check's name, with where it is declared.
 #[must_use]
-pub fn reserved(delivered: &Deliverables) -> &[ReservedCheck] {
+pub(crate) fn reserved(delivered: &Deliverables) -> &[ReservedCheck] {
     &delivered.reserved
 }
 
@@ -1036,19 +1037,24 @@ pub(crate) fn deliverable_path(home: &DesignHome, dir: &RepoDir) -> String {
     dir.written_from(home.dir())
 }
 
-/// The groups, members and public members the resolved scopes give.
-impl Delivered for Deliverables {
-    fn group_of(&self, folder: &FolderPath) -> Option<&FolderPath> {
+impl Deliverables {
+    /// The folder of the grouping deliverable whose scope holds `folder`.
+    #[must_use]
+    pub fn group_of(&self, folder: &FolderPath) -> Option<&FolderPath> {
         self.group_holding(folder).map(|(group, _)| &group.folder)
     }
 
-    fn member_of(&self, folder: &FolderPath) -> Option<&FolderPath> {
+    /// The folder of the member whose scope holds `folder`.
+    #[must_use]
+    pub fn member_of(&self, folder: &FolderPath) -> Option<&FolderPath> {
         let (_, scope) = self.group_holding(folder)?;
         let member = (self.members(scope)).find(|one| one.scope.holds(folder));
         member.map(|one| &one.folder)
     }
 
-    fn public_of(&self, group: &FolderPath) -> Vec<&FolderPath> {
+    /// The folders of the members the grouping deliverable of `group` names public.
+    #[must_use]
+    pub fn public_of(&self, group: &FolderPath) -> Vec<&FolderPath> {
         let grouping = (self.all.iter())
             .filter(|one| one.folder == *group)
             .find_map(|one| Grouping::of(&one.scope));

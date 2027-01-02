@@ -454,7 +454,7 @@ pub fn deliver_module_with_unregistered(kinds: &Kinds, unregistered: &[Name]) ->
 }
 
 /// The words of the `deliver` module's own vocabularies, for the load's mark
-/// check: its fields and its enum. Its given functions are std's natives'.
+/// check: its fields and its enum.
 #[must_use]
 pub const fn words() -> &'static [Words] {
     &[DeliverRole::WORDS, DeliverReach::WORDS]

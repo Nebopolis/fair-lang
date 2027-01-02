@@ -333,7 +333,7 @@ mod tests {
             deliver.page readme { path = \"../README.md\", covers = { task } }\n\
             view left { of = task, at = page { doc = readme }, shows = [n], by = { n }, page = 10 }\n\
             rule r_all_paged must then ∀ v ∈ declared(view) · v.page ≠ none\n";
-        let built = fair_deliver::fixture::design(&[("a/x.fair", text)]);
+        let built = fair_std::fixture::design(&[("a/x.fair", text)]);
         let within = Interpreted::for_test(Arc::clone(built.interpreted.model()));
         let model = within.model();
         let rule_name = fair_base::fixed!(Name, "r_all_paged");
@@ -376,7 +376,7 @@ mod tests {
             view left { of = task, at = page { doc = readme }, shows = [n] }\n\
             view right { of = task, at = page { doc = readme }, shows = [n] }\n\
             rule r_all_paged must then ∀ v ∈ declared(view) · v.page ≠ none\n";
-        let built = fair_deliver::fixture::design(&[("a/x.fair", text)]);
+        let built = fair_std::fixture::design(&[("a/x.fair", text)]);
         let within = Interpreted::for_test(Arc::clone(built.interpreted.model()));
         let model = within.model();
         let rule_name = fair_base::fixed!(Name, "r_all_paged");
@@ -425,7 +425,7 @@ mod tests {
             view left { of = task, at = page { doc = readme }, shows = [n] }\n\
             view right { of = task, at = page { doc = readme }, shows = [n] }\n\
             rule r_all_paged must then ∀ v ∈ declared(view) · v.page ≠ none\n";
-        let built = fair_deliver::fixture::design(&[("a/x.fair", text)]);
+        let built = fair_std::fixture::design(&[("a/x.fair", text)]);
         let within = Interpreted::for_test(Arc::clone(built.interpreted.model()));
         let model = within.model();
         let rule_name = fair_base::fixed!(Name, "r_all_paged");

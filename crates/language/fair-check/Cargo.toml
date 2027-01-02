@@ -27,14 +27,12 @@ fair-prove = { path = "../fair-prove" }
 # A goal's questions as data, and what shows them for values of any size.
 fair-core = { path = "../fair-core" }
 fair-compare = { path = "../fair-compare" }
-# The kinds and the deliverables a design declares, which the deliverables check reads.
-fair-deliver = { path = "../fair-deliver" }
 # The derive of the roles the checks read std's marks by.
 fair-lang-derive = { path = "../fair-lang-derive" }
 
 [dev-dependencies]
-# The language's own test kinds and shared std/design fixture harness.
-fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+# Shared std and design fixture harness.
+fair-std = { path = "../fair-std", features = ["fixture"] }
 # Runs the goals about std's own text side by side, as the check of a design does.
 fair-os = { path = "../../foundation/fair-os" }
 # Prints what std states, which a test compares with what `lean/` proves.

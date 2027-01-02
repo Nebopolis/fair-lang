@@ -654,3 +654,121 @@ fn project_fair_requires_exact_language_version_and_child_files_stay_plain() {
     assert_eq!(codes(&mismatched), ["parse.version"]);
     assert_eq!(mismatched.version(), None);
 }
+
+/// A second code-folder kind, to test two deliverables on one folder sharing a place form.
+static OTHER_CRATE: fair_lang::KindDecl<CodeFolder, fair_lang::Covering> = fair_lang::KindDecl {
+    name: fair_base::fixed!(fair_lang::KindName, "other_crate"),
+    about: "another code-folder kind",
+    fields: &[],
+    scope: fair_lang::Covering,
+    form: CodeFolder,
+    codes: &[],
+};
+
+#[test]
+fn deliverables_check_reports_place_path_check_and_import() {
+    let kinds = fair_lang::Kinds::new(vec![
+        (&fixture::CRATE, Vec::new()),
+        (&OTHER_CRATE, Vec::new()),
+        (&fixture::WORKSPACE, Vec::new()),
+        (&fixture::PAGE, Vec::new()),
+    ])
+    .expect("kinds read");
+    let declarations = Declarations::new(kinds, Vec::new()).expect("unique codes");
+    let std = Std::load(&declarations).expect("std loads");
+
+    // 1. deliver.place: two code-folder deliverables on one folder.
+    let place = load(
+        &std,
+        &[(
+            "pkg/pkg.fair",
+            "# fair\nvia deliver.crate { path = \"../crates/a\" }\n\
+             via deliver.other_crate { path = \"../crates/b\" }\n",
+        )],
+    );
+    assert_eq!(codes(&place), ["deliver.place"]);
+
+    // 2. deliver.path: path outside repository.
+    let bad_path = load(
+        &std,
+        &[(
+            "pkg/pkg.fair",
+            "# fair\nvia deliver.crate { path = \"/abs\" }\n",
+        )],
+    );
+    assert_eq!(codes(&bad_path), ["deliver.path"]);
+
+    // 3. deliver.check: check taking the design check's name `design`.
+    let bad_check = load(
+        &std,
+        &[(
+            "project.fair",
+            "# fair 1.0\ndeliver.check design { program = \"cargo\", args = [\"test\"] }\n",
+        )],
+    );
+    assert_eq!(codes(&bad_check), ["deliver.check"]);
+
+    // 4. deliver.import: importing a private member of another group fails and names
+    // the importing folder, the imported folder, and the group at the `use` line.
+    let private_import = load(
+        &std,
+        &[
+            (
+                "ws/ws.fair",
+                "# fair\nvia deliver.workspace { path = \"../crates/ws\", public = {} }\n",
+            ),
+            (
+                "ws/priv_crate/lib.fair",
+                "# fair\nvia deliver.crate { path = \"../crates/priv\" }\npub const v: int = 1\n",
+            ),
+            ("ok/ok.fair", "# fair\npub const u: int = 0\n"),
+            (
+                "caller/caller.fair",
+                "# fair\nuse ok { u }\nuse ws.priv_crate { v }\npub const c: int = u + v\n",
+            ),
+        ],
+    );
+    let checked = private_import.check(Vec::new());
+    let import_findings: Vec<_> = checked
+        .findings()
+        .iter()
+        .filter(|f| f.key().code.to_string() != "names.no_row")
+        .collect();
+    assert_eq!(import_findings.len(), 1, "{import_findings:#?}");
+    assert_eq!(import_findings[0].key().code.to_string(), "deliver.import");
+    let rendered = import_findings[0].to_string();
+    assert!(
+        rendered.contains("caller/caller.fair:3"),
+        "expected finding on the `use` line: {rendered}"
+    );
+    assert!(
+        rendered.contains("design/caller/")
+            && rendered.contains("design/ws/priv_crate/")
+            && rendered.contains("design/ws/"),
+        "expected importing folder, imported folder, and group in: {rendered}"
+    );
+
+    // Allowed when the workspace names the member in `public`, or inside the same group.
+    let public_import = load(
+        &std,
+        &[
+            (
+                "ws/ws.fair",
+                "# fair\nvia deliver.workspace { path = \"../crates/ws\", public = { priv_crate } }\n",
+            ),
+            (
+                "ws/priv_crate/lib.fair",
+                "# fair\nvia deliver.crate { path = \"../crates/priv\" }\npub const v: int = 1\n",
+            ),
+            (
+                "ws/peer/lib.fair",
+                "# fair\nvia deliver.crate { path = \"../crates/peer\" }\nuse ws.priv_crate { v }\npub const p: int = v\n",
+            ),
+            (
+                "caller/caller.fair",
+                "# fair\nuse ws.priv_crate { v }\npub const c: int = v\n",
+            ),
+        ],
+    );
+    assert_eq!(codes(&public_import), Vec::<String>::new());
+}
