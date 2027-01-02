@@ -1,5 +1,5 @@
 # fair
-use std.paths { base_name, parent, path, path_text }
+use std.paths { base_name, parent, path, path_of, path_text }
 via deliver.code {
   path = "../crates/foundation/fair-os",
   adopted = true,
@@ -10,7 +10,6 @@ use std.clock
 use std.observed
 use std.process
 use std.sets
-use std.strings
 use foundation.form { Bytes, Fault, FileOf, Format, NonNeg, Print, read_bytes }
 use language.base { CheckEnd, DirName, Failure, Fails, FileChanges, FileWrites, Files }
 use language.base {
@@ -522,7 +521,7 @@ pub opaque record WorkingTree {
     )
 
 fn unlisted(dir: RepoDir) → Result[list[RepoPath], Unreadable] = Result.err {
-  error = Unreadable.listing(dir, Failure.io, said_by_the_system(strings.path_of(dir.word())))
+  error = Unreadable.listing(dir, Failure.io, said_by_the_system(path_of(dir.word())))
 }
 
 section why_the_system_refused

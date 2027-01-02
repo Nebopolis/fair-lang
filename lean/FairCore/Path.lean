@@ -386,4 +386,47 @@ theorem parent_shorter {cs : List Char} (h0 : cs ≠ []) (h1 : cs ≠ ['/']) :
       | cons _ _ => simp at hlen hd ⊢; omega
     | cons _ _ => simp at hlen hd ⊢; omega
 
+theorem parent_prefix (cs : List Char) : (parentC cs).IsPrefix cs := by
+  obtain ⟨n, e⟩ := dropSlashes_append cs
+  rcases cut_last '/' (dropSlashes cs) with hs | ⟨a, b, hab, hb⟩
+  · simp only [parentC, rcutC_none hs]; exact List.nil_prefix
+  · simp only [parentC, hab, rcutC_some hb]
+    cases a with
+    | nil =>
+      refine ⟨b ++ List.replicate n '/', ?_⟩
+      simpa [hab] using e.symm
+    | cons c a =>
+      refine ⟨'/' :: b ++ List.replicate n '/', ?_⟩
+      simpa [hab, List.append_assoc] using e.symm
+
+theorem parent_longer_prefix {cs e : List Char} (he : '/' ∉ e) :
+    (parentC (cs ++ e)).IsPrefix cs := by
+  cases e with
+  | nil => simpa using parent_prefix cs
+  | cons c r =>
+    rcases cut_last '/' cs with hs | ⟨a, b, rfl, hb⟩
+    · rw [parent_of_one (by simp [hs, he])]; exact List.nil_prefix
+    · rw [List.append_assoc, List.cons_append, parent_cut (by simp [hb, he]) (by simp)]
+      cases a with
+      | nil => exact ⟨b, by simp⟩
+      | cons _ _ => exact ⟨'/' :: b, by simp⟩
+
+theorem parent_longer_shorter {cs e : List Char} (he : '/' ∉ e)
+    (h0 : cs ≠ []) (h1 : cs ≠ ['/']) : (parentC (cs ++ e)).length < cs.length := by
+  cases e with
+  | nil => simpa using parent_shorter h0 h1
+  | cons c r =>
+    rcases cut_last '/' cs with hs | ⟨a, b, rfl, hb⟩
+    · rw [parent_of_one (by simp [hs, he]), List.length_nil]
+      cases cs with
+      | nil => exact absurd rfl h0
+      | cons _ _ => simp
+    · rw [List.append_assoc, List.cons_append, parent_cut (by simp [hb, he]) (by simp)]
+      cases a with
+      | nil =>
+        cases b with
+        | nil => exact absurd rfl h1
+        | cons _ _ => simp
+      | cons _ _ => simp
+
 end FairCore

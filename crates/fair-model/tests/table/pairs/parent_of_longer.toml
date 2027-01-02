@@ -1,0 +1,25 @@
+of = "paths.parent_of_longer"
+says = "A path lengthened by an ending without `/` has a parent shorter than the original path when that path is neither `\"\"` nor `\"/\"`, and fails when `\"/\"` is allowed."
+guide = "19, Std"
+
+[right]
+"a.fair" = """
+# fair
+use std.paths { lengthened, parent, path, path_text }
+
+fn file_beside(folder: path) → path = lengthened(folder, ".rs")
+  rule lies_above_what_is_in_the_folder must when folder ∉ { "", "/" } then (
+    length(path_text(parent(result))) < length(path_text(folder))
+  )
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.paths { lengthened, parent, path, path_text }
+
+fn file_beside(folder: path) → path = lengthened(folder, ".rs")
+  rule lies_above_what_is_in_the_folder must when folder ≠ "" then (
+    length(path_text(parent(result))) < length(path_text(folder))
+  )
+"""

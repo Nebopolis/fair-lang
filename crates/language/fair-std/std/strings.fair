@@ -1,5 +1,4 @@
 # fair
-use std.paths { base_name, join_path, parent, path, path_text, plain }
 use std.sets
 fn head(t: text, n: int) → text ∈ text where starts_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
   given head
@@ -63,23 +62,6 @@ fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 
   rule needs_no_trimming_where_the_letters_are_one_word must when (
     result ∧ words(letters) = [letters]
   ) then trim(t) = t
-fn path_of(t: text) → path ∈ path where path_text(self) = t
-  rule is_plain_where_it_is_one_step must when (
-    t ≠ "" ∧ ¬ contains(t, "/") ∧ ¬ starts_with(t, ".")
-  ) then plain(result)
-fn lengthened(p: path, ending: text) → path = path_of(path_text(p) ++ ending)
-  rule lies_in_the_same_folder must when (
-    ¬ contains(ending, "/") ∧ base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
-  ) then parent(result) = parent(p)
-fn folder_of(p: path) → path = parent(p)
-  rule is_written_shorter must when p ∉ { "", "/" } then (
-    length(path_text(result)) < length(path_text(p))
-  )
-  rule is_plain_too must when plain(p) ∧ result ≠ "" then plain(result)
-fn in_folder(folder: path, name: path) → path = join_path(folder, name)
-  rule lies_right_in_it must when plain(folder) ∧ plain(name) ∧ parent(name) = "" then (
-    parent(result) = folder ∧ base_name(result) = name
-  )
 fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] where (
   join(self, s) = t
   ∧ self = (match split_once(t, s) | none → [t] | (@part, @rest) → [part] ++ split(rest, s))
