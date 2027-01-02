@@ -22,6 +22,9 @@ record LifespanEndSpec {
     self.starts.frame(place) = Frame.written
     ∧ ¬ self.kept_collections.meets(Reach.places { each = { place } })
   )
+  op allows_start_read(self, collection: Place, place: Place) → bool = (
+    ¬ self.starts.covers(collection) ∨ ¬ self.starts.meets_place(place)
+  )
   op defaults_to_initial(self, state: Place, stated_here: bool) → bool = (
     self.machine_starts(state) ∧ ¬ stated_here
   )

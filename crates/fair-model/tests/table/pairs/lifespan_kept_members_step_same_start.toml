@@ -1,0 +1,42 @@
+of = "core.lifespan (unnamed step rule over kept members with start rule)"
+says = "Across a lifespan end, an unnamed step rule over a kept collection reads the same (before, after) key pairs as start rules, so preserving tally satisfies it and incrementing tally breaks it."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = ".x" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  stored: int via store.kept { in = home },
+  phase: Phase,
+  tally: int
+}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+rule r_same for job_life must then stored' = stored ∧ tally' = tally
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule keep_it for job_life must when process.process_event.restarted then tally' := tally
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule up for job_life must when process.process_event.restarted then tally' := tally + 1
+"""

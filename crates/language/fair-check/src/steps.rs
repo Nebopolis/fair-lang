@@ -30,6 +30,11 @@ enum LifespanFinding {
         place: CitedText<Cited>,
         lifespan: NodePath,
     },
+    BadStartRead {
+        place: CitedText<Cited>,
+        collection: CitedText<Cited>,
+        lifespan: NodePath,
+    },
 }
 
 fair_base::words!(LifespanFinding: Cited {
@@ -48,6 +53,18 @@ fair_base::words!(LifespanFinding: Cited {
         cite(lifespan),
         " ends, so a start rule cannot set it",
     ],
+    LifespanFinding::BadStartRead {
+        place,
+        collection,
+        lifespan,
+    } => [
+        then(collection),
+        " starts anew when ",
+        cite(lifespan),
+        " ends, so ",
+        then(place),
+        " has nothing that it was: a `via unique` field that outlives the lifespan keeps the members",
+    ],
 });
 
 impl Found for LifespanFinding {
@@ -56,6 +73,7 @@ impl Found for LifespanFinding {
             LifespanFinding::UnlifespannedComponent(_)
             | LifespanFinding::UnlifespannedFolder(_) => StepsCode::NoLifespan.declared(),
             LifespanFinding::BadStartTarget { .. } => StepsCode::StartPlace.declared(),
+            LifespanFinding::BadStartRead { .. } => StepsCode::StartWas.declared(),
         }
     }
 }
@@ -78,6 +96,17 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let place = PlaceAt::new(model, bad.place.clone()).said();
         let lifespan = model.handle::<Any>(bad.lifespan).path();
         let found = LifespanFinding::BadStartTarget { place, lifespan };
+        out.say((bad.at, Subject::node(bad.at)), &found);
+    }
+    for bad in model.bad_start_reads() {
+        let place = PlaceAt::new(model, bad.place.clone()).said();
+        let collection = PlaceAt::new(model, bad.collection.clone()).said();
+        let lifespan = model.handle::<Any>(bad.lifespan).path();
+        let found = LifespanFinding::BadStartRead {
+            place,
+            collection,
+            lifespan,
+        };
         out.say((bad.at, Subject::node(bad.at)), &found);
     }
     let mut failed_on = BTreeSet::new();

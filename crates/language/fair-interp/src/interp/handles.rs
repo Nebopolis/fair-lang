@@ -1668,6 +1668,9 @@ pub(super) enum Why {
     /// A rule of an interface op's contract could not be read or stated a written
     /// place under a quantifier, so the provider's stay obligation is undecided.
     UnsettledContract(RuleId, Atom),
+    /// A start rule for a per-instance machine whose collection starts anew
+    /// read an unprimed field of its instance that does not outlive the lifespan.
+    NoInstanceBefore(NodeRef),
     /// Reading the goal took all the work the domain has for it, at the node.
     Spent(NodeRef),
 }
@@ -1681,7 +1684,10 @@ impl Why {
             Why::Fault(what) => NoValue::Fault(what),
             Why::Uncomputed(why) => why,
             Why::NoBody(of) | Why::Unprovided(of) | Why::Unlisted(of) => NoValue::Model(of),
-            Why::Nested(at) | Why::QuantifiedSend(at, _) | Why::Spent(at) => NoValue::Undecided(at),
+            Why::Nested(at)
+            | Why::QuantifiedSend(at, _)
+            | Why::NoInstanceBefore(at)
+            | Why::Spent(at) => NoValue::Undecided(at),
             Why::Unused(rule) | Why::UnsettledContract(rule, _) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
@@ -1762,7 +1768,8 @@ impl<'m> Unmeant<'m> {
             | Why::Grows(_)
             | Why::Unlisted(_)
             | Why::Shares(_)
-            | Why::UnsettledContract(..) => UnmeantKind::Unlowered(words),
+            | Why::UnsettledContract(..)
+            | Why::NoInstanceBefore(_) => UnmeantKind::Unlowered(words),
             Why::Unsaid(_) => UnmeantKind::Unsaid(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
@@ -1849,6 +1856,10 @@ impl<'m> Unmeant<'m> {
                     .then(&place)
                     .text(" stays as it was")
             }
+            Why::NoInstanceBefore(_) => CitedText::new().text(
+                "the collection starts anew when the lifespan ends, so an instance has nothing \
+                 that it was",
+            ),
             Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }
     }

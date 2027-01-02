@@ -2096,10 +2096,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let one = of.any_member();
+        let keeps_any = self
+            .plan()
+            .as_deref()
+            .is_none_or(StepPlan::keeps_any_member);
+        if !keeps_any && moments.1.is_some() {
+            return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+        }
         let was_recording = self.recording;
         self.recording = false;
         // A run asks the rules of the states it stood in where it matters.
-        if !self.in_run() {
+        if keeps_any && !self.in_run() {
             for id in of.state_rules() {
                 let held = opened_rule(self.model, id)
                     .and_then(|rule| self.at_of_any(of, Moment::Before, rule, w));
@@ -2110,7 +2117,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
             }
         }
-        let is = self.is_member(of, (&one, Moment::After), w);
+        let member_at = if keeps_any {
+            Moment::Before
+        } else {
+            Moment::After
+        };
+        let is = self.is_member_at(of, (&one, member_at, Moment::After), w);
         self.recording = was_recording;
         let is = is?;
         let head = Opening {
@@ -2385,10 +2397,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let holds_of = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
-            let instance = Instance {
-                place: of.any_member(),
-                value: Some(one),
-            };
+            let instance = Instance::at(of.any_member(), one);
             let head = Opening {
                 instance,
                 ..s.head().over(Opens::Callee, (moment, None))

@@ -18,7 +18,7 @@ use fair_value::Interim;
 use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
 use super::parts::Says;
-use super::session::{LocalBound, Meaning, Meant, Opens, Session};
+use super::session::{InstanceValue, LocalBound, Meaning, Meant, Opens, Session};
 use super::theory::{Readout, World};
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -35,15 +35,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.found_atom(atom).is_some()
     }
 
+    fn collapses_any_member(&self, atom: &Atom) -> bool {
+        atom.held_at().is_some_and(|(root, _)| root.is_any_member())
+            && self
+                .plan()
+                .as_deref()
+                .is_some_and(super::plan::StepPlan::keeps_any_member)
+    }
+
     /// The value `atom` stands for, of the type `ty`, made once with what
     /// its type asks given. A place the stretch of the step that ends at
     /// its moment does not write holds what it held before; one it writes
     /// only fields of is made of its fields; one it may write whatever it
     /// does is a doubt, pinned outside a binder to what it held before.
     pub(super) fn atom(&mut self, atom: &Atom, ty: TyId, at: NodeRef, w: &mut W) -> Meaning<'m, W> {
-        // Any one member is the same one after the step.
-        let is_any = atom.held_at().is_some_and(|(root, _)| root.is_any_member());
-        let before = is_any.then(|| atom.at(Moment::Before));
+        // On a step of another machine (not a lifespan end), any one member is the same one after the step.
+        let before = self
+            .collapses_any_member(atom)
+            .then(|| atom.at(Moment::Before));
         let atom = before.as_ref().unwrap_or(atom);
         if self.recording && !self.touched.contains(atom) {
             self.touched.push(atom.clone());
@@ -62,6 +71,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut opened: Option<(ReachesAll, Moment)> = None;
         if let Some((root, moment)) = atom.held_at()
             && !moment.is_before()
+            && !root.is_any_member()
             && self.plan().is_some()
         {
             let place = Place::at(root, &atom.parts);
@@ -333,6 +343,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether `atom` is what a place holds as the step's calls leave it, and
     /// not any value of its type.
     pub(super) fn is_left(&self, atom: &Atom) -> bool {
+        if atom.held_at().is_some_and(|(root, _)| root.is_any_member()) {
+            return false;
+        }
         let is_set = |(root, moment)| {
             let place = Place::at(root, &atom.parts);
             self.plan().is_some_and(|plan| plan.sets(moment, &place))
@@ -471,10 +484,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             Err(ended) => ended,
         };
-        if let Some(one) = &self.head().instance.value
-            && declared.binds_instance()
-        {
-            return Ok(one.clone());
+        if declared.binds_instance() {
+            match &self.head().instance.value {
+                InstanceValue::None => {}
+                InstanceValue::One(one) => {
+                    if self.head().next.is_some() {
+                        return Err(Why::Fault(fair_value::CheckerFault::UnexpectedForm));
+                    }
+                    return Ok(one.clone());
+                }
+                InstanceValue::Two { before, .. } => {
+                    return Ok(before.clone());
+                }
+                InstanceValue::AfterOnly {
+                    after,
+                    doer,
+                    starts,
+                } => {
+                    if starts.touches(|one| one.meets(doer)) {
+                        return Err(Why::NoInstanceBefore(at));
+                    }
+                    return Ok(after.clone());
+                }
+            }
         }
         if let Some(atom) = self.held_atom(declared, now) {
             return self.atom(&atom, ty, at, w);
@@ -498,7 +530,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// reads is a local of it.
     pub(super) fn held_atom(&self, local: LocalRef<'_>, moment: Moment) -> Option<Atom> {
         let instance = &self.head().instance;
-        if !local.binds_instance() || instance.value.is_some() {
+        if !local.binds_instance() || !matches!(instance.value, InstanceValue::None) {
             return None;
         }
         // A parameter and the value that answers are what a call gives,
