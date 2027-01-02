@@ -30,6 +30,7 @@ members = [
     "crates/language/fair-lang",
     "crates/fair-model",
     "crates/fair-kept",
+    "crates/fair-imports",
     "crates/fair-cli",
 ]
 

@@ -1,0 +1,25 @@
+[package]
+name = "fair-imports"
+description = "Reads the libraries named by `[imports]` in a design's `meta/settings.toml` from disk, following transitive imports"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Design file paths, folder paths, names and repository paths.
+fair-base = { path = "../foundation/fair-base" }
+# Plain text and lined TOML forms.
+fair-form = { path = "../foundation/fair-form" }
+# The `[imports]` settings parser, library graph, version check and import error type.
+fair-lang = { path = "../language/fair-lang" }
+# Disk path resolution and mounted working trees.
+fair-os = { path = "../foundation/fair-os" }
+
+[dev-dependencies]
+# Literal text fixture form for tests.
+fair-form = { path = "../foundation/fair-form", features = ["fixtures"] }
+
+[lints]
+workspace = true

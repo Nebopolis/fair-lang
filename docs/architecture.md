@@ -2,7 +2,7 @@
 
 This page is for you if you are about to change the code of fair-lang. It shows how a design becomes findings, what each crate promises and which files a change touches. To learn the language first, read [Getting started](getting-started.md). To call the library from your own program, read the [API page](api.md).
 
-The workspace has 29 crates. `fair-lang` is the library, `fair-model` compares a design with what is outside it, `fair-kept` keeps what checks showed between runs, and `fair-cli` is the `fair` program. `fair-lang` does no input or output: a caller reads the files and passes their text. Every path on this page starts at the top of the repository.
+The workspace has 30 crates. `fair-lang` is the library, `fair-model` compares a design with what is outside it, `fair-kept` keeps what checks showed between runs, `fair-imports` reads imported libraries from disk, and `fair-cli` is the `fair` program. `fair-lang` does no input or output: a caller reads the files and passes their text. Every path on this page starts at the top of the repository.
 
 ## From text to findings
 
@@ -107,9 +107,10 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 | `fair-lang` | The public library, with a place and a key on each finding | The stages before it |
 | `fair-model` | Trace checks and probes of the real world | `fair-lang` for each step of a trace |
 | `fair-kept` | What earlier checks showed, kept in the user's cache folder and found by the text they read | `fair-lang` for which goals a kept check still answers |
-| `fair-cli` | The `fair` program: it reads files through `fair-os`, prints and chooses the exit code | `fair-lang`, `fair-model` and `fair-kept` for each answer |
+| `fair-imports` | The libraries `[imports]` in `meta/settings.toml` names, followed from disk through `fair-os`, with version, cycle and name-clash checks | `fair-lang` for `[imports]` parsing and `fair-os` for disk reads |
+| `fair-cli` | The `fair` program: it reads files through `fair-os`, prints and chooses the exit code | `fair-lang`, `fair-model`, `fair-kept` and `fair-imports` for each answer |
 
-`fair-model`, `fair-kept` and `fair-cli` are in `crates/`.
+`fair-model`, `fair-kept`, `fair-imports` and `fair-cli` are in `crates/`.
 
 ## How a goal is decided
 

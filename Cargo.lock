@@ -242,6 +242,7 @@ dependencies = [
  "clap",
  "fair-base",
  "fair-form",
+ "fair-imports",
  "fair-kept",
  "fair-lang",
  "fair-model",
@@ -369,6 +370,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fair-imports"
+version = "1.0.0"
+dependencies = [
+ "fair-base",
+ "fair-form",
+ "fair-lang",
+ "fair-os",
+]
+
+[[package]]
 name = "fair-interp"
 version = "1.0.0"
 dependencies = [
@@ -421,6 +432,7 @@ dependencies = [
  "serde",
  "similar",
  "strum",
+ "toml",
 ]
 
 [[package]]

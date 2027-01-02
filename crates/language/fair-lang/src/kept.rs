@@ -15,9 +15,14 @@ use serde::{Deserialize, Serialize};
 use crate::goals::{Alike, GoalName, named};
 use crate::{Design, DesignFiles, DesignText, EvidenceKind, Ledger, LedgerRow};
 
-/// The digest of each file of a design's text.
+/// The digest of each file of a design's text and of the std and imported libraries it was read over.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct TextSums(BTreeMap<DesignFile, Digest>);
+pub struct TextSums {
+    /// The std and mounted libraries the design was read over.
+    over: Digest,
+    /// Each file of the design's text.
+    files: BTreeMap<DesignFile, Digest>,
+}
 
 impl TextSums {
     /// Those of `design`.
@@ -28,15 +33,21 @@ impl TextSums {
             let sum = Digest::of(text.text().as_bytes());
             (DesignFile::from(file.clone()), sum)
         });
-        TextSums(sums.collect())
+        TextSums {
+            over: design.std().text_sum(),
+            files: sums.collect(),
+        }
     }
 
-    /// How many files `other` has with the same text.
+    /// How many files `other` has with the same text, or `0` when the two were read over different std or imported libraries.
     #[must_use]
     pub fn alike(&self, other: &TextSums) -> usize {
-        let files = self.0.iter();
+        if self.over != other.over {
+            return 0;
+        }
+        let files = self.files.iter();
         files
-            .filter(|(file, sum)| other.0.get(file) == Some(sum))
+            .filter(|(file, sum)| other.files.get(file) == Some(sum))
             .count()
     }
 }
