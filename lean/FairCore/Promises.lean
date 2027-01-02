@@ -146,7 +146,7 @@ noncomputable def reads : List Fn :=
     fn.«std.sets.distinct», fn.«std.sets.precedes», fn.«std.sets.in_order_of»,
     fn.«std.formats.stored», fn.«std.formats.read_stored», fn.«n such that c6968f6fbc3775a2»,
     fn.«list such that 4a6a9dae6600f52e», fn.«text such that 7ba28aae057e6e87»,
-    fn.«std.strings.join», fn.«std.strings.made_of», fn.«std.strings.path_of», fn.«std.strings.hex_of»,
+    fn.«std.strings.join», fn.«std.strings.made_of», fn.«std.strings.hex_of»,
     fn.«std.graph.reach», fn.«std.paths.path_text», fn.«std.paths.absolute», fn.«std.paths.parent»,
     fn.«std.paths.base_name», fn.«std.paths.join_path», fn.«std.paths.plain», fn.«std.paths.under»]
 
@@ -159,7 +159,6 @@ structure Answers (D : Design) (F : Fns) : Prop where
   rank : ∀ t v, F "std.sets.rank" [t] [v] = natV v.number
   stored : ∀ t v, F "std.formats.stored" [t] [v] = storedV v
   read_stored : ∀ t b, F "std.formats.read_stored" [t] [b] = readV D t b
-  path_of : ∀ s, F "std.strings.path_of" [] [.text s] = pathV s
   hex_of : ∀ s, F "std.strings.hex_of" [] [.text s] = ofChars (hexOf s.toList)
   reach : ∀ t es s, F "std.graph.reach" [t] [es, s] = reachV es s
 
@@ -182,7 +181,6 @@ noncomputable def answer (D : Design) : Fns := fun name tys args => match name, 
   | "std.strings.join", _, [.list ls, .text sep] =>
     ofChars (joinC sep.toList (ls.map fun | .text s => s.toList | _ => []))
   | "std.strings.made_of", _, [.text s, .text l] => .bool (decide (∀ c ∈ s.toList, c ∈ l.toList))
-  | "std.strings.path_of", _, [.text s] => pathV s
   | "std.strings.hex_of", _, [.text s] => ofChars (hexOf s.toList)
   | "std.paths.path_text", _, [.make 0 "std.paths.path" [.text s]] => .text s
   | "std.paths.absolute", _, [.make 0 "std.paths.path" [.text s]] =>
@@ -303,10 +301,10 @@ theorem read_ty (hD : ∀ n f, design.family n = some f → D.family n = some f)
 theorem answers (hD : ∀ n f, design.family n = some f → D.family n = some f) :
     Answers D (answer D) := by
   refine ⟨hD, ?_, fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-    fun _ => rfl, fun _ => rfl, fun _ _ _ => rfl⟩
+    fun _ => rfl, fun _ _ _ => rfl⟩
   simp only [reads, List.forall_mem_cons]
   refine ⟨?floor, ?denominator, ?whole, ?rank, ?distinct, ?precedes, ?order, ?stored, ?read, ?byte,
-    ?bytes, ?some_text, ?join, ?made_of, ?path_of, ?hex_of, ?reach,
+    ?bytes, ?some_text, ?join, ?made_of, ?hex_of, ?reach,
     ?path_text, ?absolute, ?parent, ?base_name, ?join_path, ?plain, ?under, by simp⟩
   case floor | denominator =>
     refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
@@ -435,12 +433,6 @@ theorem answers (hD : ∀ n f, design.family n = some f → D.family n = some f)
     rw [show fn.«std.strings.join».name = "std.strings.join" from rfl, e]
     exact ⟨ofTy_text.2 ⟨_, rfl⟩, join_body (fun _ ms _ => e ms _) rfl⟩
 
-  case path_of =>
-    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
-    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
-    obtain ⟨_, _, rfl, h, rfl⟩ := ha
-    obtain ⟨s, rfl⟩ := ofTy_text.1 h
-    exact (path_ty hD).2 ⟨s, rfl⟩
   case hex_of =>
     refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
@@ -799,14 +791,6 @@ theorem decimal : fact.«promise(std.strings.decimal)».Holds D F ρ := by
       simp only [List.cons_prefix_cons, List.nil_prefix, and_true]
       grind
   · left; norm_cast
-
-theorem path_of (a : Answers D F) :
-    fact.«promise(std.strings.path_of)».Holds D F ρ := by
-  intro tys _
-  simp only [den_every_ty, Ty.subst, ofTy_text]
-  rintro _ ⟨s, rfl⟩
-  right
-  fair [a.path_of, path_text_gives a]
 
 theorem hex_of (a : Answers D F) :
     fact.«promise(std.strings.hex_of)».Holds D F ρ := by

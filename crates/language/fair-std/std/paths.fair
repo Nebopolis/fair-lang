@@ -1,4 +1,5 @@
 # fair
+use std.strings { contains }
 opaque record path { text: text given path_field }
   given path_record
   via from_text
@@ -18,6 +19,20 @@ fn plain(p: path)
   given plain
 fn under(p: path, q: path)
   given under
+fn path_of(t: text) → path = path { text = t }
+  rule is_plain_where_it_is_one_step must when (
+    t ≠ "" ∧ ¬ contains(t, "/") ∧ ¬ starts_with(t, ".")
+  ) then plain(result)
+fn lengthened(p: path, ending: text) → path = path_of(path_text(p) ++ ending)
+  rule lies_in_the_same_folder must when (
+    ¬ contains(ending, "/") ∧ base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
+  ) then parent(result) = parent(p)
+fn folder_of(p: path) → path = parent(p)
+  rule is_plain_too must when plain(p) ∧ result ≠ "" then plain(result)
+fn in_folder(folder: path, name: path) → path = join_path(folder, name)
+  rule lies_right_in_it must when plain(folder) ∧ plain(name) ∧ parent(name) = "" then (
+    parent(result) = folder ∧ base_name(result) = name
+  )
 fn base_is_one_step(p: path, b: path) = b = base_name(p) ⇒ parent(b) = ""
   via law
 fn parent_and_base_join(p: path, a: path, b: path) = (
@@ -46,5 +61,11 @@ fn parent_is_shorter(p: path) = (
   via law
 fn parent_ignores_trailing_slash(p: path, q: path) = (
   parent(q) ≠ parent(p) ⇒ q.text ≠ p.text ++ "/"
+)
+  via law
+fn parent_of_longer(q: path, base: text, ending: text) = (
+  q.text = base ++ ending ∧ ¬ contains(ending, "/")
+  ⇒ starts_with(base, parent(q).text)
+    ∧ (base ∉ { "", "/" } ⇒ length(parent(q).text) < length(base))
 )
   via law

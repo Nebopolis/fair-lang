@@ -426,6 +426,36 @@ theorem parent_ignores_trailing_slash (a : Answers D F) :
     rw [e, parent_snoc_slash]
   · exact .inr h
 
+theorem parent_of_longer (a : Answers D F) :
+    fact.«law(std.paths.parent_of_longer)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, Ty.substL, path_ty a.families, ofTy_text]
+  rintro _ ⟨q, rfl⟩
+  right
+  rintro _ ⟨base, rfl⟩
+  right
+  rintro _ ⟨ending, rfl⟩
+  right
+  fair [parent_gives a, textOp2, lengthV, members?]
+  by_cases h : q = base ++ ending ∧ '/' ∉ ending.toList
+  · obtain ⟨rfl, he⟩ := h
+    right
+    have hcat : (base ++ ending).toList = base.toList ++ ending.toList := by simp
+    refine ⟨by rw [hcat]; exact parent_longer_prefix he, ?_⟩
+    by_cases hb : base = "" ∨ base = "/"
+    · exact .inl hb
+    · right
+      simp only [not_or] at hb
+      rw [hcat]
+      have hlt := parent_longer_shorter (cs := base.toList) he (by simpa using hb.1) (by
+        intro e; exact hb.2 (by rw [← String.ofList_toList (s := base), e]))
+      exact_mod_cast hlt
+  · left
+    by_cases hq : q = base ++ ending
+    · right
+      exact cutC_one.2 (by grind)
+    · exact .inl hq
+
 /-! ### Every law -/
 
 /-- What std says of functions no body gives, which nothing here shows. -/
@@ -448,6 +478,7 @@ theorem laws : ∀ f ∈ facts, (f.2.from_ ∈ assumed ∧ f.1 ∉ ask.«std.pro
     .inr fun _ _ _ a => join_ends_in_base a, .inr fun _ _ _ a => join_keeps_absolute a,
     .inr fun _ _ _ a => join_lies_under a, .inr fun _ _ _ a => parent_and_base_join a,
     .inr fun _ _ _ a => parent_ignores_trailing_slash a, .inr fun _ _ _ a => parent_is_shorter a,
+    .inr fun _ _ _ a => parent_of_longer a,
     .inr fun _ _ _ a => under_descendant a, .inr fun _ _ _ a => under_empty a,
     .inr fun _ _ _ a => under_itself a, .inr fun _ _ _ a => under_passes_on a,
     .inr fun _ _ _ _ => inter_bounds,
@@ -460,7 +491,7 @@ theorem laws : ∀ f ∈ facts, (f.2.from_ ∈ assumed ∧ f.1 ∉ ask.«std.pro
     .inr fun _ _ _ _ => entries, .inr fun _ _ _ a => ordered_union a,
     .inr fun _ _ _ a => rank a, .inr fun _ _ _ _ => values,
     .inr fun _ _ _ a => chars a, .inr fun _ _ _ _ => decimal,
-    .inr fun _ _ _ a => hex_of a, .inr fun _ _ _ a => path_of a,
+    .inr fun _ _ _ a => hex_of a,
     .inr fun _ _ _ a => split a, by simp⟩
 
 /-- The answer to each question of `std.json` is yes, so each rule it holds is shown. -/
@@ -470,13 +501,13 @@ theorem yes : design.Yes := by
     simp [Question.Yes, a, Question.Always, c, den_lit]
   simp only [design, List.forall_mem_cons]
   exact ⟨⟨by simp, given rfl rfl, by simp⟩, ⟨by simp, given rfl rfl, by simp⟩,
-    ⟨by simp, opens_with_is_so_where_it_starts_with_it, by simp⟩,
-    ⟨by simp, made_of_is_one_word_where_the_letters_are, by simp⟩,
-    ⟨by simp, made_of_needs_no_trimming_where_the_letters_are_one_word, by simp⟩,
     ⟨by simp, path_of_is_plain_where_it_is_one_step, by simp⟩,
     ⟨by simp, lengthened_lies_in_the_same_folder, by simp⟩,
     ⟨by simp, folder_of_is_plain_too, by simp⟩,
     ⟨by simp, in_folder_lies_right_in_it, by simp⟩,
+    ⟨by simp, opens_with_is_so_where_it_starts_with_it, by simp⟩,
+    ⟨by simp, made_of_is_one_word_where_the_letters_are, by simp⟩,
+    ⟨by simp, made_of_needs_no_trimming_where_the_letters_are_one_word, by simp⟩,
     ⟨by simp, listing_reads_as_its_parts_line_by_line, by simp⟩,
     ⟨by simp, decimal_is_written_in_digits, by simp⟩,
     ⟨by simp, line_over_adds_its_line, by simp⟩, by simp⟩

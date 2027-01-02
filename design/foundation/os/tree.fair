@@ -2,7 +2,6 @@
 use std.formats { utf8_bytes }
 use std.observed { observed }
 use std.sets
-use std.strings
 use foundation.form { Bytes, NonNeg }
 use language.base {
   CrateWords,
@@ -17,7 +16,7 @@ use language.base {
   Unreadable,
   Unwritten
 }
-use std.paths { join_path, path }
+use std.paths { join_path, path, path_of }
 
 section where_a_tree_path_lies
 
@@ -30,7 +29,7 @@ fn mounted(w: WorkingTree, p: RepoPath) → Rooted? = (
   | @m → (
     match m.prefix.holds(p)
     | none → none
-    | @t → Rooted { base = m.dir, at = join_path(m.dir, strings.path_of(t.word())) }
+    | @t → Rooted { base = m.dir, at = join_path(m.dir, path_of(t.word())) }
   )
 )
 fn on_disk(w: WorkingTree, p: RepoPath) → Rooted? = (
@@ -38,7 +37,7 @@ fn on_disk(w: WorkingTree, p: RepoPath) → Rooted? = (
   | none → (
     match w.root
     | none → none
-    | @root → Rooted { base = root, at = join_path(root, strings.path_of(p.word())) }
+    | @root → Rooted { base = root, at = join_path(root, path_of(p.word())) }
   )
   | @m → m
 )
@@ -89,7 +88,7 @@ fn is_skipped(w: WorkingTree, d: RepoPath) → bool = (
     | none → false
     | @m → (
       m.prefix.steps = d.steps
-      ∨ (match w.root | none → false | @r → join_path(r, strings.path_of(d.word())) = m.dir)
+      ∨ (match w.root | none → false | @r → join_path(r, path_of(d.word())) = m.dir)
     )
   )
   ∨ (∃ s ∈ w.skip_dirs · s.steps = d.steps)

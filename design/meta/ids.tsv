@@ -580,7 +580,7 @@
 1wgawbb7	case	language/elab	x5n21jcw		9f0b4b17
 1wkmwc82	enum	language/terms		StepMade	48a53780
 1wp5btwj	rule	language/prove	ewj6j14m	every_run_ends_within_the_bound	14a7e4c0
-1wr5tfnd	fn	foundation/os		is_skipped	80b9457e
+1wr5tfnd	fn	foundation/os		is_skipped	d19fe966
 1wrxpxbz	case	language/types	m0px9029		a15b1c57
 1wwa5fp4	provided	language/base	jjrpcpx2		0f0185df
 1x8zxn8h	section	language/deliverables		what_a_design_ships	a2facb69
@@ -1274,7 +1274,7 @@
 4fx89kd4	const	language/lang_base		index_most	838d5713
 4g7kfvzh	record	language/edits		Doubted	b944ff19
 4gcxx95y	rule	foundation/os	sty9pnw1	r_a_part_lies_beside_the_file	722a85eb
-4gd98x8q	fn	foundation/os		user_dir	e8665a11
+4gd98x8q	fn	foundation/os		user_dir	72bc3911
 4gdh4txm	enum	language/syntax		Side	2126a785
 4gke0f11	case	docs/crates_map	dv9b33mx		91973bfd
 4gq18e1z	case	language/types	nq64zspb		232301f9
@@ -1406,7 +1406,7 @@
 51faf3hb	enum	docs		Goal	ad83f947
 51kx6scr	rule	language	ra6td5ba	r_what_is_kept_is_what_default_limits_found	306a5ab3
 51m7991b	record	language/terms		Cover	9f0e4fef
-51mgka6s	fn	foundation/os		mounted	977b610d
+51mgka6s	fn	foundation/os		mounted	926b663d
 51rk8bbs	const	language/syntax		INDENT	8a0b081d
 51vf7s86	section	language/sema		a_handle_of_a_declaration	a2facb69
 51w9f4qx	type	language/terms		RefineId	43d644c9
@@ -2418,7 +2418,7 @@
 8p59zvz7	op	language/base	9w9s1g7c	repo_path	c227a6ce
 8p7yrj5c	fn	foundation/form		toml_text	fcf4f23c
 8pbv3cbz	op	language	x4t569z6	known_questions	54ee3b82
-8phgtmff	op	foundation/os	mfs9mns4	of	72ec427c
+8phgtmff	op	foundation/os	mfs9mns4	of	3d0db1e4
 8phhjc0q	type	language/names		RuleId	43d644c9
 8pp6ecdf	case	foundation/os	qhj2348j		d980347e
 8pqhtshy	enum	cli		Fault	85229108
@@ -2640,7 +2640,7 @@
 9h9r79r1	case	language/terms	6g4krcf8		7f8c9860
 9hcccf14	flow	language/names			48f9c4ff
 9hm65bw7	op	foundation/os	4mm8gkyp	user_temp_dir	605614aa
-9hncksqg	rule	foundation/os		r_what_lies_under_an_absolute_root_stays_inside_it	d8847a06
+9hncksqg	rule	foundation/os		r_what_lies_under_an_absolute_root_stays_inside_it	57420c26
 9hr5caay	enum	language/elab		Declared	2a57134f
 9hrczjvp	interface	language/base		Has	fb9c381e
 9hsjt9qp	provided	foundation/os	dpya83tp		87ee2bcc
@@ -3413,7 +3413,7 @@ c9dtw6mq	case	language/types	m0px9029		c71d239c
 c9dyevtv	fn	foundation/os		wrong_words	b427e85b
 c9kfjxex	record	language/base		DesignPath	7b62213f
 c9tjxwzc	enum	language/interp		ValueForm	7a193b68
-c9w0gsaq	fn	foundation/os		on_disk	aa1a8133
+c9w0gsaq	fn	foundation/os		on_disk	db1ea553
 caaj9x81	rule	language/solve	jr9w5xyn	the_work_is_taken	f79d3e25
 cafkq7vp	component	language/derive_names		heck	66e64116
 cagf7d8f	rule	language/compare	jeysrt2s	is_below_nothing_where_a_circle_cannot_close	852916ac
@@ -3643,7 +3643,7 @@ d55f26dk	op	language/sema	2ces6nxj	machine	b0d1e575
 d56m9g9g	fn	foundation/os		hidden	587aa9de
 d5ehg04d	fn	language		kinds_allowed	97d1a918
 d5f5m377	fn	language/edits		fmt_leaves	d24ff0c6
-d5hfjdjj	rule	foundation/os	zcgs33wf	stays_in_its_folder	446b6278
+d5hfjdjj	rule	foundation/os	zcgs33wf	stays_in_its_folder	c86ea420
 d5v4g0xj	record	foundation/os		Scripted	2c7cc79d
 d5yj5qej	op	language/check	xg1vfxzd	delivered	3b1b34ee
 d6477m07	case	language	pq2kfmnf		c666198d
@@ -4538,7 +4538,7 @@ gard8snp	record	language		RunStep	6c8e562d
 gaw926jq	case	language/derive	w4545698		561b4ac7
 gb20prmf	rule	language/interp	z5kwd1w3	no_type_is_made_again_inside_itself	ed3286a4
 gb7xbgvh	rule	language/deliverables		r_a_headed_file_ends_in_one_of_its_kinds_extensions	941af8df
-gbbkbcba	fn	foundation/os		moved	abff1cd2
+gbbkbcba	fn	foundation/os		moved	5076d822
 gbc9dzpg	record	language		WrittenText	56952b25
 gbmvj17c	fn	language/lang_base		error_code	d9b2a8f4
 gbs02eqw	fn	language/sema		is_at_start	0056434f
@@ -4856,7 +4856,7 @@ hes39h7b	op	language/deliverables	hvmmxg73	shows_provisional	7e9e148b
 hetebsgb	rule	language/edits	kxhpak9f	a_section_splits_into_a_new_file_of_its_folder	f7da32a6
 heyn9p96	section	language/deliverables		checks_a_design_declares	a2facb69
 hezbmybq	op	language/base	29nwmgad	within	cf2f35bb
-hf821p6m	fn	foundation/os		unlisted	e2101405
+hf821p6m	fn	foundation/os		unlisted	2f89e6e5
 hf9y32q7	enum	language/check		EachBelow	4d4de133
 hfdb9efq	enum	language/sema		Whose	bda1692f
 hff95tyq	fn	language/check		found_by	1a06bad1
@@ -8721,7 +8721,7 @@ zc30w6gp	rule	foundation/os	znfh62ej	a_sweep_may_take_nothing	52a8c0cc
 zc5dgbrx	fn	language/solve		work_each	77332879
 zc6pm3yw	fn	model		goes_on_from	a8e57e20
 zc89jztf	fn	language/base		parse_node_key	c6ed03c1
-zcgs33wf	fn	foundation/os		with_suffix	4306b4ce
+zcgs33wf	fn	foundation/os		with_suffix	def1e11e
 zcj4x1sy	op	language/sema	bjw2pytx	carries_all	d13efdf4
 zck4wm8j	fn	language/value		replace_at_value	e94323e8
 zcrtcckq	rule	language/interp	nsde42g1	a_session_reads_one_model	7f9b21ab
