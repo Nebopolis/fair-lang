@@ -10,7 +10,7 @@ use fair_lang_base::{Id, Reported};
 
 use crate::expression::{
     Bounding, Built, CollectionKind, Construct, Expr, ExprKind, ExtremeBy, Extremum, HoleBound,
-    Item, ItemIs, Key, MapEntry, Quant, Ranged, TheOne, ValueExpr, ValueHole, Valued,
+    Item, ItemIs, Key, MapEntry, Quant, Ranged, TheOne, ValueExpr, ValueHole, Valued, exprs,
 };
 use crate::forms::seal::{HeadOf, Named};
 use crate::forms::{
@@ -35,7 +35,7 @@ use crate::pattern::{
 use crate::store::{NodeRef, Store, Stored};
 use crate::text::{TextNode, TextOf};
 use crate::token::Num;
-use crate::tree::{Forks, NodeId, Unnoted as _};
+use crate::tree::{Forks, Grows, NodeId, Origin, Unnoted as _};
 
 // Expressions.
 
@@ -405,6 +405,20 @@ impl<'p> Node<'p, Expr> {
 }
 
 impl Path {
+    /// It as an expression, made without text in `store`.
+    pub(crate) fn expr(&self, store: &mut Store) -> Id<Expr> {
+        let head = Expr(ExprKind::Name(self.head));
+        let mut at = Grows::<Expr>::nodes_mut(store).alloc(head, Origin::Made);
+        for name in &self.rest {
+            let field = exprs::Field {
+                of: at,
+                name: *name,
+            };
+            at = Grows::<Expr>::nodes_mut(store).alloc(Expr(ExprKind::Field(field)), Origin::Made);
+        }
+        at
+    }
+
     /// The path the expression `expr` is, where it is a name with members
     /// read of it.
     pub(crate) fn of_expr(store: &Store, expr: Id<Expr>) -> Option<Path> {

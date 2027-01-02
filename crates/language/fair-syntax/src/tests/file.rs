@@ -490,14 +490,13 @@ const d: int = c
     assert_eq!(to.put(PutAt::End, &moved), Ok(()));
     let name = |text: &str| text.parse::<Name>().expect("a name");
     let union = name("union");
-    to.import(
-        &"std/sets".parse::<FolderPath>().expect("a folder"),
-        Some(&union),
-    );
+    let sets = "std/sets".parse::<FolderPath>().expect("a folder");
+    to.import(&sets, Some(&union));
     let more = read("# fair\nconst e: int = 2\n");
     let more = language.edit(&more).lines(TopRun::Body).expect("body");
     assert_eq!(from.put(PutAt::EndOf(t.decl), &more), Ok(()));
-    from.unuse(&union);
+    from.unuse(&FolderPath::top(), &union);
+    from.unuse(&sets, &union);
     assert_eq!(
         from.write().as_deref(),
         Ok("# fair\nsection t\nconst d: int = c\nconst e: int = 2\n")

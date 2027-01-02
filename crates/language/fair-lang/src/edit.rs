@@ -9,16 +9,19 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use fair_base::{
-    DesignFile, DesignPath, FileWrites, FilesWrite, NodeKey, PartKey, RepoPath, TextFile, Unwritten,
+    DesignFile, DesignPath, FileWrites, FilesWrite, Name, NodeKey, PartKey, RepoPath, TextFile,
+    Unwritten,
 };
-use fair_edit::{Described, DesignText, DesignTexts as _, TextOfDesign};
+use fair_edit::{
+    Bring, Described, DesignText, DesignTexts as _, Rebound, TextOfDesign, Unbrought, Went,
+};
 use fair_interp::eval::Eval;
 use fair_sema::model::declared::kind;
 use fair_syntax::PartKind;
 
 use super::ask::NodeAt;
 use super::untaken::Untaken;
-use super::{Design, DesignFiles, EditRequest, Error, Finding, Formatted, MadeLine};
+use super::{Design, DesignFiles, EditRequest, Error, Finding, Formatted, MadeLine, NodeName};
 
 /// What one design's check finds against another's, each finding by its
 /// key: the errors it adds, the other findings it adds, and the findings it
@@ -219,6 +222,12 @@ impl Edit {
         self.compared().refused.is_empty()
     }
 
+    /// The names of the design it makes that mean something else than `went` says.
+    fn rebound(&self, went: &Went) -> Result<Vec<Rebound>, fair_edit::Error> {
+        let after = self.after();
+        after.keyed().rebound(after.modelled(), went)
+    }
+
     /// What it writes.
     #[must_use]
     pub fn change(&self) -> &DesignChange {
@@ -271,6 +280,28 @@ impl Edit {
     }
 }
 
+/// Nodes of a design to bring into a file of another with [`Design::bring`].
+#[derive(Clone, Copy)]
+pub struct Bringing<'b> {
+    /// The design that holds them, each with a key.
+    pub from: &'b Design,
+    /// The nodes, each at the top of a file.
+    pub nodes: &'b [NodeName],
+    /// The name by which that design imports the one that takes them, if it does.
+    pub own: Option<&'b Name>,
+    /// The file that takes them, made where there is none.
+    pub to: &'b DesignPath,
+}
+
+/// What [`Design::bring`] makes.
+pub struct Brought {
+    /// The edit of the design that takes the nodes.
+    pub edit: Edit,
+    /// Each node that came, with every node under it: its key in the design
+    /// that held it, and its key in the one the edit makes.
+    pub nodes: Vec<(NodeKey, NodeKey)>,
+}
+
 /// The verdict of [`Design::taken`]: either the edit the language takes onto
 /// the design, or why it takes none of the design text a writer wrote.
 pub enum Taken {
@@ -297,15 +328,47 @@ impl Design {
     /// node it adds.
     ///
     /// # Errors
-    /// [`Error::Edit`] where the request names nothing it can edit, or its
-    /// result does not read.
+    /// [`Error::Edit`] where the request names nothing it can edit, its
+    /// result does not read, or a name means something else after a move.
     pub fn edit(&self, request: &EditRequest) -> Result<Edit, Error> {
         let takes = |files, key| (self.load_again(files)).takes_interim(key);
-        let changed = self
+        let (changed, went) = self
             .keyed()
             .edit(self.modelled(), request, takes)
             .map_err(Error::edit)?;
-        Ok(Edit::of(self, changed))
+        let edit = Edit::of(self, changed);
+        if let Some(went) = went {
+            let rebound = edit.rebound(&went).map_err(Error::edit)?;
+            if !rebound.is_empty() {
+                return Err(Error::edit(fair_edit::Error::rebound(rebound)));
+            }
+        }
+        Ok(edit)
+    }
+
+    /// The edit that brings the nodes `asked` names, of a design that may
+    /// import this one, to the end of a file of this design. Each name they
+    /// write is spelled for that file, which gets the `use` lines they need,
+    /// and every name means after it what it meant before.
+    ///
+    /// # Errors
+    /// The nodes do not go there as they are, or the result does not write.
+    pub fn bring(&self, asked: &Bringing<'_>) -> Result<Brought, Unbrought> {
+        let from = asked.from;
+        let bring = Bring {
+            from: (from.keyed(), from.modelled()),
+            nodes: asked.nodes,
+            own: asked.own,
+            to: asked.to,
+        };
+        let (files, went) = self.keyed().bring(self.modelled(), &bring)?;
+        let edit = Edit::of(self, files);
+        let rebound = edit.rebound(&went)?;
+        if !rebound.is_empty() {
+            return Err(Unbrought::Rebound(rebound));
+        }
+        let nodes = edit.after().keyed().came(&went);
+        Ok(Brought { edit, nodes })
     }
 
     /// Whether no `interim` written on the node `key` is outside what its

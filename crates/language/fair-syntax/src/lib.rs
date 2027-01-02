@@ -53,8 +53,7 @@ mod tests;
 pub use changes::Change;
 pub use climb::Spelling;
 pub use code::ParseCode;
-pub use draft::Lines;
-pub use draft::{Draft, PutAt, TopRun};
+pub use draft::{Brings, Draft, Lines, PutAt, TopRun};
 pub use expression::{
     CollectionKind, Construct, EachBy, Expr, ExtremeBy, Extremum, HoleBound, Item, Key, MapEntry,
     Quant, QuantFold, Ranged, TheOne, ValueExpr, ValueHole,

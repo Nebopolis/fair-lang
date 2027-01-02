@@ -51,7 +51,7 @@ impl Visit for Copying<'_> {
     }
 }
 
-/// A visit that hands each path to `each`, as `Draft::unqualify` rewrites
+/// A visit that hands each path to `each`, as `Draft::qualify` rewrites
 /// them. It goes into no node: a walk of every arena reaches each once.
 pub(crate) struct Paths<'f>(pub(crate) &'f mut dyn FnMut(&mut Path));
 
@@ -60,6 +60,17 @@ impl Visit for Paths<'_> {
 
     fn path(&mut self, path: &mut Path) {
         (self.0)(path);
+    }
+}
+
+/// A visit that hands each item of a construction to `each`.
+pub(crate) struct Items<'f>(pub(crate) &'f mut dyn FnMut(&mut Item));
+
+impl Visit for Items<'_> {
+    fn node<T: Stored + Walk + Clone>(&mut self, _: &mut Id<T>) {}
+
+    fn item(&mut self, item: &mut Item) {
+        (self.0)(item);
     }
 }
 

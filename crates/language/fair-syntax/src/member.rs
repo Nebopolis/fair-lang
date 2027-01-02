@@ -189,6 +189,12 @@ impl Path {
         last.map_or(Slot::from(self.head), |last| Slot::from(*last))
     }
 
+    /// The node of each of its names, the head first.
+    pub(crate) fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
+        let rest = self.rest.iter().map(|member| Slot::from(*member));
+        std::iter::once(Slot::from(self.head)).chain(rest)
+    }
+
     /// The path of `head` and then each of `rest`, its nodes made without
     /// text in `store`.
     pub(crate) fn made(head: &Name, rest: &[Name], store: &mut Store) -> Path {

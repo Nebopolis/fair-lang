@@ -2,6 +2,7 @@
 //! links the whole language again.
 
 mod blind;
+mod brings;
 mod cases_cited;
 mod cases_oracle;
 mod checking;

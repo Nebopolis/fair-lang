@@ -8,6 +8,7 @@ use std::num::NonZeroU32;
 use fair_base::{Cited, DesignPath, NodeKey, NodePath, Render, RepoPath, TypedText};
 use fair_syntax::{Error as DraftError, PartKind};
 
+use crate::bring::Rebound;
 use crate::files::Unformattable;
 use crate::label::NodeLabel;
 use crate::name::NodeName;
@@ -42,6 +43,14 @@ impl TypedText for Labelled {
 /// fmt writes nothing.
 #[derive(Clone, Debug)]
 pub struct Error(pub(crate) Refusal);
+
+impl Error {
+    /// The refusal of an edit after which `names` mean something else.
+    #[must_use]
+    pub const fn rebound(names: Vec<Rebound>) -> Error {
+        Error(Refusal::Rebound(names))
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Debug, fair_base::Is)]
 #[is(on = Error)]
@@ -87,6 +96,10 @@ pub(crate) enum Refusal {
         /// What the hole takes, as it is written.
         takes: String,
     },
+    /// Names would mean something else after the edit.
+    Rebound(Vec<Rebound>),
+    /// The file writes other names after the edit than it is to hold.
+    OtherNames(DesignPath),
     /// The const has no name.
     ConstUnnamed,
     /// The file is no new file of the folder of the section's file.
@@ -171,6 +184,8 @@ fair_base::error!(Error(Refusal): Cited {
     Refusal::OutsideHole { node, value, takes } => [
         "`", text(value), "` is none of the values that ", then(node), " may take: `", text(takes), "`",
     ],
+    Refusal::Rebound(names) => ["names would mean something else: ", each(names, ", ", |one| [then(one)])],
+    Refusal::OtherNames(file) => ["what the names of ", cite(&RepoPath::from(file)), " mean after the edit is not known"],
     Refusal::ConstUnnamed => ["the const has no name"],
     Refusal::NotNewFile { to, file } => [cite(&RepoPath::from(to)), " is no new file of the folder of ", cite(&RepoPath::from(file))],
     Refusal::NotInSection { node, section } => [then(node), " is no node of the section ", then(section)],
