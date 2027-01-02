@@ -1,5 +1,4 @@
 use fair_base::Severity;
-use fair_deliver::Deliverables;
 
 use crate::check;
 
@@ -12,10 +11,8 @@ fn check_files(files: &[(&str, &str)]) -> Vec<(String, Severity, String)> {
         .iter()
         .map(|(p, b)| (p.as_str(), b.as_str()))
         .collect();
-    let read = fair_deliver::fixture::design(&pairs);
-    let deliverables = std::sync::Arc::new(Deliverables::default());
-    let delivered = fair_deliver::DeliveredDesign::new(&read.interpreted, deliverables);
-    let checked = check(&delivered).expect("check runs");
+    let read = fair_std::fixture::design(&pairs);
+    let checked = check(&read.interpreted).expect("check runs");
     checked
         .findings()
         .filter(|f| f.code().to_string().starts_with("shapes."))

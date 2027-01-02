@@ -12,9 +12,10 @@
 //! and the views, with what a caller knows beside the design added through
 //! [`Notes`].
 //!
-//! Every check is `fair-check`'s, and what following the ids table finds is
-//! `fair-edit`'s; this crate joins them, keys each finding, and applies the
-//! accepts. A caller above it states a finding of a code it declares as a
+//! Every language check is `fair-check`'s, the deliverables' check is
+//! `fair-deliver`'s, and what following the ids table finds is `fair-edit`'s;
+//! this crate joins them, keys each finding, and applies the accepts. A caller
+//! above it states a finding of a code it declares as a
 //! [`fair_base::StatedFinding`], which the design's check places and checks against
 //! its declarations, and never one of the language's. Every error it
 //! returns is an [`Error`]. It re-exports each type of the language's own

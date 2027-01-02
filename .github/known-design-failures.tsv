@@ -1,7 +1,5 @@
 # What the check of design/ leaves undecided: the code, the first element the finding names, and the ticket that settles it. CI fails on any other finding.
-steps.undecided	foundation.os.Disk.change	ML-7928
 steps.undecided	foundation.os.WorkingTree.write_batch	ML-7928
-steps.undecided	language.base.KeyMint.mint	ML-7928
 steps.undecided	language.base.r_an_id_is_spelled_as_its_prefix_then_its_number	ML-7928
 steps.undecided	language.interp.a_conjunction_of_known_truths_is_known	ML-7928
 steps.undecided	language.interp.a_known_truth_reads_back	ML-7928
@@ -25,4 +23,3 @@ steps.undecided	language.syntax.Draft.unuse	ML-7928
 steps.undecided	language.syntax.FileIds.of	ML-7928
 steps.undecided	language.syntax.Store.copy	ML-7928
 steps.undecided	language.syntax.Store.replace	ML-7928
-steps.undecided	language.types.Bindings.bind	ML-7928

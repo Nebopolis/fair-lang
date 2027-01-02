@@ -197,7 +197,6 @@ pub fn uses(c: Crate) → set[Crate]
     Crate.fair_prove,
     Crate.fair_core,
     Crate.fair_compare,
-    Crate.fair_deliver,
     Crate.fair_lang_derive
   }
   | fair_edit → {

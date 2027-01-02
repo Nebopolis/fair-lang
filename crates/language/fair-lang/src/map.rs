@@ -318,7 +318,7 @@ impl Design {
     fn map_fact(&self, decl: Declared<'_, Any>) -> Option<MapFact> {
         let record = self.modelled().fact_mark()?;
         let attr = decl.attrs().find(|attr| attr.record() == record)?;
-        let mut eval = Eval::over(self.bare_interpreted());
+        let mut eval = Eval::over(self.interpreted());
         let mut text = |name: &str| {
             let field = record.members().find(|one| one.name().as_str() == name)?;
             let value = eval.given(attr, field.as_kind()?).ok()?;

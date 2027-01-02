@@ -2,7 +2,7 @@
 //! (private to names) and `DeclaredFiles`, and what a design's names stand
 //! on through `fair-core-ids`'s `Ground`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use fair_base::{DeclaredCode, FolderPath, Name};
@@ -137,8 +137,8 @@ pub(crate) struct NameTables {
     /// The scope the path of a `use` reads in.
     pub(crate) uses: ScopeId,
     /// The folders of the layer's own files that each of its folders
-    /// imports by a `use` line.
-    pub(crate) imports: BTreeMap<ModuleId, BTreeSet<ModuleId>>,
+    /// imports by a `use` line, with the first `use` line that imports each.
+    pub(crate) imports: BTreeMap<ModuleId, BTreeMap<ModuleId, NodeRef>>,
     /// The `given <word>` of every declaration of the layer's own files and
     /// of std's under them.
     pub(crate) marks: Arc<Marks>,
@@ -725,8 +725,19 @@ impl DeclaredFiles {
     pub fn imported(&self, folder: &FolderPath) -> Vec<FolderPath> {
         let of = self.module_at(folder);
         let imported = of.and_then(|of| self.names.imports.get(&of));
-        (imported.into_iter().flatten())
+        (imported.into_iter().flat_map(BTreeMap::keys))
             .filter_map(|module| self.folder_of(*module))
+            .collect()
+    }
+
+    /// Each design folder a file of `folder` imports by a `use` line, with the
+    /// `use` line that imports it.
+    #[must_use]
+    pub fn imported_sites(&self, folder: &FolderPath) -> Vec<(FolderPath, NodeRef)> {
+        let of = self.module_at(folder);
+        let imported = of.and_then(|of| self.names.imports.get(&of));
+        (imported.into_iter().flatten())
+            .filter_map(|(module, node)| Some((self.folder_of(*module)?, *node)))
             .collect()
     }
 
@@ -738,7 +749,7 @@ impl DeclaredFiles {
             .imports
             .get(&module)
             .into_iter()
-            .flatten()
+            .flat_map(BTreeMap::keys)
             .copied()
             .collect()
     }

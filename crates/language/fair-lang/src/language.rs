@@ -78,7 +78,7 @@ impl Declarations {
 }
 
 /// How many kinds the language's own reading and checks state.
-const LANGUAGE_KINDS: usize = 3
+const LANGUAGE_KINDS: usize = 4
     + fair_names::codes::KINDS.len()
     + fair_types::codes::KINDS.len()
     + fair_elab::codes::KINDS.len()
@@ -87,15 +87,16 @@ const LANGUAGE_KINDS: usize = 3
 
 /// Every kind the language's own reading and checks state: the reader's,
 /// the names', the types', the elaborator's, the model's, the checks',
-/// std's own faults, and imported libraries' faults.
+/// deliverables', std's own faults, and imported libraries' faults.
 const LANGUAGE: [&[&DeclaredCode]; LANGUAGE_KINDS] = {
-    let crates: [&[&[&DeclaredCode]]; 8] = [
+    let crates: [&[&[&DeclaredCode]]; 9] = [
         &[fair_syntax::ParseCode::DECLARED],
         fair_names::codes::KINDS,
         fair_types::codes::KINDS,
         fair_elab::codes::KINDS,
         fair_sema::codes::KINDS,
         fair_check::KINDS,
+        &[fair_deliver::CODES],
         &[checked::StdCode::DECLARED],
         &[crate::imported::ImportsCode::DECLARED],
     ];

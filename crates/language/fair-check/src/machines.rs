@@ -35,7 +35,7 @@ impl Found for MachineSaid {
     }
 }
 
-fair_base::words!(MachineSaid: fair_deliver::FindingCites {
+fair_base::words!(MachineSaid: fair_base::Cited {
     MachineSaid::Terminal { state } => [cite(state), " is terminal, and this transition leaves it"],
     MachineSaid::Shape { state } => [cite(state), " is no value of the machine's state"],
 });

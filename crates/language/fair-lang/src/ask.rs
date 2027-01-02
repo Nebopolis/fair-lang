@@ -1143,7 +1143,7 @@ impl Design {
             ));
         }
         let model = self.modelled();
-        let waits = self.bare_interpreted().waits();
+        let waits = self.interpreted().waits();
         for node in (nodes.iter()).filter(|node| node.kind.is_machine()) {
             let machine = (self.declared(node.key)).and_then(Declared::as_kind::<kind::Machine>);
             add(

@@ -4,9 +4,9 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::Ordering;
 
-use fair_deliver::fixture;
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::Graded as _;
+use fair_std::fixture;
 
 use crate::lower::tests::{ASKS, PASSES};
 use crate::lower::{Holding, Pass};

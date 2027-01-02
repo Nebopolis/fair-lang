@@ -16,7 +16,7 @@ use language.prove {
 
 section check_what_is_checked
 
-pub opaque record Delivered {
+pub opaque record Model {
   seen: set[(Node, Seen)],
   owed: list[Owed],
   machines: set[MachineOwes]
@@ -25,8 +25,8 @@ pub type Node
 pub type Decl
 pub type StdError
 
-pub interface HoldsDelivered
-  op delivered() → Delivered
+pub interface HoldsModel
+  op interpreted() → Model
 
 pub opaque record Code { word: text, code: text, weight: Weight }
   pub op spelled(self) → text = self.word ++ "." ++ self.code
@@ -94,20 +94,20 @@ section check_entries
 
 pub enum EachBelow = one_by_one | side_by_side
 
-pub fn check(design: HoldsDelivered) → Result[ModelCheck, StdError] = check_with_limits(
+pub fn check(design: HoldsModel) → Result[ModelCheck, StdError] = check_with_limits(
   design,
   default_limits,
   EachBelow.one_by_one
 )
 
-pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: EachBelow) → Result[
+pub fn check_with_limits(design: HoldsModel, limits: ProverLimits, runner: EachBelow) → Result[
   ModelCheck,
   StdError
 ] = (
-  match drafted(design.delivered())
+  match drafted(design.interpreted())
   | Result.err { @error } → Result.err { error }
   | Result.ok { value = @draft } → Result.ok {
-    value = checked(draft, prover_with(design.delivered(), limits))
+    value = checked(draft, prover_with(design.interpreted(), limits))
   }
 )
   rule a_clean_check_leaves_no_goal_unshown must then (
@@ -122,7 +122,7 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: E
   rule what_a_check_sees_wrong_is_never_dropped must then (
     match result
     | Result.ok { @value } → (
-      ∀ at ∈ design.delivered().seen · ∀ said ∈ found_of(at.1) · says(value.found, at.0, said)
+      ∀ at ∈ design.interpreted().seen · ∀ said ∈ found_of(at.1) · says(value.found, at.0, said)
     )
     | _ → true
   )
@@ -174,21 +174,21 @@ fn of_part(draft: Draft, part: CheckPart) → Draft = Draft {
 }
 
 pub fn check_part(
-  design: HoldsDelivered,
+  design: HoldsModel,
   limits: ProverLimits,
   runner: EachBelow,
   part: CheckPart
 ) → Result[ModelCheck, StdError] = (
-  match drafted(design.delivered())
+  match drafted(design.interpreted())
   | Result.err { @error } → Result.err { error }
   | Result.ok { value = @draft } → Result.ok {
-    value = checked(of_part(draft, part), prover_with(design.delivered(), limits))
+    value = checked(of_part(draft, part), prover_with(design.interpreted(), limits))
   }
 )
   rule what_a_part_sees_wrong_is_never_dropped must then (
     match result
     | Result.ok { @value } → (
-      ∀ at ∈ design.delivered().seen · ∀ said ∈ found_of(at.1) · says(value.found, at.0, said)
+      ∀ at ∈ design.interpreted().seen · ∀ said ∈ found_of(at.1) · says(value.found, at.0, said)
     )
     | _ → true
   )
@@ -199,22 +199,22 @@ pub fn check_part(
 pub opaque record ModelFindings { found: map[Key, Finding] }
   pub op iter(self) → set[ShownFinding] = shown_of(self.found)
 
-pub fn findings_selected(asked: list[(HoldsDelivered, GoalSelection)]) → list[
+pub fn findings_selected(asked: list[(HoldsModel, GoalSelection)]) → list[
   Result[ModelFindings, StdError]
 ] = each one ∈ asked · found_selected(one.0, one.1)
 
-fn found_selected(design: HoldsDelivered, selection: GoalSelection) → Result[
+fn found_selected(design: HoldsModel, selection: GoalSelection) → Result[
   ModelFindings,
   StdError
 ] = (
-  match (changes_nothing(selection), drafted(design.delivered()))
+  match (changes_nothing(selection), drafted(design.interpreted()))
   | (true, _) → Result.ok { value = ModelFindings { found = {} } }
   | (_, Result.err { @error }) → Result.err { error }
   | (_, Result.ok { value = @draft }) → Result.ok {
     value = ModelFindings {
       found = checked(
         selected(draft, selection),
-        prover_with(design.delivered(), default_limits)
+        prover_with(design.interpreted(), default_limits)
       ).found
     }
   }

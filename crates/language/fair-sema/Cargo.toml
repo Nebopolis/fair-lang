@@ -34,8 +34,8 @@ fair-terms = { path = "../fair-terms" }
 fair-syntax = { path = "../fair-syntax" }
 
 [dev-dependencies]
-# The language's own test kinds and shared std/design fixture harness.
-fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+# Shared std and design fixture harness.
+fair-std = { path = "../fair-std", features = ["fixture"] }
 
 [lints]
 workspace = true

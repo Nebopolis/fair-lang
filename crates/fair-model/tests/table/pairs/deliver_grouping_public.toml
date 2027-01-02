@@ -1,6 +1,6 @@
 of = "deliver.grouping public"
-says = "A folder outside a workspace imports a member omitted from the workspace's `public` set, breaking `d_public_members`."
-guide = "5, Deliverables; std.deliver (d_public_members)"
+says = "A folder outside a workspace imports a member omitted from the workspace's `public` set, reported as `deliver.import`."
+guide = "5, Deliverables"
 
 [both]
 "ws/sub/sub.fair" = """

@@ -15,10 +15,9 @@ use fair_base::{
     RepoDir, StatedFinding, TiedNode, Unreadable,
 };
 use fair_check::{Asking, ModelCheck};
-use fair_deliver::{Deliverables, DeliveredDesign};
+use fair_deliver::Deliverables;
 use fair_edit::{Described, DoubtedTarget, Keyed};
 use fair_interp::interp::interpreted::Interpreted;
-use fair_interp::library::Delivered as _;
 use fair_names::standard::StdError;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelValue};
@@ -84,10 +83,6 @@ pub struct Design {
     pub(crate) read: Arc<DesignRead>,
 }
 
-struct BareDesign {
-    interpreted: Interpreted,
-}
-
 /// A design's `.fair` files and ids table, read and keyed, and the stages
 /// built of them that the checks and the views read.
 pub(crate) struct DesignRead {
@@ -97,12 +92,11 @@ pub(crate) struct DesignRead {
     is_trial: bool,
     /// The files read and keyed, with the parts and the outline.
     keyed: Keyed,
-    /// The files through every stage over std, with std's natives and no
-    /// deliverables yet, built when first asked.
-    designed: OnceLock<BareDesign>,
-    /// The post-modelling stage: interpretation bound to resolved deliverables,
-    /// built once when first asked.
-    delivered: OnceLock<DeliveredDesign>,
+    /// The files through every stage over std, with std's natives, built once
+    /// when first asked.
+    designed: OnceLock<Interpreted>,
+    /// The deliverables resolved over `designed`, built once when first asked.
+    deliverables: OnceLock<Deliverables>,
     /// Every name the design's own files write, built when first asked.
     uses: OnceLock<Uses>,
     /// The check as the facade's values, with what its ledger says.
@@ -240,7 +234,7 @@ impl Design {
             is_trial,
             keyed,
             designed: OnceLock::new(),
-            delivered: OnceLock::new(),
+            deliverables: OnceLock::new(),
             uses: OnceLock::new(),
             found: OnceLock::new(),
             fault: OnceLock::new(),
@@ -386,21 +380,12 @@ impl Design {
     /// scope and fields, and each check with the deliverable it belongs to.
     #[must_use]
     pub fn deliverables(&self) -> &Deliverables {
-        self.delivered().deliverables()
-    }
-
-    /// The post-modelling stage: deliverables resolved in `designed`,
-    /// and the interpretation bound to those deliverables.
-    fn delivered(&self) -> &DeliveredDesign {
-        self.read.delivered.get_or_init(|| {
-            let bare = self.designed();
+        self.read.deliverables.get_or_init(|| {
             let read = self.declares().delivery(self.std().kinds());
-            let read = read.unwrap_or_else(|why| {
+            read.unwrap_or_else(|why| {
                 let _ = self.read.fault.set(why);
                 Deliverables::default()
-            });
-            let deliverables = Arc::new(read);
-            DeliveredDesign::new(&bare.interpreted, deliverables)
+            })
         })
     }
 
@@ -408,7 +393,7 @@ impl Design {
     fn declares(&self) -> Declares<'_> {
         Declares {
             keyed: &self.read.keyed,
-            within: &self.designed().interpreted,
+            within: self.interpreted(),
             uses: self.uses(),
         }
     }
@@ -417,34 +402,20 @@ impl Design {
         self.read.keyed.parts()
     }
 
-    /// The design through every stage, each over std, with std's natives
-    /// and no deliverables, which the deliverables are read in.
-    fn designed(&self) -> &BareDesign {
+    /// The design through every stage, each over std, with std's natives:
+    /// built once and shared by the checks, deliverables and views.
+    pub(crate) fn interpreted(&self) -> &Interpreted {
         (self.read.designed).get_or_init(|| {
             let std = &self.read.std;
             let parsed = self.read.keyed.parsed().clone();
-            let designed = std.loaded().design(std.codes(), parsed);
-            BareDesign {
-                interpreted: designed.interpreted,
-            }
+            std.loaded().design(std.codes(), parsed).interpreted
         })
-    }
-
-    /// The design through every stage, each over std, with its
-    /// deliverables: what the checks read.
-    pub(crate) fn interpreted(&self) -> &Interpreted {
-        self.delivered().interpreted()
-    }
-
-    /// The bare interpreted design (matching `modelled()` and `uses()`).
-    pub(crate) fn bare_interpreted(&self) -> &Interpreted {
-        &self.designed().interpreted
     }
 
     /// The design through every stage, each over std.
     #[must_use]
     pub(crate) fn modelled(&self) -> &Modelled {
-        self.designed().interpreted.model()
+        self.interpreted().model()
     }
 
     /// Every question the checks ask of the design, as data a reader outside
@@ -504,7 +475,7 @@ impl Design {
     /// not find them so gives a form another meaning.
     #[must_use]
     pub fn known_questions(&self, with_std: bool, each: usize) -> fair_core::question::Questions {
-        crate::samples::questions(self.bare_interpreted(), with_std, each)
+        crate::samples::questions(self.interpreted(), with_std, each)
     }
 
     /// The laws of std a question may be given, as the facts of one question, and what else
@@ -512,7 +483,7 @@ impl Design {
     /// another, and the question of each rule.
     #[must_use]
     pub fn std_law_questions(&self) -> fair_core::question::Questions {
-        let mut recorder = fair_core::Recorder::over(self.bare_interpreted());
+        let mut recorder = fair_core::Recorder::over(self.interpreted());
         recorder.std_laws();
         recorder.recorded()
     }
@@ -572,7 +543,7 @@ impl Design {
     pub fn const_stated(&self, key: NodeKey) -> Option<ConstStated> {
         let (decl, _, value) = self.const_evaluated(key)?;
         let value = value.ok()?;
-        let model = self.delivered().interpreted().model();
+        let model = self.modelled();
         let &ty = model.signed().sigs().of(decl.id()).ok()?;
         if let Some(millis) = fair_interp::vectors::stated_millis(model, &value, ty) {
             let literals: Vec<_> = millis.into_iter().map(ConstLiteral::Millis).collect();
@@ -599,7 +570,7 @@ impl Design {
         if crate::reach::left_open(root) {
             return None;
         }
-        let model = self.delivered().interpreted().model();
+        let model = self.modelled();
         let &ty = model.signed().sigs().of(decl.id()).ok()?;
         Some(fair_interp::vectors::fixed_value(model, &value, ty))
     }
@@ -614,11 +585,11 @@ impl Design {
         fair_terms::TermRef<'_>,
         Result<ModelValue<'_>, ModelNoValue<'_>>,
     )> {
-        let delivered = self.delivered().interpreted();
+        let interpreted = self.interpreted();
         let decl =
-            (delivered.model().declared_at(self.uses().node(key)?)?).as_kind::<kind::Const>()?;
+            (interpreted.model().declared_at(self.uses().node(key)?)?).as_kind::<kind::Const>()?;
         let root = decl.sound()?.root();
-        let value = fair_interp::eval::Eval::over(delivered).value(root);
+        let value = fair_interp::eval::Eval::over(interpreted).value(root);
         Some((decl, root, value))
     }
 
@@ -656,18 +627,18 @@ impl Design {
         files.put(&fair_base::TextFile::Fair(path), text);
         let temp = self.load_again(files);
         let probe_path = NodePath::under(folder.names().iter().cloned(), stem);
-        let delivered = temp.delivered().interpreted();
-        let Some((node_ref, _)) = delivered.model().selected(&probe_path) else {
+        let interpreted = temp.interpreted();
+        let Some((node_ref, _)) = interpreted.model().selected(&probe_path) else {
             return Err(format!("failed to resolve eval probe `{probe_path}`"));
         };
-        let Some(decl) = delivered
+        let Some(decl) = interpreted
             .model()
             .declared_at(node_ref)
             .and_then(Declared::as_kind::<kind::Fn>)
         else {
             return Err("eval probe did not elaborate as a fn".to_owned());
         };
-        let Some(sound) = delivered.model().bodies().open(decl.id()).ok().flatten() else {
+        let Some(sound) = interpreted.model().bodies().open(decl.id()).ok().flatten() else {
             let notes: Vec<String> = temp
                 .unjoined()
                 .findings()
@@ -688,7 +659,7 @@ impl Design {
             .into_iter()
             .next()
             .ok_or_else(|| format!("eval probe did not elaborate equality for `{expr}`"))?;
-        let value = fair_interp::eval::Eval::over(delivered)
+        let value = fair_interp::eval::Eval::over(interpreted)
             .value(target)
             .map_err(|e| format!("evaluation failed for `{expr}`: {e:?}"))?;
         Ok(fair_base::Plainly(&value.said()).to_string())
@@ -716,11 +687,11 @@ impl Design {
                 .map(|&expr| crate::probes::Probe { expr, ty: None })
                 .collect(),
         }]);
-        let delivered = probed.design.delivered().interpreted();
-        let mut eval = fair_interp::eval::Eval::over(delivered);
+        let interpreted = probed.design.interpreted();
+        let mut eval = fair_interp::eval::Eval::over(interpreted);
         (exprs.iter().enumerate())
             .map(|(index, expr)| {
-                let value = probed.with_expr(delivered.model(), index, |target| {
+                let value = probed.with_expr(interpreted.model(), index, |target| {
                     eval.value(target)
                         .map(|value| fair_base::Plainly(&value.said()).to_string())
                         .map_err(|e| format!("evaluation failed for `{expr}`: {e:?}"))
@@ -865,7 +836,7 @@ impl Design {
             return Err(Error(crate::error::Failed::NoFolder(folder.clone())));
         }
         let delivered = self.deliverables();
-        let folders = self.designed().interpreted.folders();
+        let folders = self.interpreted().folders();
         let imported = folders.map_or_else(std::collections::BTreeSet::new, |folders| {
             folders.imports(folder)
         });
@@ -967,18 +938,25 @@ impl Design {
         asked: [(&Design, &fair_check::GoalSelection); N],
     ) -> [LanguageFindings; N] {
         let each = (asked.first()).map_or(fair_check::one_by_one as _, |(one, _)| one.std().each());
-        let mut designs = asked.into_iter().map(|(design, _)| design);
+        let mut designs = asked.into_iter();
         fair_check::findings_selected(asked, each).map(|found| {
-            let Some(design) = designs.next() else {
+            let Some((design, selection)) = designs.next() else {
                 unreachable!("one is found for each design asked")
             };
-            let findings = match found {
+            let mut findings = match found {
                 Ok(core) => core.iter().map(|one| found::finding(&one)).collect(),
                 Err(why) => {
                     let _ = design.read.fault.set(why);
                     Vec::new()
                 }
             };
+            let skipped = matches!(
+                selection,
+                fair_check::GoalSelection::PlacesOnly(spans) if spans.is_empty()
+            );
+            if !skipped {
+                findings.extend(found::deliver(design));
+            }
             design.finalize_findings(findings)
         })
     }
@@ -1008,6 +986,7 @@ impl Design {
                 (Vec::new(), Vec::new(), Vec::new())
             }
         };
+        findings.extend(found::deliver(self));
         if include_imports {
             findings.extend(self.import_findings());
         }
@@ -1173,12 +1152,6 @@ const DELIVER_BUILTINS: &[&str] = &[
     "covering",
     "check",
     "deliver_reach",
-    "folders",
-    "imports",
-    "group_of",
-    "member_of",
-    "public_of",
-    "d_public_members",
 ];
 
 struct DeliverKindScan<'a> {
@@ -1310,12 +1283,6 @@ fn unregistered_deliverable_sites(design: &Design) -> Vec<(Located, crate::Findi
         sites.push((at, place, kind));
     }
     sites
-}
-
-impl fair_check::HoldsDelivered for Design {
-    fn delivered(&self) -> &DeliveredDesign {
-        self.delivered()
-    }
 }
 
 #[cfg(test)]

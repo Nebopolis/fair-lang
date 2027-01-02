@@ -28,7 +28,7 @@ fn part_of(path: &str) -> usize {
 
 /// Decides the goals of the part `nth`: each holds, here or by a proof in `lean/`.
 fn holds(nth: usize) {
-    let interpreted = fair_deliver::fixture::std().interpreted();
+    let interpreted = fair_std::fixture::std().interpreted();
     let model = interpreted.model();
     let is_here = |node| part_of(&declared_path(model, node).unwrap_or_default()) == nth;
     let ledger = crate::run::over_std(interpreted, &is_here);
@@ -159,7 +159,7 @@ fn of_the_outside(design: &Design) -> BTreeSet<String> {
 /// proves what `lean/std.json` holds, so nothing where std states something else today.
 fn is_shown_in_lean(path: &str) -> bool {
     static SHOWN: LazyLock<Vec<question::Goal>> = LazyLock::new(|| {
-        let mut recorder = fair_core::Recorder::over(fair_deliver::fixture::std().interpreted());
+        let mut recorder = fair_core::Recorder::over(fair_std::fixture::std().interpreted());
         recorder.std_laws();
         let stated = recorder.recorded();
         let proved = include_str!("../../../../../lean/std.json");
@@ -180,7 +180,7 @@ fn is_shown_in_lean(path: &str) -> bool {
 fn some_answer_meets_all_that_std_states_of_each_function_with_no_body() {
     let mut unsettled = Vec::new();
     // Core declares the types that every design is read by.
-    let modules = fair_deliver::fixture::std().modules();
+    let modules = fair_std::fixture::std().modules();
     for (module, text) in modules.filter(|(module, _)| module.as_str() != "core") {
         let design = as_a_design(module.as_str(), text);
         let outside = of_the_outside(&design);
@@ -232,7 +232,7 @@ fn own_rule(n: int) → int ∈ int where self ≥ n
 
 #[test]
 fn a_fact_of_std_that_another_contradicts_is_found() {
-    let modules = fair_deliver::fixture::std().modules();
+    let modules = fair_std::fixture::std().modules();
     let text = modules
         .filter(|(module, _)| module.as_str() == "formats")
         .map(|(_, text)| text);
@@ -247,7 +247,7 @@ fn a_fact_of_std_that_another_contradicts_is_found() {
 
 #[test]
 fn every_body_of_std_elaborates_without_error() {
-    let model = fair_deliver::fixture::std().interpreted().model();
+    let model = fair_std::fixture::std().interpreted().model();
     let findings = Findings::staged(model);
     let errors: Vec<String> = findings
         .iter()

@@ -10,8 +10,7 @@ use fair_prove::{Goal, Prover, ProverLimits};
 use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
-use crate::check::{HoldsDelivered, ModelCheck, ModelFindings, ShownRow};
-use crate::deliver::Deliver;
+use crate::check::{HoldsModel, ModelCheck, ModelFindings, ShownRow};
 use crate::finding::Findings;
 use crate::layer::Cx;
 use crate::ledger::{HeldBy, Row};
@@ -42,21 +41,17 @@ pub struct AskedGoal<'c, 'm> {
     pub step: Option<CitedText<Cited>>,
 }
 
-impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
+impl<'m, D: HoldsModel + ?Sized> Asking<'m, D> {
     /// Runs the checks of `design` and decides no goal.
     ///
     /// # Errors
     /// The model's std marks no declaration for a role the checks read, which
     /// the load of std rules out.
     pub fn of(design: &'m D) -> Result<Asking<'m, D>, StdError> {
-        let stage = design.delivered();
-        let within = stage.interpreted();
-        let deliver = Some(Deliver {
-            delivered: stage.deliverables(),
-        });
+        let within = design.interpreted();
         let mut draft = GoalDraft::default();
         let mut findings = Findings::staged(within.model());
-        suite::run(&Cx::of(within), deliver, &mut findings, &mut draft);
+        suite::run(&Cx::of(within), true, &mut findings, &mut draft);
         Ok(Asking {
             design,
             findings: ModelFindings::of(design, findings),
@@ -160,7 +155,7 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn goals<'d, D: HoldsDelivered + ?Sized>(
+pub fn goals<'d, D: HoldsModel + ?Sized>(
     design: &'d D,
     read: &mut dyn FnMut(AskedGoal<'_, 'd>),
 ) -> Result<(), StdError> {

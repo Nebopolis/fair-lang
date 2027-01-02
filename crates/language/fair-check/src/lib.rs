@@ -19,7 +19,6 @@ mod awaiting;
 mod check;
 mod codes;
 mod compose;
-mod deliver;
 mod ends;
 mod finding;
 mod flows;
@@ -45,9 +44,7 @@ mod tests;
 pub use asking::{AskedGoal, Asking, goals};
 pub use at::PlacesOf;
 pub use awaiting::Awaits;
-pub use check::{
-    HoldsDelivered, HoldsModel, ModelCheck, ModelFindings, ShownFinding, ShownOpen, ShownRow,
-};
+pub use check::{HoldsModel, ModelCheck, ModelFindings, ShownFinding, ShownOpen, ShownRow};
 pub use codes::{KINDS, is_proved_code};
 pub use fair_prove::{GoalProfile, ProverLimits};
 pub use ledger::{Became, HeldBy, RowOutcome};

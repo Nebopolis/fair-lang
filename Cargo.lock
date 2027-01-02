@@ -222,7 +222,6 @@ dependencies = [
  "fair-base",
  "fair-compare",
  "fair-core",
- "fair-deliver",
  "fair-form",
  "fair-interp",
  "fair-lang-base",
@@ -231,6 +230,7 @@ dependencies = [
  "fair-os",
  "fair-prove",
  "fair-sema",
+ "fair-std",
  "fair-syntax",
  "fair-types",
 ]
@@ -338,7 +338,6 @@ version = "1.0.0"
 dependencies = [
  "fair-base",
  "fair-core-ids",
- "fair-deliver",
  "fair-form",
  "fair-lang-base",
  "fair-lang-derive",
@@ -384,11 +383,12 @@ name = "fair-interp"
 version = "1.0.0"
 dependencies = [
  "fair-base",
- "fair-deliver",
+ "fair-elab",
  "fair-lang-base",
  "fair-lang-derive",
  "fair-names",
  "fair-sema",
+ "fair-std",
  "fair-syntax",
  "fair-terms",
  "fair-types",
@@ -459,7 +459,6 @@ dependencies = [
  "fair-base",
  "fair-compare",
  "fair-core",
- "fair-deliver",
  "fair-form",
  "fair-lang",
  "fair-lang-base",
@@ -497,11 +496,11 @@ name = "fair-prove"
 version = "1.0.0"
 dependencies = [
  "fair-base",
- "fair-deliver",
  "fair-interp",
  "fair-lang-base",
  "fair-sema",
  "fair-solve",
+ "fair-std",
  "fair-terms",
  "fair-value",
  "indexmap",
@@ -514,10 +513,10 @@ version = "1.0.0"
 dependencies = [
  "fair-base",
  "fair-core-ids",
- "fair-deliver",
  "fair-lang-base",
  "fair-lang-derive",
  "fair-names",
+ "fair-std",
  "fair-syntax",
  "fair-terms",
  "fair-types",
@@ -538,13 +537,13 @@ name = "fair-std"
 version = "1.0.0"
 dependencies = [
  "fair-base",
- "fair-deliver",
  "fair-elab",
  "fair-extra",
  "fair-interp",
  "fair-lang-derive",
  "fair-names",
  "fair-sema",
+ "fair-std",
  "fair-syntax",
  "fair-value",
 ]
