@@ -1,0 +1,21 @@
+of = "method: contradicting rules"
+says = "Two rules of an inherent op that writes contradict each other in every state."
+guide = "6, Inherent ops; 14, Steps no machine takes"
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  op set(self) writes self
+    rule r_one must then self.n' := 1
+    rule r_pos must then self.n' > 0
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  op set(self) writes self
+    rule r_one must then self.n' := 1
+    rule r_neg must then self.n' < 0
+"""

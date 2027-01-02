@@ -7,11 +7,15 @@ use std::collections::BTreeSet;
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Reported;
-use fair_names::symbols::{AnswerId, ComponentId, Doer, Group as _, MachineId, OpId, RuleId, Sym};
+use fair_names::layout::LaidOut as _;
+use fair_names::symbols::{
+    AnswerId, ComponentId, ConstId, Doer, FieldOwner, Group as _, MachineId, OpId, RecordId,
+    RuleId, Sym, VariantId,
+};
 use fair_syntax::NodeRef;
-use fair_terms::{Callee, Passed, ReadBy};
-use fair_types::asks::{Ask, RefineId};
-use fair_types::kind::TyId;
+use fair_terms::{Atom, Callee, Form, LocalBinding, Passed, ReadBy};
+use fair_types::asks::{Ask, PartStep, RefineId};
+use fair_types::kind::{EnumHeld, TyForm, TyId};
 
 use super::Modelled;
 use super::declared::{Any, Declared, kind};
@@ -243,6 +247,102 @@ impl<'m> Lone<'m> {
     #[must_use]
     pub const fn asks_its_caller(&self) -> bool {
         matches!(self.of.of, LoneOf::Call(Doer::Effect(_) | Doer::Method(_)))
+    }
+
+    /// Whether every type of what this step takes and reads is checked on its
+    /// own for a value (by `declared_refinements` or std) and asks nothing that
+    /// depends on another parameter, on state, or on a free or hole `const`.
+    #[must_use]
+    pub fn types_checked_alone(&self) -> bool {
+        let model = self.model;
+        let signed = model.signed();
+        let sigs = signed.sigs();
+        let symbols = signed.names().symbols();
+        let mut tys = Vec::new();
+        match self.of.of {
+            LoneOf::Call(Doer::Effect(id)) => {
+                let Ok(sig) = sigs.of(id) else {
+                    return false;
+                };
+                for &param in &sig.params {
+                    let Ok(&ty) = sigs.of(param) else {
+                        return false;
+                    };
+                    tys.push(ty);
+                }
+            }
+            LoneOf::Call(Doer::Method(id)) => {
+                let Ok(sig) = sigs.of(id) else {
+                    return false;
+                };
+                for &param in &sig.params {
+                    let Ok(&ty) = sigs.of(param) else {
+                        return false;
+                    };
+                    tys.push(ty);
+                }
+            }
+            LoneOf::Call(Doer::Answer(id)) => {
+                let Ok(answer) = sigs.of(id) else {
+                    return false;
+                };
+                let Ok(provision) = sigs.of(symbols.owner(id)) else {
+                    return false;
+                };
+                tys.push(provision.provider);
+                let Ok(op) = sigs.of(answer.op) else {
+                    return false;
+                };
+                tys.extend(op.inputs.iter().map(|input| input.value.ty));
+            }
+            LoneOf::Served(op) | LoneOf::Promised(op) => {
+                let Ok(sig) = sigs.of(op) else {
+                    return false;
+                };
+                tys.extend(sig.inputs.iter().map(|input| input.value.ty));
+            }
+        }
+        let Some(places) = self.of.reads.places() else {
+            return false;
+        };
+        for place in places {
+            if place.root().passed().is_some() {
+                continue;
+            }
+            let Some(ty) = place.root().ty(sigs, None) else {
+                return false;
+            };
+            tys.push(ty);
+        }
+        let own = signed.refined_types();
+        let checked = model.checked_refinements();
+        let mut visited = BTreeSet::new();
+        let mut free_consts: std::collections::BTreeMap<ConstId, RefineId> =
+            std::collections::BTreeMap::new();
+        for ty in tys {
+            if has_unchecked_generic_invariant(model, ty, &own, &mut visited) {
+                return false;
+            }
+            for ask in signed.asks(ty) {
+                let refine = ask.refine;
+                if !own.contains_key(&refine) {
+                    continue;
+                }
+                if !refinement_is_independent(model, refine, &mut free_consts) {
+                    return false;
+                }
+                let under_optional = ask.path.iter().any(|step| {
+                    matches!(
+                        step,
+                        PartStep::Present | PartStep::Element | PartStep::Key | PartStep::Value
+                    )
+                });
+                if !under_optional && !checked.contains(&refine) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Whether it is one call of an op of which the design states the contract alone, and
@@ -913,5 +1013,241 @@ impl<'m> Building<'m> {
         };
         self.holds(&mut step, reads, near);
         Some(step)
+    }
+}
+
+/// Whether `refine`'s predicate depends on nothing outside `self`: no other
+/// parameter or outer local, no state place, and no free or hole `const` shared
+/// with another distinct refinement of the step.
+fn refinement_is_independent(
+    model: &Modelled,
+    refine: RefineId,
+    free_consts: &mut std::collections::BTreeMap<ConstId, RefineId>,
+) -> bool {
+    let Ok(Some(cond)) = model.bodies().open(refine) else {
+        return false;
+    };
+    let root = cond.root();
+    let itself = cond.itself();
+    for term in root.descendants() {
+        if let Form::Local(local) = term.form()
+            && Some(local) != itself
+            && !matches!(
+                local.bound_by(),
+                LocalBinding::Declared(declared) if declared.form().is_none()
+            )
+        {
+            return false;
+        }
+    }
+    for term in super::declared::terms_read_by(model, root) {
+        match term.form() {
+            Form::Held(_) | Form::Primed(_) | Form::Call(Callee::Made(_), ..) => return false,
+            Form::Atom(Atom::Const(konst))
+                if model.handle::<kind::Const>(konst).stated_value().is_some()
+                    && *free_consts.entry(konst).or_insert(refine) != refine =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// Whether `ty` holds an error or reaches an instantiated generic record whose
+/// invariant depends on a type parameter (so checking the generic record once
+/// does not prove this instantiation is inhabited), across records (plain or
+/// opaque), spreads, enum variants, inline op variants, unions, tuples, and
+/// interface providers.
+fn has_unchecked_generic_invariant(
+    model: &Modelled,
+    ty: TyId,
+    own: &std::collections::BTreeMap<RefineId, TyId>,
+    visited: &mut BTreeSet<TyId>,
+) -> bool {
+    if !visited.insert(ty) {
+        return false;
+    }
+    let signed = model.signed();
+    let types = signed.types();
+    let shapes = signed.shapes();
+    let sigs = signed.sigs();
+    let symbols = signed.names().symbols();
+    match types.kind(ty) {
+        TyForm::Error(_) => true,
+        TyForm::Refined(refined) => {
+            (own.contains_key(&refined.by) && ty_has_param(types, shapes.refine_over(refined.by)))
+                || has_unchecked_generic_invariant(model, refined.of, own, visited)
+        }
+        TyForm::Tuple(tuple) => tuple
+            .0
+            .iter()
+            .any(|&item| has_unchecked_generic_invariant(model, item, own, visited)),
+        TyForm::Sum(sum) => sum
+            .0
+            .iter()
+            .any(|&arm| has_unchecked_generic_invariant(model, arm, own, visited)),
+        TyForm::Record(rec) => {
+            record_has_unchecked_generic(model, ty, rec.of, &rec.args, own, visited)
+        }
+        TyForm::Enum(enm) => {
+            let variants = match &enm.held {
+                EnumHeld::All => symbols.variants(enm.of),
+                EnumHeld::Only(only) => only,
+            };
+            enm.args
+                .iter()
+                .any(|&arg| has_unchecked_generic_invariant(model, arg, own, visited))
+                || variants
+                    .iter()
+                    .any(|&variant| variant_has_unchecked_generic(model, ty, variant, own, visited))
+        }
+        TyForm::Arm(arm) => variant_has_unchecked_generic(model, ty, arm.0, own, visited),
+        TyForm::Met(met) => met.0.iter().any(|(interface, args)| {
+            args.iter()
+                .any(|&arg| has_unchecked_generic_invariant(model, arg, own, visited))
+                || shapes.provisions_of(*interface).into_iter().any(|prov| {
+                    sigs.of(prov).is_ok_and(|sig| {
+                        has_unchecked_generic_invariant(model, sig.provider, own, visited)
+                    })
+                })
+        }),
+        TyForm::Base(_)
+        | TyForm::Quantity(_)
+        | TyForm::Opaque(_)
+        | TyForm::None(_)
+        | TyForm::Optional(_)
+        | TyForm::Listed(_)
+        | TyForm::Map(_)
+        | TyForm::Param(_)
+        | TyForm::Ref(_)
+        | TyForm::Var(_) => false,
+    }
+}
+
+/// Whether `record` (instantiated as `ty` with `args`) has an unchecked generic
+/// invariant on itself, its arguments, its fields, or any record it spreads.
+fn record_has_unchecked_generic(
+    model: &Modelled,
+    ty: TyId,
+    record: RecordId,
+    args: &[TyId],
+    own: &std::collections::BTreeMap<RefineId, TyId>,
+    visited: &mut BTreeSet<TyId>,
+) -> bool {
+    let signed = model.signed();
+    let types = signed.types();
+    let shapes = signed.shapes();
+    let layouts = signed.names().layouts();
+    if !args.is_empty()
+        && let Some(inv) = shapes.invariant(record)
+        && own.contains_key(&inv)
+    {
+        let Ok(Some(cond)) = model.bodies().open(inv) else {
+            return true;
+        };
+        if cond
+            .root()
+            .descendants()
+            .into_iter()
+            .any(|term| ty_has_param(types, term.ty()))
+        {
+            return true;
+        }
+    }
+    if args
+        .iter()
+        .any(|&arg| has_unchecked_generic_invariant(model, arg, own, visited))
+    {
+        return true;
+    }
+    if let Some(fields) = signed.fields(record) {
+        let Ok(fields) = fields else {
+            return true;
+        };
+        if fields
+            .iter()
+            .any(|&(_, field_ty)| has_unchecked_generic_invariant(model, field_ty, own, visited))
+        {
+            return true;
+        }
+    }
+    if let Some(laid) = RecordId::found(layouts, record) {
+        let Ok(laid) = laid else {
+            return true;
+        };
+        for taken in laid.takes() {
+            if let Some(spread_ty) = signed.spread_record_ty(ty, None, taken.holder)
+                && has_unchecked_generic_invariant(model, spread_ty, own, visited)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `variant` (of `ty`) has a field or spread record with an unchecked
+/// generic invariant.
+fn variant_has_unchecked_generic(
+    model: &Modelled,
+    ty: TyId,
+    variant: VariantId,
+    own: &std::collections::BTreeMap<RefineId, TyId>,
+    visited: &mut BTreeSet<TyId>,
+) -> bool {
+    let signed = model.signed();
+    let sigs = signed.sigs();
+    let layouts = signed.names().layouts();
+    let Ok(fields) = sigs.payload(variant) else {
+        return true;
+    };
+    if fields
+        .iter()
+        .any(|&(_, field_ty)| has_unchecked_generic_invariant(model, field_ty, own, visited))
+    {
+        return true;
+    }
+    if let Some(laid) = layouts.payload(variant) {
+        let Ok(laid) = laid else {
+            return true;
+        };
+        for taken in laid.takes() {
+            if let FieldOwner::Record(target) = taken.holder
+                && let Some(spread_ty) = signed.spread_record_ty(ty, Some(variant), target)
+                && has_unchecked_generic_invariant(model, spread_ty, own, visited)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `ty` mentions a type parameter anywhere inside it.
+fn ty_has_param(types: &fair_types::kind::Types, ty: TyId) -> bool {
+    match types.kind(ty) {
+        TyForm::Param(_) => true,
+        TyForm::Refined(r) => ty_has_param(types, r.of),
+        TyForm::Optional(o) => ty_has_param(types, o.0),
+        TyForm::Listed(l) => ty_has_param(types, l.of),
+        TyForm::Map(m) => ty_has_param(types, m.key) || ty_has_param(types, m.value),
+        TyForm::Tuple(t) => t.0.iter().any(|&item| ty_has_param(types, item)),
+        TyForm::Sum(s) => s.0.iter().any(|&arm| ty_has_param(types, arm)),
+        TyForm::Record(r) => r.args.iter().any(|&arg| ty_has_param(types, arg)),
+        TyForm::Enum(e) => e.args.iter().any(|&arg| ty_has_param(types, arg)),
+        TyForm::Met(m) => {
+            m.0.iter()
+                .any(|(_, args)| args.iter().any(|&arg| ty_has_param(types, arg)))
+        }
+        TyForm::Base(_)
+        | TyForm::Quantity(_)
+        | TyForm::Opaque(_)
+        | TyForm::Arm(_)
+        | TyForm::None(_)
+        | TyForm::Ref(_)
+        | TyForm::Var(_)
+        | TyForm::Error(_) => false,
     }
 }

@@ -274,6 +274,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// Whether the rules of `lone` ask anything of the state before it (or fail to open).
+    pub(super) fn asks_before_lone(&mut self, lone: Lone<'m>, w: &mut W) -> bool {
+        if !lone.asks_its_caller() {
+            return false;
+        }
+        let goal = Opening {
+            gave_of: OfCall::first(),
+            ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+        };
+        self.framed(goal, Vec::new(), |session| {
+            let Ok(rules) = session.lone_rules(lone, lone.says(), (Moment::Before, Moment::After))
+            else {
+                return true;
+            };
+            !session.asked_before(&rules, w).is_empty()
+        })
+    }
+
     /// Gives what the rules of `lone` ask of the state before it, where it is a call that
     /// whoever makes it meets that.
     fn met_by_caller(&mut self, lone: Lone<'m>, parts: &mut Parts<'m, W>, w: &mut W) {
