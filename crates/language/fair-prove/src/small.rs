@@ -26,6 +26,9 @@ use crate::verdict::{Blocker, Concluded, Evidence, Fits, Verdict, Witness};
 /// The most cases with no answer before the goal is left as it is.
 const UNREAD: usize = 64;
 
+/// The most inputs a question may have to be computed before any solver runs.
+const SHORT: usize = 64;
+
 /// The largest size a goal the solver leaves open is computed at.
 const LARGEST: usize = 8;
 
@@ -145,6 +148,47 @@ pub(crate) fn decide<'m>(
         steps: limits.steps(),
     };
     asked(goal, within, bounds)
+}
+
+/// Decides `goal` directly when its input space (after applying fixed inputs
+/// and fields) is whole and short; returns `None` immediately when it is not.
+pub(crate) fn decide_whole<'m>(
+    goal: &Goal<'m>,
+    within: &'m Interpreted,
+    limits: ProverLimits,
+) -> Option<Concluded<'m>> {
+    let left = Rc::new(Cell::new(limits.steps()));
+    let run = |asked, shown: &dyn Fn(&Cases<'_, 'm>) -> Option<Witness<'m>>| {
+        Cases::is_whole_and_short(within, asked, SHORT).then(|| {
+            match at_size(asked, within, (1, &left), &shown) {
+                AtSize::Said(Small::Concluded(said)) => Some(said),
+                _ => None,
+            }
+        })?
+    };
+    match &goal.0 {
+        GoalForms::ForInputs(goal) if !goal.across() => {
+            let trial = goal.trial().ok()?;
+            let said = run(Asked::Inputs(&trial, goal.trusted()), &|c| {
+                Some(Witness::Inputs(c.gives(&trial)?, c.named_calls()))
+            })?;
+            (!goal.mentions_an_interface() || !matches!(said, Concluded::Holds(_))).then_some(said)
+        }
+        GoalForms::Holds(goal)
+            if goal.rule.given_law().is_none()
+                && goal.beside(within.model()).is_none()
+                && !goal.rule.route().is_some_and(|r| r.over_run()) =>
+        {
+            let rule = contract(goal.rule).ok()?;
+            (!rule
+                .when()
+                .into_iter()
+                .chain([rule.then()])
+                .any(TermRef::reads_state))
+            .then(|| run(Asked::Rule(rule, Trusted::All), &|_| None))?
+        }
+        _ => None,
+    }
 }
 
 /// What runs over small values say of whether each run of `machine` can go on to

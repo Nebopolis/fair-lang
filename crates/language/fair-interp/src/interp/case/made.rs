@@ -18,6 +18,7 @@ use fair_value::{EvalValue, Opaque, OpaqueKind, ValueOf};
 
 use super::super::handles::AtTypes;
 use super::along::{Along, Graph};
+use super::fixed::FixedParts;
 use super::mail::Mail;
 use super::run::{At, Far, Held, Kept, Running};
 use super::{Cut, Input, Reads, Stand, for_each_leaf};
@@ -395,8 +396,8 @@ pub(super) struct Values<'m> {
     counted: Option<usize>,
     /// Whether a type asks something of its values whole.
     asking: HashMap<TyId, bool>,
-    /// Whether a text, a number or an opaque value is of a type.
-    allowed: HashMap<(TyId, EvalValue), bool>,
+    /// Whether a text, a number or an opaque value is of a type, none when unread.
+    allowed: HashMap<(TyId, EvalValue), Option<bool>>,
     /// What each type was found to read of those.
     owns: HashMap<TyId, Own>,
     /// The types that did not answer whether some value is of them.
@@ -434,6 +435,10 @@ pub(super) struct Values<'m> {
     /// Whether runs go on from there, the same for each step they may take:
     /// none until one is asked for.
     goes_on: Option<bool>,
+    /// Fixed whole/field values and enum variants for the input being built.
+    fixed: FixedParts,
+    /// Current field path inside the input being built.
+    field_path: Vec<FieldId>,
     pub(super) now: Now,
 }
 
@@ -477,6 +482,8 @@ impl<'m> Values<'m> {
             from: VecDeque::new(),
             root: Now::default(),
             goes_on: None,
+            fixed: FixedParts::default(),
+            field_path: Vec::new(),
             now: Now::default(),
         }
     }
@@ -884,6 +891,21 @@ impl<'m> Values<'m> {
         value
     }
 
+    /// Builds `input` of type `ty` with `fixed` whole/field values and variants.
+    pub(super) fn input_fixed(
+        &mut self,
+        input: Input,
+        ty: TyId,
+        fixed: FixedParts,
+    ) -> Option<EvalValue> {
+        let prev = std::mem::replace(&mut self.fixed, fixed);
+        let prev_path = std::mem::take(&mut self.field_path);
+        let value = self.input(input, ty);
+        self.fixed = prev;
+        self.field_path = prev_path;
+        value
+    }
+
     /// Gives the call `call` the value `value`, chosen already.
     pub(super) fn give(&mut self, call: Input, value: &EvalValue) {
         let gave = &mut self.now.gave;
@@ -1053,23 +1075,29 @@ impl<'m> Values<'m> {
     /// Whether `value`, each part of which is of its type, meets all `ty`
     /// asks of its values.
     pub(super) fn allows(&mut self, ty: TyId, value: &EvalValue) -> bool {
+        self.allows_checked(ty, value) == Some(true)
+    }
+
+    /// Whether `value` meets what `ty` asks of its values, or `None` where the
+    /// check cannot be read.
+    fn allows_checked(&mut self, ty: TyId, value: &EvalValue) -> Option<bool> {
         if !self.asks_whole(ty) {
-            return true;
+            return Some(true);
         }
-        let Some(at) = self.at else {
-            return false;
-        };
+        let at = self.at?;
         let kept = self.is_leaf(self.bare(ty)).then(|| (ty, value.clone()));
         if let Some(known) = kept.as_ref().and_then(|key| self.allowed.get(key)) {
             return *known;
         }
         let of = self.typed.is_of(value.clone(), at, ty);
-        if of.is_err() {
+        let allows = if let Ok(yes) = of {
+            Some(yes)
+        } else {
             // One that may be of it is left out.
             self.unmade.get_or_insert(ty);
             self.unread.insert(ty);
-        }
-        let allows = of == Ok(true);
+            None
+        };
         let reads = std::mem::take(&mut *self.type_reads.borrow_mut());
         if let Some(key) = kept {
             let own = self.owns.entry(ty).or_default();
@@ -1433,6 +1461,37 @@ impl<'m> Values<'m> {
     /// A value `ty` allows; none where the case has none, which refuses it.
     fn value(&mut self, ty: TyId, depth: usize) -> Option<EvalValue> {
         let bare = self.bare(ty);
+        if let Some(val) = self.fixed.fields.get(&self.field_path).cloned() {
+            let ok = match val.is_of(self.model.signed(), bare) {
+                Ok(true) => match self.allows_checked(ty, &val) {
+                    Some(true) if ty == bare => Some(true),
+                    Some(true) => self.allows_checked(bare, &val),
+                    other => other,
+                },
+                Ok(false) => Some(false),
+                Err(_) => None,
+            };
+            return match ok {
+                Some(true) => {
+                    if self.is_leaf(bare)
+                        && !self.now.met.iter().any(|(of, m)| *of == bare && *m == val)
+                    {
+                        self.now.met.push((bare, val.clone()));
+                    }
+                    Some(val)
+                }
+                Some(false) => {
+                    self.now.refused = true;
+                    None
+                }
+                None => {
+                    self.unmade.get_or_insert(ty);
+                    self.unread.insert(ty);
+                    self.cuts(Cut::Called);
+                    None
+                }
+            };
+        }
         let from = self.path.at;
         let now = &self.now;
         let (met, made_of, rests) = (now.met.len(), now.made_of.len(), now.rests.len());
@@ -1485,12 +1544,21 @@ impl<'m> Values<'m> {
         fields: Vec<FieldId>,
         depth: usize,
     ) -> Option<Vec<(FieldId, EvalValue)>> {
+        let has_fix = |field: &FieldId| {
+            let prefix = self.field_path.as_slice();
+            let under =
+                |p: &Vec<FieldId>| p.get(prefix.len()) == Some(field) && p.starts_with(prefix);
+            self.fixed.fields.keys().any(under) || self.fixed.variants.keys().any(under)
+        };
         let (read, rest): (Vec<_>, Vec<_>) =
-            (fields.into_iter()).partition(|field| self.is_read(*field));
+            (fields.into_iter()).partition(|field| self.is_read(*field) || has_fix(field));
         let mut made = Vec::with_capacity(read.len() + rest.len());
         for field in read {
             let ty = self.model.signed().field_ty(holder.0, field)?;
-            made.push((field, self.value(ty, depth + 1)?));
+            self.field_path.push(field);
+            let value = self.value(ty, depth + 1);
+            self.field_path.pop();
+            made.push((field, value?));
         }
         if !rest.is_empty() {
             made.extend(self.rest_of(holder, &rest)?);
@@ -1740,8 +1808,22 @@ impl<'m> Values<'m> {
                 ValueOf::record(form.of, layouts, fields).ok()?
             }
             TyForm::Enum(form) => {
-                let from = self.variants(form, depth);
-                let of = *from.get(self.path.of(from.len()))?;
+                let of = if let Some(&fixed) = self.fixed.variants.get(&self.field_path) {
+                    let valid = match &form.held {
+                        EnumHeld::All => {
+                            signed.names().symbols().variants(form.of).contains(&fixed)
+                        }
+                        EnumHeld::Only(some) => some.contains(&fixed),
+                    };
+                    if !valid {
+                        self.now.refused = true;
+                        return None;
+                    }
+                    fixed
+                } else {
+                    let from = self.variants(form, depth);
+                    *from.get(self.path.of(from.len()))?
+                };
                 let fields = layouts.payload_fields(of)?.ok()?.collect();
                 let fields = self.fields((bare, Some(of)), fields, depth)?;
                 ValueOf::variant(of, layouts, fields).ok()?
