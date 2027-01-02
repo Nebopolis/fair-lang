@@ -1,0 +1,37 @@
+# fair
+via deliver.code { path = "../crates/fair-imports", adopted = true, lang = rust }
+use std.paths { path }
+use std.sets
+use language.names { Name }
+
+section the_libraries_a_design_names
+
+enum Admitted = follow { held: map[Name, path] } | known | cycle | clash
+fn admit(within: list[path], held: map[Name, path], alias: Name, dir: path) → Admitted = (
+  match (
+    dir ∈ within,
+    ∃ name ∈ sets.keys(held) · (name = alias) ≠ (lookup(held, name) = dir),
+    alias ∈ sets.keys(held)
+  )
+  | (true, _, _) → Admitted.cycle
+  | (_, true, _) → Admitted.clash
+  | (_, _, true) → Admitted.known
+  | _ → Admitted.follow { held = naming(held, alias, dir) }
+)
+  rule r_a_library_has_one_name_in_every_design_that_imports_it must then (
+    match result
+    | Admitted.follow { held = @now } → (
+      lookup(now, alias) = dir
+      ∧ (
+        ∀ name ∈ sets.keys(held)
+        · name ≠ alias ∧ lookup(held, name) ≠ dir ∧ lookup(now, name) = lookup(held, name)
+      )
+    )
+    | Admitted.known → lookup(held, alias) = dir
+    | _ → true
+  )
+  rule r_no_library_imports_itself must then dir ∈ within ⇔ result = Admitted.cycle
+fn naming(held: map[Name, path], alias: Name, dir: path) → map[Name, path] = (
+  each name ∈ sets.keys(held) ∪ { alias }
+  · (name, match name = alias | true → dir | false → lookup(held, name))
+)

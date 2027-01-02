@@ -35,12 +35,14 @@ use super::trial::{Trial, input_atom};
 use crate::eval::{DesignStated, Eval, Evaluator, GivenHolds, Met};
 
 mod along;
+mod fixed;
 mod made;
 mod mail;
 mod run;
 
 use along::Along;
 pub use along::Waited;
+use fixed::FixedEval;
 use made::{Seeks, Values};
 use run::Runs;
 pub use run::{Far, OfRuns, Ran, Stuck, Walked};
@@ -97,6 +99,8 @@ pub(crate) struct Case<'m> {
     left: Rc<Cell<u64>>,
     /// The values it gives, none for a reading that records alone.
     values: Option<Rc<RefCell<Values<'m>>>>,
+    /// Inputs and fields fixed by the question's condition, none when none are fixed.
+    fixed: Option<Rc<FixedEval<'m>>>,
     /// Each call computed at known arguments, with what it read inside.
     calls: Rc<RefCell<HashMap<Once, Called>>>,
 }
@@ -111,15 +115,34 @@ impl Case<'_> {
     /// The value of the input `atom`, of the type `ty`, the same at each
     /// read; none where the case makes none.
     pub(super) fn input(&self, atom: &Atom, ty: TyId) -> Option<EvalValue> {
-        let mut values = self.values.as_ref()?.borrow_mut();
-        // What an op a step takes carries is each step's own.
-        let input = match (&atom.root, &values.now.run) {
-            (AtomOf::OpArg(..) | AtomOf::CallArg(..), Some(run)) => {
-                Input::At(run.taken(), atom.clone())
-            }
-            _ => Input::Atom(atom.clone()),
+        let values_cell = self.values.as_ref()?;
+        let (input, existing, refused) = {
+            let values = values_cell.borrow();
+            // What an op a step takes carries is each step's own.
+            let input = match (&atom.root, &values.now.run) {
+                (AtomOf::OpArg(..) | AtomOf::CallArg(..), Some(run)) => {
+                    Input::At(run.taken(), atom.clone())
+                }
+                _ => Input::Atom(atom.clone()),
+            };
+            let existing = (values.now.inputs.iter())
+                .find(|read| read.input == input)
+                .map(|read| read.value.clone());
+            (input, existing, values.now.refused)
         };
-        values.input(input, ty)
+        if let Some(known) = existing {
+            return known;
+        }
+        if refused {
+            return None;
+        }
+        if atom.parts.is_empty()
+            && let AtomOf::Local(sym) = atom.root
+            && let Some(parts) = self.fixed.as_ref().and_then(|f| f.resolve(self, sym))
+        {
+            return values_cell.borrow_mut().input_fixed(input, ty, parts);
+        }
+        values_cell.borrow_mut().input(input, ty)
     }
 
     /// The value of the call of `of`, which no body computes, at `args`, of
@@ -763,6 +786,7 @@ fn values_of<'m>(within: &'m Interpreted, size: usize, left: &Rc<Cell<u64>>) -> 
         reads: Rc::clone(&type_reads),
         left: Rc::clone(left),
         values: None,
+        fixed: None,
         calls: Rc::default(),
     };
     let typed = (Eval::at_case(within, Place::doer(), typed), type_reads);
@@ -808,9 +832,10 @@ impl<'q, 'm> Cases<'q, 'm> {
             reads,
             left: Rc::clone(left),
             values: Some(Rc::clone(&values)),
+            fixed: None,
             calls: Rc::default(),
         };
-        Cases {
+        let mut cases = Cases {
             within,
             asked,
             why: RefCell::new(None),
@@ -819,7 +844,20 @@ impl<'q, 'm> Cases<'q, 'm> {
             runs: OnceCell::new(),
             along: OnceCell::new(),
             read: RefCell::default(),
-        }
+        };
+        let trusted = match asked {
+            Asked::Inputs(_, trusted) | Asked::Rule(_, trusted) => trusted,
+            _ => Trusted::All,
+        };
+        cases.case.fixed = FixedEval::of(within, asked, cases.asker(), trusted);
+        cases
+    }
+
+    /// Whether `asked` has a finite input space of at most `short` values once
+    /// condition-fixed inputs and fields are applied, with no open unbodied calls.
+    #[must_use]
+    pub fn is_whole_and_short(within: &'m Interpreted, asked: Asked<'_, 'm>, short: usize) -> bool {
+        fixed::is_whole_and_short(within, asked, short)
     }
 
     /// What evaluation says of the question at the next case, none after the
