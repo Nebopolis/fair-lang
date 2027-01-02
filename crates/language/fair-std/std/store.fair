@@ -36,7 +36,7 @@ fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
   given path_of
 fn fixed_path[T, K, D](x: file[T, K] ∪ dir[D]) → path?
   given fixed_path
-record kept { in: NAME[file] }
+record kept { in: NAME[file ∪ dir] }
   via outlives
   via attr { on = { `var`, field, `const` } }
 record added_in { version: int }

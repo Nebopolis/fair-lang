@@ -3341,6 +3341,7 @@ c0m50sty	fn	foundation/os		unwritten	ad9e577b
 c0qfj73b	rule	language/base		r_each_call_to_make_again_has_its_own_word	94dc5daf
 c0t5cz4t	case	language/types	nq64zspb		265c449b
 c0xpjnj1	machine	language/names		name_life	01b2cb45
+c113nv90	rule	language/sema		r_a_kept_machine_state_does_not_restart	d6453a2c
 c18x2s08	fn	language/edits		sole	472a1b23
 c1ap05hz	fn	language/elab		joined	e294a98f
 c1bf2dsm	case	language/lang_derive	snma4695		25de960c
@@ -3696,6 +3697,7 @@ dbx2zyax	const	language/terms		most_range_instances	e853fb7f
 dc419p37	fn	language/interp/stepping		held_back	b5387cee
 dc692430	fn	language/value		culprit	edf22095
 dcaqxmgz	rule	language/edits	f0r2w2mx	a_move_refused_for_its_file_would_stay	0f82ed3b
+dcbb2xg4	op	language/sema	yhfss58w	machine_starts	70a12568
 dcegvhmz	record	language/derive		IsVariant	40508ac5
 dcm7seh8	case	language/syntax	henwg2bw		ea6ede11
 dczcz1c4	op	language/sema	vqr9evmb	writes_the_many	5e87500e

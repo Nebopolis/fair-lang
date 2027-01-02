@@ -274,6 +274,13 @@ impl<'m> EndStep<'m> {
             .filter_map(move |id| model.machine(*id)?.ok())
     }
 
+    /// Modelled machines in this lifespan whose state starts anew when it ends.
+    pub fn starting_machines(&self) -> impl Iterator<Item = MachineRef<'m>> + use<'m> {
+        let starts = self.starts();
+        self.machines()
+            .filter(move |machine| matches!(starts.frame(machine.state()), Frame::Written))
+    }
+
     /// Places that start anew when this lifespan ends.
     #[must_use]
     pub const fn starts(&self) -> &'m Reach {
@@ -474,7 +481,8 @@ impl<'m> EndRule<'m> {
             } else {
                 super::machine::primed(viewed, &doer, &said_by(parts))
             };
-            let machine_states: Vec<&Place> = self.step.machines().map(|m| m.state()).collect();
+            let machine_states: Vec<&Place> =
+                self.step.starting_machines().map(|m| m.state()).collect();
             for place in reads.places().into_iter().flatten() {
                 if !machine_states.iter().any(|s| s.holds(place))
                     && starts.touches(|one| one.meets(place))
@@ -889,7 +897,9 @@ fn populate_lifespan_places(
         lifespans[idx].holds.add(instance);
         if let Some(Ok(modelled)) = model.machine(machine) {
             let state = modelled.state().clone();
-            lifespans[idx].starts.add(state.clone());
+            if !outlives.outlives(&state) {
+                lifespans[idx].starts.add(state.clone());
+            }
             lifespans[idx].holds.add(state);
             if let Some(each) = modelled.collection() {
                 if !outlives.outlives(each) {
@@ -1452,7 +1462,13 @@ fn find_unlifespanned_writes(
         };
         let home = flow::home(model, machine_id);
         for step in machine.steps() {
-            check(home, &step.step.writes, step.at());
+            if step.moves() {
+                let mut writes = step.step.writes.clone();
+                writes.add(machine.state().clone());
+                check(home, &writes, step.at());
+            } else {
+                check(home, &step.step.writes, step.at());
+            }
         }
     }
     for lone in model.lone_steps().filter(|l| !l.is_promised()) {
@@ -1564,7 +1580,7 @@ impl<L: HasTerms + ?Sized> Outlives<'_, L> {
             .is_some_and(|rec| self.record_outlives(rec))
     }
 
-    fn outlives(&self, place: &Place) -> bool {
+    fn outlives_direct(&self, place: &Place) -> bool {
         match place.root().state_place() {
             Some(StatePlace::Store(val)) => {
                 return self.store_outlives(val)
@@ -1580,6 +1596,17 @@ impl<L: HasTerms + ?Sized> Outlives<'_, L> {
             .path()
             .iter()
             .any(|part| self.carries_outliving(part.symbol()))
+    }
+
+    fn outlives(&self, place: &Place) -> bool {
+        if self.outlives_direct(place) {
+            return true;
+        }
+        place
+            .root()
+            .machine_instance()
+            .and_then(|machine| super::machine::runs_for_each(self.layer, machine))
+            .is_some_and(|each| self.outlives_direct(&each))
     }
 
     /// Adds to `out` what a start sets of `place` (each part not outliving).

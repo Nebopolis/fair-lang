@@ -1,0 +1,34 @@
+of = "store.kept in (dir)"
+says = "A var carrying `via store.kept { in = DIR }` stays as it was across a process restart; without it, the restart breaks the rule."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.process { process_event }
+use std.store
+via process.runs
+store.dir build_dir { path = "build" }
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle
+  idle on go → busy
+  busy on go → stay
+rule r_kept for m must when process_event.restarted then n' = n
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+var n: int
+  via store.kept { in = build_dir }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+var n: int
+"""

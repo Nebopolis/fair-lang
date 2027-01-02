@@ -107,8 +107,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Finishes an end step of a lifespan from `before_end` to `end_at`:
-    /// every machine in the lifespan lands in an initial state, and start-outcome
-    /// rules (`:=` / `:∈`) set their targets.
+    /// every machine in the lifespan whose state starts anew lands in an
+    /// initial state, and start-outcome rules (`:=` / `:∈`) set their targets.
     pub(super) fn finish_end_between(
         &mut self,
         end: EndStep<'m>,
@@ -120,7 +120,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let moments = (before_end, end_at);
         match cursor {
             CallStop::All => {
-                for machine in end.machines() {
+                for machine in end.starting_machines() {
                     let first = self.one_initial_at(machine, end_at, w);
                     parts.push((GivenOf::Step, first));
                     if machine.collection().is_some() {
@@ -201,7 +201,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             .map(|&rule| rule_of(self, rule))
             .collect::<Result<Vec<_>, Why>>()?;
         let mut otherwise = Vec::new();
-        for machine in end.machines() {
+        for machine in end.starting_machines() {
             if let Some(state) = machine.initial_states().into_iter().next() {
                 let is = self.fin(state.id(), machine.state_ty())?;
                 let is = self.value(is, w)?;
@@ -218,7 +218,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             ),
         };
         let mut beside = |s: &mut Self, w: &mut W| {
-            end.machines()
+            end.starting_machines()
                 .map(|machine| s.one_initial_at(machine, Moment::After, w))
                 .collect()
         };
