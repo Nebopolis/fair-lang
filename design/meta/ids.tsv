@@ -233,7 +233,7 @@
 0rsj3dcj	rule	language		r_a_taken_text_leaves_every_other_file_alone	9645c002
 0rv7kz9r	fn	language/check		rows_of	61ac7e9a
 0s4vny1c	type	language/types		TyId	43d644c9
-0s9z5dp9	fn	language/prove		decided	69140528
+0s9z5dp9	fn	language/prove		decided	87c4b67d
 0sfkr7zz	fn	language/deliverables		written_in	c5bae510
 0snh77wd	rule	language/syntax		a_row_of_one_level_repeats_on_one_side	edbea8a1
 0sxqzjtk	enum	language/syntax		Gram	d8b10f1e
@@ -700,6 +700,7 @@
 2ces6nxj	record	language/sema		Modelled	e1215371
 2cjgefzs	rule	language/interp	m8wzhbce	nothing_is_known_of_a_call_before_the_first	bd37b328
 2cjkq92e	rule	language/interp		a_body_never_reads_a_local_of_its_caller	0e376310
+2cp4675s	via	language/imports			4af72779
 2cqq4zv9	op	foundation/os	97v17n09	path	3362543e
 2cv5k4aw	op	language/sema	pghewhgn	is_unread	bac85139
 2cyttd4c	op	language/interp	qva8b802	is_one	5510691c
@@ -2230,6 +2231,7 @@
 80s4jt7v	rule	language/types	df4p1ghh	takes_the_place_of_the_variable	e149b5a6
 80vtfaz3	case	language/derive	3sph2y24		17bf66e5
 8148jp29	record	language/sema		Reason	b2124ce6
+81cttxew	section	language/imports		the_libraries_a_design_names	a2facb69
 81fvzp93	record	language/names		Word	68de264c
 81n7tyk8	fn	language/base		id_word	fa84ff94
 81qndnea	enum	language/names		CheckCode	7dbdfd70
@@ -4996,6 +4998,7 @@ hy0jn342	section	language/core_ids		what_a_node_settles_to	a2facb69
 hy40x2gf	fn	language		is_added	536da472
 hyba36em	rule	model	m3hdwvq8	are_none_where_a_step_makes_its_calls	5d83d685
 hyfzkenn	case	language/types	dghx5ss0		cb38746c
+hynhe7hc	fn	language/imports		naming	69f1dc33
 hyrkm3a5	rule	language/types	s1k6qr1e	holds_the_variables_of_these_parts_alone	3cc2c0e0
 hyv4dmvr	record	language/interp		MomentStays	2438e40f
 hyvnzdqe	provision	language/base	8wwdkdt2		ab9d7a1b
@@ -5782,6 +5785,7 @@ mvs5yyyc	record	language/syntax		PartLine	81999b41
 mvt5ynvf	effect	foundation/os		drop_the_rest	b388b5c5
 mvtdf6vg	fn	language/syntax		reaches_the_end	c390a188
 mvv6xch8	case	docs/crates_map	dv9b33mx		d052fd23
+mvvjn0rx	fn	language/imports		admit	01516e5a
 mvvqpx2h	case	language/syntax	jyw67sqa		6ff5df29
 mvz8y72n	fn	language/lang_derive		reader_of	98c21b91
 mw30w8q8	op	language/solve	anh1v1hj	was_unsettled	2e9d0f3e
@@ -6691,6 +6695,7 @@ r1a7s491	op	language/solve	kycqdyrh	check	957074b9
 r1c1e7ew	case	language/solve	k2gzanph		2ffb1bfe
 r1erqax5	section	language/check		ledger_keys	a2facb69
 r1fys2fq	case	language/value	kwth0291		d3076f36
+r1gtmqk5	rule	language/imports	mvvjn0rx	r_a_library_has_one_name_in_every_design_that_imports_it	3fab6176
 r1smp41t	type	language/interp		Asked	d3e07f56
 r23fn92e	rule	language/sema	c3xg7xm3	keeps_bodies	34eaf823
 r25dkrd7	rule	language/solve	0j9d2gw0	a_law_evaluates_true_whatever_the_model	ec4418fb
@@ -6724,6 +6729,7 @@ r4csxskn	const	language/check		stated_code	d0347cf3
 r4d181ye	fn	language/elab		std_parsed	d8c1cfa5
 r4fffmx7	fn	language/sema		over	11891e29
 r4fvhwef	rule	language/names		r_a_failed_scope_blames_its_own_error	60064b3f
+r4hhg7j7	enum	language/imports		Admitted	2431c39a
 r4sqt95m	rule	language/edits	4bm7gcnm	writes_nothing_where_each_file_is_as_it_was	4d5915e4
 r4t89dhw	rule	language/solve	v3kcq76h	a_run_stopped_at_its_budget_decides_nothing	dd673d86
 r4vmgx13	case	language/syntax	jyw67sqa		b052bf1e
@@ -6826,6 +6832,7 @@ rfaj2jpm	fn	language/syntax		takes_a_mark	c5242597
 rfbgfz26	case	docs/usage	vy11sgre		40ced1c3
 rfrpe4qg	rule	language/lang_derive		only_one_layered_field_is_a_table	cc2426ea
 rft156k5	fn	language/terms		params_of	7b29ed42
+rg0n6fx1	rule	language/imports	mvvjn0rx	r_no_library_imports_itself	9ad50d47
 rg2q63nz	rule	language/sema		r_a_machine_of_no_component_belongs_to_its_folder	73183363
 rg6bcwa5	case	language/base	ggtq2npn		a1de009c
 rg76ttm3	record	language/sema		StepTake	c733b15f
@@ -7590,6 +7597,7 @@ v5c71h29	fn	language/syntax		start_of_any	148b16fb
 v5gpf1bp	section	language/elab		what_a_model_says_of_each_body	a2facb69
 v5hjtsst	case	foundation/os	qhj2348j		2eabc90b
 v5k637ct	fn	language/terms		places_of	1c4b3667
+v5qb99cv	fn	language/prove		at_whole_values	d7084d75
 v5qy12hf	case	language/types	w294m30g		f45d560b
 v5r25k8h	op	language/syntax	vwc6jbyp	in_prose	91dbaa19
 v5rq0wdh	op	language/base	2mt0p2y9	open	7b9f96bd

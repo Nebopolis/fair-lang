@@ -10079,6 +10079,7 @@ hxzrz3s5	3w7e0emq:src/sets.rs	<Sets as Refines>::ENDS	carries	worker	00f42a1c.37
 hxzrz3s5	3w7e0emq:src/theory.rs	<T as Refines>::ENDS	carries	worker	00f42a1c.8e187264
 hxzrz3s5	3w7e0emq:src/theory.rs	Refined	carries	worker	00f42a1c.a2df6017
 hxzrz3s5	3w7e0emq:src/theory.rs	Refines::ENDS	carries	worker	00f42a1c.fd7d16bf
+hynhe7hc	2cp4675s:src/lib.rs	Followed::follow_from	carries	worker
 hz2s84h9	46e774mr:src/words.rs	CitedText::cite	carries	worker	ffd0a5b3.c8c440f2
 hz5ettwv	tg5w6s9t:src/ask.rs	Design::node_has_declarative_postcondition	carries	worker	45cbb5ba.dd5cc261
 hz5ettwv	tg5w6s9t:src/ask.rs	Design::node_has_declarative_postcondition::body_is_declarative	carries	worker	45cbb5ba.828be20b
@@ -10798,6 +10799,7 @@ jzwnphjm	s8an18b8:src/model/declared.rs	Declared::carries	carries	worker	f4bcbf1
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::declared_name	carries	worker	f4bcbf1a.f57f7789
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::exported	carries	worker	f4bcbf1a.7d15f7fd
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::id	carries	worker	f4bcbf1a.f04a36ff
+jzwnphjm	s8an18b8:src/model/declared.rs	Declared::is_imported	carries	worker
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::kind	carries	worker	f4bcbf1a.17bd0090
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::member	carries	worker	f4bcbf1a.4c9b26b5
 jzwnphjm	s8an18b8:src/model/declared.rs	Declared::members	carries	worker	f4bcbf1a.5e6d7e14
@@ -10841,7 +10843,6 @@ jzwnphjm	s8an18b8:src/model/declared.rs	OneKind::KIND	carries	worker	f4bcbf1a.32
 jzwnphjm	s8an18b8:src/model/declared.rs	SubKind	carries	worker	f4bcbf1a.58f3c709
 jzwnphjm	s8an18b8:src/model/declared.rs	handle_groups::from	carries	worker	f4bcbf1a.10e0f257
 jzwnphjm	s8an18b8:src/model/declared.rs	handle_kinds::KIND	carries	worker	f4bcbf1a.8056a489
-jzwnphjm	s8an18b8:src/model/declared.rs	Declared::is_imported	carries	worker
 k00s508n	a4v9xr0s:src/format.rs	<Printout as Print>::print	carries	worker	176745f7.5ee6fb21
 k00xkd91	k9fnwmfc:src/build.rs	Elab::build_record	carries	worker	aeb376d1.00fe94d6
 k00xkd91	k9fnwmfc:src/build.rs	Elab::build_variant	carries	worker	aeb376d1.1edfa6e0
@@ -11735,6 +11736,9 @@ mvjtrhej	brwbsx4t:src/run.rs	Reach::reads	carries	worker	d85f32d4.57a373c3
 mvs5yyyc	qg8jwzjv:src/fold.rs	InStore<PartLine>::fold	carries	worker	81999b41.2db8a608
 mvs5yyyc	qg8jwzjv:src/forms.rs	PartLine	carries	worker	81999b41.333c54a1
 mvs5yyyc	qg8jwzjv:src/forms.rs	part	carries	worker	81999b41.fbe3f77d
+mvvjn0rx	2cp4675s:src/lib.rs	Followed::follow_from	carries	worker
+mvvjn0rx	2cp4675s:src/lib.rs	follow	carries	worker
+mvvjn0rx	2cp4675s:src/lib.rs	read_dir	carries	worker
 mvz8y72n	kz9hhsqm:src/role.rs	readers	carries	worker	98c21b91.7f16b6c5
 mw30w8q8	3w7e0emq:src/answer.rs	Unknown::was_unsettled	carries	worker	2e9d0f3e.a68265a9
 mwk84s0p	nx80506c:src/build.rs	BuiltRef::gave_member	carries	worker	acc9be5d.314c439c
@@ -12919,6 +12923,7 @@ qaajv1c7	6x2qb4ms:src/symbols.rs	Sym::id	carries	worker	65851683.738c8b0e
 qaajv1c7	6x2qb4ms:src/symbols.rs	Sym::kind	carries	worker	65851683.98d1bdf1
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol	carries	worker	65851683.06f65d80
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::exported	carries	worker	65851683.a413ed99
+qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::is_imported	carries	worker
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::name	carries	worker	65851683.ceafdfd4
 qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::realm	carries	worker	65851683.54b73810
 qaajv1c7	6x2qb4ms:src/symbols.rs	SymbolId	carries	worker	65851683.e886a8f8
@@ -12931,7 +12936,6 @@ qaajv1c7	6x2qb4ms:src/symbols.rs	Symbols::unread	carries	worker	65851683.d8f2e1d
 qaajv1c7	6x2qb4ms:src/symbols.rs	VariantOwner	carries	worker	65851683.06b4ddaf
 qaajv1c7	6x2qb4ms:src/symbols.rs	impl_owned::owner_in	carries	worker	65851683.fc657fa0
 qaajv1c7	6x2qb4ms:src/symbols.rs	kinds::above	carries	worker	65851683.e4ed600c
-qaajv1c7	6x2qb4ms:src/symbols.rs	Symbol::is_imported	carries	worker
 qammvjxs	46e774mr:src/digest.rs	<Digest as crate::Word>::word	carries	worker	656a1368.6da5e692
 qammvjxs	46e774mr:src/digest.rs	<Digest as fair_form::Format>::Fault	carries	worker	656a1368.3470d7e7
 qammvjxs	46e774mr:src/digest.rs	Digest	carries	worker	656a1368.d9f07395

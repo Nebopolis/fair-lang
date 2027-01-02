@@ -2741,6 +2741,12 @@ impl<'a> Prover<'a> {
             Some(Err(why)) => Some(why),
             None => None,
         };
+        if unsized_for.is_none()
+            && let Some(concluded) = small::decide_whole(&goal, self.within, self.limits)
+        {
+            crate::profile::set_tactic("small");
+            return Ok(Decided::of(goal, Verdict::Concluded(concluded)));
+        }
         let mut verdict = match &goal.0 {
             GoalForms::CanGive(asked) if asked.states_an_answer() => self.answered(asked)?,
             _ => self.in_turn(&goal, self.limits.work_budget())?,

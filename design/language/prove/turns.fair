@@ -349,16 +349,27 @@ fn kept_by_runs(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
 type settled = Verdict where self is holds ∨ self is breaks
 
 fn decided(prover: Prover, goal: Goal) → Result[Decided, DesignError] = (
-  match (goal.rests_on, marked(goal, prover.limits.work_budget))
-  | (@error, _) when error ≠ none → Result.err { error }
-  | (_, @verdict) when verdict ≠ none → Result.ok { value = Decided { goal, verdict } }
-  | (_, _) → (
+  match (
+    goal.rests_on,
+    marked(goal, prover.limits.work_budget),
+    at_whole_values(goal, prover.limits.work_budget)
+  )
+  | (@error, _, _) when error ≠ none → Result.err { error }
+  | (_, @verdict, _) when verdict ≠ none → Result.ok { value = Decided { goal, verdict } }
+  | (_, _, @verdict) when verdict ≠ none → Result.ok { value = Decided { goal, verdict } }
+  | (_, _, _) → (
     match in_turn(prover, goal)
     | Result.err { @error } → Result.err { error }
     | Result.ok { @value } → Result.ok {
       value = Decided { goal, verdict = at_values(goal, value, prover.limits.work_budget) }
     }
   )
+)
+
+fn at_whole_values(goal: Goal, work: NonNeg) → Verdict? = (
+  match goal.form ∉ GoalForm.over_runs ∧ goal.law ≠ LawOrigin.stated
+  | true → (match small(goal, 1, work) | Small.concluded { @verdict } → verdict | _ → none)
+  | false → none
 )
 
 fn at_values(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (

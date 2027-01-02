@@ -94,16 +94,47 @@ impl Opaque {
 /// A value of a type that provides an interface, read as a value of
 /// the interface through the provisions it was made from: equal to
 /// another where the provisions, the types they are read at and the values
-/// are each one.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+/// are each one. `of` keeps the provider's concrete type for dispatching
+/// ops without distinguishing values whose definitions do not rest on it.
+#[derive(Clone, Debug)]
 pub struct ProvidedValue<T> {
     /// The provisions the value was made from.
     pub through: Provisions,
     /// The provider's type, where a definition of the provisions rests on
     /// what its type parameters stand for.
     pub at: Option<TyId>,
+    /// The provider's concrete type at the coercion site.
+    pub of: TyId,
     /// The provider's value.
     pub value: Box<ValueOf<T>>,
+}
+
+impl<T> ProvidedValue<T> {
+    fn key(&self) -> (&Provisions, &Option<TyId>, &ValueOf<T>) {
+        (&self.through, &self.at, &self.value)
+    }
+}
+
+impl<T: PartialEq> PartialEq for ProvidedValue<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+}
+impl<T: Eq> Eq for ProvidedValue<T> {}
+impl<T: PartialOrd> PartialOrd for ProvidedValue<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.key().partial_cmp(&other.key())
+    }
+}
+impl<T: Ord> Ord for ProvidedValue<T> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key().cmp(&other.key())
+    }
+}
+impl<T: std::hash::Hash> std::hash::Hash for ProvidedValue<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.key().hash(state);
+    }
 }
 
 /// A member of a record or an enum by the path that reaches it from there:
@@ -622,6 +653,7 @@ impl<T> ValueOf<T> {
             ValueOf::Provided(provided) => ValueOf::Provided(ProvidedValue {
                 through: provided.through,
                 at: provided.at,
+                of: provided.of,
                 value: Box::new(provided.value.texts(each)?),
             }),
         })

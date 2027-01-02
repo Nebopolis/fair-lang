@@ -17366,6 +17366,8 @@ hxzrz3s5	3w7e0emq:src/theory.rs	Refined	e4c6b052
 
 hxzrz3s5	3w7e0emq:src/theory.rs	Refines::ENDS	052502b1
 
+hynhe7hc	2cp4675s:src/lib.rs	Followed::follow_from	8764ac24
+
 hz2s84h9	46e774mr:src/words.rs	CitedText::cite	9c9582bc
 
 hz5ettwv	tg5w6s9t:src/ask.rs	Design::node_has_declarative_postcondition	85a323e8
@@ -20009,6 +20011,12 @@ mvs5yyyc	qg8jwzjv:src/fold.rs	InStore<PartLine>::fold	e9c7dce3
 mvs5yyyc	qg8jwzjv:src/forms.rs	PartLine	618bacf6
 
 mvs5yyyc	qg8jwzjv:src/forms.rs	part	f51a9fb4
+
+mvvjn0rx	2cp4675s:src/lib.rs	Followed::follow_from	8764ac24
+
+mvvjn0rx	2cp4675s:src/lib.rs	follow	7dd6020b
+
+mvvjn0rx	2cp4675s:src/lib.rs	read_dir	dedb4d51
 
 mvz8y72n	kz9hhsqm:src/role.rs	readers	9a14c462
 

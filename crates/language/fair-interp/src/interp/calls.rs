@@ -315,6 +315,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let provided = Value::Provided(ProvidedValue {
                 through: provisions.clone(),
                 at: read_at.ty,
+                of: from,
                 value: Box::new(known.clone()),
             });
             return Ok(Meant::known(Interim::Whole(provided), through.to));
@@ -826,9 +827,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Some((answer, body.params().first()?.ty()))
         };
         if let Some(Value::Provided(known)) = value.whole() {
-            let (answer, ty) = answers(&known.through)?;
+            let (answer, _) = answers(&known.through)?;
             let value = Interim::from((*known.value).clone());
-            return Some((answer, Meant::known(value, known.at.unwrap_or(ty))));
+            return Some((answer, Meant::known(value, known.of)));
         }
         let super::session::Repr::Value(made) = &value.held else {
             return None;
