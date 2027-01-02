@@ -292,7 +292,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             .and_then(|m| m.collection())
                             .is_some_and(|each| place == *each)
                 });
-            is_replaced || self.is_ever_stated(moment, &place)
+            let is_end_kept = moment == Moment::After
+                && self.plan().is_some_and(|plan| {
+                    matches!(
+                        plan.of,
+                        super::plan::Planned::End(end)
+                            if end.kept_collections().iter().any(|col| col.place == place)
+                    )
+                });
+            is_replaced || is_end_kept || self.is_ever_stated(moment, &place)
         });
         let unstated = written
             .filter(|_| !is_settled)

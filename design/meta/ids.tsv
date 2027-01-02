@@ -6750,6 +6750,7 @@ r65a5qhp	rule	language/terms	qctqnfcg	the_rest_is_what_a_known_right_leaves	b1f0
 r66601nx	rule	language/base		r_a_design_file_lies_in_named_folders	106badcb
 r66xfdxg	record	language/sema		AttrSite	60f29695
 r690166m	rule	language/interp	c3fgf7jd	only_a_place_a_listed_call_writes_is_held_as_the_list_left_it	a16657f2
+r6a6q727	op	language/sema	yhfss58w	allows_start_target	cbd0835b
 r6baqg0s	case	language/deliverables	9p5m5fk0		79389ade
 r6k4j7n8	type	language/interp		Moment	7a7898ee
 r6nm8v6m	rule	language/interp	fvqvyyn4	what_any_domain_knows_is_the_one_meaning	22444c4a
@@ -7580,7 +7581,7 @@ v2tytkst	record	model		ProbeRow	e66eca2b
 v2xdk798	provided	language/base	1gndkqam		e32121f7
 v342ttba	op	foundation/os	0hvek76h	new	d549cd37
 v34n3rdc	provided	language/deliverables	6tr28nrx		42c1fdc3
-v37qq78q	op	language/sema	yhfss58w	changed	5db9ffae
+v37qq78q	op	language/sema	yhfss58w	changed	5574c341
 v39y9v5n	component	model		this_host	66e64116
 v3arwajt	rule	language/interp		two_calls_clash_whichever_is_first	c3a0ffe2
 v3kcq76h	fn	language/solve		run_end	d87f9d99
@@ -8496,7 +8497,7 @@ yh1s3dfb	fn	language/derive		codes_are_taken	7b6063e3
 yh9z9rv2	transition	foundation/os	55acap03		b00f8c58
 yhajxrb0	case	language/core_ids	3w5a7w8v		36e63e47
 yhatztdr	op	language/interp	qk9gw1z6	may_come	047e3316
-yhfss58w	record	language/sema		LifespanEndSpec	e9ebdf67
+yhfss58w	record	language/sema		LifespanEndSpec	c8e91748
 yhgk7131	op	language/sema	3ywty75v	promise	5cbf4638
 yhh2xdrb	rule	language/base	w61btr4f	a_word_with_no_dash_is_one	e59f325e
 yhksn084	const	language/deliverables		digits	a1220272

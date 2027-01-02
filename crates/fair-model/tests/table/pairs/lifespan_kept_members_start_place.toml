@@ -1,0 +1,34 @@
+of = "core.lifespan (start rule cannot overwrite kept-member collection)"
+says = "Stating the whole collection with `:=` on a lifespan end is a `steps.start_place` error when its `via unique` field outlives the lifespan, and allowed when it does not."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = "claim", holds = text, format = store.format.text }
+var claims: list[Claim]
+rule r_clear must when process.process_event.restarted then claims' := []
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+record Claim {
+  root: text via unique,
+  stored: text? via store.kept { in = claim_file }
+}
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.store
+record Claim {
+  root: text via unique via store.kept { in = claim_file },
+  stored: text? via store.kept { in = claim_file }
+}
+"""
