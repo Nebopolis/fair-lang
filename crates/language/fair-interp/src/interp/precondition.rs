@@ -17,7 +17,7 @@ use super::atom::Site;
 use super::handles::Why;
 use super::machine::opened_rule;
 use super::plan::{Made, Planned, StepPlan};
-use super::session::{BoundLocals, CallReading, MadeAt, Opening, Session, TypesAre};
+use super::session::{BoundLocals, CallReading, InstanceValue, MadeAt, Opening, Session, TypesAre};
 use super::step::{Argued, bind_result};
 use super::theory::World;
 use super::truths::{Reach, both};
@@ -379,11 +379,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Names::Listed(doer) => CallReading::Listed(doer),
             Names::Made | Names::PassedOver => CallReading::Read,
         };
+        let instance = match frame.instance.value {
+            InstanceValue::None => self.standing_of(contract),
+            InstanceValue::One(_) | InstanceValue::Two { .. } | InstanceValue::AfterOnly { .. } => {
+                frame.instance
+            }
+        };
         CallRule {
             rule,
             contract,
             frame: Opening {
-                instance: self.standing_of(contract),
+                instance,
                 reading,
                 ..frame
             },

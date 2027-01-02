@@ -1,0 +1,44 @@
+of = "core.lifespan (start rule stating out-of-type member field)"
+says = "A start rule of a per-instance machine over kept members must state values that fit each field's type, even under a condition."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.dir home { path = ".x" }
+enum Phase = idle | busy
+enum Tick = start via observed | stop via observed
+record job {
+  id: text via unique via store.kept { in = home },
+  phase: Phase,
+  tally: (int where self ≥ 0)
+}
+var jobs: list[job]
+machine job_life over job.phase on Tick initial idle for j ∈ jobs
+  idle on start → busy
+  busy on stop → idle
+  idle on stop → stay
+  busy on start → stay
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.process
+rule stays for job_life must when process.process_event.restarted then (
+  phase = Phase.busy ⇒ tally' := tally + 1
+)
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+use std.process
+rule stays for job_life must when process.process_event.restarted then (
+  phase = Phase.busy ⇒ tally' := -1
+)
+"""

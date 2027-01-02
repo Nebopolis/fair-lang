@@ -5396,6 +5396,7 @@ kbref4p2	fn	model		goes_on_all_along	15b22f9a
 kbyc50w2	rule	foundation/form		r_a_misspelling_is_no_torn_input_and_shows_its_words	b798e45b
 kc24mppx	case	language/types	m0px9029		2e9e348b
 kc3g2xe0	type	model		CellText	9738d3ed
+kcce89nn	op	language/sema	yhfss58w	allows_start_read	76b9f2e6
 kcjjq32p	rule	language/base	tfhhk11x	leaves_that_many_steps	0da5e433
 kcmjk699	rule	foundation/form		r_a_spelled_value_is_read_untrimmed_and_a_line_trimmed	de51476f
 kcryhw5c	case	language/interp	dmbha8sk		c28bfed6

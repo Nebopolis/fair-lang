@@ -1893,7 +1893,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 Ok(None)
             };
-            self.each_part(rule, Reads::Stated, &mut each, w)?;
+            match self.each_part(rule, Reads::Stated, &mut each, w) {
+                Ok(()) | Err(Why::NoInstanceBefore(_)) => {}
+                Err(why) => return Err(why),
+            }
         }
         Ok(truths::any(matched, w))
     }

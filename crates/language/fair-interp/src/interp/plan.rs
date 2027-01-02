@@ -390,6 +390,26 @@ impl<'m> StepPlan<'m> {
         }
     }
 
+    /// The lifespan end step it is the plan of, none for other steps.
+    pub(super) const fn end(&self) -> Option<EndStep<'m>> {
+        match &self.of {
+            Planned::End(end) => Some(*end),
+            Planned::Step(_) | Planned::Lone(_) | Planned::Settle(_) => None,
+        }
+    }
+
+    /// Whether a non-stepping member of a per-instance machine stays the same
+    /// across this plan (`Step` or `Lone`, or a `Settle` rooted at neither end).
+    /// Across a lifespan end, members may change or start anew, so `any_member`
+    /// cannot collapse `After` to `Before`.
+    pub(super) fn keeps_any_member(&self) -> bool {
+        match &self.of {
+            Planned::Step(_) | Planned::Lone(_) => true,
+            Planned::End(_) => false,
+            Planned::Settle(settle) => !matches!(settle.root, DesignStep::End(_)),
+        }
+    }
+
     /// The machine whose instance the step changes, or may.
     pub(super) fn machine(&self) -> Option<MachineRef<'m>> {
         match &self.of {

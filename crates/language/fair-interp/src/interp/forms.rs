@@ -36,7 +36,8 @@ use super::interpreted::{Kept, KnownAs, Once};
 use super::laws::Head;
 use super::machine::opened_body;
 use super::session::{
-    BoundLocals, CallReading, LocalBound, Meaning, Meant, Opens, ReadAt, Repr, Session, Truthful,
+    BoundLocals, CallReading, InstanceValue, LocalBound, Meaning, Meant, Opens, ReadAt, Repr,
+    Session, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::{Theory, World};
@@ -861,6 +862,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             Operation::Range([low, high]) => self.ranged(t, low, high, w),
             Operation::Field(field, of) => {
+                if let InstanceValue::AfterOnly {
+                    after,
+                    doer,
+                    starts,
+                } = &self.head().instance.value
+                    && let Some(path) = t.place()
+                    && let PlaceRoot::Local(local) = path.viewed().root
+                    && local.binds_instance()
+                    && self.stands(local).is_err()
+                {
+                    let fields = path.viewed().fields;
+                    let place = doer.under_fields(&fields);
+                    if starts.touches(|one| one.meets(&place)) {
+                        return Err(Why::NoInstanceBefore(t.at()));
+                    }
+                    let mut held = after.clone();
+                    for field in fields {
+                        let holder = held.ty;
+                        held = self.carried_field(held, field, holder, w)?;
+                    }
+                    return Ok(held);
+                }
                 let (now, _) = self.moments();
                 let atom = t
                     .place()
@@ -1581,15 +1604,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         return self.atom(&any, t.ty(), at, w);
                     }
                     Err(_) => {
-                        if let Some(one) = self.head().instance.value.clone()
-                            && declared.binds_instance()
-                        {
-                            let mut held = one;
-                            for &field in &path.fields {
-                                let holder = held.ty;
-                                held = self.carried_field(held, field, holder, w)?;
+                        if declared.binds_instance() {
+                            match self.head().instance.value.clone() {
+                                InstanceValue::None => {}
+                                InstanceValue::Two { after, .. }
+                                | InstanceValue::AfterOnly { after, .. } => {
+                                    let mut held = after;
+                                    for &field in &path.fields {
+                                        let holder = held.ty;
+                                        held = self.carried_field(held, field, holder, w)?;
+                                    }
+                                    return Ok(held);
+                                }
+                                InstanceValue::One(_) => {
+                                    return Err(Why::Fault(
+                                        fair_value::CheckerFault::UnexpectedForm,
+                                    ));
+                                }
                             }
-                            return Ok(held);
                         }
                         return match self.held_atom(declared, next) {
                             Some(atom) => self.through(atom, declared.ty(), &path.fields, t, w),

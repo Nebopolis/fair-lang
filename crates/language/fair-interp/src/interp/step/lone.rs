@@ -470,7 +470,11 @@ impl<'m, W: World<'m>, S: Unmachined<'m>> Interpreting<'m, W, Across<'m, AskedRu
         let of = self.over.of;
         let id = of.rule().id();
         if of.is_state() {
-            self.activate_held(&[HeldRule::new(id)], w);
+            let held = match (of.any(), self.plan()) {
+                (Some(any), Some(plan)) if !plan.keeps_any_member() => HeldRule::of_every(id, any),
+                _ => HeldRule::new(id),
+            };
+            self.activate_held(&[held], w);
         }
         self.recording = was_recording;
         let asked = opened_rule(self.model, id).and_then(|contract| {
@@ -480,6 +484,11 @@ impl<'m, W: World<'m>, S: Unmachined<'m>> Interpreting<'m, W, Across<'m, AskedRu
                 (Moment::Before, Some(Moment::After))
             };
             if let Some(any) = of.any() {
+                if !of.is_state()
+                    && let Some(end) = self.plan().as_deref().and_then(StepPlan::end)
+                {
+                    return self.kept_of_end_pairs(end, any, contract, w);
+                }
                 return self.kept_of_any((any, contract), moments, of.step().op(), w);
             }
             let goal = self.head().over(Opens::Goal, moments);
