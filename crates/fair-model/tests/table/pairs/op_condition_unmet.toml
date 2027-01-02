@@ -1,0 +1,19 @@
+of = "method: condition no state meets"
+says = "An inherent op that writes asks a condition of the state before that no state meets."
+guide = "6, Inherent ops; 14, Steps no machine takes"
+
+[right]
+"a.fair" = """
+# fair
+record box { n: int }
+  op bump(self) writes self
+    rule r_bump must then self.n > 0 ∧ self.n' := self.n + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record box { n: int }
+  op bump(self) writes self
+    rule r_bump must then self.n > 0 ∧ self.n < 0 ∧ self.n' := self.n + 1
+"""

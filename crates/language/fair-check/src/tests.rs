@@ -38,7 +38,6 @@ mod unread;
 mod writes;
 
 use crate::ledger::{Ledger, Outcome, Row};
-use fair_deliver::Deliverables;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_lang_base::Diags;
 use fair_sema::model::Modelled;
@@ -81,9 +80,9 @@ impl<'m> Read<'m> for Decided<'m> {
     }
 }
 
-/// One file of a design, `a/x.fair`, modelled over std with its delivered stage.
+/// One file of a design, `a/x.fair`, modelled and interpreted over std.
 pub(crate) struct Design {
-    delivered: fair_deliver::DeliveredDesign,
+    interpreted: Interpreted,
 }
 
 impl Design {
@@ -102,33 +101,30 @@ impl Design {
             .iter()
             .map(|(path, text)| (*path, text.as_str()))
             .collect();
-        let read = fair_deliver::fixture::design(&refs);
-        let deliverables = std::sync::Arc::new(Deliverables::default());
-        let delivered = fair_deliver::DeliveredDesign::new(&read.interpreted, deliverables);
-        Design { delivered }
+        let read = fair_std::fixture::design(&refs);
+        Design {
+            interpreted: read.interpreted,
+        }
     }
 
     pub(crate) fn modelled(&self) -> &Modelled {
-        self.delivered.interpreted().model()
+        self.interpreted.model()
     }
 
-    /// The design with std's natives and its deliverables.
+    /// The design interpreted with std's natives.
     pub(crate) fn interpreted(&self) -> &Interpreted {
-        self.delivered.interpreted()
+        &self.interpreted
     }
 
-    /// The design checked, with no kind of deliverable and none declared.
-    pub(crate) fn checked(&self) -> ModelCheck<'_, fair_deliver::DeliveredDesign> {
-        crate::check(&self.delivered).expect("std holds what the checks read")
+    /// The design checked.
+    pub(crate) fn checked(&self) -> ModelCheck<'_, Interpreted> {
+        crate::check(&self.interpreted).expect("std holds what the checks read")
     }
 
     /// The design checked, each goal in as much solver work as `work`.
-    pub(crate) fn checked_in(
-        &self,
-        work: std::num::NonZeroU64,
-    ) -> ModelCheck<'_, fair_deliver::DeliveredDesign> {
+    pub(crate) fn checked_in(&self, work: std::num::NonZeroU64) -> ModelCheck<'_, Interpreted> {
         let limits = crate::ProverLimits::defaults().with_work_budget(work);
-        crate::check_with_limits(&self.delivered, limits, crate::run::one_by_one)
+        crate::check_with_limits(&self.interpreted, limits, crate::run::one_by_one)
             .expect("std holds what the checks read")
     }
 
@@ -139,12 +135,12 @@ impl Design {
 
 struct CitedNodes(Vec<String>);
 
-impl fair_base::Render<fair_deliver::FindingCites> for CitedNodes {
+impl fair_base::Render<fair_base::Cited> for CitedNodes {
     fn text(&mut self, _text: &str) -> std::fmt::Result {
         Ok(())
     }
 
-    fn reference(&mut self, to: &fair_deliver::FindingCites) -> std::fmt::Result {
+    fn reference(&mut self, to: &fair_base::Cited) -> std::fmt::Result {
         use fair_base::Citation as _;
         if to.kind().to_string() == "node" {
             self.0.push(to.to_string());
@@ -153,7 +149,7 @@ impl fair_base::Render<fair_deliver::FindingCites> for CitedNodes {
     }
 }
 
-fn cited_nodes(words: &fair_deliver::FindingWords) -> Vec<String> {
+fn cited_nodes(words: &fair_base::CrateWords) -> Vec<String> {
     use fair_base::TypedText as _;
     let mut found = CitedNodes(Vec::new());
     words

@@ -34,12 +34,12 @@ pub(crate) const NO_CLAIMS: Claims<NoComputes> = Claims::of(|role| match role {}
 
 /// The language every test reads by.
 pub(crate) fn language() -> &'static Arc<Language> {
-    fair_deliver::fixture::language()
+    fair_std::fixture::language()
 }
 
 /// Std as it ships, read once.
 pub(crate) fn std() -> &'static Std {
-    fair_deliver::fixture::std()
+    fair_std::fixture::std()
 }
 
 /// The core's own text, as std ships it.
@@ -80,7 +80,7 @@ pub(crate) struct Design {
 /// `files`, each a path under the top folder and its text, as a design
 /// modelled over `std`.
 pub(crate) fn design(_std: &Std, files: &[(&str, &str)]) -> Design {
-    let read = fair_deliver::fixture::design(files);
+    let read = fair_std::fixture::design(files);
     Design {
         model: Arc::clone(read.model()),
         ids: read.ids,

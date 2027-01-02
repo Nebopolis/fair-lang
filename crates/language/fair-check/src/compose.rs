@@ -38,7 +38,7 @@ impl Found for Arrives {
     }
 }
 
-fair_base::words!(Arrives: fair_deliver::FindingCites {
+fair_base::words!(Arrives: fair_base::Cited {
     Arrives::Unraised { op, component } => [
         "nothing raises ", cite(op), " for ", cite(component),
         ": no flow carries it from the outside or from a machine that sends it, and no timer raises it",

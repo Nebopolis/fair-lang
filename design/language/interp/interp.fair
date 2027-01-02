@@ -1,6 +1,5 @@
 # fair
 via deliver.code { path = "../crates/language/fair-interp", adopted = true, lang = rust }
-use language.base { FolderPath }
 use language.names { RuleId, Sym }
 use language.sema { Modelled }
 use language.terms { Form, Logic, Operation, TermRef, Written }
@@ -15,25 +14,11 @@ pub interface Natives
   op reads_design(Native) → bool
   op call(function: Native, args: list[EvalValue]) → Result[EvalValue, NoValue]
 
-pub interface Delivered
-  op group_of(FolderPath) → FolderPath?
-  op member_of(FolderPath) → FolderPath?
-  op public_of(FolderPath) → list[FolderPath]
-
-pub opaque record Interpreted { model: Modelled, natives: Natives, delivered: Delivered? }
-  pub op std(model: Modelled, natives: Natives) → Interpreted = Interpreted {
-    model,
-    natives,
-    delivered = none
-  }
+pub opaque record Interpreted { model: Modelled, natives: Natives }
+  pub op std(model: Modelled, natives: Natives) → Interpreted = Interpreted { model, natives }
   pub op bare(model: Modelled, std: Interpreted) → Interpreted = Interpreted {
     model,
-    natives = std.natives,
-    delivered = none
-  }
-  pub op design(bare: Interpreted, delivered: Delivered) → Interpreted = Interpreted {
-    ...bare,
-    delivered = delivered
+    natives = std.natives
   }
   pub op owns(self, model: Modelled) → bool = self.model = model
 

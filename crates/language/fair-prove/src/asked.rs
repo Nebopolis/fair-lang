@@ -573,14 +573,25 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             }),
             goal::Taken::Lone(step) => {
                 let asker = Asker::Folder(step.declared().module().id());
-                self.calls_hold(Some(CallCheck::before(step.model())), || {
+                let open = || {
                     Ok(Interpreting::across_lone(
                         within,
                         (step, step),
                         asker,
                         Trusted::All,
                     )?)
-                })
+                };
+                let before = {
+                    let mut s = open()?;
+                    let mut w = (self.fresh)();
+                    let only_types = s.before_is_only_types(&mut w) && {
+                        let mut s = open()?;
+                        let mut w = (self.fresh)();
+                        !s.states_calls(&mut w) || !s.reads_call_gave()
+                    };
+                    (!only_types).then(|| CallCheck::before(step.model()))
+                };
+                self.calls_hold(before, open)
             }
             goal::Taken::End(step) => {
                 let asker = Asker::of_file(step.model(), step.at().file);

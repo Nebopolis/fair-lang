@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use super::Design;
 use crate::ModelCheck;
 use fair_base::Plainly;
-use fair_deliver::DeliveredDesign;
+use fair_interp::interp::interpreted::Interpreted;
 
 /// Each finding of `text`: its code and its words.
 fn found(text: &str) -> Vec<(String, String)> {
@@ -15,7 +15,7 @@ fn found(text: &str) -> Vec<(String, String)> {
 }
 
 /// Each finding of `checked`: its code and its words.
-fn said(checked: &ModelCheck<'_, DeliveredDesign>) -> Vec<(String, String)> {
+fn said(checked: &ModelCheck<'_, Interpreted>) -> Vec<(String, String)> {
     let each = checked.findings().map(|shown| {
         let words = Plainly(&shown.message()).to_string();
         (shown.code().to_string(), words)

@@ -2,8 +2,7 @@
 //! write: a computing check writes findings through a [`Report`], and an
 //! asking check writes goals through an [`Asked`](crate::oblige::Asked).
 
-use fair_base::{Cited, CitedText, DeclaredCode, Severity};
-use fair_deliver::FindingWords;
+use fair_base::{Cited, CitedText, CrateWords, DeclaredCode, Severity};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_lang_base::Span;
 use fair_prove::Ruling;
@@ -60,34 +59,13 @@ impl<'a, 'm> Report<'a, 'm> {
 /// finding, open item and row of a check borrows the design it was found in
 /// and is shown and placed against it alone.
 pub trait HoldsModel {
-    /// The design's model through every stage, with std's natives and the
-    /// design's deliverables.
+    /// The design's model through every stage, with std's natives.
     fn interpreted(&self) -> &Interpreted;
 }
 
 /// An interpretation holds itself.
 impl HoldsModel for Interpreted {
     fn interpreted(&self) -> &Interpreted {
-        self
-    }
-}
-
-/// What [`crate::check`] runs over: a design that holds its post-modelling
-/// [`fair_deliver::DeliveredDesign`], so checks read the interpretation,
-/// deliverables and selections through one owner.
-pub trait HoldsDelivered: HoldsModel {
-    /// The design's post-modelling stage.
-    fn delivered(&self) -> &fair_deliver::DeliveredDesign;
-}
-
-impl HoldsModel for fair_deliver::DeliveredDesign {
-    fn interpreted(&self) -> &Interpreted {
-        self.interpreted()
-    }
-}
-
-impl HoldsDelivered for fair_deliver::DeliveredDesign {
-    fn delivered(&self) -> &fair_deliver::DeliveredDesign {
         self
     }
 }
@@ -190,7 +168,7 @@ impl<'m, D: HoldsModel + ?Sized> ShownFinding<'m, '_, D> {
 
     /// Its sentence, in its design's names, in the check's words.
     #[must_use]
-    pub fn message(&self) -> FindingWords {
+    pub fn message(&self) -> CrateWords {
         self.finding.message()
     }
 }
@@ -245,7 +223,7 @@ impl<'m, D: HoldsModel + ?Sized> ShownOpen<'m, '_, D> {
 
     /// Its sentence, in its design's names.
     #[must_use]
-    pub fn message(&self) -> FindingWords {
+    pub fn message(&self) -> CrateWords {
         fair_base::said!(&self.item.message())
     }
 }

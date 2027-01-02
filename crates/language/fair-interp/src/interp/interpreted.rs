@@ -1,6 +1,5 @@
-//! A model with std's natives and, for a design, its deliverables and the
-//! law table: the door to interpreting it. Every evaluation and every
-//! session is opened over one.
+//! A model with std's natives and the law table: the door to interpreting it.
+//! Every evaluation and every session is opened over one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -8,7 +7,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::eval::{Eval, WaitError};
-use crate::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
+use crate::library::{Evaluating, Folders, NativeCall, Natives};
 use crate::range::RangeValue;
 use fair_names::marks::Given;
 use fair_names::standard::StdError;
@@ -33,19 +32,16 @@ use super::readback::{OpenValues, Pin};
 use super::session::Asker;
 use super::suits::{first_least, tries};
 
-/// A model with std's natives and, for a design, its deliverables: the door
-/// to interpreting it.
+/// A model with std's natives: the door to interpreting it.
 #[derive(Debug)]
 pub struct Interpreted {
     model: Arc<Modelled>,
     natives: Arc<dyn BoundNatives>,
-    delivered: Option<Arc<dyn Delivered>>,
-    /// The model's law table, built on the first ask and shared
-    /// by `design` with `bare`.
-    laws: Arc<OnceLock<LawTable>>,
+    /// The model's law table, built on the first ask.
+    laws: OnceLock<LawTable>,
     /// The declared values of every record, evaluated in this
     /// interpretation: the map built on the first ask, each record's values
-    /// on the first ask for that record. `design` starts it empty.
+    /// on the first ask for that record.
     ranges: OnceLock<BTreeMap<RecordId, OnceLock<Box<[RangeValue]>>>>,
     /// What each computation made once in this interpretation found. One that came past the
     /// frames it had room for is kept with that room, since with more it finds more.
@@ -149,8 +145,7 @@ impl Interpreted {
                 reads,
                 given,
             }),
-            delivered: None,
-            laws: Arc::new(OnceLock::new()),
+            laws: OnceLock::new(),
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
@@ -162,36 +157,13 @@ impl Interpreted {
         })
     }
 
-    /// A design's model over `std`, before its deliverables are known: a
-    /// native that reads them gives none.
+    /// A design's model over `std`, interpreted with std's natives.
     #[must_use]
     pub fn bare(model: Modelled, std: &Interpreted) -> Interpreted {
         Interpreted {
             model: Arc::new(model),
             natives: Arc::clone(&std.natives),
-            delivered: None,
-            laws: Arc::new(OnceLock::new()),
-            ranges: OnceLock::new(),
-            computed: Mutex::default(),
-            picks: Mutex::default(),
-            samples: Mutex::default(),
-            said: Mutex::default(),
-            in_turn: Mutex::default(),
-            walks: Mutex::default(),
-            waits: OnceLock::new(),
-        }
-    }
-
-    /// The same design once its deliverables are known: it shares `bare`'s
-    /// model, natives and law table, and adds the deliverables. `bare` stays
-    /// usable.
-    #[must_use]
-    pub fn design(bare: &Interpreted, delivered: Arc<dyn Delivered>) -> Interpreted {
-        Interpreted {
-            model: Arc::clone(&bare.model),
-            natives: Arc::clone(&bare.natives),
-            delivered: Some(delivered),
-            laws: Arc::clone(&bare.laws),
+            laws: OnceLock::new(),
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
@@ -297,8 +269,7 @@ impl Interpreted {
         Interpreted {
             model,
             natives: Arc::new(NoNatives),
-            delivered: None,
-            laws: Arc::new(OnceLock::new()),
+            laws: OnceLock::new(),
             ranges: OnceLock::new(),
             computed: Mutex::default(),
             picks: Mutex::default(),
@@ -622,11 +593,6 @@ impl Interpreted {
     /// The law table of its model, which every session over it reads.
     pub(crate) fn laws(&self) -> &LawTable {
         self.laws.get_or_init(|| LawTable::of(&self.model))
-    }
-
-    /// The deliverables, once known.
-    pub(crate) fn delivered(&self) -> Option<&dyn Delivered> {
-        self.delivered.as_deref()
     }
 
     /// Each value the design declares of `record`, as far as it computes, or

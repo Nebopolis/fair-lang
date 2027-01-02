@@ -4,13 +4,12 @@
 use fair_base::{Cited, CitedText, DeclaredCode};
 use fair_sema::model::value::ModelNoValue;
 
-use crate::codes::{DeliverCode, WaitsCode};
+use crate::codes::WaitsCode;
 use crate::finding::Found;
 
 /// The check that did not look, whose kind says the finding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Looking {
-    Deliver,
     Waits,
 }
 
@@ -41,12 +40,11 @@ impl Unread {
 impl Found for Unread {
     fn code(&self) -> &'static DeclaredCode {
         match self.looking {
-            Looking::Deliver => DeliverCode::Undecided.declared(),
             Looking::Waits => WaitsCode::Undecided.declared(),
         }
     }
 }
 
-fair_base::words!(Unread: fair_deliver::FindingCites {
+fair_base::words!(Unread: fair_base::Cited {
     Unread { what, why, .. } => ["not checked: ", then(what), " was not read: ", then(why)],
 });

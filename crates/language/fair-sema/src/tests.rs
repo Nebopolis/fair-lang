@@ -86,7 +86,7 @@ fn named_calls_skip_locals_puns_fields_and_parameterized_functions() {
     struct StdGround;
     impl fair_core_ids::Ground<DeclaredFiles> for StdGround {
         fn ground(&self) -> &DeclaredFiles {
-            fair_deliver::fixture::std()
+            fair_std::fixture::std()
                 .interpreted()
                 .model()
                 .signed()
@@ -95,7 +95,7 @@ fn named_calls_skip_locals_puns_fields_and_parameterized_functions() {
     }
     impl fair_core_ids::Ground<SignedFiles> for StdGround {
         fn ground(&self) -> &SignedFiles {
-            fair_deliver::fixture::std().interpreted().model().signed()
+            fair_std::fixture::std().interpreted().model().signed()
         }
     }
 
@@ -121,7 +121,7 @@ fn uses_param_fn_called → int = take_one(1)
     let std_names: &DeclaredFiles = std.ground();
     let mut ids = FileIds::design();
     let parsed = Parsed::read(
-        fair_deliver::fixture::language(),
+        fair_std::fixture::language(),
         FolderPath::top().name(),
         &mut ids,
         [(

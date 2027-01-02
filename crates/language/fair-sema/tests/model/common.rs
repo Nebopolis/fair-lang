@@ -11,7 +11,7 @@ pub(crate) struct ModelDesign {
 }
 
 pub(crate) fn design(files: &[(&str, &str)]) -> ModelDesign {
-    let read = fair_deliver::fixture::design(files);
+    let read = fair_std::fixture::design(files);
     ModelDesign {
         model: Arc::clone(read.model()),
     }

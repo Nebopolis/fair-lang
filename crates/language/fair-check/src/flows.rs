@@ -64,7 +64,7 @@ impl Found for Gap {
     }
 }
 
-fair_base::words!(Gap: fair_deliver::FindingCites {
+fair_base::words!(Gap: fair_base::Cited {
     Gap::Refused { item, to, .. } => [
         cite(item), " flows to ", cite(to), ", which takes it in no transition, rule or machine",
     ],

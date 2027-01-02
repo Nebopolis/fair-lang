@@ -213,7 +213,7 @@ impl Design {
             })
             .collect();
         Judge {
-            prover: Prover::over(self.bare_interpreted()),
+            prover: Prover::over(self.interpreted()),
             machines,
             judged: RefCell::default(),
         }

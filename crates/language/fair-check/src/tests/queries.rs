@@ -2,10 +2,7 @@
 //! returning `model.undecided`, and one for model-rule break placement and
 //! wording.
 
-use std::sync::Arc;
-
 use fair_base::Plainly;
-use fair_deliver::{Deliverables, DeliveredDesign};
 
 use super::Design;
 
@@ -19,9 +16,8 @@ fn model_findings(text: &str) -> Vec<(String, String)> {
 }
 
 fn check_files(files: &[(&str, &str)]) -> Vec<(String, String, u32)> {
-    let read = fair_deliver::fixture::design(files);
-    let delivered = DeliveredDesign::new(&read.interpreted, Arc::new(Deliverables::default()));
-    let checked = crate::check(&delivered).expect("std checks");
+    let read = fair_std::fixture::design(files);
+    let checked = crate::check(&read.interpreted).expect("std checks");
     checked
         .findings()
         .map(|f| {

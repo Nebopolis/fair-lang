@@ -30,8 +30,6 @@ fair-types = { path = "../fair-types" }
 fair-value = { path = "../fair-value" }
 
 [dev-dependencies]
-# The language's own test kinds, whose module std is read with.
-fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
 # Std as it ships, and core text fixture for custom-core std tests.
 fair-std = { path = "../fair-std", features = ["fixture"] }
 # The text of a case design, which a test changes part by part.

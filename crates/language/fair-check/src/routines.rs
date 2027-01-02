@@ -105,7 +105,7 @@ impl Found for Owed {
     }
 }
 
-fair_base::words!(Owed: fair_deliver::FindingCites {
+fair_base::words!(Owed: fair_base::Cited {
     Owed::Stepped { law, callee } => [
         "the law ", cite(law), " calls ", cite(callee),
         ", which a step makes: a law states a fact that holds in one state, so state it over values",
@@ -346,7 +346,7 @@ impl Found for Silent {
     }
 }
 
-fair_base::words!(Silent: fair_deliver::FindingCites {
+fair_base::words!(Silent: fair_base::Cited {
     Silent::Function { function } => [
         cite(function),
         " has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives",

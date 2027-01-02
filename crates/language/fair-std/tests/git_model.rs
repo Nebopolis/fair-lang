@@ -249,7 +249,7 @@ fn not_met(git: &str) -> Vec<String> {
 }
 
 fn std_git() -> String {
-    let std = fair_deliver::fixture::std();
+    let std = fair_std::fixture::std();
     let git = std.modules().find(|(module, _)| module.as_str() == "git");
     git.map(|(_, text)| text.to_owned()).expect("std has git")
 }

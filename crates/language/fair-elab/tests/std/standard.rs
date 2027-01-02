@@ -61,8 +61,7 @@ fn std_that_leaves_a_computed_function_unmarked_does_not_load() {
 #[test]
 fn std_that_leaves_the_wire_spelling_unmarked_does_not_load() {
     // `std.wire` with `spell_wire` unmarked, though `fair-std` computes it.
-    let deliver = fair_deliver::fixture::module().expect("test kinds");
-    let result = fair_std::fixture::read_with_module_edit(language(), deliver, "wire", |text| {
+    let result = fair_std::fixture::read_with_module_edit(language(), "wire", |text| {
         let spell = "fn spell_wire(case: wire_case, written: text) → text\n  given spell_wire\n";
         assert!(text.contains(spell));
         text.replacen(
@@ -158,8 +157,7 @@ fn std_that_removes_the_law_mark_does_not_load() {
 
 #[test]
 fn std_that_removes_a_store_mark_does_not_load() {
-    let deliver = fair_deliver::fixture::module().expect("test kinds");
-    let result = fair_std::fixture::read_with_module_edit(language(), deliver, "store", |text| {
+    let result = fair_std::fixture::read_with_module_edit(language(), "store", |text| {
         assert!(text.contains(" given file_path"));
         text.replacen(" given file_path", "", 1)
     });
@@ -174,8 +172,7 @@ fn std_that_removes_a_store_mark_does_not_load() {
 
 #[test]
 fn std_with_wire_case_missing_or_extra_variant_does_not_load() {
-    let deliver = fair_deliver::fixture::module().expect("test kinds");
-    let missing = fair_std::fixture::read_with_module_edit(language(), deliver, "wire", |text| {
+    let missing = fair_std::fixture::read_with_module_edit(language(), "wire", |text| {
         assert!(text.contains("snake | "));
         text.replacen("snake | ", "", 1)
     });
@@ -187,8 +184,7 @@ fn std_with_wire_case_missing_or_extra_variant_does_not_load() {
         })
     ));
 
-    let deliver = fair_deliver::fixture::module().expect("test kinds");
-    let extra = fair_std::fixture::read_with_module_edit(language(), deliver, "wire", |text| {
+    let extra = fair_std::fixture::read_with_module_edit(language(), "wire", |text| {
         assert!(text.contains("snake | "));
         text.replacen("snake | ", "snake | bogus | ", 1)
     });

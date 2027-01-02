@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_deliver::fixture::language;
 use fair_lang_base::FileId;
+use fair_syntax::Language;
 
 use crate::parts::{Parts, file, folder};
 use crate::{composed, each, pairs};
@@ -25,14 +25,15 @@ fn each_part_of_the_grammar_stands_in_a_design_of_the_table() {
     let of_cells = designs.into_iter().map(|(_, design)| design.text);
     let texts: BTreeSet<String> = of_cells.chain(pairs::texts()).collect();
     let texts: Vec<String> = texts.into_iter().collect();
+    let lang = Language::new();
     let read = each(&texts, |text| {
-        let read = language().pieces_read(FileId::of_design(0), text);
+        let read = lang.pieces_read(FileId::of_design(0), text);
         let parts = read.into_iter().flatten().flat_map(|piece| piece.parts);
         parts.collect::<BTreeSet<usize>>()
     });
     let stands: BTreeSet<usize> = read.into_iter().flatten().collect();
     // A keyword in a name's place is a name as any other.
-    let missing: BTreeSet<String> = (language().grammar_parts().into_iter().enumerate())
+    let missing: BTreeSet<String> = (lang.grammar_parts().into_iter().enumerate())
         .filter(|(nth, part)| !stands.contains(nth) && !part.starts_with("KEYWORD: "))
         .map(|(_, part)| part)
         .collect();

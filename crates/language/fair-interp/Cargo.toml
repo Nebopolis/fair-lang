@@ -28,8 +28,10 @@ fair-types = { path = "../fair-types" }
 fair-value = { path = "../fair-value" }
 
 [dev-dependencies]
-# The language's own test kinds and shared std/design fixture harness.
-fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+# Elaborating a custom std in memoization tests.
+fair-elab = { path = "../fair-elab" }
+# Shared std and design fixture harness.
+fair-std = { path = "../fair-std", features = ["fixture"] }
 
 [lints]
 workspace = true

@@ -813,6 +813,12 @@ impl<'b> LocalRef<'b> {
         self.terms.locals.get(self.id.0).ty
     }
 
+    /// What binds this local.
+    #[must_use]
+    pub fn bound_by(self) -> LocalBinding {
+        self.terms.locals.get(self.id.0).meta.bound_by
+    }
+
     /// The symbol of the declaration or local it binds.
     #[must_use]
     pub fn symbol(self) -> Sym {

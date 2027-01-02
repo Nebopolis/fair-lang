@@ -205,6 +205,9 @@ pub struct Modelled {
     /// The rules of a state each state a run starts in meets, by name, built on
     /// the first ask.
     at_start: OnceLock<Vec<start::AtStart>>,
+    /// The refinements of the design that `declared_refinements` checks for a
+    /// value and whose predicate opened cleanly, built on the first ask.
+    checked_refinements: OnceLock<BTreeSet<RefineId>>,
 }
 
 impl Diagnosed for Modelled {
@@ -291,7 +294,19 @@ impl Modelled {
             held: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
+            checked_refinements: OnceLock::new(),
         }
+    }
+
+    /// The refinements of the design that `declared_refinements` asks for a
+    /// value and whose predicate opened cleanly.
+    pub(super) fn checked_refinements(&self) -> &BTreeSet<RefineId> {
+        self.checked_refinements.get_or_init(|| {
+            self.declared_refinements()
+                .filter(|refined| refined.open_err().is_none())
+                .map(declared::RefinedDecl::refine)
+                .collect()
+        })
     }
 
     /// Each rule of a state over places that nothing in the design changes,

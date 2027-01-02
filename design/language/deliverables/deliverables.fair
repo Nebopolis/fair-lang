@@ -2,9 +2,7 @@
 via deliver.code { path = "../crates/language/fair-deliver", adopted = true, lang = rust }
 use std.sets
 use language.base { FolderPath, Located, Name, NodeKey, PartKey, RepoEntry }
-use language.interp { Delivered, Interpreted }
 use language.names { CheckCode }
-use language.sema { Modelled }
 
 section what_a_design_ships
 
@@ -109,12 +107,11 @@ pub record Deliverables {
     | none → none
     | @group → the_first(each one ∈ members(self, group) where one.holds(folder) · one)
   )
-  provides Delivered
-    op group_of = folder_of(this.group_holding(input))
-    op member_of = folder_of(this.member_holding(input))
-    op public_of = listed(
-      public_in(the_first(each one ∈ this.groups() where one.folder = input · one))
-    )
+  pub op group_of(self, folder: FolderPath) → FolderPath? = folder_of(self.group_holding(folder))
+  pub op member_of(self, folder: FolderPath) → FolderPath? = folder_of(self.member_holding(folder))
+  pub op public_of(self, group: FolderPath) → list[FolderPath] = listed(
+    public_in(the_first(each one ∈ self.groups() where one.folder = group · one))
+  )
 
 fn unread_keys(unread: set[UnreadValue]) → set[NodeKey] = sets.union_all(
   each one ∈ unread · match one.key | none → {} | @key → { key }
@@ -205,16 +202,4 @@ pub fn resolve(
   )
   rule r_every_check_written_is_known_by_its_key must then (
     ∀ check ∈ checks · match check.key | none → true | @key → result.declares(key)
-  )
-
-pub opaque record DeliveredDesign { pub interpreted: Interpreted, pub deliverables: Deliverables }
-pub fn delivered(
-  bare: Interpreted,
-  deliverables: Deliverables
-) → DeliveredDesign = DeliveredDesign {
-  interpreted = Interpreted.design(bare, deliverables),
-  deliverables
-}
-  rule r_a_design_delivered_is_still_the_design_modelled must then (
-    ∀ model ∈ Modelled · result.interpreted.owns(model) ⇔ bare.owns(model)
   )

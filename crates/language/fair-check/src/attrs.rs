@@ -64,7 +64,7 @@ impl Found for Fault {
     }
 }
 
-fair_base::words!(Fault: fair_deliver::FindingCites {
+fair_base::words!(Fault: fair_base::Cited {
     Fault::NoType { record } => [cite(record), " is no attribute type: it carries no `via attr`"],
     Fault::Place { record, on, allowed } => [
         "via ", cite(record), " may stand on ", each(allowed, ", ", |kind| [text(kind)]),

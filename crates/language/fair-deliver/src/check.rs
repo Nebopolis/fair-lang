@@ -106,10 +106,9 @@ pub struct WrittenCheck {
 
 /// A check a design declares under `design`, the design check's name, which no declared check takes, so no caller can run it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ReservedCheck {
+pub(crate) struct ReservedCheck {
     /// The node of the model that declares it.
-    pub node: NodeRef,
+    pub(crate) node: NodeRef,
 }
 
 fair_base::words!(ReservedCheck: crate::FindingCites {
