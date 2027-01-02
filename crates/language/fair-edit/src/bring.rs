@@ -798,7 +798,7 @@ impl Keyed {
     /// now is an error of the design's check.
     ///
     /// # Errors
-    /// A file writes other names than it is to hold.
+    /// A file writes other names than it is to hold, or a node without a key writes one of them.
     pub fn rebound(&self, model: &Modelled, went: &Went) -> Result<Vec<Rebound>, Error> {
         let read = Read::of((self, model));
         let mut found: BTreeMap<(DesignPath, NodeKey), Rebound> = BTreeMap::new();
@@ -815,12 +815,14 @@ impl Keyed {
                     let (was, is) = was.as_ref().zip(is.as_ref())?;
                     (was != is).then(|| (was.clone(), is.clone()))
                 });
-                let within = self.keyed_around(one.at);
-                let within = within.map(|key| self.ancestors(key).last().unwrap_or(key));
-                if let (Some((was, is)), Some(key)) = (differs, within) {
-                    let within = self.labelled(key);
-                    (found.entry((path.clone(), key))).or_insert(Rebound { within, was, is });
-                }
+                let Some((was, is)) = differs else { continue };
+                // A node whose row is in doubt has no key to say it by.
+                let Some(within) = self.keyed_around(one.at) else {
+                    return Err(Error(Refusal::OtherNames(path.clone())));
+                };
+                let key = self.ancestors(within).last().unwrap_or(within);
+                let within = self.labelled(key);
+                (found.entry((path.clone(), key))).or_insert(Rebound { within, was, is });
             }
         }
         Ok(found.into_values().collect())
