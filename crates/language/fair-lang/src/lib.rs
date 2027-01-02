@@ -133,7 +133,9 @@ pub use wherein::Whereabouts;
 pub use compare::ComparePath;
 pub use design::{ConstLiteral, ConstStated, Design};
 pub use docs::{DocConst, DocDiagrams, DocFlowEdge, DocItem, DocMachine, DocTypeRelation};
-pub use edit::{Compared, DesignChange, Edit, EditReach, EditSummary, Taken, WrittenText};
+pub use edit::{
+    Bringing, Brought, Compared, DesignChange, Edit, EditReach, EditSummary, Taken, WrittenText,
+};
 pub use error::Error;
 #[cfg(feature = "fixture")]
 pub use fair_deliver::fixture;
@@ -156,7 +158,8 @@ pub use untaken::Untaken;
 pub(crate) use fair_edit::Labelled;
 pub use fair_edit::{
     ChangeLine, Described, DesignFiles, DesignText, DoubtedTarget, EditRequest, IdsMeeting,
-    IdsMerged, IdsMet, IdsTable, IdsUnread, NodeLabel, NodeName, NodePart, Part, Presence,
+    IdsMerged, IdsMet, IdsTable, IdsUnread, NodeLabel, NodeName, NodePart, Part, Presence, Rebound,
+    Unbrought,
 };
 pub use fair_syntax::{DeclSurface, LanguageVersion, PartKind, part_kind};
 

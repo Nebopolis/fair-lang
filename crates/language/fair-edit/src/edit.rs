@@ -7,11 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use fair_base::{DesignPath, FolderPath, Name, NodeKey, NodePath, PartKey};
+use fair_base::{DesignPath, Name, NodeKey, NodePath, PartKey};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared};
 use fair_syntax::{Draft, Error as DraftError, MadeLine, NodeRef, PutAt, TopRun};
 
+use crate::bring::Went;
 use crate::files::{DesignFiles, DesignText, Seed};
 use crate::ids;
 use crate::keyed::Keyed;
@@ -115,14 +116,14 @@ pub enum EditRequest {
 
 /// The files an edit changes, each as a draft of its tree, and the files
 /// it removes.
-struct Drafts<'d> {
+pub(crate) struct Drafts<'d> {
     keyed: &'d Keyed,
     open: BTreeMap<DesignPath, Draft<'d>>,
     gone: BTreeSet<DesignPath>,
 }
 
 impl<'d> Drafts<'d> {
-    fn new(keyed: &'d Keyed) -> Drafts<'d> {
+    pub(crate) fn new(keyed: &'d Keyed) -> Drafts<'d> {
         Drafts {
             keyed,
             open: BTreeMap::new(),
@@ -130,8 +131,13 @@ impl<'d> Drafts<'d> {
         }
     }
 
+    /// The path of the file that holds `node`.
+    pub(crate) fn path(&self, node: NodeRef) -> Option<DesignPath> {
+        self.keyed.path(node.file).cloned()
+    }
+
     /// The draft of the file `path`: of its tree, or of a new file.
-    fn of(&mut self, path: &DesignPath) -> &mut Draft<'d> {
+    pub(crate) fn of(&mut self, path: &DesignPath) -> &mut Draft<'d> {
         let keyed = self.keyed;
         self.open.entry(path.clone()).or_insert_with(|| {
             let language = keyed.parsed().language();
@@ -162,15 +168,16 @@ impl<'d> Drafts<'d> {
 }
 
 /// The refusal of an edit that leaves a file that does not read.
-fn unread(why: &DraftError) -> Error {
+pub(crate) fn unread(why: &DraftError) -> Error {
     Error(Refusal::Unread(why.clone()))
 }
 
 impl Keyed {
     /// Makes `request` in memory: the design's files as it leaves them,
     /// with the ids table followed to them, a key minted for each node it
-    /// adds. `meaning` is the model of these files, which a rename, a move
-    /// and a resolve ask by position. A set and a resolve of a hole that
+    /// adds, and what the files are to mean after a move, to hold them to
+    /// with [`Keyed::rebound`]. `meaning` is the model of these files, which a
+    /// rename, a move and a resolve ask by position. A set and a resolve of a hole that
     /// names its values ask `takes` whether, in the files it is given, the
     /// hole of the node takes its `interim`.
     ///
@@ -181,12 +188,13 @@ impl Keyed {
         meaning: &Modelled,
         request: &EditRequest,
         takes: impl Fn(DesignFiles, NodeKey) -> bool,
-    ) -> Result<DesignFiles, Error> {
+    ) -> Result<(DesignFiles, Option<Went>), Error> {
         let mut drafts = Drafts::new(self);
+        let mut went = None;
         match request {
             EditRequest::Rename { node, to } => self.rename(meaning, node, to, &mut drafts)?,
             EditRequest::Move { node, to } => {
-                self.move_to(meaning, self.named(node)?, to, &mut drafts)?;
+                went = Some(self.move_to(meaning, self.named(node)?, to, &mut drafts)?);
             }
             EditRequest::Add { node, member } => {
                 self.add(self.named(node)?, member, &mut drafts)?;
@@ -214,9 +222,11 @@ impl Keyed {
                 self.merge_sections(self.named(from)?, self.named(into)?, &mut drafts)?;
             }
             EditRequest::Remove(node) => self.remove(self.named(node)?, &mut drafts)?,
-            EditRequest::Settle { file, line, row } => return self.settle(file, *line, *row),
+            EditRequest::Settle { file, line, row } => {
+                return Ok((self.settle(file, *line, *row)?, None));
+            }
         }
-        self.drafted(drafts)
+        Ok((self.drafted(drafts)?, went))
     }
 
     /// The design's files with each file's lines of `added` after its own,
@@ -243,7 +253,7 @@ impl Keyed {
 
     /// The design's files as `drafts` leave them, with the ids table
     /// followed to them.
-    fn drafted(&self, drafts: Drafts<'_>) -> Result<DesignFiles, Error> {
+    pub(crate) fn drafted(&self, drafts: Drafts<'_>) -> Result<DesignFiles, Error> {
         let mut files = self.files().clone();
         for (path, text) in drafts.written()? {
             match text {
@@ -263,7 +273,7 @@ impl Keyed {
 
     /// The file of the node `key`, a node with an arena of its own, and the
     /// node there.
-    fn slot(&self, key: NodeKey) -> Result<(DesignPath, NodeRef), Error> {
+    pub(crate) fn slot(&self, key: NodeKey) -> Result<(DesignPath, NodeRef), Error> {
         let node = self.slot_of(key);
         let path = node.and_then(|node| self.path(node.file));
         match (node, path) {
@@ -273,7 +283,7 @@ impl Keyed {
     }
 
     /// The keyed node `key` as a part, and the file it is in.
-    fn part_of(&self, key: NodeKey) -> Result<(&DesignPath, &NodePart), Error> {
+    pub(crate) fn part_of(&self, key: NodeKey) -> Result<(&DesignPath, &NodePart), Error> {
         let part = self.parts().get(&PartKey::Section(key));
         let node = part.and_then(|part| Some((&part.file, part.as_node()?)));
         node.ok_or_else(|| Error(Refusal::NoNode(NodeName::from(key))))
@@ -359,77 +369,6 @@ impl Keyed {
         })
     }
 
-    /// The keyed node written over the node `node`, the innermost one.
-    fn keyed_over(&self, node: NodeRef) -> Option<NodeKey> {
-        self.keyed_around(self.parsed().span(node)?)
-    }
-
-    /// The keyed nodes outside `under`, in the folder `from`, that a name
-    /// written inside the nodes `under` names: each name asks the
-    /// declaration it names, and the keyed one that holds it.
-    fn named_from(
-        &self,
-        meaning: &Modelled,
-        under: &BTreeSet<NodeKey>,
-        from: &FolderPath,
-    ) -> BTreeSet<NodeKey> {
-        let written = meaning.names_written().filter(|(_, is)| !is.declares);
-        let inside = written.filter(|(_, is)| {
-            self.keyed_over(is.node)
-                .is_some_and(|within| under.contains(&within))
-        });
-        let at = inside.filter_map(|(one, _)| self.keyed_over(one.declared_name()?));
-        let outside = at.filter(|at| !under.contains(at));
-        let in_folder = |at: &NodeKey| {
-            let part = self.part_of(*at).ok();
-            part.is_some_and(|(file, _)| file.folder() == from)
-        };
-        outside.filter(in_folder).collect()
-    }
-
-    fn move_to(
-        &self,
-        meaning: &Modelled,
-        key: NodeKey,
-        to: &DesignPath,
-        drafts: &mut Drafts<'_>,
-    ) -> Result<(), Error> {
-        let (in_file, part) = self.part_of(key)?;
-        if !part.top_level() {
-            return Err(Error(Refusal::NotTopLevel(self.labelled(key))));
-        }
-        if in_file == to {
-            return Err(Error(Refusal::InFileAlready {
-                node: self.labelled(key),
-                file: to.clone(),
-            }));
-        }
-        let (file, node) = self.slot(key)?;
-        let moved = (drafts.of(&file).take(TopRun::Node(node))).map_err(|why| unread(&why))?;
-        let (from_folder, to_folder) = (file.folder(), to.folder());
-        let mut imports: BTreeSet<Name> = BTreeSet::new();
-        if from_folder != to_folder {
-            let name = (part.label.path()).map(|path| path.last().clone());
-            if let Some(name) = name {
-                self.follow_uses(meaning, key, &name, to, drafts)?;
-            }
-            let under = self.under(key);
-            for at in self.named_from(meaning, &under, from_folder) {
-                let top = (self.above(at).into_iter())
-                    .find(|up| self.node(*up).is_some_and(|part| part.parent.is_none()));
-                let path = top.and_then(|top| self.node(top)?.label.path());
-                if let Some(path) = path {
-                    imports.insert(path.last().clone());
-                }
-            }
-        }
-        let target = drafts.of(to);
-        for name in imports {
-            target.import(from_folder, Some(&name));
-        }
-        (target.put(PutAt::End, &moved)).map_err(|why| unread(&why))
-    }
-
     fn remove(&self, key: NodeKey, drafts: &mut Drafts<'_>) -> Result<(), Error> {
         let (_, part) = self.part_of(key)?;
         if !part.top_level() {
@@ -437,44 +376,6 @@ impl Keyed {
         }
         let (file, node) = self.slot(key)?;
         (drafts.of(&file).take(TopRun::Node(node))).map_err(|why| unread(&why))?;
-        Ok(())
-    }
-
-    /// Writes each name of the node `key` outside it for its new file `to`,
-    /// as the name alone: a file of another folder brings it from there by
-    /// its `use` lines, and a file of `to`'s folder no longer brings it.
-    fn follow_uses(
-        &self,
-        meaning: &Modelled,
-        key: NodeKey,
-        name: &Name,
-        to: &DesignPath,
-        drafts: &mut Drafts<'_>,
-    ) -> Result<(), Error> {
-        let Some(declaration) = self.declared(meaning, key) else {
-            return Ok(());
-        };
-        let folder = to.folder();
-        let mut readers: BTreeSet<DesignPath> = BTreeSet::new();
-        let under = self.under(key);
-        let outside = declaration.names().filter(|one| {
-            let within = self.keyed_over(one.node);
-            !one.declares && within.is_some_and(|at| !under.contains(&at))
-        });
-        for one in outside {
-            let Some(path) = self.path(one.node.file) else {
-                continue;
-            };
-            (drafts.of(path).unqualify(one.node)).map_err(|why| unread(&why))?;
-            readers.insert(path.clone());
-        }
-        for path in readers {
-            let draft = drafts.of(&path);
-            draft.unuse(name);
-            if path.folder() != folder && path != *to {
-                draft.import(folder, Some(name));
-            }
-        }
         Ok(())
     }
 

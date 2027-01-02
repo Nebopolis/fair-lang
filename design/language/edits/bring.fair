@@ -1,0 +1,90 @@
+# fair
+use language.base { DesignPath, FolderPath, Name, NodeKey, NodePath }
+use std.sets
+
+section nodes_that_go_into_another_file
+
+pub record Bring { from: Keyed, nodes: list[NodeName], own: Name?, to: DesignPath }
+pub record Rebound { within: NodeKey, was: NodePath, now: NodePath }
+pub enum Unbrought =
+  | no_node { name: NodeName }
+  | not_top_level { name: NodeName }
+  | stays { paths: set[NodePath] }
+  | no_library { names: set[Name] }
+  | name_taken { paths: set[NodePath] }
+  | rebound { names: list[Rebound] }
+  | edit { why: Refusal }
+
+record Named { behind: set[NodePath], libraries: set[Name] }
+
+fn why_not_brought(into: Keyed, imports: set[Name], asked: Bring, named: Named) → Unbrought? = (
+  match (
+    nth(each n ∈ asked.nodes where asked.from.named(n) = none · n, 0),
+    nth(each n ∈ asked.nodes where ¬ goes_alone(part_named(asked.from, n)) · n, 0),
+    named.behind,
+    named.libraries ∖ imports,
+    names_taken(into, asked)
+  )
+  | (@name, _, _, _, _) when name ≠ none → Unbrought.no_node { name }
+  | (_, @name, _, _, _) when name ≠ none → Unbrought.not_top_level { name }
+  | (_, _, @paths, _, _) when paths ≠ {} → Unbrought.stays { paths }
+  | (_, _, _, @names, _) when names ≠ {} → Unbrought.no_library { names }
+  | (_, _, _, _, @paths) when paths ≠ {} → Unbrought.name_taken { paths }
+  | _ → none
+)
+  rule nodes_that_go_name_nothing_that_stays must when result = none then (
+    named.behind = {} ∧ named.libraries ⊆ imports
+  )
+  rule nodes_that_go_take_no_name_in_use must when result = none then names_taken(into, asked) = {}
+
+fn goes_alone(part: NodePart?) → bool = part ≠ none ∧ part.top_level()
+
+fn names_taken(into: Keyed, asked: Bring) → set[NodePath] = (
+  each path ∈ paths_held(into)
+  where (∃ n ∈ asked.nodes · path_after(part_named(asked.from, n), asked.to.folder) = path)
+  · path
+)
+fn paths_held(d: Keyed) → set[NodePath] = (
+  each path ∈ NodePath where (∃ k ∈ sets.keys(d.parts) · path_of(lookup(d.parts, k)) = path) · path
+)
+fn path_of(part: NodePart?) → NodePath? = match part | none → none | @p → p.path
+fn path_after(part: NodePart?, to: FolderPath) → NodePath? = (
+  match part
+  | none → none
+  | @p → (match p.last() | none → none | @own → NodePath { steps = to.names ++ [own] })
+)
+
+section how_a_name_is_written
+
+pub enum Spelling = bare | brought { from: FolderPath } | whole { folder: FolderPath }
+
+fn spelling(at: FolderPath, stands: FolderPath, givers: set[FolderPath]) → Spelling = (
+  match (stands ∈ { at, FolderPath.top() }, givers ⊆ { stands })
+  | (true, _) → Spelling.bare
+  | (false, true) → Spelling.brought { from = stands }
+  | (false, false) → Spelling.whole { folder = stands }
+)
+  rule no_name_is_brought_where_another_folder_has_it must when result is Spelling.brought then (
+    givers ⊆ { stands }
+  )
+  rule each_name_of_a_third_folder_says_where_it_stands must when (
+    stands ∉ { at, FolderPath.top() }
+  ) then result ≠ Spelling.bare
+
+section what_each_name_means
+
+pub record Went { meant: map[DesignPath, list[NodePath?]] }
+
+fn means_another(was: NodePath?, now: NodePath?) → bool = was ≠ none ∧ now ≠ none ∧ was ≠ now
+
+fn names_rebound(went: Went, means: map[DesignPath, list[NodePath?]]) → bool = (
+  ∃ file ∈ sets.keys(went.meant)
+  · (
+    match (lookup(went.meant, file), lookup(means, file))
+    | (@was, @now) when was ≠ none ∧ now ≠ none → (
+      ∃ i ∈ 0 .. length(was) - 1 · means_another(nth(was, i), nth(now, i))
+    )
+    | _ → false
+  )
+)
+  rule a_design_that_means_what_it_meant_is_kept must when means = went.meant then ¬ result

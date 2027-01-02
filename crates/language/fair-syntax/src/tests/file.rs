@@ -1,13 +1,17 @@
 //! A whole design file at the boundary of the language: text in, a tree
 //! of typed nodes, the one text out.
 
+use std::collections::BTreeSet;
+
 use fair_base::{FolderPath, Name};
 use fair_lang_base::{Diags, FileId, Id};
 
 use crate::forms::seal::Named as _;
 use crate::forms::{DeclIs, Marked, TopLine};
 use crate::tree::Holds;
-use crate::{Decl, Error, File, Language, Line, Member, NodeRef, PutAt, Slot, Spot, Top, TopRun};
+use crate::{
+    Decl, Draft, Error, File, Language, Line, Member, NodeRef, PutAt, Slot, Spot, Top, TopRun,
+};
 
 fn language() -> Language {
     Language::new()
@@ -490,14 +494,13 @@ const d: int = c
     assert_eq!(to.put(PutAt::End, &moved), Ok(()));
     let name = |text: &str| text.parse::<Name>().expect("a name");
     let union = name("union");
-    to.import(
-        &"std/sets".parse::<FolderPath>().expect("a folder"),
-        Some(&union),
-    );
+    let sets = "std/sets".parse::<FolderPath>().expect("a folder");
+    to.import(&sets, Some(&union));
     let more = read("# fair\nconst e: int = 2\n");
     let more = language.edit(&more).lines(TopRun::Body).expect("body");
     assert_eq!(from.put(PutAt::EndOf(t.decl), &more), Ok(()));
-    from.unuse(&union);
+    from.unuse(&FolderPath::top(), &union);
+    from.unuse(&sets, &union);
     assert_eq!(
         from.write().as_deref(),
         Ok("# fair\nsection t\nconst d: int = c\nconst e: int = 2\n")
@@ -505,6 +508,54 @@ const d: int = c
     assert_eq!(
         to.write().as_deref(),
         Ok("# fair\nuse std.sets { union }\nsection s\n# about c\nconst c: int = 1\n")
+    );
+}
+
+#[test]
+fn each_path_of_a_file_is_written_anew_up_to_one_of_its_names() {
+    let text = "\
+# fair
+use limits { most }
+fn f(n: int) → record_of = a.b.state.done(record_of { n, most, kept = a.b.last })
+";
+    let (language, file) = (language(), read(text));
+    let mut draft = language.edit(&file);
+    let written = |draft: &mut Draft<'_>| {
+        let paths = draft.paths();
+        let names = paths.iter().map(|path| {
+            let names = path.iter().map(|name| file.name_at(name.slot));
+            let names = names.map(|name| name.expect("a name").to_string());
+            names.collect::<Vec<_>>().join(".")
+        });
+        names.collect::<BTreeSet<_>>()
+    };
+    let expected = [
+        "f",
+        "n",
+        "int",
+        "record_of",
+        "a.b.state.done",
+        "most",
+        "a.b.last",
+    ];
+    assert_eq!(written(&mut draft), expected.map(str::to_owned).into());
+
+    let folder = ["x", "y"].map(|name| name.parse::<Name>().expect("a name"));
+    for path in draft.paths() {
+        let name = |at: usize| path.get(at).and_then(|name| file.name_at(name.slot));
+        match (name(0).map(Name::as_str), path.as_slice()) {
+            (Some("a"), [_, _, third, ..]) => assert_eq!(draft.qualify(*third, &[]), Ok(())),
+            (Some("most"), [most]) => assert_eq!(draft.qualify(*most, &folder), Ok(())),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        draft.write().as_deref(),
+        Ok("\
+# fair
+use limits { most }
+fn f(n: int) → record_of = state.done(record_of { n, most = x.y.most, kept = last })
+")
     );
 }
 

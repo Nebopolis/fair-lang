@@ -126,6 +126,10 @@ pub opaque record Edit { was: Design, now: Design }
   pub op compared(self) → Compared = self.was.compared(self.now)
   pub op checked(self) → bool = self.compared().refused = []
 
+pub record Bringing { from: Design, nodes: list[text], own: text?, to: path } where to ≠ ids_table
+pub record Brought { edit: Edit, nodes: map[NodeKey, NodeKey] }
+pub opaque record Unbrought { why: text }
+
 section text_a_writer_wrote
 
 record WrittenIds { over: text?, now: text? }

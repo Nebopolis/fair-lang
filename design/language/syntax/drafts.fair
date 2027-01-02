@@ -158,6 +158,19 @@ section drafts
 
 pub opaque record Lines { run: list[Line[Top]], nodes: Store, tail: list[Trivia] }
 
+pub record Brings { from: FolderPath, names: list[Name]? }
+fn brought_by(decl: UseDecl?) → Brings = (
+  match decl
+  | none → Brings { from = FolderPath.top(), names = [] }
+  | @one → Brings {
+    from = FolderPath { names = one.path },
+    names = match one.names | none → none | @all → [all.first] ++ all.rest
+  }
+)
+  rule a_whole_import_brings_no_name must when decl ≠ none then (
+    result.names = none ⇔ decl.names = none
+  )
+
 pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
   pub op write(self) → Result[text, Error] = write_whole(self.pragma, self.tree)
   pub op mark(self, node: NodeRef, exported: bool) → Result[bool, EditRefused] writes self.tree
@@ -247,29 +260,42 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
         ∧ self.tree.tail' := self.tree.tail
       )
     )
-  pub op unqualify(self, name: NodeRef) → Result[bool, Error] writes self.tree.store
-    rule unqualify_leaves_a_bare_name_as_it_is must then (
+  pub op paths(self) → list[list[NodeRef]]
+    rule paths_gives_each_name_once must then (
+      (∀ path ∈ result · path ≠ [] ∧ (∀ name ∈ path · name.file = self.tree.file))
+      ∧ sets.distinct(result)
+    )
+    via met_by { answer = [] }
+  pub op qualify(self, name: NodeRef, folders: list[Name]) → Result[
+    bool,
+    Error
+  ] writes self.tree.store
+    rule qualify_writes_the_name_after_the_folders must then (
       match (name.file = self.tree.file, name.slot.arena)
       | (false, _) → result is err ∧ self.tree.store' := self.tree.store
-      | (true, Arena.member) → (
+      | (true, Arena.name) when folders = [] → result is ok ∧ self.tree.store' := self.tree.store
+      | _ → (
         (result is err ⇒ self.tree.store' := self.tree.store)
-        ∧ (
-          ∃ at ∈ sets.keys(self.tree.store.origins)
-          · others_stay(self.tree.store, self.tree.store', at)
-        )
         ∧ (
           result is ok
           ⇒ (
-            ∃ slot ∈ sets.keys(self.tree.store.origins')
-            · (
-              slot.arena = Arena.name
-              ∧ lookup(self.tree.store.origins', slot) = Origin.made
-              ∧ lookup(self.tree.store.names', slot) = lookup(self.tree.store.names, name.slot)
+            (
+              ∃ at ∈ sets.keys(self.tree.store.origins)
+              · others_stay(self.tree.store, self.tree.store', at)
+            )
+            ∧ (
+              ∀ written ∈ folders ++ [lookup(self.tree.store.names, name.slot)]
+              · (
+                ∃ slot ∈ sets.keys(self.tree.store.origins')
+                · (
+                  lookup(self.tree.store.origins', slot) = Origin.made
+                  ∧ lookup(self.tree.store.names', slot) = written
+                )
+              )
             )
           )
         )
       )
-      | _ → result is ok ∧ self.tree.store' := self.tree.store
     )
   pub op lines(self, run: TopRun) → Result[Lines, Error]
     via met_by {
@@ -320,22 +346,23 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       | [] → self.tree' := self.tree
       | _ → import_step(self.tree, folder.names, name, self.tree')
     )
-  pub op unuse(self, name: Name) writes self.tree
-    rule unuse_drops_the_name_and_no_other must then (
+  pub op uses(self) → list[Brings] = (
+    each line ∈ self.tree.lines where is_import(line) · brought_by(use_of(line))
+  )
+  pub op unuse(self, from: FolderPath, name: Name) writes self.tree
+    rule unuse_drops_the_name_of_the_folder_and_no_other must then (
       all_but_imports_stay(self.tree, self.tree')
       ∧ self.tree.tail' := self.tree.tail
       ∧ body_of(self.tree.lines') = body_of(self.tree.lines)
+      ∧ ¬ imported(self.tree.lines', from.names, name)
       ∧ (
         ∀ path ∈ list[Name]
         · (
-          ¬ imported(self.tree.lines', path, name)
-          ∧ (
-            ∀ other ∈ Name?
-            · (
-              other ≠ name
-              ⇒ imported(self.tree.lines', path, other)
-              ⇔ imported(self.tree.lines, path, other)
-            )
+          ∀ other ∈ Name?
+          · (
+            path ≠ from.names ∨ other ≠ name
+            ⇒ imported(self.tree.lines', path, other)
+            ⇔ imported(self.tree.lines, path, other)
           )
         )
       )

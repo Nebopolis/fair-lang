@@ -171,6 +171,19 @@ pub opaque record Design { std: Std, files: DesignFiles }
       )
       | _ → true
     )
+  pub op bring(self, asked: Bringing) → Result[Brought, Unbrought]
+    rule r_nodes_come_into_one_file_of_this_design must then (
+      match result
+      | Result.ok { @value } → (
+        value.edit.was = self
+        ∧ value.edit.now.std = self.std
+        ∧ (
+          ∀ p ∈ path
+          · p ∉ { ids_table, asked.to } ⇒ lookup(value.edit.now.files, p) = lookup(self.files, p)
+        )
+      )
+      | _ → true
+    )
   pub op taken(self, written: WrittenText) → Result[Taken, Error] = taken_text(self, written)
   pub op region(self, words: text) → Result[Region, Error] = region_of(self, words)
   pub op ask(self, query: Query) → Result[ReadAnswer, Error] = answered(self, query)

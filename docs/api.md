@@ -436,6 +436,20 @@ For `Query::Render`, `unfound()` gives an error for each node you asked for that
 
 `Design::edit` takes an `EditRequest`: `Rename`, `Move`, `Add`, `Export`, `Unexport`, `Resolve`, `Set`, `SplitFile`, `SplitAt`, `MergeFiles`, `MergeSections`, `Remove` or `Settle`. `Resolve` fills a hole with a value. `Settle` gives a key to a node that `fmt` left without one, because several nodes could own the key. The check reports such a node as `names.row_ambiguous`. `Design::doubted` takes its file and line, such as `"a/x.fair:3".parse()?`, and gives the `file` and the `line` for `Settle`. Set `row` to the key, or to `None` for a new one. `Settle` refuses if another node beside it has the same text and would take the key instead. Settle that node, or change the text of one of them first. `edit` gives an `Edit` and writes nothing.
 
+A `Move` takes along the `use` lines its node needs, and writes each name of the node in the rest of the design for where it then stands. It refuses if a name would mean something else after the move.
+
+`Design::bring` takes nodes of another design, such as one that imports this design. A `Bringing` names that design, the nodes, the file that takes them, and the name by which that design imports this one. The nodes go to the end of the file, with the `use` lines they need. The answer is a `Brought`: `edit` is an `Edit`, and `nodes` pairs the key each node had with the key it has now. An `Unbrought` says why the nodes do not go:
+
+| `Unbrought` | Why |
+|---|---|
+| `NoNode(name)` | The other design has no such node |
+| `NotTopLevel(name)` | The node is a section, or stands under another node |
+| `Stays(paths)` | The nodes name others that you did not ask for |
+| `NoLibrary(names)` | They name libraries that this design does not import |
+| `NameTaken(path)` | The folder holds something of that name |
+| `Rebound(names)` | Names would mean something else. Each `Rebound` has the node that writes the name, what it meant and what it would mean |
+| `Edit(error)` | The result does not read |
+
 | Method of `Edit` | What it gives |
 |---|---|
 | `checked()` | Whether the edit adds no error. It may add warnings, which do fail a check |

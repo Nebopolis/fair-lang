@@ -12,6 +12,7 @@
 #![forbid(clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
+mod bring;
 mod changes;
 mod edit;
 mod files;
@@ -30,6 +31,7 @@ mod presence;
 mod refused;
 mod walk;
 
+pub use bring::{Bring, Rebound, Unbrought, Went};
 pub use changes::{ChangeLine, Described};
 pub use edit::EditRequest;
 pub use files::{DesignFiles, DesignText, DesignTexts, Formatted, TextOfDesign};

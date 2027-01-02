@@ -4,10 +4,14 @@
 //! in is read by the rule of the form that stands there, and a line or a
 //! node an edit makes is made as nodes.
 
+use std::collections::BTreeSet;
+
 use fair_base::{FolderPath, Name};
 use fair_lang_base::{Diag, Diags, Id, Reported, Span};
 
-use crate::expression::{Bounding, Expr, ExprKind, ExprRule, ValueExpr, ValueRule, Valued, exprs};
+use crate::expression::{
+    Bounding, Expr, ExprKind, ExprRule, Given, Item, ItemIs, ValueExpr, ValueRule, Valued,
+};
 use crate::file::{Language, Pragma, sections};
 use crate::forms::{
     AliasDecl, BoundExpr, ComponentChild, ComponentDecl, ComponentLine, ConstDecl, Decl, DeclIs,
@@ -21,7 +25,7 @@ use crate::refusal::{Edit, EditRefused, Error};
 use crate::shape::Entry;
 use crate::store::{NodeRef, Slot, Store};
 use crate::tree::{FileTree, Grows, Holds, Line, Listing, Many, Noted, Origin, Over, Trivia};
-use crate::walk::{Copying, Paths, Walk};
+use crate::walk::{Copying, Items, Paths, Walk};
 
 /// An edit of one design file, written when it is done.
 pub struct Draft<'l> {
@@ -54,6 +58,15 @@ pub enum PutAt {
     End,
     /// After the last line a section owns.
     EndOf(Id<SectionDecl>),
+}
+
+/// What one `use` line brings into its file.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Brings {
+    /// The folder or module it names.
+    pub from: FolderPath,
+    /// The names it brings of that, or none where it brings the folder or module itself by its last name.
+    pub names: Option<Vec<Name>>,
 }
 
 /// Where a draft puts a line it makes itself: where a caller may put
@@ -291,46 +304,119 @@ impl<'l> Draft<'l> {
         Ok(())
     }
 
-    /// Writes the qualified name whose last name is written at `name` as
-    /// that name alone, as where a `use` line brings it or its own folder
-    /// declares it. A bare name stays as it is.
+    /// Each path the file writes outside its `use` lines, as the nodes of its names in turn: a name
+    /// with the members read of it, the longest one where one starts another. A name that is no path
+    /// stands alone, and the name of a field that is given a value is left out.
+    pub fn paths(&mut self) -> Vec<Vec<NodeRef>> {
+        let store = &self.tree.store;
+        let mut skipped: BTreeSet<Slot> = BTreeSet::new();
+        for import in self.imports() {
+            let decl = store.get(import);
+            skipped.extend(decl.path.slots());
+            let names = decl.names.iter().flat_map(Many::iter);
+            skipped.extend(names.map(|name| Slot::from(*name)));
+        }
+        let store = &mut self.tree.store;
+        store.walk_all(&mut Items(&mut |item: &mut Item| {
+            if let ItemIs::Field(given) = &item.0 {
+                skipped.insert(Slot::from(given.name));
+            }
+        }));
+        let exprs = Holds::<Expr>::nodes(store).iter().map(|(at, _)| at);
+        let mut paths: Vec<Path> = (exprs.collect::<Vec<_>>().into_iter())
+            .filter_map(|at| Path::of_expr(store, at))
+            .collect();
+        store.walk_all(&mut Paths(&mut |path: &mut Path| paths.push(path.clone())));
+        let names = Holds::<Name>::nodes(store)
+            .iter()
+            .map(|(at, _)| Slot::from(at));
+        let members = (Holds::<Member>::nodes(store).iter()).map(|(at, _)| Slot::from(at));
+        let slots: BTreeSet<Vec<Slot>> = (paths.iter())
+            .map(|path| path.slots().collect())
+            .chain(names.chain(members).map(|slot| vec![slot]))
+            .collect();
+        // The steps of a path that is read on, and those after its head.
+        let mut inner: BTreeSet<Slot> = BTreeSet::new();
+        for steps in &slots {
+            inner.extend(
+                steps
+                    .split_last()
+                    .into_iter()
+                    .flat_map(|(_, before)| before),
+            );
+        }
+        let after: BTreeSet<Slot> = (slots.iter())
+            .filter_map(|steps| Some(steps.split_first()?.1))
+            .flatten()
+            .copied()
+            .collect();
+        let file = self.tree.file;
+        let whole = (slots.into_iter()).filter(|steps| match steps.as_slice() {
+            [lone] => !inner.contains(lone) && !after.contains(lone) && !skipped.contains(lone),
+            [head, .., last] => !inner.contains(last) && !skipped.contains(head),
+            [] => false,
+        });
+        whole
+            .map(|steps| {
+                (steps.into_iter())
+                    .map(|slot| NodeRef { file, slot })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Writes the path up to the name written at `name` as the folders `by`
+    /// and then that name, or as that name alone where `by` is none. What is
+    /// read of the name stays.
     ///
     /// # Errors
-    /// `name` is the last name of no qualified name the file writes.
-    pub fn unqualify(&mut self, name: NodeRef) -> Result<(), Error> {
-        let Some(member) = self.own(name)?.of::<Member>() else {
-            return Ok(());
-        };
+    /// No path of the file writes `name`.
+    pub fn qualify(&mut self, name: NodeRef, by: &[Name]) -> Result<(), Error> {
+        let at = self.own(name)?;
         let store = &mut self.tree.store;
-        let field_at = (Holds::<Expr>::nodes(store).iter())
-            .find(|(_, expr)| matches!(expr, Expr(ExprKind::Field(exprs::Field { name, .. })) if *name == member))
-            .map(|(at, _)| at);
-        if let Some(at) = field_at {
-            let written = store.get(member).name().clone();
-            let bare = Grows::<Name>::nodes_mut(store).alloc(written, Origin::Made);
-            Grows::<Expr>::nodes_mut(store).replace(at, Expr(ExprKind::Name(bare)));
+        let (written, is_head) = if let Some(head) = at.of::<Name>() {
+            (store.get(head).clone(), true)
+        } else {
+            let member = at.of::<Member>().ok_or(Error::FORM)?;
+            (store.get(member).name().clone(), false)
+        };
+        if is_head && by.is_empty() {
             return Ok(());
         }
-        let mut has_path = false;
-        store.walk_all(&mut Paths(&mut |path: &mut Path| {
-            if path.rest.last() == Some(&member) {
-                has_path = true;
-            }
-        }));
-        if !has_path {
-            return Err(Error::MISSING);
+        let mut names = by.iter().cloned().chain([written.clone()]);
+        let head = names.next().ok_or(Error::MISSING)?;
+        let made = Path::made(&head, &names.collect::<Vec<_>>(), store);
+        let value = made.expr(store);
+        let expr = (Holds::<Expr>::nodes(store).iter())
+            .find(|(_, expr)| match expr {
+                Expr(ExprKind::Name(head)) => Slot::from(*head) == at,
+                Expr(ExprKind::Field(field)) => Slot::from(field.name) == at,
+                Expr(_) => false,
+            })
+            .map(|(expr, _)| expr);
+        if let Some(expr) = expr {
+            let of = store.get(value).clone();
+            Grows::<Expr>::nodes_mut(store).replace(expr, of);
         }
-        let written = store.get(member).name().clone();
-        let bare = Grows::<Name>::nodes_mut(store).alloc(written, Origin::Made);
+        let mut is_written = expr.is_some();
         store.walk_all(&mut Paths(&mut |path: &mut Path| {
-            if path.rest.last() == Some(&member) {
-                *path = Path {
-                    head: bare,
-                    rest: Vec::new(),
-                };
+            let step = path.slots().position(|slot| slot == at);
+            if let Some(step) = step {
+                let after = path.rest.split_off(step);
+                *path = made.clone();
+                path.rest.extend(after);
+                is_written = true;
             }
         }));
-        Ok(())
+        // A field given the value of its own name is no path.
+        let field = Grows::<Member>::nodes_mut(store).alloc(Member::new(written), Origin::Made);
+        store.walk_all(&mut Items(&mut |item: &mut Item| {
+            if matches!(&item.0, ItemIs::Pun(name) if Slot::from(*name) == at) {
+                item.0 = ItemIs::Field(Given { name: field, value });
+                is_written = true;
+            }
+        }));
+        is_written.then_some(()).ok_or(Error::MISSING)
     }
 
     /// Puts `value` in place of the expression that is the name written at
@@ -522,13 +608,33 @@ impl<'l> Draft<'l> {
         Ok(node.slot)
     }
 
-    /// Takes `name` out of each import that brings it by name, and an
-    /// import left with no name.
-    pub fn unuse(&mut self, name: &Name) {
+    /// What each `use` line of the file brings, in order.
+    #[must_use]
+    pub fn uses(&self) -> Vec<Brings> {
+        let store = &self.tree.store;
+        (self.imports().into_iter())
+            .map(|import| {
+                let decl = store.get(import);
+                let names = decl.names.as_ref();
+                Brings {
+                    from: FolderPath::of(decl.path.names(store).cloned()),
+                    names: names
+                        .map(|names| names.iter().map(|id| store.get(*id).clone()).collect()),
+                }
+            })
+            .collect()
+    }
+
+    /// Takes `name` out of each import that brings it by name from the
+    /// folder `from`, and an import left with no name.
+    pub fn unuse(&mut self, from: &FolderPath, name: &Name) {
         let mut emptied = Vec::new();
         for import in self.imports() {
             let store = &self.tree.store;
             let decl = store.get(import);
+            if !decl.path.names(store).eq(from.names()) {
+                continue;
+            }
             let Some(brought) = (decl.names.as_ref()).filter(|_| decl.brings(store, name)) else {
                 continue;
             };
