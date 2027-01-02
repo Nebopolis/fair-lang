@@ -1,0 +1,26 @@
+of = "effect: var whose state rules leave no state"
+says = "An effect writes a var whose state rules cannot hold together."
+guide = "10, Effects; 14, Steps no machine takes"
+
+[both]
+"b.fair" = """
+# fair
+var n: int
+rule r_pos must then n > 0
+"""
+
+[right]
+"a.fair" = """
+# fair
+rule r_big must then n > 1
+effect bump writes n
+  rule r_bump must then n' := n + 1
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+rule r_neg must then n < 0
+effect bump writes n
+  rule r_bump must then n' := n + 1
+"""

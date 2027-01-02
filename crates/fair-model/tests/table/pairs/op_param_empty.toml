@@ -1,0 +1,21 @@
+of = "method: parameter of a type with no value"
+says = "An inherent op that writes takes a parameter whose type has no value."
+guide = "6, Inherent ops; 14, Steps no machine takes"
+
+[right]
+"a.fair" = """
+# fair
+type few = int where self > 0 ∧ self < 9
+record box { n: int }
+  op set(self, x: few) writes self
+    rule r_set must then self.n' := x
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+type few = int where self > 0 ∧ self < 0
+record box { n: int }
+  op set(self, x: few) writes self
+    rule r_set must then self.n' := x
+"""

@@ -992,7 +992,7 @@ fn stated_answer_on<'m, K: Kind>(
 /// Every term in `answer` and in the bodies (and stated answers or rules of
 /// open ones) of functions, ops, definitions, and `const`s it reads at any
 /// depth.
-fn terms_read_by<'m>(
+pub(super) fn terms_read_by<'m>(
     model: &'m Modelled,
     answer: fair_terms::TermRef<'m>,
 ) -> Vec<fair_terms::TermRef<'m>> {
