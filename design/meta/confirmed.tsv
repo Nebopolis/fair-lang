@@ -10446,7 +10446,6 @@ bxvgxj4p	qg8jwzjv:src/file.rs	Language::read	097ea594
 
 byy69rtt	ym64b9sr:src/typed.rs	FieldType::read	78c9650c
 
-bz5dz564	qg8jwzjv:src/draft.rs	Draft::unqualify	53025a24
 
 bzd3y1ee	a4v9xr0s:src/format.rs	Ascii::new	553e8dd6
 
@@ -13134,7 +13133,6 @@ f004mj0a	brwbsx4t:src/tests/functions.rs	recursive_tree_functions_prove_by_induc
 
 f0bcw8ew	z01p8b9c:src/app.rs	run_view	88515593
 
-f0r2w2mx	4wycjk5d:src/edit.rs	Keyed::move_to	e34190c9
 
 f0sfa0b4	tsvfx1ns:src/natives.rs	<StdNatives as Natives>::reads_design	0c245c8e
 
@@ -19936,11 +19934,8 @@ mpq089y7	tg5w6s9t:src/language.rs	StdModuleNames::names	25fb6ac1
 
 mr0jrft5	s8an18b8:src/model/fixed.rs	Guard	a394ecd3
 
-mr85j9fd	4wycjk5d:src/edit.rs	Keyed::follow_uses	00ec2224
 
-mr85j9fd	4wycjk5d:src/edit.rs	Keyed::keyed_over	02cd379e
 
-mr85j9fd	4wycjk5d:src/edit.rs	Keyed::named_from	427fb668
 
 ms0z2t02	fyszkwej:src/diag.rs	Reported	28b19f93
 

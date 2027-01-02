@@ -13,12 +13,12 @@ steps.undecided	language.syntax.Draft.import	ML-7928
 steps.undecided	language.syntax.Draft.inline	ML-7928
 steps.undecided	language.syntax.Draft.mark	ML-7928
 steps.undecided	language.syntax.Draft.put	ML-7928
+steps.undecided	language.syntax.Draft.qualify	ML-7928
 steps.undecided	language.syntax.Draft.rename	ML-7928
 steps.undecided	language.syntax.Draft.resolve	ML-7928
 steps.undecided	language.syntax.Draft.section	ML-7928
 steps.undecided	language.syntax.Draft.set_value	ML-7928
 steps.undecided	language.syntax.Draft.take	ML-7928
-steps.undecided	language.syntax.Draft.unqualify	ML-7928
 steps.undecided	language.syntax.Draft.unuse	ML-7928
 steps.undecided	language.syntax.FileIds.of	ML-7928
 steps.undecided	language.syntax.Store.copy	ML-7928

@@ -66,7 +66,10 @@ pub enum Refusal =
   | no_doubted_node
   | reads_as_another
   | outside_hole
+  | rebound
+  | other_names
   subset by_the_draft = unread | ids_unfollowed | drafted | const_unnamed
+  subset of_what_it_makes = rebound | other_names
 
 fn key_named(d: Keyed, name: NodeName?) → NodeKey? = match name | none → none | @n → d.named(n)
 
@@ -128,6 +131,7 @@ fn refusal_of(d: Keyed, request: EditRequest) → Refusal?
   | _, EditRequest.settle { @file, @line, @row } → why_not_settled(d, file, line, row)
   | _, _ → why_not_addressed(part_named(d, request.asks_of()))
   rule is_never_one_of_the_draft must then result = none ∨ result ∉ Refusal.by_the_draft
+  rule is_never_one_of_what_it_makes must then result = none ∨ result ∉ Refusal.of_what_it_makes
 
 fn why_not_addressed(part: NodePart?) → Refusal? = (
   match part
