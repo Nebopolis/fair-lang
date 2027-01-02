@@ -10,14 +10,12 @@ use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
 use fair_interp::interp::readback::{Allowed, ReadBack, Unstated};
 use fair_interp::interp::session::{Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
-use fair_solve::{
-    Answer, Asks, BoolS, Closed, Diagram, Model, Question, ReadsLetters, Rest, Sx, Term, Unanswered,
-};
+use fair_solve::{Answer, Asks, BoolS, Closed, Diagram, Model, Question, Sx, Term, Unanswered};
 
 use super::natives::ModelNatives;
 use super::{
     Asking, Concluding, KeepsCalls, Lowered, ModelRead, Native, NoTerm, SolverKey, SolverModel,
-    Solving, Tells, Texts, Truth, Value,
+    Solving, Tells, Truth, Value,
 };
 use crate::verdict::{Blocker, Concluded, Evidence, SolverTrace, Unmet, Witness};
 
@@ -135,11 +133,6 @@ impl<'m> Source<'m> {
             | Source::ImageFilter
             | Source::ImageInto => true,
         }
-    }
-
-    /// Whether it is what a type asks of the value it is of.
-    const fn is_asked(&self) -> bool {
-        matches!(self, Source::Given(given) if given.asked())
     }
 
     /// The function of std or the design whose law it is.
@@ -483,29 +476,6 @@ fn computes(native: &Native<'_, '_>) -> CitedText<Cited> {
     }
 }
 
-/// How often a value that answers a question is looked for.
-pub(crate) const ANSWERS: usize = 12;
-
-/// What a search for a model finds.
-pub(crate) enum Guessed<'s> {
-    Model(Model<'s>),
-    /// There is none.
-    None,
-    /// None was found with the work it may take.
-    Short,
-}
-
-/// Whether `key` is that of an entity other than the one whose variable is `of`.
-fn is_input(entities: &[(Entity<'_>, Term<'_>)], key: &SolverKey, of: Term<'_>) -> bool {
-    match key {
-        SolverKey::Entity(nth) => {
-            let own = usize::try_from(*nth).ok().and_then(|nth| entities.get(nth));
-            own.is_some_and(|(_, own)| *own != of)
-        }
-        SolverKey::Own(_) => false,
-    }
-}
-
 impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     /// Asks the solver for `asked` with what the session gave. A model it
     /// finds breaks the goal only where `confirm` shows it by evaluation:
@@ -602,55 +572,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         match confirmed {
             Ok(()) => Ok(Satisfied::Can),
             Err(why) => Err(why.unconfirmed_by(self.domain.goal.doubts.loose)),
-        }
-    }
-
-    /// A model where `holds`, as the solver finds it with a part of the work left: a
-    /// guess, which nothing confirms. Where the work ends before what is held back
-    /// was read in it, the last one found is still a guess.
-    pub(crate) fn guess<Over: Standing<'m> + Clone>(
-        &mut self,
-        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
-        holds: Truth<'m, 's>,
-    ) -> Result<Guessed<'s>, NoTerm<'m>> {
-        /// A guess takes one in this many parts of the work left.
-        const PART: u64 = 3;
-        let most = self.domain.work_budget.div_ceil(PART);
-        let end = self.domain.work_budget - most;
-        let mut found = None;
-        let asked = self.domain.engine.not(holds?);
-        let closed_asked = self.domain.engine.closed(asked)?;
-        let mut question: Option<Question<'s>> = None;
-        let mut added_goal: Vec<bool> = Vec::new();
-        let mut givens = 0;
-        loop {
-            s.give_laws(&mut self.domain);
-            let delta =
-                self.collect_goal_delta(KeepsCalls::Kept, true, &mut added_goal, |_, _| {
-                    givens += 1;
-                })?;
-            let q = self.ensure_question(&mut question, &delta, closed_asked, givens)?;
-            self.record_lowering_if_needed();
-            let (_, step_cap) = self.step_budget_cap();
-            let left = self.domain.work_budget.saturating_sub(end);
-            let step_cap = step_cap.map_or(left, |cap| cap.min(left));
-            let model = match check_question(&mut self.domain, q, Some(step_cap), givens)? {
-                Answer::Proved(_) => {
-                    self.domain.share.shows()?;
-                    return Ok(Guessed::None);
-                }
-                Answer::Refuted(model) => model,
-                Answer::Unanswered(_) => {
-                    return Ok(found.map_or(Guessed::Short, Guessed::Model));
-                }
-            };
-            let budget_before = self.domain.work_budget;
-            let activated = self.check_pending_held(s, &model)?;
-            q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
-            if !activated {
-                return Ok(Guessed::Model(model));
-            }
-            found = Some(model);
         }
     }
 
@@ -1236,50 +1157,32 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
 }
 
 impl<'m, 'e, 's> Solving<'m, 'e, 's> {
-    /// A value that reads the inputs alone with which `asked` holds in `model`, as it
-    /// does of the one `model` gives `gives`: none where each that is read is in `had`.
-    /// A text that nothing says anything of is that of `least`.
-    pub(crate) fn answer(
-        &mut self,
-        model: &Model<'s>,
-        (gives, asked): (&Value<'m, 's>, &Truth<'m, 's>),
-        (had, least): (&[Value<'m, 's>], Option<&Value<'m, 's>>),
-    ) -> Result<Option<Value<'m, 's>>, NoTerm<'m>> {
-        let had: Vec<Term<'s>> = had.iter().flatten().map(Lowered::term).collect();
-        let least = least.and_then(|least| least.as_ref().ok());
-        let reads = ReadsLetters(self.share.texts != Texts::Opaque);
-        let least = least.map(|least| (least.term(), reads));
-        self.answer_with(model, (gives, asked), Rest::Written(&had, least))
+    /// A fresh variable of the same sort as `value`, owned by the domain.
+    pub(crate) fn fresh_own(&mut self, value: &Value<'m, 's>) -> Value<'m, 's> {
+        let value = value.clone()?;
+        let sort = value.sort();
+        let solver = sort.solver(self.engine)?;
+        let key = self.own_key();
+        let var = self.engine.var(solver, key);
+        Ok(Lowered::of(var, sort))
     }
 
-    /// A value with which `asked` holds in `model`, as it does of the one `model` gives
-    /// `gives`: one that reads the inputs alone but where `rest` keeps a part of `gives`,
-    /// and none where it keeps all of it.
-    pub(crate) fn answer_with(
+    fn run_read_off(
         &mut self,
-        model: &Model<'s>,
-        (gives, asked): (&Value<'m, 's>, &Truth<'m, 's>),
-        rest: Rest<'_, 's>,
-    ) -> Result<Option<Value<'m, 's>>, NoTerm<'m>> {
-        let (gives, asked) = (gives.clone()?, asked.clone()?);
+        parts: &[(Term<'s>, Option<Term<'s>>)],
+        asked: Sx<'s, BoolS>,
+    ) -> Result<Option<fair_solve::ReadAs<'s>>, NoTerm<'m>> {
         let (entities, next) = (&self.entities, &mut self.next);
         let mut name = || {
             *next += 1;
             SolverKey::Own(*next - 1)
         };
-        let inputs = |key: &SolverKey| is_input(entities, key, gives.term());
-        // What a type asks of the value is so of that one alone.
-        let all = self.goal.givens.iter();
-        let said = all.filter(|(from, _)| !from.is_asked());
-        let said: Vec<_> = said.map(|(_, holds)| *holds).collect();
-        let wanted = (gives.term(), asked, said.as_slice());
-        let made = (self.engine).term_for(model, wanted, rest, (&inputs, &mut name))?;
-        Ok(made.map(|(term, facts)| {
-            for fact in facts {
-                self.give(Source::Built, Ok(fact));
-            }
-            Ok(Lowered::of(term, gives.sort()))
-        }))
+        let takes: Vec<Term<'s>> = entities
+            .iter()
+            .map(|(_, t)| *t)
+            .filter(|t| !parts.iter().any(|(of, _)| of == t))
+            .collect();
+        Ok(self.engine.read_off((parts, asked), (&takes, &mut name))?)
     }
 
     /// That `gives` is a value read off what `asked` states of it at any inputs, which
@@ -1290,50 +1193,59 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         (gives, asked): (&Value<'m, 's>, &Truth<'m, 's>),
         least: Option<&Value<'m, 's>>,
     ) -> Result<Option<Vec<Truth<'m, 's>>>, NoTerm<'m>> {
-        let (gives, asked) = (gives.clone()?, asked.clone()?);
-        let least = least.and_then(|least| least.as_ref().ok());
-        let (entities, next) = (&self.entities, &mut self.next);
-        let mut name = || {
-            *next += 1;
-            SolverKey::Own(*next - 1)
-        };
-        let of = gives.term();
-        let takes = entities.iter().map(|(_, term)| *term);
-        let takes: Vec<Term<'s>> = takes.filter(|term| *term != of).collect();
-        let least = least.map(Lowered::term);
-        let picks = (self.engine).read_off((of, asked), least, (&takes, &mut name))?;
-        let is_picked = name();
-        let Some(read) = picks else {
+        let (of, asked) = (gives.clone()?.term(), asked.clone()?);
+        let least = least.and_then(|l| l.as_ref().ok()).map(Lowered::term);
+        let Some(read) = self.run_read_off(&[(of, least)], asked)? else {
             return Ok(None);
         };
-        let is_picked = self.engine.var(BoolS, is_picked);
+        self.next += 1;
+        let is_picked = self.engine.var(BoolS, SolverKey::Own(self.next - 1));
         for pick in read.picks {
             let pick = self.engine.implies(is_picked, pick);
             self.give(Source::Built, Ok(pick));
         }
-        let each = read.left.into_iter();
         Ok(Some(
-            each.map(|one| Ok(self.engine.implies(is_picked, one)))
+            read.left
+                .into_iter()
+                .map(|one| Ok(self.engine.implies(is_picked, one)))
                 .collect(),
         ))
     }
 
-    /// Each value that reads the inputs alone that `asked` sets beside `gives`.
-    pub(crate) fn answers_stated(
+    /// Picks values for fresh variables `values` read off `may_be` and `leads`, falling back
+    /// to `fallback` for unconstrained parts and adding the pick facts to the goal scope.
+    pub(crate) fn read_off_many(
         &mut self,
-        gives: &Value<'m, 's>,
-        asked: &Truth<'m, 's>,
-    ) -> Result<Vec<Value<'m, 's>>, NoTerm<'m>> {
-        /// The most that are read.
-        const MOST: usize = 4;
-        let (gives, asked) = (gives.clone()?, asked.clone()?);
-        let entities = &self.entities;
-        let inputs = |key: &SolverKey| is_input(entities, key, gives.term());
-        let terms = (self.engine).terms_beside((gives.term(), asked), &inputs)?;
-        let each = terms.into_iter().take(MOST);
-        Ok(each
-            .map(|term| Ok(Lowered::of(term, gives.sort())))
-            .collect())
+        values: &[Value<'m, 's>],
+        fallback: &[Value<'m, 's>],
+        may_be: &Truth<'m, 's>,
+        leads: &Truth<'m, 's>,
+    ) -> Result<bool, NoTerm<'m>> {
+        let (may_be, leads) = (may_be.clone()?, leads.clone()?);
+        let (mut parts, mut open) = (
+            Vec::with_capacity(values.len()),
+            Vec::with_capacity(values.len()),
+        );
+        for (nth, value) in values.iter().enumerate() {
+            let term = value.clone()?.term();
+            let least = fallback
+                .get(nth)
+                .and_then(|v| v.as_ref().ok())
+                .map(Lowered::term);
+            open.push(term);
+            parts.push((term, least));
+        }
+        let givens: Vec<_> = self.goal.givens.iter().map(|(_, holds)| *holds).collect();
+        let asked = self
+            .engine
+            .inline_event_guard(may_be, leads, &givens, &open)?;
+        let Some(read) = self.run_read_off(&parts, asked)? else {
+            return Ok(false);
+        };
+        for pick in read.picks {
+            self.give(Source::Built, Ok(pick));
+        }
+        Ok(true)
     }
 
     /// Whether the goal's scope was given `given`.

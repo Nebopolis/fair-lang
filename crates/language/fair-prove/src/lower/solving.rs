@@ -6,7 +6,7 @@ use fair_interp::interp::theory::{Readout, Sorts, Theory};
 use fair_lang_base::Rational;
 use fair_solve::{
     AnyS, AnySort, BoolS, Collection, Engine, FnSym, MapS, MapSort, Number, SearchTrace, SeqS,
-    SeqSort, SetS, SetSort, Sort as SolverSort, Sorted, Sx, Term,
+    SeqSort, SetS, SetSort, Sort as SolverSort, Sorted, Stated, Sx, Term, Unfolds,
 };
 use fair_value::EvalValue;
 
@@ -397,16 +397,39 @@ impl<'m, 's> Theory<'m> for Solving<'m, '_, 's> {
         int: &Sort<'m, 's>,
     ) -> Value<'m, 's> {
         let v = v?;
-        let family = (self.families.whole_part).get_or_init(|| self.engine.family());
-        let made = (self.engine).function(*family, &[SolverSort::RAT], SolverSort::INT);
+        let is_new = self.families.whole_part.get().is_none();
+        let family = *self
+            .families
+            .whole_part
+            .get_or_init(|| self.engine.family());
+        let made = (self.engine).function(family, &[SolverSort::RAT], SolverSort::INT);
+        let bounds = |w: &mut Self, x: &Lowered<'m, 's>, whole: &Lowered<'m, 's>| {
+            let low = w.inject(Ok(whole.clone()), int, ratio);
+            let one = w.number(Rational::from(1), ratio);
+            let high = w.add(low.clone(), one, ratio);
+            let above = w.at_most(low, Ok(x.clone()), ratio);
+            let below = w.less(Ok(x.clone()), high, ratio);
+            w.and(above, below)
+        };
+        if is_new {
+            let (law, ()) = Engine::<SolverKey>::law(
+                self,
+                &[],
+                Unfolds::Every,
+                &[SolverSort::RAT],
+                |w, vars| {
+                    let x = Lowered::of(vars[0], ratio);
+                    let w_x = Lowered::of(w.engine.apply(made, &[vars[0]])?, int);
+                    let holds = bounds(w, &x, &w_x)?;
+                    let triggers = vec![vec![w_x.term()]];
+                    Ok::<_, NoTerm<'m>>((Stated { holds, triggers }, ()))
+                },
+            )?;
+            self.goal.give(Source::Built, Ok(law));
+        }
         let whole = self.engine.fit(v.term(), SolverSort::RAT)?;
         let whole = Lowered::of(self.engine.apply(made, &[whole])?, int);
-        let low = self.inject(Ok(whole.clone()), int, ratio);
-        let one = self.number(Rational::from(1), ratio);
-        let high = self.add(low.clone(), one, ratio);
-        let above = self.at_most(low, Ok(v.clone()), ratio);
-        let below = self.less(Ok(v), high, ratio);
-        let holds = self.and(above, below);
+        let holds = bounds(self, &v, &whole);
         self.give(Source::Built, holds);
         Ok(whole)
     }

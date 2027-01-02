@@ -38,7 +38,7 @@ pub(crate) use keeping::KeepsCalls;
 pub(crate) use lowered::Lowered;
 pub(crate) use natives::Native;
 pub(crate) use readout::{ModelRead, SolverModel};
-pub(crate) use scope::{ANSWERS, Guessed, Satisfied, Scope, Source};
+pub(crate) use scope::{Satisfied, Scope, Source};
 pub(crate) use solving::Reflected;
 pub(crate) use steps::{Guards, Machine, Taken, WaysOn, ways_on};
 pub(crate) use termless::NoTerm;
@@ -172,14 +172,26 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self.domain
     }
 
-    /// Whether each body is read in place.
-    pub(crate) fn is_whole(&self) -> bool {
-        self.domain.pass == Pass::Whole
+    /// Remaining work budget in this solver pass.
+    pub(crate) fn work_budget(&self) -> u64 {
+        self.domain.work_budget
     }
 
-    /// Whether the goal is asked the first way, with the least said of it.
-    pub(crate) fn is_first(&self) -> bool {
-        self.domain.share.texts == Texts::Opaque
+    /// Whether this pass is `Pass::Held` and held back or tried to hold back at least one body,
+    /// so `Pass::Whole` will run next if this pass does not settle.
+    pub(crate) fn is_holding(&self) -> bool {
+        self.domain.pass == Pass::Held && self.domain.holding != Holding::Untried
+    }
+
+    /// Runs `ask` with a work cap of at most `cap`, deducting only what `ask` spends.
+    pub(crate) fn with_budget_cap<T>(&mut self, cap: u64, ask: impl FnOnce(&mut Self) -> T) -> T {
+        let total = self.domain.work_budget;
+        let limit = total.min(cap);
+        self.domain.work_budget = limit;
+        let said = ask(self);
+        let spent = limit.saturating_sub(self.domain.work_budget);
+        self.domain.work_budget = total.saturating_sub(spent);
+        said
     }
 }
 
@@ -223,9 +235,6 @@ pub(crate) enum Seeks {
     /// What shows it alone: a part of the design is left unread, so values
     /// that break it may be ones the design rules out.
     Proof,
-    /// Whether answers meet a contract. The first time tells less of what they rest
-    /// on, so the last says more.
-    Answers,
 }
 
 /// What an answer of the solver's domain comes to.
@@ -287,8 +296,7 @@ impl<'m> Settles<'m> for Taken<'m> {
 /// Both are asked in the rest with the letters read, where the goal reads such
 /// a text, or the first part, or the share of it one way of asking had, ran out.
 /// With `seeks` a proof, values that break the goal say nothing, so they do not
-/// keep it from being asked again. Where it seeks answers, most of the work is the
-/// first part, and no few texts stand for all.
+/// keep it from being asked again.
 pub(crate) fn solving<'m, T: Settles<'m>>(
     within: (&'m Interpreted, &Told),
     work_budget: &Cell<u64>,
@@ -296,24 +304,20 @@ pub(crate) fn solving<'m, T: Settles<'m>>(
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> T {
     let total = work_budget.get();
-    let first = match seeks {
-        Seeks::Verdict | Seeks::Proof => total.div_ceil(FIRST_PART),
-        Seeks::Answers => total - total / ANSWERS_REST,
-    };
+    let first = total.div_ceil(FIRST_PART);
     let share = Share::new(first, Texts::Opaque, tells);
-    let (early, spent) = in_passes(within, (share, seeks), &ask);
+    let (early, spent) = in_passes(within, share, &ask);
     let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
     let is_final = |said: &T| said.settles() && !(seeks == Seeks::Proof && said.breaks());
-    let says_more = seeks == Seeks::Answers || spent.has_text;
-    let is_short = spent.left == 0 || spent.fell_short || says_more;
+    let is_short = spent.left == 0 || spent.fell_short || spent.has_text;
     if is_final(&early) || !is_short || remaining == 0 {
         return early;
     }
     if spent.has_text && seeks == Seeks::Verdict {
         let part = remaining.div_ceil(FIRST_PART);
         let share = Share::new(part, Texts::Sampled, tells);
-        let (sampled, spent) = in_passes(within, (share, seeks), &ask);
+        let (sampled, spent) = in_passes(within, share, &ask);
         remaining = remaining - part + spent.left;
         work_budget.set(remaining);
         if is_final(&sampled) || remaining == 0 {
@@ -321,7 +325,7 @@ pub(crate) fn solving<'m, T: Settles<'m>>(
         }
     }
     let share = Share::new(remaining, Texts::Read, tells);
-    let (late, spent) = in_passes(within, (share, seeks), &ask);
+    let (late, spent) = in_passes(within, share, &ask);
     work_budget.set(spent.left);
     late
 }
@@ -330,19 +334,6 @@ pub(crate) fn solving<'m, T: Settles<'m>>(
 /// one in this many. A pass that would spend all the work so leaves the other
 /// its turn.
 const FIRST_PART: u64 = 4;
-
-/// The part of the work left for the last time where answers are sought, most of
-/// which the first time finds: one in this many.
-const ANSWERS_REST: u64 = 3;
-
-/// The part of the work where answers are sought that the pass with bodies held has:
-/// one in this many.
-const HELD_PART: u64 = 3;
-
-/// The part of its work that a pass where answers are sought may build terms with while
-/// it reads what is asked: one in this many. What takes more leaves too little work to
-/// find one.
-const BUILDING_PART: u64 = 4;
 
 /// What a search states of a model that is none. Each says more than the one
 /// before it, and what one settles soon another may not settle at all.
@@ -428,30 +419,13 @@ struct Spent {
 }
 
 /// What `ask` says in the pass with bodies held, or, where that is not final,
-/// in the one with each read in place, and what came of the work of `share`. Where
-/// answers are sought the first has a part of the work alone, since an answer is read
-/// off only where each body is read in place.
+/// in the one with each read in place, and what came of the work of `share`.
 fn in_passes<'m, T: Settles<'m>>(
     within: (&'m Interpreted, &Told),
-    (share, seeks): (Share, Seeks),
+    share: Share,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
     let (texts, tells) = (share.texts, share.tells);
-    if seeks == Seeks::Answers {
-        let of = |work: u64| Share {
-            building: work / BUILDING_PART,
-            ..Share::new(work, texts, tells)
-        };
-        let first = share.work / HELD_PART;
-        let rest = share.work - first;
-        let (held, _, spent) = asked(within, Pass::Held, of(first), ask);
-        let left = spent.left + rest;
-        if held.settles() {
-            return (held, Spent { left, ..spent });
-        }
-        let (whole, _, spent) = asked(within, Pass::Whole, of(left), ask);
-        return (whole, spent);
-    }
     let (held, holding, spent) = asked(within, Pass::Held, share, ask);
     match holding {
         Holding::Untried => return (held, spent),

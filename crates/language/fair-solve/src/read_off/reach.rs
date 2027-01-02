@@ -3,16 +3,14 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use super::said::{Reads, number};
+use super::{DEEP, ReadOff};
 use crate::answer::{Defect, Unanswered};
 use crate::store::head::{Combine, SeqOp, SetOp};
 use crate::store::node::Node;
 use crate::store::sort::held::{SetSort, Sort};
 use crate::store::sort::{SortForm, Sorted, TermId};
 use crate::store::term::Store;
-use crate::termed::number;
-
-use super::said::Reads;
-use super::{DEEP, ReadOff};
 
 /// The most keys of the inputs that a map or a set ranges over beside whole sets of them.
 const REACH: usize = 24;

@@ -2279,3 +2279,164 @@ fn lone_call_checks_shared_state_and_free_const_refinements() {
         );
     }
 }
+
+fn decide_callable_contract(src: &str, name: &str) -> (crate::Ruling, String) {
+    use crate::CanGive;
+    use fair_sema::model::declared::kind;
+    let design = fixture::design(&[("a/x.fair", src)]);
+    let prover = Prover::over(&design.interpreted);
+    let of = design
+        .model()
+        .declared_by_design::<kind::CallableDecl>()
+        .find(|c| c.name().as_str() == name)
+        .unwrap_or_else(|| panic!("callable {name} not found"));
+    let decided = prover
+        .decide(Goal::from(CanGive::all(of)))
+        .expect("decides");
+    let words = fair_base::Plainly(&decided.words()).to_string();
+    (decided.ruling(), words)
+}
+
+#[test]
+fn read_off_forms_settle_contracts_without_guessing() {
+    use crate::{EvidenceKind, Ruling};
+    let holds_cases = [
+        (
+            "t_law_term",
+            "# fair\n\
+             record Term { id: int, is_a_law: bool, states_a_law: bool } where is_a_law ⇒ states_a_law\n\
+             fn t_law_term(body: Term, n: int) → Term ∈ Term where (match n = 0 | true → self = body | false → self.is_a_law ∧ self.states_a_law)\n",
+        ),
+        (
+            "up_to",
+            "# fair\n\
+             type Count32 = int where self ≥ 0 ∧ self ≤ 4294967295\n\
+             enum FileSet = std_set | design_set\n\
+             record FileId { set: FileSet, index: Count32 }\n\
+             record Span { file: FileId, start: Count32, end: Count32 } where start ≤ end\n\
+             fn up_to(line: Span, said: Span) → Span ∈ Span where (self.file = line.file ∧ self.start = line.start ∧ self.end = (match (said.start < line.start, said.start > line.end) | (true, _) → line.start | (_, true) → line.end | _ → said.start))\n",
+        ),
+        (
+            "codes_refused",
+            "# fair\n\
+             use std.sets\n\
+             enum Refused = r0 | r1 | r2 | r3 | r4 | r5 | r6 | r7 | r8 | r9 | r10 | r11 | r12 | r13 | r14 | r15 | r16 | r17 | r18 | r19 | r20 | r21 | r22 | r23 | r24\n\
+             record CodesVariant { code: text, severity: int?, graded: bool }\n\
+             fn at_fault(variants: list[CodesVariant], why: Refused) → bool = (match why | Refused.r21 → (∃ v ∈ variants · v.severity ≠ none ⇔ v.graded) | Refused.r22 → ¬ sets.distinct(each v ∈ variants · v.code) | _ → false)\n\
+             fn taken(variants: list[CodesVariant]) → bool = ∀ why ∈ Refused · ¬ at_fault(variants, why)\n\
+             fn codes_refused(variants: list[CodesVariant]) → Refused? ∈ Refused? where (match self | none → taken(variants) | @why → at_fault(variants, why))\n",
+        ),
+        (
+            "choice_refused",
+            "# fair\n\
+             enum Refused = r0 | r1 | r2 | r3 | r4 | r5 | r6 | r7 | r8 | r9 | r10 | r11 | r12 | r13\n\
+             record ChoiceAsked { store: bool, shape: bool, sealed: bool, generic: bool }\n\
+             enum Holds = nothing | one_value | other\n\
+             record ChoiceVariant { name: text, holds: Holds, arm: bool }\n\
+             fn choice_at_fault(asked: ChoiceAsked, variants: list[ChoiceVariant], why: Refused) → bool = (match why | Refused.r5 → asked.generic | Refused.r2 → ¬ asked.store ∨ ¬ asked.shape ∨ (∃ v ∈ variants · ¬ v.arm) | Refused.r6 → (∃ v ∈ variants · v.holds ≠ Holds.one_value ∧ ¬ (asked.sealed ∧ v.holds = Holds.nothing)) | _ → false)\n\
+             fn choice_is_taken(asked: ChoiceAsked, variants: list[ChoiceVariant]) → bool = ∀ why ∈ Refused · ¬ choice_at_fault(asked, variants, why)\n\
+             fn choice_refused(asked: ChoiceAsked, variants: list[ChoiceVariant]) → Refused? ∈ Refused? where (match self | none → choice_is_taken(asked, variants) | @why → choice_at_fault(asked, variants, why))\n",
+        ),
+        (
+            "value_in",
+            "# fair\n\
+             enum Sort = bool_sort | int_sort | rational_sort | time_sort | char_sort | finite { size: (int where self ≥ 1) } | opaque_values | set_of | seq_of | map_of\n\
+             enum Value = truth { holds: bool } | number { n: ratio } | finite { place: int } | opaque_token { token: int } | char { written: text } | members { each_once: set[Value] } | elements { in_order: list[Value] } | entries { held: list[(Value, Value)] } | data { variant: int, fields: list[Value] }\n\
+             fn takes(sort: Sort, value: Value) → bool = (match (sort, value) | (Sort.bool_sort, Value.truth) → true | (Sort.int_sort, Value.number { @n }) → n ∈ int | (Sort.rational_sort, Value.number) → true | (Sort.time_sort, Value.number) → true | (Sort.char_sort, Value.char) → true | (Sort.finite { @size }, Value.finite { @place }) → place ∈ 0 .. size - 1 | (Sort.opaque_values, { Value.opaque_token, Value.data }) → true | (Sort.set_of, Value.members) → true | (Sort.seq_of, Value.elements) → true | (Sort.map_of, Value.entries) → true | _ → false)\n\
+             record Term { id: int, sort: Sort }\n\
+             fn value_in(t: Term) → Value ∈ Value where takes(t.sort, self)\n",
+        ),
+        (
+            "codes_in_turn",
+            "# fair\n\
+             fn codes_in_turn(lines: list[text]) → list[text] ∈ list[text] where (length(self) = length(lines) ∧ (∀ line ∈ text · line ∈ self ⇔ line ∈ lines))\n",
+        ),
+        (
+            "opened_at",
+            "# fair\n\
+             type OpaqueId\n\
+             type NonEmpty = text where self ≠ \"\"\n\
+             record OpenedAt { head: OpaqueId, tracked: set[NonEmpty] }\n\
+             fn opened_at(x: int) → OpenedAt ∈ OpenedAt\n",
+        ),
+    ];
+    for (name, src) in holds_cases {
+        let (ruling, words) = decide_callable_contract(src, name);
+        assert_eq!(
+            ruling,
+            Ruling::Holds(EvidenceKind::Proved),
+            "{name}: expected Proved, got {ruling:?}: {words}"
+        );
+    }
+}
+
+#[test]
+fn unsatisfiable_read_off_forms_break_and_open_asks_met_by() {
+    use crate::{BlockerKind, Ruling};
+    let breaks_cases = [
+        (
+            "one_of_two",
+            "# fair\n\
+             fn f(a: int, b: int) → int ∈ int where (self = a ∨ self = b) ∧ self > a ∧ self > b\n",
+        ),
+        (
+            "variant_iff_cond",
+            "# fair\n\
+             fn f(c: bool, x: int) → int? ∈ int? where (match self | none → c | @w → w > x ∧ w < x)\n",
+        ),
+        (
+            "member_of_empty_set",
+            "# fair\n\
+             fn f(s: set[int]) → int ∈ int where self ∈ s\n",
+        ),
+        (
+            "nonempty_subset",
+            "# fair\n\
+             fn f(s: set[int]) → set[int] ∈ set[int] where self ⊆ s ∧ self ≠ {}\n",
+        ),
+        (
+            "text_contains_impossible",
+            "# fair\n\
+             use std.strings\n\
+             fn f(t: text) → text ∈ text where strings.contains(self, t) ∧ self = \"\"\n",
+        ),
+        (
+            "differs_from_empty_with_zero_len",
+            "# fair\n\
+             fn f(x: int) → text ∈ text where self ≠ \"\" ∧ length(self) = 0\n",
+        ),
+        (
+            "comparison_with_inverted_ends",
+            "# fair\n\
+             fn f(n: int, m: int) → int ∈ int where self ≥ n ∧ self ≤ m\n",
+        ),
+    ];
+    for (label, src) in breaks_cases {
+        let (ruling, words) = decide_callable_contract(src, "f");
+        assert_eq!(
+            ruling,
+            Ruling::Breaks,
+            "{label}: expected Breaks, got {ruling:?}: {words}"
+        );
+    }
+
+    // A satisfiable contract whose answer is not stated is undecided and asks for `via met_by`.
+    let (ruling, words) = decide_callable_contract(
+        "# fair\n\
+         fn f(x: ratio, y: ratio) → ratio ∈ ratio where x < y ⇒ (x < self ∧ self < y)\n",
+        "f",
+    );
+    assert_eq!(
+        ruling,
+        Ruling::Undecided(BlockerKind::NoAnswer),
+        "midpoint: got {ruling:?}: {words}"
+    );
+    assert!(
+        words.contains("the contract does not say its answer"),
+        "midpoint: {words}"
+    );
+    assert!(
+        words.contains("via met_by { answer = … }"),
+        "midpoint: {words}"
+    );
+}

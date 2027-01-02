@@ -33,8 +33,8 @@ use crate::goal::{
 };
 use crate::lower::across::OfCalls;
 use crate::lower::{
-    self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
-    Source, Taken, WaysOn,
+    self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
+    Taken, WaysOn,
 };
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
@@ -605,6 +605,52 @@ fn rule_shown<'m, W: World<'m>>(
     ))
 }
 
+fn is_final_answer_err(why: &NoTerm<'_>) -> bool {
+    why.settles()
+        || matches!(
+            why,
+            NoTerm::Undecided(Blocker::Unmet(_) | Blocker::LeftOut(..))
+        )
+}
+
+fn held_cap(w: &Asking<'_, '_, '_>) -> u64 {
+    if w.is_holding() {
+        (w.work_budget() / 3).max(1)
+    } else {
+        w.work_budget()
+    }
+}
+
+/// Decides all `each` obligations left by `read_off`: asks their conjunction once first
+/// when there are several, falling back to asking each part individually on a solver limit.
+fn decide_read_off<'m, 'e, 's>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Interpreting<'m, Solving<'m, 'e, 's>, OverDesign>,
+    each: Vec<lower::Truth<'m, 's>>,
+    confirmed: impl Fn(
+        &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, OverDesign>,
+    ) -> Result<Witness<'m>, NoTerm<'m>>,
+) -> Concluding<'m> {
+    if each.len() > 1 {
+        let combined = each
+            .iter()
+            .cloned()
+            .reduce(|a, b| w.domain().and(a, b))
+            .unwrap_or_else(|| w.domain().truth_of(true));
+        let all_cap = (w.work_budget() / 6).max(1);
+        match w.with_budget_cap(all_cap, |w| {
+            w.decide(s, combined, |read, _| confirmed(read))
+        }) {
+            Err(NoTerm::Undecided(Blocker::Solver(..))) => {}
+            said => return said,
+        }
+    }
+    all_hold(
+        each.into_iter()
+            .map(|part| w.decide(s, part, |read, _| confirmed(read))),
+    )
+}
+
 impl<'a> BySolver<'_, 'a> {
     /// Runs `f` with a sub-budget capped at `cap` (bounded by the remaining
     /// shared goal budget), deducting only what `f` actually spent.
@@ -645,14 +691,9 @@ impl<'a> BySolver<'_, 'a> {
         seeks: lower::Seeks,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
     ) -> T {
-        // Statements find an answer sooner, and an answer is one whoever finds it.
-        let tells = match seeks {
-            lower::Seeks::Answers => lower::Tells::Statements,
-            lower::Seeks::Verdict | lower::Seeks::Proof => self.tells,
-        };
         loop {
             let told = self.told.map_or_default(|told| told.borrow().clone());
-            let said = lower::solving((self.within, &told), self.budget, (seeks, tells), &ask);
+            let said = lower::solving((self.within, &told), self.budget, (seeks, self.tells), &ask);
             match said.unanswered() {
                 Some(NoTerm::Undecided(Blocker::LeftOut(by, _))) if self.tells(*by) => {}
                 _ => return said,
@@ -926,120 +967,177 @@ impl<'a> BySolver<'_, 'a> {
         }
     }
 
-    /// Whether at each input one of a few answers meets what `of` promises. The first is
-    /// read off what it promises. Each after it is a term of the inputs, written as what
-    /// is stated of the value puts it. It is found with inputs that no answer before it
-    /// meets, and where those found fail at some inputs, the next is found there. Where
-    /// no value does there, that breaks it, if the calls the inputs' types make may give
-    /// what makes them so. It rests on what the goals `trusted` gives them state, but for
-    /// the contracts of `unsaid`.
+    /// Whether at each input the least value of the return type, or the answer read off
+    /// what `of` promises, meets all that `of` promises.
     fn is_answered(
         &self,
         of: Declared<'a, kind::CallableDecl>,
         trusted: Trusted,
         unsaid: &[Declared<'a, Any>],
     ) -> Concluding<'a> {
+        if self.told.is_none() {
+            return self.is_answered_once(of, trusted, unsaid, true);
+        }
+        if self.courses.is_empty() {
+            let fast_cap = (self.budget.get() / 8).max(1);
+            match self.with_capped_budget(fast_cap, |by| {
+                by.is_answered_once(of, trusted, unsaid, true)
+            }) {
+                Ok(Concluded::Holds(by)) => return Ok(Concluded::Holds(by)),
+                Err(why)
+                    if why.settles() || matches!(why, NoTerm::Undecided(Blocker::LeftOut(..))) =>
+                {
+                    return Err(why);
+                }
+                _ => {}
+            }
+        }
+        self.is_answered_once(of, trusted, unsaid, false)
+    }
+
+    /// Runs `f` with an [`Interpreting`] configured for answering `of`'s contract.
+    fn solve_contract<T: lower::Settles<'a>>(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        (trusted, unsaid, leave): (Trusted, &[Declared<'a, Any>], bool),
+        f: impl for<'e, 's> Fn(
+            &mut Asking<'a, 'e, 's>,
+            &mut Interpreting<'a, Solving<'a, 'e, 's>, OverDesign>,
+        ) -> T,
+    ) -> T {
         let who = Asker::Folder(of.module().id());
-        self.solve_for(lower::Seeks::Answers, |w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, who, trusted);
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, who, trusted);
             s.rest_on_none_of(unsaid);
             s.give_courses(self.courses);
-            // Most contracts can be met whatever the calls they make give.
-            if w.is_first() {
+            if leave {
                 s.leave_contracts();
             }
-            let any = Ok(s.may_give(of, Giving::Any, w.domain())?);
-            let gives = s.given_any(of).ok_or(NoTerm::NO_TACTIC)?;
-            let of_type = s.least_given(of, w.domain());
-            let least = of_type.clone();
-            let least = least.map(|least| s.may_give(of, Giving::Of(least), w.domain()));
-            let least = least.filter(Result::is_ok);
-            let mut met = least.unwrap_or_else(|| w.domain().truth_of(false));
-            let mut had = Vec::new();
-            // Where they fail, and whether that is found to be possible.
-            let mut fails_at: Option<ModelReads<'a>> = None;
-            let allowed = RefCell::new(Allowed::Unfound(None));
+            f(w, &mut s)
+        })
+    }
+
+    /// Asks once whether the least value of `of`'s return type meets its contract.
+    fn is_answered_by_least(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        cfg: (Trusted, &[Declared<'a, Any>], bool),
+        share: u64,
+        out: Option<&RefCell<Option<(ModelReads<'a>, Allowed<'a>)>>>,
+    ) -> Concluding<'a> {
+        let cap = (self.budget.get() / share).max(1);
+        self.with_capped_budget(cap, |by| {
+            by.solve_contract(of, cfg, |w, s| {
+                let Some(least) = s.least_given(of, w.domain()) else {
+                    return Err(Blocker::NoAnswer(None).into());
+                };
+                let first = s.may_give(of, Giving::Of(least), w.domain())?;
+                let allowed = RefCell::new(Allowed::Unfound(None));
+                let said = w.with_budget_cap(held_cap(w), |w| {
+                    w.decide(s, Ok(first), |read, _| {
+                        let (takes, are_allowed) = read.taken_by(of)?.ok_or(NoTerm::UNREAD)?;
+                        allowed.replace(are_allowed);
+                        Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
+                    })
+                });
+                if let Some(slot) = out
+                    && let Ok(Concluded::Breaks(Witness::Choices(ref takes))) = said
+                {
+                    slot.replace(Some((takes.clone(), allowed.into_inner())));
+                }
+                said
+            })
+        })
+    }
+
+    /// One pass of [`Self::is_answered`], either leaving callee contracts unread or
+    /// reading them in full.
+    fn is_answered_once(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        trusted: Trusted,
+        unsaid: &[Declared<'a, Any>],
+        leave_contracts: bool,
+    ) -> Concluding<'a> {
+        let cfg = (trusted, unsaid, leave_contracts);
+        let least_fails = RefCell::new(None);
+        let least_err = match self.is_answered_by_least(of, cfg, 8, Some(&least_fails)) {
+            Ok(Concluded::Holds(by)) => return Ok(Concluded::Holds(by)),
+            Err(why) if is_final_answer_err(&why) => return Err(why),
+            Err(why) => Some(why),
+            Ok(Concluded::Breaks(_)) => None,
+        };
+        let least_fails = least_fails.into_inner();
+        let read_none = Cell::new(false);
+        let read_result = self.solve_contract(of, cfg, |w, s| {
+            let allowed = RefCell::new(
+                least_fails
+                    .as_ref()
+                    .map_or(Allowed::Unfound(None), |(_, a)| a.clone()),
+            );
             let confirmed = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
                 let (takes, are_allowed) = read.taken_by(of)?.ok_or(NoTerm::UNREAD)?;
                 allowed.replace(are_allowed);
                 Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
             };
-            let read = if w.is_whole() {
-                w.domain().read_off((&gives, &any), of_type.as_ref())?
-            } else {
-                None
-            };
-            if let Some(each) = read {
-                let parts = each.into_iter();
-                match all_hold(parts.map(|part| w.decide(&mut s, part, |read, _| confirmed(read))))
-                {
+            let mut fails_at = least_fails.as_ref().map(|(takes, _)| takes.clone());
+            let of_type = s.least_given(of, w.domain());
+            let any = Ok(s.may_give(of, Giving::Any, w.domain())?);
+            let gives = s.given_any(of).ok_or(NoTerm::NO_TACTIC)?;
+            let cap = held_cap(w);
+            if let Some(each) = w.domain().read_off((&gives, &any), of_type.as_ref())? {
+                match w.with_budget_cap(cap, |w| decide_read_off(w, s, each, confirmed)) {
                     Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
                     Ok(said) => return Ok(said),
-                    Err(_) => {}
+                    Err(NoTerm::Undecided(Blocker::Unconfirmed(_))) => {}
+                    Err(why) => return Err(why),
                 }
-            }
-            for _ in 0..lower::ANSWERS {
-                let mut there = any.clone();
-                if let Some(at) = &fails_at {
-                    let takes = at.iter().map(|(_, value)| value.raw().clone());
-                    let takes = s.takes_are(of, &takes.collect::<Vec<_>>(), w.domain());
-                    there = w.domain().and(there, takes);
-                }
-                let unmet = w.domain().not(met.clone());
-                let asked = w.domain().and(there.clone(), unmet);
-                let found = match w.guess(&mut s, asked)? {
-                    Guessed::Model(model) => {
-                        let had = (had.as_slice(), of_type.as_ref());
-                        let one = w.domain().answer(&model, (&gives, &any), had)?;
-                        one.into_iter().collect()
-                    }
-                    Guessed::Short if had.is_empty() => w.domain().answers_stated(&gives, &any)?,
-                    Guessed::Short => Vec::new(),
-                    Guessed::None => {
-                        if let Some(at) = fails_at.take() {
-                            let at = Witness::Choices(at);
-                            // What the calls it makes give is open there, so one may meet it.
-                            return match w.guess(&mut s, there)? {
-                                // A contract left out may rule these inputs out.
-                                Guessed::None if !w.is_first() => match allowed.into_inner() {
-                                    Allowed::Found => Ok(Concluded::Breaks(at)),
-                                    Allowed::Unfound(gave) => {
-                                        Err(Blocker::Unshown(Box::new(at), gave).into())
-                                    }
-                                },
-                                Guessed::None | Guessed::Model(_) | Guessed::Short => {
-                                    Err(Blocker::NoAnswer(Some(Box::new(at))).into())
-                                }
-                            };
-                        }
-                        Vec::new()
-                    }
-                };
-                let is_new = !found.is_empty();
-                for one in found {
-                    let meets = s.may_give(of, Giving::Of(one.clone()), w.domain());
-                    if meets.is_ok() {
-                        met = w.domain().or(met, meets);
-                    }
-                    had.push(one);
-                }
-                match (is_new, &fails_at) {
-                    (true, None) => continue,
-                    (false, Some(_)) => break,
-                    (true, Some(_)) | (false, None) => {}
-                }
-                match w.decide(&mut s, met.clone(), |read, _| confirmed(read)) {
+            } else if of_type.is_none() {
+                match w
+                    .with_budget_cap(cap, |w| w.decide(s, any.clone(), |read, _| confirmed(read)))
+                {
+                    Ok(Concluded::Holds(by)) => return Ok(Concluded::Holds(by)),
                     Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
-                    Err(NoTerm::Undecided(Blocker::Unconfirmed(_))) => {
-                        return Err(Blocker::NoAnswer(None).into());
+                    Err(why) if is_final_answer_err(&why) => return Err(why),
+                    Ok(Concluded::Breaks(_)) | Err(_) => {}
+                }
+            } else if least_err.is_some() {
+                read_none.set(true);
+                return Err(Blocker::NoAnswer(None).into());
+            }
+            if !leave_contracts && let Some(at) = &fails_at {
+                let takes: Vec<_> = at.iter().map(|(_, v)| v.raw().clone()).collect();
+                let takes = s.takes_are(of, &takes, w.domain());
+                let there = w.domain().and(any, takes);
+                match w.satisfy(s, there, KeepsCalls::Kept, |_, _| Ok(())) {
+                    Ok(Satisfied::Cannot(_)) => {
+                        let at = Witness::Choices(at.clone());
+                        return match allowed.into_inner() {
+                            Allowed::Found => Ok(Concluded::Breaks(at)),
+                            Allowed::Unfound(gave) => {
+                                Err(Blocker::Unshown(Box::new(at), gave).into())
+                            }
+                        };
                     }
-                    said => return said,
+                    Err(why) if is_final_answer_err(&why) => return Err(why),
+                    Ok(Satisfied::Can) | Err(_) => {}
                 }
             }
-            let at = fails_at.map(|at| Box::new(Witness::Choices(at)));
-            Err(Blocker::NoAnswer(at).into())
-        })
+            Err(Blocker::NoAnswer(fails_at.map(|at| Box::new(Witness::Choices(at)))).into())
+        });
+        if read_none.get()
+            && let Some(err) = least_err
+        {
+            if matches!(err, NoTerm::Undecided(Blocker::Solver(..))) {
+                return match self.is_answered_by_least(of, cfg, 1, None) {
+                    Ok(Concluded::Holds(by)) => Ok(Concluded::Holds(by)),
+                    Ok(Concluded::Breaks(at)) => Err(Blocker::NoAnswer(Some(Box::new(at))).into()),
+                    Err(why) => Err(why),
+                };
+            }
+            return Err(err);
+        }
+        read_result
     }
 
     /// Whether the answer `via met_by` states meets what `goal` asks of it.

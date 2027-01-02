@@ -189,13 +189,6 @@ pub struct Model<'s> {
 }
 
 impl Model<'_> {
-    /// Gives the variable `var` the value `value`.
-    pub(crate) fn put(&mut self, var: TermId, value: Value) {
-        self.atoms.insert(var, value);
-    }
-}
-
-impl Model<'_> {
     /// Each atom term assigned a value in this model (including pure arithmetic
     /// terms that never entered the equality graph).
     pub(crate) fn atom_terms(&self) -> impl Iterator<Item = TermId> + '_ {

@@ -3,6 +3,9 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use super::keys::Keyed;
+use super::said::{Reads, Said, number};
+use super::{Part, ReadOff};
 use crate::answer::{Defect, Unanswered};
 use crate::linear::Linear;
 use crate::store::head::{SeqOp, SetOp, Symbol};
@@ -10,11 +13,6 @@ use crate::store::node::Node;
 use crate::store::sort::held::Sort;
 use crate::store::sort::{SortForm, TermId};
 use crate::store::term::Store;
-use crate::termed::number;
-
-use super::keys::Keyed;
-use super::said::{Reads, Said};
-use super::{Part, ReadOff};
 
 impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     /// Picks the list `part` place by place, where its length is stated: each place holds
@@ -78,23 +76,33 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                 all.extend(self.for_each(&one.under, holds));
             }
         }
-        let mut holds = self.store.and(all);
         let (zero, no) = (self.store.int(0), self.store.konst(false));
-        for is_past in [self.store.below(at, zero)?, self.store.at_most(count, at)?] {
-            holds = self.store.subst(holds, is_past, no)?;
-        }
-        self.context.extend(number(self.store, at));
-        let values = self.values((holds, value), deep)?;
-        let held = self.first_met(value, holds, &values)?;
-        self.context.pop();
+        let (holds, held) = if all.is_empty() {
+            (self.store.konst(true), None)
+        } else {
+            let mut holds = self.store.and(all);
+            for is_past in [self.store.below(at, zero)?, self.store.at_most(count, at)?] {
+                holds = self.store.subst(holds, is_past, no)?;
+            }
+            self.context.extend(number(self.store, at));
+            let values = self.values((holds, value), deep)?;
+            let held = self.first_met(value, holds, &values, None)?;
+            self.context.pop();
+            (holds, held)
+        };
         let is_long = self.store.same(length, count)?;
         let is_none = self.store.below(count, zero)?;
         let is_long = self.store.or([is_none, is_long]);
-        self.facts.push(is_long);
         let Some(held) = held else {
-            // Where nothing is said of what it holds, any value is held.
-            return Ok(self.store.truth_of(holds) == Some(true));
+            if self.store.truth_of(holds) != Some(true)
+                || !self.reads_only_length(said, length, &mut reads)?
+            {
+                return Ok(false);
+            }
+            self.facts.push(is_long);
+            return Ok(true);
         };
+        self.facts.push(is_long);
         let last = self
             .store
             .linear(count)
@@ -106,6 +114,25 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         let is_held = self.store.same(there, held)?;
         let each = self.store.every(places, at, is_held);
         self.facts.push(each);
+        Ok(true)
+    }
+
+    fn reads_only_length(
+        &mut self,
+        said: &[Said],
+        length: TermId,
+        reads: &mut Reads<'_>,
+    ) -> Result<bool, Unanswered> {
+        let count_var = self.named(Sort::INT);
+        for one in said {
+            let r = self.at(one.clone(), length, count_var)?;
+            let mut parts = r.unless;
+            parts.push(r.holds);
+            parts.extend(r.under.into_iter().filter_map(|(_, set)| set));
+            if parts.iter().any(|t| reads.is(self.store, *t)) {
+                return Ok(false);
+            }
+        }
         Ok(true)
     }
 

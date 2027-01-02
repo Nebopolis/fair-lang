@@ -553,12 +553,13 @@ fn may_be_held(from: &[State<'_>], size: Option<usize>) -> CitedText<Cited> {
     )
 }
 
-/// Why a contract is open where each answer that was tried fails at `at`, or none is shown
-/// to meet it.
+/// Why a contract is open where the answer read off fails at `at`, or no answer is read off.
 fn no_answer(at: Option<&Witness<'_>>) -> CitedText<Cited> {
     match at {
-        Some(at) => (CitedText::new().text("each answer that was tried fails")).then(&at.told()),
-        None => CitedText::new().text("no answer that was tried is shown to meet it"),
+        Some(at) => (CitedText::new()
+            .text("the contract does not say its answer; the answer read off fails"))
+        .then(&at.told()),
+        None => CitedText::new().text("the contract does not say its answer"),
     }
 }
 

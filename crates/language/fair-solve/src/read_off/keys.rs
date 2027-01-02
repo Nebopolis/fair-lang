@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use super::said::{Binder, Reads, Said, number};
+use super::{Part, ReadOff};
 use crate::answer::{Defect, Unanswered};
 use crate::store::head::{SeqOp, Symbol};
 use crate::store::node::Node;
@@ -10,10 +12,6 @@ use crate::store::sort::held::{MapSort, Sort};
 use crate::store::sort::{SortForm, TermId};
 use crate::store::term::Store;
 use crate::store::value::Value;
-use crate::termed::number;
-
-use super::said::{Binder, Reads, Said};
-use super::{Part, ReadOff};
 
 /// A collection that is read off by what is said of each key of it.
 #[derive(Clone, Copy)]
@@ -56,7 +54,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             value: map.map(|map| self.named(self.store.entries_of(map).1)),
         };
         let stated = match self.of_part(part.of, said) {
-            Some(holds) => Some((holds, self.beside(part.of, holds)?)),
+            Some(holds) => Some((holds, self.candidates(part.of, holds)?)),
             None => None,
         };
         let stated = stated.filter(|(_, terms)| !terms.is_empty());
@@ -79,7 +77,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             }
         }
         if all.is_empty() {
-            return Ok(None);
+            return self.stated_fallback(part.of, is_part, stated, Some(false));
         }
         let mut alone = all.clone();
         alone.retain(|there| !of_value.is(self.store, *there));
@@ -88,13 +86,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         let without = self.store.subst(holds, held.is_key, no)?;
         if self.store.truth_of(without) == Some(true) {
             // Nothing that is said has it hold a key.
-            return match (stated, self.plain(part.of)) {
-                (Some((holds, mut terms)), Some(plain)) => {
-                    terms.push(plain);
-                    self.first_of((part.of, is_part), holds, &terms)
-                }
-                _ => Ok(None),
-            };
+            return self.stated_fallback(part.of, is_part, stated, Some(true));
         }
         let with = self.store.subst(holds, held.is_key, yes)?;
         let alone = self.store.subst(alone, held.is_key, yes)?;
@@ -102,18 +94,18 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         if let Some(of) = held.value {
             self.context.extend(number(self.store, at));
             let values = self.values((with, of), deep)?;
-            value = self.first_met(of, with, &values)?;
+            value = self.first_met(of, with, &values, None)?;
             self.context.pop();
             if value.is_none() && of_value.is(self.store, with) {
-                return Ok(None);
+                return self.stated_fallback(part.of, is_part, stated, None);
             }
         }
         let Some(reach) = self.reached(holds, at, key)? else {
-            return Ok(None);
+            return self.stated_fallback(part.of, is_part, stated, None);
         };
         let own = if is_own { part.of } else { self.named(sort) };
         let Some((Keyed { keys, .. }, _)) = self.keyed(own)? else {
-            return Ok(None);
+            return self.stated_fallback(part.of, is_part, stated, None);
         };
         if let SortForm::Seq(_) = sort.0 {
             // A list may hold each member once.
@@ -149,6 +141,38 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         self.first_of((part.of, is_part), holds, &terms)
     }
 
+    fn stated_fallback(
+        &mut self,
+        of: TermId,
+        is_part: bool,
+        stated: Option<(TermId, Vec<TermId>)>,
+        plain_mode: Option<bool>,
+    ) -> Result<Option<TermId>, Unanswered> {
+        let plain = plain_mode.and_then(|_| self.plain(of));
+        let Some((holds, mut terms)) = stated else {
+            if let Some(plain) = plain.filter(|_| plain_mode == Some(true)) {
+                if is_part {
+                    let eq = self.store.same(of, plain)?;
+                    self.facts.push(eq);
+                }
+                return Ok(Some(plain));
+            }
+            return Ok(None);
+        };
+        if terms.len() < 2
+            && !self.store.contains_universe(holds)
+            && let Some(plain) = plain
+            && !terms.contains(&plain)
+        {
+            let at = self.store.subst(holds, of, plain)?;
+            let met = self.store.read_made(at)?;
+            if plain_mode == Some(true) || self.store.truth_of(met) != Some(false) {
+                terms.push(plain);
+            }
+        }
+        self.first_of((of, is_part), holds, &terms)
+    }
+
     /// The first of `terms` with which `holds` does, given as what the variable `of` is
     /// where it is a part of what is read off.
     fn first_of(
@@ -157,7 +181,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         holds: TermId,
         terms: &[TermId],
     ) -> Result<Option<TermId>, Unanswered> {
-        let first = self.first_met(of, holds, terms)?;
+        let first = self.first_met(of, holds, terms, None)?;
         if let (true, Some(first)) = (is_part, first) {
             let is_first = self.store.same(of, first)?;
             self.facts.push(is_first);

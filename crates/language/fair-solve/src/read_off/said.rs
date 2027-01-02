@@ -13,6 +13,46 @@ use crate::store::term::Store;
 
 use super::ReadOff;
 
+/// The number of a bound variable.
+pub(super) fn number<K: Clone + Eq + Hash>(store: &Store<K>, var: TermId) -> Option<usize> {
+    store.get(var).free.first().copied()
+}
+
+/// Peels matching data constructors from `(a, b)` to solve for `var`, returning its
+/// matched term and any remaining side equalities.
+fn match_forall_var<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    var: TermId,
+    var_num: usize,
+    sides: (TermId, TermId),
+) -> Option<(TermId, Vec<(TermId, TermId)>)> {
+    let (mut pairs, mut found, mut extra) = (vec![sides], None, Vec::new());
+    while let Some((x, y)) = pairs.pop() {
+        if x == y {
+            continue;
+        }
+        if let Some(val) = (x == var && !store.get(y).free.contains(&var_num))
+            .then_some(y)
+            .or((y == var && !store.get(x).free.contains(&var_num)).then_some(x))
+        {
+            if let Some(prev) = found {
+                extra.push((prev, val));
+            } else {
+                found = Some(val);
+            }
+        } else if let (Some(ax), Some(ay)) = (store.app(x), store.app(y))
+            && matches!(ax.head(), Symbol::Make(_))
+            && ax.head() == ay.head()
+            && ax.args().len() == ay.args().len()
+        {
+            pairs.extend(ax.args().iter().copied().zip(ay.args().iter().copied()));
+        } else {
+            extra.push((x, y));
+        }
+    }
+    found.map(|val| (val, extra))
+}
+
 /// A binder what is said stands under: its variable and the set it is of, none
 /// where what is said reads that set too.
 pub(super) type Binder = (TermId, Option<TermId>);
@@ -33,19 +73,13 @@ pub(crate) struct Reads<'v> {
 }
 
 impl<'v> Reads<'v> {
-    pub(crate) fn of(of: &'v [TermId]) -> Reads<'v> {
+    pub(super) fn of(of: &'v [TermId]) -> Reads<'v> {
         let known = HashMap::new();
         Reads { of, known }
     }
 
-    /// Each term looked at so far that reads one of them.
-    pub(crate) fn found(&self) -> impl Iterator<Item = TermId> + '_ {
-        let known = self.known.iter();
-        known.filter(|(_, reads)| **reads).map(|(t, _)| *t)
-    }
-
     /// Whether `root` reads one of them.
-    pub(crate) fn is<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, root: TermId) -> bool {
+    pub(super) fn is<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, root: TermId) -> bool {
         let mut todo = vec![(root, false)];
         while let Some((t, parts_known)) = todo.pop() {
             if self.known.contains_key(&t) {
@@ -154,13 +188,30 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                     _ => found.push(said),
                 },
                 Node::Every(every) => {
-                    let mut inner = beside(every.body());
-                    if reads.is(self.store, every.set()) {
-                        let is_in = self.member_in(every.var(), every.set(), &mut reads);
-                        inner.unless.push(self.store.not(is_in));
+                    if self.store.universe_of(every.set()).is_some()
+                        && let Some(inst) =
+                            self.one_point_forall(every.var(), Some(every.set()), every.body())
+                    {
+                        todo.push(beside(inst));
+                    } else {
+                        let mut inner = beside(every.body());
+                        if reads.is(self.store, every.set()) {
+                            let is_in = self.member_in(every.var(), every.set(), &mut reads);
+                            inner.unless.push(self.store.not(is_in));
+                        }
+                        inner.under.push((every.var(), Some(every.set())));
+                        todo.push(inner);
                     }
-                    inner.under.push((every.var(), Some(every.set())));
-                    todo.push(inner);
+                }
+                Node::Forall(forall) => {
+                    if forall.params().is_empty()
+                        && let [var] = forall.vars()
+                        && let Some(inst) = self.one_point_forall(*var, None, forall.body())
+                    {
+                        todo.push(beside(inst));
+                    } else {
+                        found.push(said);
+                    }
                 }
                 _ => found.push(said),
             }
@@ -168,11 +219,63 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         found
     }
 
+    /// Simplifies `∀ var · body` (or `∀ var ∈ universe · body`) by the one-point rule.
+    fn one_point_forall(
+        &mut self,
+        var: TermId,
+        universe: Option<TermId>,
+        body: TermId,
+    ) -> Option<TermId> {
+        let var_num = number(self.store, var)?;
+        let (mut disjuncts, mut stack) = (Vec::new(), vec![body]);
+        while let Some(t) = stack.pop() {
+            match self.store.get(t).node.clone() {
+                Node::Or(or) => stack.extend(or.parts().iter().rev().copied()),
+                Node::Not(not) => match self.store.get(not.of()).node.clone() {
+                    Node::And(and) => {
+                        stack.extend(and.parts().iter().rev().map(|&p| self.store.not(p)));
+                    }
+                    _ => disjuncts.push(t),
+                },
+                _ => disjuncts.push(t),
+            }
+        }
+        let universe_guard = universe.map(|u| {
+            let member = self.store.in_set(var, u);
+            self.store.not(member)
+        });
+        for (idx, &lit) in disjuncts.iter().enumerate() {
+            let Node::Not(not) = &self.store.get(lit).node else {
+                continue;
+            };
+            let Node::Same(same) = &self.store.get(not.of()).node else {
+                continue;
+            };
+            let Some((val, extra)) = match_forall_var(self.store, var, var_num, same.sides())
+            else {
+                continue;
+            };
+            let mut rest: Vec<TermId> = disjuncts
+                .iter()
+                .enumerate()
+                .filter(|&(j, &d)| j != idx && Some(d) != universe_guard)
+                .map(|(_, &d)| d)
+                .collect();
+            for (x, y) in extra {
+                let eq = self.store.same(x, y).ok()?;
+                rest.push(self.store.not(eq));
+            }
+            let combined = self.store.or(rest);
+            let inst = self.store.subst(combined, var, val).ok()?;
+            return self.store.read_made(inst).ok();
+        }
+        None
+    }
+
     /// The statements that the join of `parts` is, where one part alone reads what is
-    /// open or where a truth picks one of two.
+    /// open or where mutually exclusive non-open guards pick among branches.
     fn split(&mut self, said: &Said, parts: &[TermId], reads: &mut Reads<'_>) -> Option<Vec<Said>> {
-        let (open, rest): (Vec<TermId>, Vec<TermId>) =
-            (parts.iter()).partition(|part| reads.is(self.store, **part));
+        let (open, rest): (Vec<_>, Vec<_>) = parts.iter().partition(|p| reads.is(self.store, **p));
         let mut unless = said.unless.clone();
         unless.extend(rest);
         match open.as_slice() {
@@ -181,30 +284,88 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                 unless,
                 under: said.under.clone(),
             }]),
-            [one, other] => {
-                let (one, other) = (self.store.conjuncts(*one), self.store.conjuncts(*other));
-                let pick = one.iter().copied().find(|part| {
-                    !reads.is(self.store, *part) && {
-                        let not = self.store.not(*part);
-                        other.contains(&not)
-                    }
-                })?;
-                let not = self.store.not(pick);
-                let mut each = Vec::new();
-                for (parts, taken, unless_it) in [(other, not, pick), (one, pick, not)] {
-                    let rest = parts.into_iter().filter(|part| *part != taken);
-                    let mut unless = unless.clone();
-                    unless.push(unless_it);
-                    each.push(Said {
-                        holds: self.store.and(rest),
-                        unless,
-                        under: said.under.clone(),
-                    });
+            branches if branches.len() >= 2 => {
+                let arms: Option<Vec<_>> = branches
+                    .iter()
+                    .map(|&b| {
+                        let (o, g): (Vec<_>, Vec<_>) = self
+                            .store
+                            .conjuncts(b)
+                            .into_iter()
+                            .partition(|p| reads.is(self.store, *p));
+                        (!g.is_empty()).then_some((g, o))
+                    })
+                    .collect();
+                let arms = arms?;
+                if (0..arms.len()).any(|i| {
+                    (i + 1..arms.len()).any(|j| !self.guards_disjoint(&arms[i].0, &arms[j].0))
+                }) {
+                    return None;
                 }
-                Some(each)
+                Some(
+                    arms.into_iter()
+                        .rev()
+                        .map(|(g, o)| {
+                            let mut branch_unless = unless.clone();
+                            let guard = self.store.and(g);
+                            branch_unless.push(self.store.not(guard));
+                            Said {
+                                holds: self.store.and(o),
+                                unless: branch_unless,
+                                under: said.under.clone(),
+                            }
+                        })
+                        .collect(),
+                )
             }
             _ => None,
         }
+    }
+
+    /// Whether two conjunctions of non-open guard literals cannot hold together.
+    fn guards_disjoint(&mut self, a: &[TermId], b: &[TermId]) -> bool {
+        let mut negates = |xs: &[TermId], ys: &[TermId]| {
+            xs.iter().any(|&x| {
+                ys.contains(&self.store.not(x))
+                    || match &self.store.get(x).node {
+                        Node::Or(or) => {
+                            let parts = or.parts().to_vec();
+                            !parts.is_empty()
+                                && parts.iter().all(|&p| ys.contains(&self.store.not(p)))
+                        }
+                        Node::Not(not) => matches!(&self.store.get(not.of()).node,
+                            Node::And(and) if !and.parts().is_empty() && and.parts().iter().all(|p| ys.contains(p))),
+                        _ => false,
+                    }
+            })
+        };
+        if negates(a, b) || negates(b, a) {
+            return true;
+        }
+        for &x in a {
+            let Node::Same(sx) = &self.store.get(x).node else {
+                continue;
+            };
+            let (x1, x2) = sx.sides();
+            for &y in b {
+                let Node::Same(sy) = &self.store.get(y).node else {
+                    continue;
+                };
+                let (y1, y2) = sy.sides();
+                if [(x1, x2), (x2, x1)].into_iter().any(|(s1, c1)| {
+                    [(y1, y2), (y2, y1)].into_iter().any(|(s2, c2)| {
+                        s1 == s2
+                            && self
+                                .store
+                                .same(c1, c2)
+                                .is_ok_and(|eq| self.store.truth_of(eq) == Some(false))
+                    })
+                }) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// That `member` is in `set`, by the sets it is made of where those read what is

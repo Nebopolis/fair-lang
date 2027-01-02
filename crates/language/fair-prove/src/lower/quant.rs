@@ -1552,12 +1552,17 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
             return read(self);
         };
         let around = self.cases.last().copied();
+        let reads_sought = self.reads_sought(test.into()) == Some(true);
         let mut joined = |around| match around {
             Some(around) => self.engine.and(&[around, test]),
             None => test,
         };
         let whole = joined(around.map(|around| around.whole));
-        let own = Some(joined(around.and_then(|around| around.own)));
+        let own = if reads_sought {
+            around.and_then(|around| around.own)
+        } else {
+            Some(joined(around.and_then(|around| around.own)))
+        };
         self.cases.push(Case { whole, own });
         let read = read(self);
         self.cases.pop();
@@ -1812,6 +1817,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
                             read.narrow::<Sx<'s, BoolS>>(),
                         )
                         && self.engine.has_quantifier(read_bool)
+                        && self.reads_sought(applied.term()) != Some(true)
                     {
                         self.define_by_parts(applied_bool, read_bool);
                         return Ok(applied.clone());
