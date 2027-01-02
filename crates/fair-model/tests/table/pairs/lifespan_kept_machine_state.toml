@@ -1,0 +1,33 @@
+of = "core.outlives (machine state)"
+says = "A machine whose state carries `via store.kept` stays in its state across a process restart; without it, the state resets to initial and breaks the restart rule."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.process { process_event }
+use std.store
+via process.runs
+store.file state_file { path = "state.json", holds = phase }
+enum phase = idle | busy
+enum ev = go
+var current: job
+machine m over current.state on ev initial idle
+  idle on go → busy
+  busy on go → stay
+rule r_kept for m must when process_event.restarted then state' = state
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.store
+record job { state: phase via store.kept { in = state_file } }
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+record job { state: phase }
+"""

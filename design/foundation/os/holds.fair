@@ -4,7 +4,7 @@ use std.observed { observed }
 use std.sets
 use std.strings
 use language.base { Digest, Failure }
-use std.paths { base_name, join_path, parent, path, path_text, under }
+use std.paths { base_name, join_path, lengthened, parent, path, path_of, path_text, under }
 
 section who_holds_a_lock
 
@@ -33,12 +33,12 @@ fn holds_of(suffix: text) → Holds? = (
   match suffix | ".held" → Holds.file | ".held-dir" → Holds.dir | _ → none
 )
 fn ends_in_a_name(p: path) → bool = base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
-fn with_suffix(p: path, suffix: text) → path = strings.lengthened(p, suffix)
+fn with_suffix(p: path, suffix: text) → path = lengthened(p, suffix)
   rule reads_as_the_path_with_it must then path_text(result) = path_text(p) ++ suffix
   rule stays_in_its_folder must when ends_in_a_name(p) ∧ ¬ strings.contains(suffix, "/") then (
     parent(result) = parent(p)
   )
-    via holds_by { rules = { strings.lengthened.lies_in_the_same_folder } }
+    via holds_by { rules = { lengthened.lies_in_the_same_folder } }
 fn left_behind(t: map[path, Facts], held: map[path, Pid], folder: path, q: path) → bool = (
   ∃ h ∈ Holds
   · (
@@ -120,11 +120,11 @@ pub opaque record SocketAt { wanted: path, path: path, short: path, owner: Uid }
     path = (
       match fits_an_address(wanted)
       | true → wanted
-      | false → strings.path_of(
+      | false → path_of(
         short_folder(prefix, owner) ++ "/" ++ Digest.of(path_text(wanted)).word() ++ ".sock"
       )
     ),
-    short = strings.path_of(short_folder(prefix, owner)),
+    short = path_of(short_folder(prefix, owner)),
     owner
   }
 rule r_a_short_socket_path_always_fits_an_address must then (

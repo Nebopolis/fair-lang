@@ -70,7 +70,7 @@ theorem path_arg {F : Fns} (gives : ∀ f ∈ design.functions, Gives design F f
     exact (gives _ fn_mem.«std.paths.plain»).comp rfl [] _ rfl (h1 s) (by simp [computed, pathOp])
 
 theorem folder_of_is_plain_too :
-    ask.«std.strings.folder_of.is_plain_too».Yes design := by
+    ask.«std.paths.folder_of.is_plain_too».Yes design := by
   show Question.Always _ _
   intro F gives args typed _
   have ⟨_, hpar, _, _, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
@@ -83,7 +83,7 @@ theorem folder_of_is_plain_too :
   · grind
 
 theorem in_folder_lies_right_in_it :
-    ask.«std.strings.in_folder.lies_right_in_it».Yes design := by
+    ask.«std.paths.in_folder.lies_right_in_it».Yes design := by
   show Question.Always _ _
   intro F gives args typed _
   have ⟨_, hpar, hbase, hjoin, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
@@ -98,19 +98,14 @@ theorem in_folder_lies_right_in_it :
   · grind
 
 theorem path_of_is_plain_where_it_is_one_step :
-    ask.«std.strings.path_of.is_plain_where_it_is_one_step».Yes design := by
+    ask.«std.paths.path_of.is_plain_where_it_is_one_step».Yes design := by
   show Question.Always _ _
-  intro F gives args typed ok
-  have ⟨htxt, _, _, _, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
-  obtain ⟨_, _, rfl, hp, hw⟩ := ofTyZ_cons.1 typed
-  obtain ⟨_, _, rfl, ht, hw⟩ := ofTyZ_cons.1 hw
+  intro F gives args typed _
+  have ⟨_, _, _, _, hpl⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
+  obtain ⟨_, _, rfl, ht, hw⟩ := ofTyZ_cons.1 typed
   obtain rfl := ofTyZ_nil.1 hw
-  obtain ⟨p, rfl⟩ := (path_ty fun _ _ h => h).1 hp
-  obtain ⟨t, rfl⟩ := ofTy_text.1 ht
-  have same := ok _ (List.mem_append_left _ (List.mem_singleton.2 rfl)) [] rfl
-  revert same
-  fair [pathV, htxt, hpl, partV, textOp, textOp2, ofChars, ofList_eq, plain_iff]
-  rintro rfl
+  obtain ⟨p, rfl⟩ := ofTy_text.1 ht
+  fair [pathV, hpl, partV, textOp, textOp2, ofChars, ofList_eq, plain_iff]
   by_cases h : p ≠ "" ∧ '/' ∉ p.toList ∧ p.toList.head? ≠ some '.'
   · exact .inr (plain_one (by simpa using h.1) h.2.1 h.2.2)
   · left
@@ -160,29 +155,19 @@ theorem made_of_needs_no_trimming_where_the_letters_are_one_word :
   · grind
 
 theorem lengthened_lies_in_the_same_folder :
-    ask.«std.strings.lengthened.lies_in_the_same_folder».Yes design := by
+    ask.«std.paths.lengthened.lies_in_the_same_folder».Yes design := by
   show Question.Always _ _
-  intro F gives args typed ok
+  intro F gives args typed _
   have ⟨htxt, hpar, hbase, hjoin, _⟩ := path_arg (fun f hf => gives f (List.mem_append_left _ hf))
   obtain ⟨_, _, rfl, hp, hw⟩ := ofTyZ_cons.1 typed
   obtain ⟨_, _, rfl, he, hw⟩ := ofTyZ_cons.1 hw
   obtain rfl := ofTyZ_nil.1 hw
   obtain ⟨p, rfl⟩ := (path_ty fun _ _ h => h).1 hp
   obtain ⟨e, rfl⟩ := ofTy_text.1 he
-  have at_ : F "std.strings.path_of" [] [.text (p ++ e)] = pathV (p ++ e) := by
-    have same := ok fact.«promise(std.strings.path_of)» (by simp [Question.rests, design, facts]) [] rfl
-    have ty := (gives _ (List.mem_append_left _ (fn_mem.«std.strings.path_of»))).ty []
-      [.text (p ++ e)] rfl
+  have at_ : F "std.paths.path_of" [] [.text (p ++ e)] = pathV (p ++ e) :=
+    (gives _ (List.mem_append_left _ fn_mem.«std.paths.path_of»)).eq rfl [] _ rfl
       (ofTyZ_cons.2 ⟨_, _, rfl, ofTy_text.2 ⟨_, rfl⟩, ofTyZ_nil.2 rfl⟩)
-    obtain ⟨q, hq⟩ := (path_ty fun _ _ h => h).1 ty
-    rw [show fn.«std.strings.path_of».name = "std.strings.path_of" from rfl] at hq
-    rw [hq]
-    by_cases eq : q = p ++ e
-    · rw [eq]
-    · refine absurd ?_ same
-      simp only [den, denL, denOver, allN, Range.all, List.headD, all_ff, Ty.subst]
-      refine ⟨.text (p ++ e), ofTy_text.2 ⟨_, rfl⟩, ?_⟩
-      fair [pathV, hq, htxt, eq]
+      (by simp [den, denL, envOf, pathV, strict]) (by simp)
   fair [pathV, htxt, hpar, hbase, hjoin, partV, textOp, textOp2, ofChars, ofList_eq, at_]
   by_cases h : '/' ∉ e.toList ∧ lastStep p.toList ≠ [] ∧
       joinPathC (parentC p.toList) (lastStep p.toList) = p.toList

@@ -1,7 +1,6 @@
 # fair
 use std.observed
-use std.paths { parent, path, path_text }
-use std.strings
+use std.paths { parent, path, path_of, path_text }
 component kernel
   via observed.outside { version = "Linux 2.6" }
 enum lock_state = absent | held | stale
@@ -23,4 +22,4 @@ rule k_freed_at_exit for locking must when lock.state = held ∧ holder_dies the
 record owned {}
   via attr { on = { `const`, variant } }
 fn held_path(p: path) → path ∈ path where parent(self) = parent(p) ∧ self ≠ p
-  via met_by { answer = strings.path_of(path_text(p) ++ "/") }
+  via met_by { answer = path_of(path_text(p) ++ "/") }

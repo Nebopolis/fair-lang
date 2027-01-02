@@ -491,3 +491,45 @@ fn a_law_a_callee_rests_on_is_named_by_its_callers_proof() {
         .collect();
     assert_eq!(laws, ["a.base_is_up"]);
 }
+
+#[test]
+fn a_machine_whose_state_outlives_stays_on_restart_and_still_breaks_on_mid_step_crash() {
+    let claim = "\
+use std.observed { observed }
+use std.process
+use std.store
+via process.runs
+store.file claim_file { path = \"claim\", holds = text, format = store.format.text }
+enum Phase = unclaimed | held
+enum ClaimEvent = take via observed | release via observed
+record Claim {
+  phase: Phase via store.kept { in = claim_file },
+  stored: text? via store.kept { in = claim_file }
+} where phase = Phase.held ⇔ stored ≠ none
+var claim: Claim
+machine claiming over claim.phase on ClaimEvent initial unclaimed
+  unclaimed on take → held do write_mark
+  held on release → unclaimed do clear_mark
+  unclaimed on release → stay
+  held on take → stay
+effect write_mark writes claim.stored
+  rule says_who must then claim.stored' := \"me\"
+effect clear_mark writes claim.stored
+  rule says_nobody must then claim.stored' := none
+";
+    let findings = found(claim);
+    // Clean restart does not break `Claim`, while crashes after `write_mark` and `clear_mark` do.
+    let restart_breaks = findings
+        .iter()
+        .filter(|(code, text)| code == "steps.breaks" && text.contains("restarted"))
+        .count();
+    let crash_breaks = findings
+        .iter()
+        .filter(|(code, text)| code == "steps.breaks" && text.contains("crashed"))
+        .count();
+    assert_eq!(restart_breaks, 0, "clean restart must hold: {findings:?}");
+    assert_eq!(
+        crash_breaks, 2,
+        "mid-step crashes after write_mark and clear_mark must break: {findings:?}"
+    );
+}

@@ -1,0 +1,32 @@
+of = "git.kept"
+says = "A var carrying `via git.kept` stays as it was across a process restart; without it, the restart breaks the rule."
+guide = "13, Lifespans"
+
+[both]
+"b.fair" = """
+# fair
+use std.process
+use std.process { process_event }
+via process.runs
+enum phase = idle | busy
+enum ev = go
+record job { state: phase }
+machine m over job.state on ev initial idle
+  idle on go → busy
+  busy on go → stay
+rule r_kept for m must when process_event.restarted then n' = n
+"""
+
+[right]
+"a.fair" = """
+# fair
+use std.git
+var n: int
+  via git.kept
+"""
+
+[wrong]
+"a.fair" = """
+# fair
+var n: int
+"""

@@ -4,7 +4,7 @@ use std.sets
 use std.strings
 use std.world { below }
 use foundation.form { Bytes, NonNeg, Printout, read_bytes }
-use std.paths { absolute, base_name, join_path, parent, path, path_text, under }
+use std.paths { absolute, base_name, join_path, parent, path, path_of, path_text, under }
 
 section nodes_of_the_disk
 
@@ -102,7 +102,7 @@ fn reaches(t: map[path, Facts], p: path, how: Change, q: path) → bool = (
 fn moved(from: path, to: path, q: path) → path = (
   match (the rest ∈ text where path_text(q) = path_text(from) ++ rest)
   | none → q
-  | @rest → strings.path_of(path_text(to) ++ rest)
+  | @rest → path_of(path_text(to) ++ rest)
 )
 fn without_folder(t: map[path, Facts], p: path) → map[path, Facts] = sets.without_keys(
   t,
@@ -188,7 +188,7 @@ rule r_what_lies_under_an_absolute_root_stays_inside_it must then (
   · (
     inside({}, root, join_path(root, ".github/a.yml"))
     ∧ ¬ inside({}, root, join_path(root, "a/../../b"))
-    ∧ ¬ inside({}, root, strings.path_of(path_text(root) ++ "-x/a"))
+    ∧ ¬ inside({}, root, path_of(path_text(root) ++ "-x/a"))
   )
 )
 const sample_roots: list[path] = ["/repo", "/home/me/repo", "repo"]
@@ -300,9 +300,7 @@ fn user_dir(vars: map[text, text], home: path?, variable: text, below_home: path
   match lookup(vars, variable)
   | none → home_below(home, below_home)
   | @dir → (
-    match absolute(strings.path_of(dir))
-    | true → strings.path_of(dir)
-    | false → home_below(home, below_home)
+    match absolute(path_of(dir)) | true → path_of(dir) | false → home_below(home, below_home)
   )
 )
 fn home_below(home: path?, below_home: path) → path? = (

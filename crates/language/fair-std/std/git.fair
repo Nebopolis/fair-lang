@@ -108,6 +108,9 @@ fn ref_in(dir: text, step: text) → text = dir ++ "/" ++ step
     via fact { of = git, source = "git-check-ref-format(1)" }
 record commit { id: object_id, parents: list[object_id], tree: object_id, message: text }
 record ref { name: ref_name, at: object_id? }
+record kept {}
+  via outlives
+  via attr { on = { `var`, field, `const` } }
 fn head_commit(root: path) → object_id?
   via observed { of = git }
 fn commit_at(id: object_id) → commit? ∈ commit? where (
