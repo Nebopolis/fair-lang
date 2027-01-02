@@ -313,7 +313,7 @@ impl<'l> Draft<'l> {
         for import in self.imports() {
             let decl = store.get(import);
             skipped.extend(decl.path.slots());
-            let names = decl.names.iter().flat_map(|names| names.iter());
+            let names = decl.names.iter().flat_map(Many::iter);
             skipped.extend(names.map(|name| Slot::from(*name)));
         }
         let store = &mut self.tree.store;
@@ -609,6 +609,7 @@ impl<'l> Draft<'l> {
     }
 
     /// What each `use` line of the file brings, in order.
+    #[must_use]
     pub fn uses(&self) -> Vec<Brings> {
         let store = &self.tree.store;
         (self.imports().into_iter())
