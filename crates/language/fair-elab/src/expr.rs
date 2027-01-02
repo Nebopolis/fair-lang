@@ -27,9 +27,9 @@ use fair_terms::{
     TypeArg,
 };
 use fair_types::codes::TypesCode;
-use fair_types::fit::{Coercion, Fit, Mismatch, coercion};
+use fair_types::fit::{Fit, Mismatch};
 use fair_types::kind::{
-    Base, Chars, Holes, Infer, NameHolder, Naming, OpenTy, TextRead, Ty, TyForm, TyId,
+    Base, Holes, Infer, NameHolder, Naming, OpenTy, TextRead, Ty, TyForm, TyId,
 };
 use fair_types::member::no_field::NoField;
 use fair_types::num::NumBase;
@@ -437,6 +437,18 @@ impl<'a> Elab<'_, 'a> {
         Ok((value, Some(unit), ty))
     }
 
+    pub(super) fn ambiguous_from_text(&mut self, arms: &[OpenTy]) -> CitedText<Cited> {
+        let mut what = CitedText::from("a written text fits several types here: ");
+        for (idx, arm) in arms.iter().enumerate() {
+            if idx > 0 {
+                what = what.text(", ");
+            }
+            let said = self.types.said(*arm);
+            what = what.then(&said);
+        }
+        what
+    }
+
     fn text(
         &mut self,
         at: NodeRef,
@@ -444,11 +456,16 @@ impl<'a> Elab<'_, 'a> {
         hint: Option<OpenTy>,
     ) -> DraftTerm {
         let asked = hint.map(|hint| self.peel(hint));
-        let (holes, path) = match asked.map(|asked| self.types.tables().1.ty(asked).text_read()) {
-            Some(TextRead::Template(holes)) => (Some(holes.clone()), None),
-            Some(TextRead::Path(path)) => (None, Some(path)),
-            Some(TextRead::Text) | None => (None, None),
-        };
+        let read = asked.map(|asked| {
+            let (signed, open) = self.types.tables();
+            match open.ty(asked).text_read(signed.shapes()) {
+                TextRead::Template(holes) => (Some(holes.clone()), None, None),
+                TextRead::FromText { ty, record, field } => (None, Some((ty, record, field)), None),
+                TextRead::Ambiguous(arms) => (None, None, Some(arms)),
+                TextRead::Text => (None, None, None),
+            }
+        });
+        let (holes, from_text, ambiguous) = read.unwrap_or((None, None, None));
         if let (Some(asked), Some(holes)) = (asked, holes) {
             return self.template(at, text, asked, &holes);
         }
@@ -456,15 +473,15 @@ impl<'a> Elab<'_, 'a> {
             let what = "a text has holes only where a template is asked: write a brace as `{{`";
             return self.fail(error_code!(TypesCode::Template), at, what, Vec::new());
         };
-        let ty = self.types.open_mut().base(Base::Chars(Chars::Text));
-        let lit = self.lower_text(text, ty, at);
-        match path {
-            Some(path) => {
-                let how = Coercion::WrittenTextAsPath(coercion::WrittenTextAsPath);
-                self.lower_coerce(how, lit, path, at)
-            }
-            None => lit,
+        if let Some(arms) = ambiguous {
+            let what = self.ambiguous_from_text(&arms);
+            return self.fail(error_code!(TypesCode::Mismatch), at, what, Vec::new());
         }
+        if let Some((record_ty, record, field)) = from_text {
+            return self.build_from_text(at, record_ty, record, field, text);
+        }
+        let ty = self.types.open_mut().base(Base::Text);
+        self.lower_text(text, ty, at)
     }
 
     fn template(

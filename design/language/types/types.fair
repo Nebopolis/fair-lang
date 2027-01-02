@@ -5,7 +5,7 @@ use language.names { DeclaredFiles, Layouts, NodeKind, Reported, Resolution, Std
 
 section what_a_type_is
 
-pub enum Base = bool | int | ratio | time | duration | text | path
+pub enum Base = bool | int | ratio | time | duration | text
 
 pub enum Ty =
   | base { base: Base }

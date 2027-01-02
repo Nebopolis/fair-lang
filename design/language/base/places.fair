@@ -2,6 +2,7 @@
 use std.wire { name_of }
 use std.strings
 use std.tables
+use std.paths { path, path_text }
 
 section folders_and_nodes_of_a_design
 

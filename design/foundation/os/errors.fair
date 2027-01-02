@@ -3,6 +3,7 @@ use std.strings
 use std.world { below }
 use foundation.form { ErrorKind }
 use language.base { Failure }
+use std.paths { path, path_text }
 
 section failures
 

@@ -1086,12 +1086,8 @@ impl<'q> Reader<'q> {
                 }
             }
             "div" => Kind::Ratio,
-            "lt" | "le" | "starts_with" | "ends_with" | "contains" | "under" | "plain"
-            | "absolute" => Kind::Truth,
-            "concat" | "trim" | "trim_end" | "head" | "tail" | "lower" | "decimal"
-            | "path_text" | "parent" | "extension" | "base_name" | "stem" | "join_path" => {
-                Kind::Text
-            }
+            "lt" | "le" | "starts_with" | "ends_with" | "contains" => Kind::Truth,
+            "concat" | "trim" | "trim_end" | "head" | "tail" | "lower" | "decimal" => Kind::Text,
             "split" | "split_lines" | "paragraphs" | "words" | "chars" => {
                 Kind::List(self.values.sort(Kind::Text))
             }

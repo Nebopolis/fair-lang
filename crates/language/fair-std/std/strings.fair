@@ -1,4 +1,5 @@
 # fair
+use std.paths { base_name, join_path, parent, path, path_text, plain }
 use std.sets
 fn head(t: text, n: int) → text ∈ text where starts_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
   given head

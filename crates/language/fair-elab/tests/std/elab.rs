@@ -178,7 +178,8 @@ fn a_field_of_a_variant_is_read_where_an_is_test_holds() {
 
 #[test]
 fn a_call_solves_a_type_parameter_by_the_join_of_all_that_mention_it() {
-    let text = "enum color = red | green\n\
+    let text = "use std.paths { path }\n\
+                enum color = red | green\n\
                 fn same[T](a: T, b: T) → T = a\n\
                 fn first_wins(p: path, c: color) = same(\"x\", p) = p ∧ same(red, c) = c\n\
                 fn with_none → int? = same(none, 5)\n\
@@ -355,13 +356,16 @@ fn a_step_joined_to_a_step_and_a_step_under_a_function_are_errors() {
 
 #[test]
 fn a_comparison_of_two_types_no_type_holds_is_an_error_and_no_term() {
-    let text = "fn eq(t: text, p: path) = t = p\n\
+    let text = "use std.paths { path }\n\
+                fn eq(t: text, p: path) = t = p\n\
                 fn among(t: text, l: list[path]) = t ∈ l\n\
                 fn written(p: path) = p = \"/a\"\n";
     design(text, |design| {
-        let none = "types.mismatch a text and a path are compared as values of one type, \
-                    and no type holds both: say which type is meant";
-        assert_eq!(said(design), [none, none]);
+        let eq = "types.mismatch a text and a `std.paths.path` share no value, so the two are \
+                  never equal";
+        let among = "types.mismatch a text and a `std.paths.path` share no value, so the one is \
+                     never among the others";
+        assert_eq!(said(design), [eq, among]);
     });
 }
 

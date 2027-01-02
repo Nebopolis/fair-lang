@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use fair_lang_base::Rational;
-use fair_names::symbols::{FieldId, FnId, Group as _, VariantId};
+use fair_names::symbols::{FieldId, FnId, Group as _, RecordId, VariantId};
 use fair_sema::form::StepOn;
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
@@ -42,6 +42,15 @@ pub enum Written<'t> {
     Absent,
 }
 
+/// The single field of `record` when it carries `via from_text` and has no other fields.
+fn single_from_text_field(model: &Modelled, record: RecordId) -> Option<FieldId> {
+    let signed = model.signed();
+    let field = signed.shapes().from_text_field(record)?;
+    let mut fields = signed.names().layouts().fields_of(record)?.ok()?;
+    let only = fields.next()?;
+    (only == field && fields.next().is_none()).then_some(field)
+}
+
 /// `value`, of the type `ty`, as a record writes it: none where a record has
 /// no way to.
 fn written_as(model: &Modelled, ty: TyId, value: &EvalValue) -> Option<Written<'static>> {
@@ -53,6 +62,13 @@ fn written_as(model: &Modelled, ty: TyId, value: &EvalValue) -> Option<Written<'
         ValueOf::Variant(given) => {
             let symbols = model.signed().names().symbols();
             Written::Word(Cow::Owned(symbols.get(given.of()).name().to_string()))
+        }
+        ValueOf::Record(given) => {
+            let field = single_from_text_field(model, given.of())?;
+            let ValueOf::Text(text) = value.field(field)? else {
+                return None;
+            };
+            Written::Word(Cow::Owned(text.to_string()))
         }
         _ => return None,
     };
@@ -87,8 +103,22 @@ fn read_as(model: &Modelled, ty: TyId, written: &Written<'_>) -> Result<EvalValu
         (TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int))), Written::Number(n)) => {
             Ok(ValueOf::Num(Rational::from(i128::from(*n))))
         }
-        (TyForm::Base(kinds::BaseOf(Base::Chars(_))), Written::Word(word)) => {
+        (TyForm::Base(kinds::BaseOf(Base::Text)), Written::Word(word)) => {
             Ok(ValueOf::Text(word.as_ref().into()))
+        }
+        (TyForm::Record(form), Written::Word(word))
+            if single_from_text_field(model, form.of).is_some() =>
+        {
+            let field = single_from_text_field(model, form.of).ok_or(NotRead::Unwritten)?;
+            EvalValue::record(
+                form.of,
+                signed.names().layouts(),
+                [(field, ValueOf::Text(word.as_ref().into()))],
+            )
+            .map_err(|_| NotRead::Unwritten)
+        }
+        (TyForm::Record(form), _) if single_from_text_field(model, form.of).is_some() => {
+            Err(NotRead::OfNoValue)
         }
         (TyForm::Enum(form), Written::Word(word)) => {
             let symbols = signed.names().symbols();
@@ -101,7 +131,7 @@ fn read_as(model: &Modelled, ty: TyId, written: &Written<'_>) -> Result<EvalValu
             EvalValue::fieldless(one, signed.names().layouts()).map_err(|_| NotRead::Unwritten)
         }
         (
-            TyForm::Base(kinds::BaseOf(Base::Bool | Base::Chars(_) | Base::Num(NumBase::Int)))
+            TyForm::Base(kinds::BaseOf(Base::Bool | Base::Text | Base::Num(NumBase::Int)))
             | TyForm::Enum(_)
             | TyForm::None(_),
             _,
@@ -116,8 +146,9 @@ fn is_written(model: &Modelled, ty: TyId) -> bool {
     let types = signed.types();
     match types.kind(types.unrefined(ty)) {
         TyForm::Optional(kinds::Optional(of)) => is_written(model, *of),
-        TyForm::Base(kinds::BaseOf(Base::Bool | Base::Chars(_) | Base::Num(NumBase::Int)))
+        TyForm::Base(kinds::BaseOf(Base::Bool | Base::Text | Base::Num(NumBase::Int)))
         | TyForm::None(_) => true,
+        TyForm::Record(form) => single_from_text_field(model, form.of).is_some(),
         TyForm::Enum(form) => {
             let layouts = signed.names().layouts();
             let mut each = signed.names().symbols().variants(form.of).iter();

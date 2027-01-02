@@ -3,6 +3,7 @@ use std.cost
 use std.observed { fact, outside }
 use std.sets
 use std.strings
+use std.paths { path }
 
 section the_files_of_a_revision
 

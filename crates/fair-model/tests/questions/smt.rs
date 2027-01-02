@@ -278,17 +278,10 @@ fn bound_in(term: &Term) -> BTreeSet<&str> {
 }
 
 /// The operations of which a fact says something the solver does not know.
-const SAID_BY_FACTS: [&str; 30] = [
+const SAID_BY_FACTS: [&str; 23] = [
     "mul",
     "div",
     "length",
-    "under",
-    "join_path",
-    "parent",
-    "base_name",
-    "stem",
-    "extension",
-    "plain",
     "trim",
     "trim_end",
     "lines",
@@ -1389,11 +1382,6 @@ impl<'q> Writer<'q> {
                     Sort::Truth,
                 )
             }
-            ("absolute", [a]) => {
-                let a = self.term(a, Some(&Sort::Text), env)?.text;
-                said(format!("(str.prefixof \"/\" {a})"), Sort::Truth)
-            }
-            ("path_text", [a]) => self.term(a, Some(&Sort::Text), env),
             ("decimal", [a]) => {
                 let a = self.term(a, Some(int), env)?.text;
                 let text = format!(
@@ -1640,14 +1628,9 @@ fn data_in(sort: &Sort, found: &mut BTreeSet<String>) {
 fn gives(op: &str, args: &[Said]) -> Option<Sort> {
     let first = args.first().map(|first| &first.sort);
     Some(match (op, first) {
-        (
-            "trim" | "trim_end" | "lower" | "parent" | "extension" | "base_name" | "stem"
-            | "join_path",
-            _,
-        ) => Sort::Text,
+        ("trim" | "trim_end" | "lower", _) => Sort::Text,
         ("lines", _) => Sort::Int,
         ("split" | "split_lines" | "paragraphs" | "words" | "chars", _) => list(Sort::Text),
-        ("under" | "plain", _) => Sort::Truth,
         ("parse_decimal", _) => optional(Sort::Ratio),
         ("split_once", _) => optional(Sort::Data {
             family: "tuple of 2".to_owned(),

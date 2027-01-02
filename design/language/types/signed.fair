@@ -177,6 +177,7 @@ pub record Ask { what: Asked, path: list[PartStep] }
 fn under_steps(steps: list[PartStep], asked: set[Ask]) → set[Ask] = (
   each a ∈ asked · Ask { what = a.what, path = steps ++ a.path }
 )
+  rule no_steps_keeps_asks must then steps = [] ⇒ result = asked
 
 fn placed(elements: list[Ty], from: int) → list[(list[PartStep], Ty)]
   | [], _ → []
@@ -262,6 +263,7 @@ record Place { path: list[PartStep], ty: Ty, within: list[Read] }
       | false → read
     )
   )
+    rule one_read_is_distinct must then length(self.within) ≤ 1 ⇒ result
   op asks(self, files: SignedFiles) → set[Ask] = under_steps(self.path, own_asks(files, self.ty))
 
 fn places(files: SignedFiles, ty: Ty) → set[Place] = graph.reach(
@@ -292,7 +294,12 @@ pub fn asks(files: SignedFiles, ty: Ty) → set[Ask]
     match ty | Ty.holder { @taken } → (∀ one ∈ taken · own_asks(files, one) ⊆ result) | _ → true
   )
     via holds_by {
-      rules = { places.hold_each_part_of_the_value, Place.parts.has_each_type_a_record_takes_from }
+      rules = {
+        places.hold_each_part_of_the_value,
+        Place.parts.has_each_type_a_record_takes_from,
+        Place.is_read_once.one_read_is_distinct,
+        under_steps.no_steps_keeps_asks
+      }
     }
 
 fn asked_once(files: SignedFiles, ty: Ty) → set[Ask] = sets.union_all(
@@ -335,7 +342,6 @@ pub rule r_a_number_or_a_text_has_too_many_values_to_list must then (
 )
 
 pub fn names_things(files: SignedFiles, ty: Ty) → bool
-  | _, Ty.base { @base } → base = Base.path
   | _, Ty.holder { @of_sym, etc } → of_sym ∈ files.std_records
   | _, Ty.refined { @inner, etc } → names_things(files, inner)
   | _, Ty.optional { @inner } → names_things(files, inner)

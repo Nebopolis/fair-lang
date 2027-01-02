@@ -4,6 +4,7 @@ use std.clock { blocking, limit, responsive }
 use std.formats { utf8_bytes }
 use std.graph
 use std.model { calls_of, ends_machine, owner_of, steps_of }
+use std.paths { path }
 use std.sets
 enum process_event = restarted | crashed
 record runs {}

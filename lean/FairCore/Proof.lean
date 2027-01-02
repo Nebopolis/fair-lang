@@ -426,7 +426,12 @@ theorem Gives.eq {f : Fn} (h : Gives D F f) {t : Term} (hb : f.body = some t) (t
     (ha : Typed D (f.sorts.zip tys) f.takes args)
     (hv : den (semOf D F) (f.sorts.zip tys) t (envOf f.takes args) = v) (hn : v ≠ .bad) :
     F f.name tys args = v := by
-  rw [(h tys args ht ha).2 t hb (by rw [hv]; exact hn), hv]
+  rw [(h tys args ht ha).2.1 t hb (by rw [hv]; exact hn), hv]
+/-- What a computed function with no body gives of arguments of its sorts. -/
+theorem Gives.comp {f : Fn} (h : Gives D F f) (hb : f.body = none) (tys : List Ty)
+    (args : List Value) (ht : tys.length = f.sorts.length)
+    (ha : Typed D (f.sorts.zip tys) f.takes args) (hn : computed f.name args ≠ .bad) :
+    F f.name tys args = computed f.name args := (h tys args ht ha).2.2 hb hn
 /-- What a function gives is of its sort. -/
 theorem Gives.ty {f : Fn} (h : Gives D F f) (tys : List Ty) (args : List Value)
     (ht : tys.length = f.sorts.length) (ha : Typed D (f.sorts.zip tys) f.takes args) :
@@ -434,9 +439,20 @@ theorem Gives.ty {f : Fn} (h : Gives D F f) (tys : List Ty) (args : List Value)
 
 /-- A function no body gives need only give a value of its sort. -/
 theorem Gives.of_open {f : Fn} (hb : f.body = none)
+    (nc : ∀ args, computed f.name args = .bad)
     (ty : ∀ tys args, tys.length = f.sorts.length → Typed D (f.sorts.zip tys) f.takes args →
       ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true) : Gives D F f :=
-  fun tys args ht ha => ⟨ty tys args ht ha, fun t e => by simp [hb] at e⟩
+  fun tys args ht ha => ⟨ty tys args ht ha, fun t e => by simp [hb] at e,
+    fun _ h => absurd (nc args) h⟩
+
+/-- A computed function with no body gives what `computed` says. -/
+theorem Gives.of_computed {f : Fn} (hb : f.body = none)
+    (eq : ∀ tys args, tys.length = f.sorts.length → Typed D (f.sorts.zip tys) f.takes args →
+      F f.name tys args = computed f.name args)
+    (ty : ∀ tys args, tys.length = f.sorts.length → Typed D (f.sorts.zip tys) f.takes args →
+      ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true) : Gives D F f :=
+  fun tys args ht ha => ⟨ty tys args ht ha, fun t e => by simp [hb] at e,
+    fun _ _ => eq tys args ht ha⟩
 
 /-- One with a body gives what that says. -/
 theorem Gives.of_body {f : Fn} {t : Term} (hb : f.body = some t)
@@ -444,7 +460,7 @@ theorem Gives.of_body {f : Fn} {t : Term} (hb : f.body = some t)
       ofTy D (f.gives.subst (f.sorts.zip tys)) (F f.name tys args) = true ∧
       den (semOf D F) (f.sorts.zip tys) t (envOf f.takes args) = F f.name tys args) : Gives D F f :=
   fun tys args ht ha => ⟨(H tys args ht ha).1, fun u e _ => by
-    rw [hb] at e; cases e; exact (H tys args ht ha).2.symm⟩
+    rw [hb] at e; cases e; exact (H tys args ht ha).2.symm, fun h _ => by simp [hb] at h⟩
 
 /-- That a fact holds at every sorts, which is more than that it does not
 fail. -/

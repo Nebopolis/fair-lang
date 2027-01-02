@@ -1,5 +1,6 @@
 # fair
 use std.observed { fact, observed, outside }
+use std.paths { path }
 component git
   via outside { version = "2.40" }
 fn toplevel(cwd: path) → path

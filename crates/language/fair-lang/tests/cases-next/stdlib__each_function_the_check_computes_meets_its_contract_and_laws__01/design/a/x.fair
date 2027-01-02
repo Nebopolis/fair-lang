@@ -2,6 +2,7 @@
 use std.num
 use std.sets
 use std.strings
+use std.paths { base_is_one_step, base_name, join_ends_in_base, join_keeps_absolute, join_lies_under, parent, parent_and_base_join, under_itself, under_passes_on }
 rule r_median must then (
   num.median([3, 1, 2]) ∈ [3, 1, 2] ∧ num.median[int]([]) = none ∧ num.median([5]) = 5
 )

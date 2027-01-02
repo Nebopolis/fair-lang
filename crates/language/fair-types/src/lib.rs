@@ -823,6 +823,7 @@ impl SignedFiles {
         let ToSign {
             answers,
             on_fields,
+            on_records,
             paths,
             states,
             machines,
@@ -836,7 +837,7 @@ impl SignedFiles {
                 base: base.clone(),
                 lifted: Lifted::default(),
             };
-            (signed.reading::<Signing>(files)).sign_all(&answers, &on_fields);
+            (signed.reading::<Signing>(files)).sign_all(&answers, &on_fields, &on_records);
             signed
         };
         let mut names = declared.on();
@@ -1207,17 +1208,13 @@ impl SignedFiles {
         )
     }
 
-    /// Whether a value of `ty` only names a thing: a path, or a record of std
-    /// whose values the design declares, as a file is.
+    /// Whether a value of `ty` only names a thing: a record of std whose values
+    /// the design declares, as a file or a path is.
     #[must_use]
     pub fn names_things(&self, ty: TyId) -> bool {
-        let path = kind::kinds::BaseOf(kind::Base::Chars(kind::Chars::Path));
         let symbols = self.names().symbols();
         let mut arms = self.types().ty(ty).arms_of().into_iter();
-        arms.any(|arm| {
-            *self.types().kind(arm.id()) == kind::TyForm::Base(path)
-                || (arm.laid_out_by()).is_some_and(|record| !symbols.is_design(record))
-        })
+        arms.any(|arm| (arm.laid_out_by()).is_some_and(|record| !symbols.is_design(record)))
     }
 
     /// The type of the value that `of` declares, where it is a value line or a
@@ -1860,8 +1857,9 @@ impl<'u, 's> Unifier<'u, 's> {
     /// op or the payload of the variant `holder` is. Any other slot, or
     /// holder, leaves it as it is.
     pub fn with_holes_of(&mut self, slot: OpenTy, holder: Holder) -> OpenTy {
+        let shapes = self.reader.layer().shapes();
         let bare = matches!(
-            self.open.ty(slot).text_read(),
+            self.open.ty(slot).text_read(shapes),
             TextRead::Template(Holes::Stated)
         );
         let Some(sym) = holder.declaration().filter(|_| bare) else {

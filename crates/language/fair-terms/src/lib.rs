@@ -109,10 +109,6 @@ macro_rules! with_computations {
             Split => split(text, by);
             /// Whether a text starts with another.
             StartsWith => starts_with(text, of);
-            /// Whether a path is another or lies below it.
-            Under => under(path, of);
-            /// A path as a text.
-            PathText => path_text(path);
             /// The count of a text's lines.
             Lines => lines(text);
             /// The lines of a text.
@@ -121,20 +117,6 @@ macro_rules! with_computations {
             Trim => trim(text);
             /// The paragraphs of a text.
             Paragraphs => paragraphs(text);
-            /// Whether a path is absolute.
-            Absolute => absolute(path);
-            /// Whether a path is relative with only plain steps.
-            Plain => plain(path);
-            /// A path without its last step.
-            Parent => parent(path);
-            /// The extension of a path's last step.
-            Extension => extension(path);
-            /// The last step of a path.
-            BaseName => base_name(path);
-            /// The last step of a path without its extension.
-            Stem => stem(path);
-            /// A path read from another.
-            JoinPath => join_path(path, more);
             /// A number without its sign.
             Abs => abs(n);
             /// The value a map holds under a key.
@@ -249,7 +231,7 @@ impl Op {
             TyForm::Base(kinds::BaseOf(base)) => Some(*base),
             _ => None,
         };
-        !self.reads_type() || matches!(base(), Some(Base::Num(_) | Base::Chars(_)))
+        !self.reads_type() || matches!(base(), Some(Base::Num(_) | Base::Text))
     }
 
     /// The native's value at the known `args`, of the type `of` of `types`, called at `at`.

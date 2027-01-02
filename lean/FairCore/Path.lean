@@ -345,4 +345,45 @@ theorem plain_one {t : List Char} (hn : t ≠ []) (hs : '/' ∉ t) (hd : t.head?
   obtain rfl := List.mem_singleton.1 hp
   exact ⟨hn, hd⟩
 
+theorem under_nil_left {q : List Char} : underC [] q = true ↔ q = [] := by
+  rw [underC_iff]
+  have nil : dropSlashes [] = [] := rfl
+  by_cases h : q = []
+  · simp [h, nil]
+  · simp only [h, false_and, false_or, List.head?_nil, reduceCtorEq, and_false, nil, iff_false]
+    rintro ⟨hq, t, e, -⟩
+    have : (dropSlashes q ++ t).length = 0 := by rw [← e]; rfl
+    simp only [List.length_append, Nat.add_eq_zero_iff, List.length_eq_zero_iff] at this
+    exact hq this.1
+
+theorem under_nil_right {p : List Char} : underC p [] = true ↔ p = [] := by
+  simp [underC]
+
+theorem parent_snoc_slash (cs : List Char) : parentC (cs ++ ['/']) = parentC cs := by
+  have h : dropSlashes (cs ++ ['/']) = dropSlashes cs := by simp [dropSlashes]
+  simp only [parentC, h]
+
+theorem parent_shorter {cs : List Char} (h0 : cs ≠ []) (h1 : cs ≠ ['/']) :
+    (parentC cs).length < cs.length := by
+  obtain ⟨n, e⟩ := dropSlashes_append cs
+  have hlen : (dropSlashes cs).length + n = cs.length := by
+    have := congrArg List.length e; simpa using this.symm
+  rcases cut_last '/' (dropSlashes cs) with hs | ⟨a, b, hab, hb⟩
+  · simp only [parentC, rcutC_none hs, List.length_nil]
+    cases cs with
+    | nil => exact absurd rfl h0
+    | cons _ _ => simp
+  · simp only [parentC, hab, rcutC_some hb]
+    have hd : a.length + 1 + b.length = (dropSlashes cs).length := by
+      have := congrArg List.length hab; simp at this; omega
+    cases a with
+    | nil =>
+      cases b with
+      | nil =>
+        cases n with
+        | zero => simp [hab] at e; exact absurd e h1
+        | succ n => simp at hlen hd ⊢; omega
+      | cons _ _ => simp at hlen hd ⊢; omega
+    | cons _ _ => simp at hlen hd ⊢; omega
+
 end FairCore

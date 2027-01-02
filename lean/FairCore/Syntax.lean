@@ -27,7 +27,6 @@ inductive Prim where
   | lookup | keys | values | entries | setOf | dedupe | orderedUnion | unionAll
   | splitOnce | split | startsWith | endsWith | contains | lines | splitLines | trim | trimEnd
   | paragraphs | head | tail | lower | words | chars | decimal | parseDecimal
-  | under | pathText | absolute | plain | parent | extension | baseName | stem | joinPath
   deriving Repr, DecidableEq, Inhabited
 
 /-- What a loop makes of its members. -/

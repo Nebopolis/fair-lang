@@ -1,5 +1,6 @@
 # fair
 use std.observed { observed }
+use std.paths { path }
 enum moved_as = done | taken | unsupported
 fn occupied(p: path) → bool ∈ bool
   via observed { by = filesystem }

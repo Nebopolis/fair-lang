@@ -407,9 +407,7 @@ fn apart_by_form(relation: Relation, a: Ty, b: Ty) → Apart
   | _, _, Ty.optional { @inner } → apart(relation, a, inner)
   | _, Ty.met, _ → Apart.meet
   | _, _, Ty.met → Apart.meet
-  | _, Ty.base { base = @x }, Ty.base { base = @y } → (
-    match { x, y } = { Base.text, Base.path } | true → Apart.meet | false → Apart.disjoint
-  )
+  | _, Ty.base, Ty.base → Apart.disjoint
   | _, Ty.list_of { element = @x }, Ty.list_of { element = @y } → apart(relation, x, y)
   | _, Ty.set_of { element = @x }, Ty.set_of { element = @y } → apart(relation, x, y)
   | _, Ty.map_of { key = @xk, value = @x }, Ty.map_of { key = @yk, value = @y } → any_part_apart(
@@ -470,7 +468,7 @@ pub rule r_lists_of_types_apart_are_apart must then (
   · (
     ∀ a, b ∈ Base
     · (
-      a ≠ b ∧ { a, b } ≠ { Base.text, Base.path } ∧ { a, b } ≠ { Base.int, Base.ratio }
+      a ≠ b ∧ { a, b } ≠ { Base.int, Base.ratio }
       ⇒ (
         apart(relation, Ty.base { base = a }, Ty.base { base = b }) = Apart.disjoint
         ∧ (

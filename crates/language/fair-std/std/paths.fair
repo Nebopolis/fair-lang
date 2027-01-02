@@ -1,0 +1,50 @@
+# fair
+opaque record path { text: text given path_field }
+  given path_record
+  via from_text
+fn path_text(p: path) → text = p.text
+fn absolute(p: path) → bool = starts_with(p.text, "/")
+fn parent(p: path) → path
+  given parent
+fn extension(p: path) → text
+  given extension
+fn base_name(p: path) → path
+  given base_name
+fn stem(p: path) → path
+  given stem
+fn join_path(p: path, q: path) → path
+  given join_path
+fn plain(p: path)
+  given plain
+fn under(p: path, q: path)
+  given under
+fn base_is_one_step(p: path, b: path) = b = base_name(p) ⇒ parent(b) = ""
+  via law
+fn parent_and_base_join(p: path, a: path, b: path) = (
+  a = parent(p) ∧ b = base_name(p) ∧ plain(p) ⇒ join_path(a, b) = p
+)
+  via law
+fn join_keeps_absolute(p: path, q: path) = absolute(q) ∨ p = "" ⇒ join_path(p, q) = q
+  via law
+fn join_ends_in_base(p: path, q: path) = plain(q) ⇒ base_name(join_path(p, q)) = base_name(q)
+  via law
+fn join_lies_under(p: path, q: path) = p ≠ "" ∧ plain(q) ⇒ under(join_path(p, q), p)
+  via law
+fn under_itself(p: path) = under(p, p)
+  via law
+fn under_passes_on(p: path, q: path, r: path) = under(p, q) ∧ under(q, r) ⇒ under(p, r)
+  via law
+fn under_empty(p: path, q: path) = p = "" ⇒ (under(p, q) ⇔ q = "")
+  via law
+fn empty_holds_itself_alone(p: path, q: path) = q = "" ⇒ (under(p, q) ⇔ p = "")
+  via law
+fn under_descendant(p: path, q: path, r: path) = under(q, r) ∧ ¬ under(p, r) ⇒ ¬ under(p, q)
+  via law
+fn parent_is_shorter(p: path) = (
+  p ∉ { "", "/" } ⇒ length(parent(p).text) < length(p.text)
+)
+  via law
+fn parent_ignores_trailing_slash(p: path, q: path) = (
+  parent(q) ≠ parent(p) ⇒ q.text ≠ p.text ++ "/"
+)
+  via law

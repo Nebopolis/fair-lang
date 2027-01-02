@@ -1,4 +1,5 @@
 # fair
+use std.paths { path }
 enum status_code =
   | ok
   | cancelled

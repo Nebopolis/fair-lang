@@ -4,6 +4,7 @@ use std.sets
 use std.strings
 use std.world { below }
 use foundation.form { Bytes, NonNeg, Printout, read_bytes }
+use std.paths { absolute, base_name, join_path, parent, path, path_text, under }
 
 section nodes_of_the_disk
 

@@ -1,0 +1,23 @@
+of = "core.from_text: pattern"
+says = "A pattern written as a text matches a `via from_text` record value, and the wrong design expects a different text to match."
+guide = "6, Types and values: from_text"
+
+[both]
+"a.fair" = """
+# fair
+record slug { raw: text }
+  via from_text
+fn is_root(s: slug) → bool = match s | "root" → true | _ → false
+"""
+
+[right]
+"b.fair" = """
+# fair
+rule r must then is_root("root")
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+rule r must then is_root("other")
+"""

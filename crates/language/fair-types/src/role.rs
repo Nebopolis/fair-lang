@@ -9,7 +9,7 @@ use fair_names::marks::{Given, NameRole, Role as _, Words};
 use fair_names::standard::StdError;
 use fair_names::symbols::{FieldId, Group as _, RecordId, UnitId};
 
-use crate::kind::{Base, Chars};
+use crate::kind::Base;
 use crate::num::NumBase;
 
 /// Every role vocabulary this crate reads from std.
@@ -37,8 +37,6 @@ pub(crate) enum TypeRole {
     Duration,
     /// `text`.
     Text,
-    /// `path`.
-    Path,
     /// `list[T]`.
     List,
     /// `set[T]`.
@@ -133,8 +131,7 @@ impl TypeRole {
             Base::Num(NumBase::Ratio) => TypeRole::Ratio,
             Base::Num(NumBase::Time) => TypeRole::Time,
             Base::Num(NumBase::Duration) => TypeRole::Duration,
-            Base::Chars(Chars::Text) => TypeRole::Text,
-            Base::Chars(Chars::Path) => TypeRole::Path,
+            Base::Text => TypeRole::Text,
         }
     }
 }

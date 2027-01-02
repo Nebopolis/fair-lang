@@ -1,5 +1,6 @@
 # fair
 use std.git
+use std.paths { path, under }
 fn keyed(root: (path? where self = none ∨ under("/w/x", self))) → int = 0
 fn key_of_dir → int = keyed(git.worktree_root("/w/x"))
 fn key_of_parent → int = keyed(git.worktree_root("/w"))

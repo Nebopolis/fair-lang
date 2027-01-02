@@ -75,6 +75,8 @@ pub(crate) struct ShapeTable {
     pub(crate) invariants: BTreeMap<RecordId, RefineId>,
     /// Each field `via unique`, with that attribute.
     pub(crate) unique: BTreeMap<FieldId, NodeRef>,
+    /// Each record `via from_text`, with its one required text field or its error.
+    pub(crate) from_text: BTreeMap<RecordId, Result<FieldId, Reported>>,
     /// What holds of every list and of every set of each record with such a field that a
     /// line names.
     pub(crate) apart: BTreeMap<(RecordId, CollectionKind), RefineId>,
@@ -320,6 +322,15 @@ impl Shapes {
             .layers()
             .find_map(|layer| layer.unique.get(&field))
             .copied()
+    }
+
+    /// The one required `text` field of `record` when it carries a valid `via from_text`.
+    #[must_use]
+    pub fn from_text_field(&self, record: RecordId) -> Option<FieldId> {
+        self.0
+            .layers()
+            .find_map(|layer| layer.from_text.get(&record))
+            .and_then(|res| res.as_ref().ok().copied())
     }
 
     /// What holds of every collection of `kind` of the record `of`, where a line named one.
@@ -591,7 +602,7 @@ impl<'a> Records<'a> {
                 self.reads_each_as_is(types, had, asked)
                     || Relation::new(types, self).apart(had, asked).disjoint() == Ok(true)
             }
-            (TyForm::Base(kinds::BaseOf(Base::Chars(_))), TyForm::Ref(asked))
+            (TyForm::Base(kinds::BaseOf(Base::Text)), TyForm::Ref(asked))
                 if asked.value() == RefValue::Text =>
             {
                 false

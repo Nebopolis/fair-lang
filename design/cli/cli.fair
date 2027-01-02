@@ -1,4 +1,5 @@
 # fair
+use std.paths { path }
 via deliver.code { path = "../crates/fair-cli", adopted = true, lang = rust }
 use std.cli { `exit`, positional, program }
 use language { DesignAudit, Error, Finding, NoDesign, ReadAnswer }

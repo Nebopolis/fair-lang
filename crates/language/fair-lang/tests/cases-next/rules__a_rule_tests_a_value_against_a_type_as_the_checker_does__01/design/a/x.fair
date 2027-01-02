@@ -1,4 +1,5 @@
 # fair
+use std.paths { path }
 type pos = int where self > 0
 record a { x: int }
 record b { x: int, note: text? }

@@ -1293,10 +1293,6 @@ impl Symbols {
         realm: Realm,
         vis: Vis,
     ) -> (V, Option<Sym>) {
-        let vis = match realm {
-            Realm::Std => Vis::Exported,
-            Realm::Import | Realm::Design => vis,
-        };
         let above = owner.above().filter(|_| V::NAMED);
         let first = above.and_then(|above| self.child(above, &name));
         let exported_in = if vis.is_exported() {

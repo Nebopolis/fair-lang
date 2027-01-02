@@ -1,0 +1,22 @@
+of = "core.from_text"
+says = "A written text for a `via from_text` record breaks the field's refinement."
+guide = "6, Types and values: from_text"
+
+[both]
+"a.fair" = """
+# fair
+record slug { raw: (text where self ≠ "") }
+  via from_text
+"""
+
+[right]
+"b.fair" = """
+# fair
+const s: slug = "ok"
+"""
+
+[wrong]
+"b.fair" = """
+# fair
+const s: slug = ""
+"""

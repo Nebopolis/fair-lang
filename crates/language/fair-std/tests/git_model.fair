@@ -1,4 +1,5 @@
 # fair
+use std.paths { base_name, join_path, parent, path }
 use std.strings { chars, contains, ends_with, repeated, split }
 enum object = a_blob { holds: text } | a_tree { entries: list[entry] } | a_commit {
   parents: list[object_id],

@@ -147,7 +147,8 @@ noncomputable def reads : List Fn :=
     fn.«std.formats.stored», fn.«std.formats.read_stored», fn.«n such that c6968f6fbc3775a2»,
     fn.«list such that 4a6a9dae6600f52e», fn.«text such that 7ba28aae057e6e87»,
     fn.«std.strings.join», fn.«std.strings.made_of», fn.«std.strings.path_of», fn.«std.strings.hex_of»,
-    fn.«std.graph.reach»]
+    fn.«std.graph.reach», fn.«std.paths.path_text», fn.«std.paths.absolute», fn.«std.paths.parent»,
+    fn.«std.paths.base_name», fn.«std.paths.join_path», fn.«std.paths.plain», fn.«std.paths.under»]
 
 /-- What the functions with no body give here, where `F` gives what std's bodies say. -/
 structure Answers (D : Design) (F : Fns) : Prop where
@@ -158,7 +159,7 @@ structure Answers (D : Design) (F : Fns) : Prop where
   rank : ∀ t v, F "std.sets.rank" [t] [v] = natV v.number
   stored : ∀ t v, F "std.formats.stored" [t] [v] = storedV v
   read_stored : ∀ t b, F "std.formats.read_stored" [t] [b] = readV D t b
-  path_of : ∀ s, F "std.strings.path_of" [] [.text s] = .text s
+  path_of : ∀ s, F "std.strings.path_of" [] [.text s] = pathV s
   hex_of : ∀ s, F "std.strings.hex_of" [] [.text s] = ofChars (hexOf s.toList)
   reach : ∀ t es s, F "std.graph.reach" [t] [es, s] = reachV es s
 
@@ -181,9 +182,84 @@ noncomputable def answer (D : Design) : Fns := fun name tys args => match name, 
   | "std.strings.join", _, [.list ls, .text sep] =>
     ofChars (joinC sep.toList (ls.map fun | .text s => s.toList | _ => []))
   | "std.strings.made_of", _, [.text s, .text l] => .bool (decide (∀ c ∈ s.toList, c ∈ l.toList))
-  | "std.strings.path_of", _, [.text s] => .text s
+  | "std.strings.path_of", _, [.text s] => pathV s
   | "std.strings.hex_of", _, [.text s] => ofChars (hexOf s.toList)
+  | "std.paths.path_text", _, [.make 0 "std.paths.path" [.text s]] => .text s
+  | "std.paths.absolute", _, [.make 0 "std.paths.path" [.text s]] =>
+    .bool (s.toList.head? = some '/')
   | name, _, args => computed name args
+
+@[simp] theorem pathV_ne_bad (s : String) : pathV s ≠ .bad := by simp [pathV]
+@[simp] theorem bad_ne_pathV (s : String) : .bad ≠ pathV s := by simp [pathV]
+@[simp] theorem pathV_inj {a b : String} : pathV a = pathV b ↔ a = b := by simp [pathV]
+@[simp] theorem partV_pathV (s : String) : partV 0 0 (pathV s) = .text s := rfl
+
+theorem path_ty (hD : ∀ n f, design.family n = some f → D.family n = some f) {v : Value} :
+    ofTy D (.data "std.paths.path" []) v = true ↔ ∃ s, v = pathV s := by
+  rw [ofTy_data (hD "std.paths.path" _ rfl)]
+  constructor
+  · rintro ⟨i, arm, vs, ha, rfl, h⟩
+    match i, ha with
+    | 0, ha =>
+      cases ha
+      simp only [List.map, ofTyZ_cons, ofTyZ_nil] at h
+      obtain ⟨a, _, rfl, h1, rfl⟩ := h
+      obtain ⟨s, rfl⟩ := ofTy_text.1 h1
+      exact ⟨s, rfl⟩
+  · rintro ⟨s, rfl⟩
+    refine ⟨0, _, _, rfl, rfl, ?_⟩
+    simp only [List.map, ofTyZ_cons, ofTyZ_nil]
+    exact ⟨.text s, [], rfl, ofTy_text.2 ⟨s, rfl⟩, rfl⟩
+
+theorem path_text_gives (a : Answers D F) {s : String} :
+    F "std.paths.path_text" [] [pathV s] = .text s := by
+  refine (a.gives fn.«std.paths.path_text» (by simp [reads])).eq rfl [] _ rfl ?_ ?_ (by simp)
+  · simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+    exact ⟨pathV s, [], rfl, (path_ty a.families).2 ⟨s, rfl⟩, rfl⟩
+  · fair [pathV]
+
+theorem absolute_gives (a : Answers D F) {s : String} :
+    F "std.paths.absolute" [] [pathV s] = .bool (s.toList.head? = some '/') := by
+  refine (a.gives fn.«std.paths.absolute» (by simp [reads])).eq rfl [] _ rfl ?_ ?_ (by simp)
+  · simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+    exact ⟨pathV s, [], rfl, (path_ty a.families).2 ⟨s, rfl⟩, rfl⟩
+  · fair [pathV, textOp2]
+    cases s.toList with
+    | nil => rfl
+    | cons c _ => by_cases h : c = '/' <;> simp [h, List.isPrefixOf, Ne.symm]
+
+theorem parent_gives (a : Answers D F) {s : String} :
+    F "std.paths.parent" [] [pathV s] = pathV (String.ofList (parentC s.toList)) := by
+  refine (a.gives fn.«std.paths.parent» (by simp [reads])).comp rfl [] _ rfl ?_ (by simp [computed, pathOp, pathV])
+  simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+  exact ⟨pathV s, [], rfl, (path_ty a.families).2 ⟨s, rfl⟩, rfl⟩
+
+theorem base_name_gives (a : Answers D F) {s : String} :
+    F "std.paths.base_name" [] [pathV s] = pathV (String.ofList (lastStep s.toList)) := by
+  refine (a.gives fn.«std.paths.base_name» (by simp [reads])).comp rfl [] _ rfl ?_ (by simp [computed, pathOp, pathV])
+  simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+  exact ⟨pathV s, [], rfl, (path_ty a.families).2 ⟨s, rfl⟩, rfl⟩
+
+theorem join_path_gives (a : Answers D F) {p q : String} :
+    F "std.paths.join_path" [] [pathV p, pathV q] = pathV (String.ofList (joinPathC p.toList q.toList)) := by
+  refine (a.gives fn.«std.paths.join_path» (by simp [reads])).comp rfl [] _ rfl ?_ (by simp [computed, pathOp2, pathV])
+  simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+  exact ⟨pathV p, _, rfl, (path_ty a.families).2 ⟨p, rfl⟩, pathV q, [], rfl,
+    (path_ty a.families).2 ⟨q, rfl⟩, rfl⟩
+
+theorem plain_gives (a : Answers D F) {s : String} :
+    F "std.paths.plain" [] [pathV s] =
+      .bool ((splitC '/' s.toList).all (fun p => p ≠ [] && p.head? ≠ some '.')) := by
+  refine (a.gives fn.«std.paths.plain» (by simp [reads])).comp rfl [] _ rfl ?_ (by simp [computed, pathOp, pathV])
+  simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+  exact ⟨pathV s, [], rfl, (path_ty a.families).2 ⟨s, rfl⟩, rfl⟩
+
+theorem under_gives (a : Answers D F) {p q : String} :
+    F "std.paths.under" [] [pathV p, pathV q] = .bool (underC p.toList q.toList) := by
+  refine (a.gives fn.«std.paths.under» (by simp [reads])).comp rfl [] _ rfl ?_ (by simp [computed, pathOp2, pathV])
+  simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil]
+  exact ⟨pathV p, _, rfl, (path_ty a.families).2 ⟨p, rfl⟩, pathV q, [], rfl,
+    (path_ty a.families).2 ⟨q, rfl⟩, rfl⟩
 
 theorem edge_ty (hD : ∀ n f, design.family n = some f → D.family n = some f) {t : Ty} {v : Value} :
     ofTy D (.data "std.graph.edge" [t]) v = true ↔
@@ -230,36 +306,79 @@ theorem answers (hD : ∀ n f, design.family n = some f → D.family n = some f)
     fun _ => rfl, fun _ => rfl, fun _ _ _ => rfl⟩
   simp only [reads, List.forall_mem_cons]
   refine ⟨?floor, ?denominator, ?whole, ?rank, ?distinct, ?precedes, ?order, ?stored, ?read, ?byte,
-    ?bytes, ?some_text, ?join, ?made_of, ?path_of, ?hex_of, ?reach, by simp⟩
+    ?bytes, ?some_text, ?join, ?made_of, ?path_of, ?hex_of, ?reach,
+    ?path_text, ?absolute, ?parent, ?base_name, ?join_path, ?plain, ?under, by simp⟩
   case floor | denominator =>
-    refine .of_open rfl fun tys args ht ha => ?_
+    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
     obtain ⟨_, _, rfl, h, rfl⟩ := ha
     obtain ⟨q, rfl⟩ := ofTy_ratio.1 h
     first | exact ofTy_int.2 ⟨q.floor, rfl⟩ | exact ofTy_int.2 ⟨q.den, rfl⟩
   case rank =>
-    refine .of_open rfl fun tys args ht ha => ?_
+    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
     obtain ⟨_, _, rfl, h, rfl⟩ := ha
     exact ofTy_ratio.2 ⟨_, rfl⟩
   case stored =>
-    refine .of_open rfl fun tys args ht ha => ?_
+    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
     obtain ⟨_, _, rfl, h, rfl⟩ := ha
     exact ofTy_list.2 ⟨_, rfl, fun x h => by
       rw [List.eq_of_mem_replicate h]; exact ofTy_int.2 ⟨0, rfl⟩⟩
   case read =>
-    refine .of_open rfl fun tys args ht ha => ?_
+    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
     obtain ⟨t, rfl⟩ := one_sort ht rfl
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
     obtain ⟨_, _, rfl, h, rfl⟩ := ha
     exact read_ty hD
   case reach =>
-    refine .of_open rfl fun tys args ht ha => ?_
+    refine .of_computed rfl (fun _ _ _ _ => rfl) fun tys args ht ha => ?_
     obtain ⟨t, rfl⟩ := one_sort ht rfl
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
     obtain ⟨_, _, rfl, h1, _, _, rfl, h2, rfl⟩ := ha
     exact reach_ty hD h1 h2
+  case path_text =>
+    refine .of_body rfl fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := (path_ty hD).1 h
+    exact ⟨ofTy_text.2 ⟨s, rfl⟩, by fair [answer, pathV]⟩
+  case absolute =>
+    refine .of_body rfl fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := (path_ty hD).1 h
+    refine ⟨ofTy_bool, ?_⟩
+    fair [answer, pathV, textOp2]
+    cases s.toList with
+    | nil => rfl
+    | cons c _ => by_cases h : c = '/' <;> simp [h, List.isPrefixOf, Ne.symm]
+  case parent | base_name =>
+    refine .of_computed rfl (fun _ _ _ _ => rfl) fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := (path_ty hD).1 h
+    exact (path_ty hD).2 ⟨_, rfl⟩
+  case join_path =>
+    refine .of_computed rfl (fun _ _ _ _ => rfl) fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h1, _, _, rfl, h2, rfl⟩ := ha
+    obtain ⟨p, rfl⟩ := (path_ty hD).1 h1
+    obtain ⟨q, rfl⟩ := (path_ty hD).1 h2
+    exact (path_ty hD).2 ⟨_, rfl⟩
+  case plain =>
+    refine .of_computed rfl (fun _ _ _ _ => rfl) fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := (path_ty hD).1 h
+    exact ofTy_bool
+  case under =>
+    refine .of_computed rfl (fun _ _ _ _ => rfl) fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h1, _, _, rfl, h2, rfl⟩ := ha
+    obtain ⟨p, rfl⟩ := (path_ty hD).1 h1
+    obtain ⟨q, rfl⟩ := (path_ty hD).1 h2
+    exact ofTy_bool
   case whole =>
     refine .of_body rfl fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
@@ -316,8 +435,14 @@ theorem answers (hD : ∀ n f, design.family n = some f → D.family n = some f)
     rw [show fn.«std.strings.join».name = "std.strings.join" from rfl, e]
     exact ⟨ofTy_text.2 ⟨_, rfl⟩, join_body (fun _ ms _ => e ms _) rfl⟩
 
-  case path_of | hex_of =>
-    refine .of_open rfl fun tys args ht ha => ?_
+  case path_of =>
+    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
+    simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
+    obtain ⟨_, _, rfl, h, rfl⟩ := ha
+    obtain ⟨s, rfl⟩ := ofTy_text.1 h
+    exact (path_ty hD).2 ⟨s, rfl⟩
+  case hex_of =>
+    refine .of_open rfl (fun _ => rfl) fun tys args ht ha => ?_
     simp only [Typed, List.map, ofTyZ_cons, ofTyZ_nil] at ha
     obtain ⟨_, _, rfl, h, rfl⟩ := ha
     obtain ⟨s, rfl⟩ := ofTy_text.1 h
@@ -681,7 +806,7 @@ theorem path_of (a : Answers D F) :
   simp only [den_every_ty, Ty.subst, ofTy_text]
   rintro _ ⟨s, rfl⟩
   right
-  fair [a.path_of]
+  fair [a.path_of, path_text_gives a]
 
 theorem hex_of (a : Answers D F) :
     fact.«promise(std.strings.hex_of)».Holds D F ρ := by

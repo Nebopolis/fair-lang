@@ -23,7 +23,7 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::value::{ModelNoValue, ModelValue};
 use fair_syntax::{CollectionKind, Kw, NodeRef};
 use fair_terms::{Form, Operation, TermRef};
-use fair_types::kind::{Base, Chars, TyForm, TyId};
+use fair_types::kind::{Base, TyForm, TyId};
 use fair_types::num::NumBase;
 use fair_value::{Bound, EvalValue, Literal, NoValue, ValueOf};
 
@@ -1032,7 +1032,7 @@ pub fn fixed_value(
     let num = match types.kind(types.ty(ty).unrefined().id()) {
         TyForm::Base(base) => match base.0 {
             Base::Num(num) => Some(num),
-            Base::Bool | Base::Chars(_) => None,
+            Base::Bool | Base::Text => None,
         },
         _ => None,
     };
@@ -1139,7 +1139,7 @@ impl SynthCtx<'_, '_> {
             }
         }
         if filtered.len() < want
-            && matches!(types.kind(unrefined), TyForm::Base(b) if b.0 == Base::Chars(Chars::Text))
+            && matches!(types.kind(unrefined), TyForm::Base(b) if b.0 == Base::Text)
         {
             let hint_len = filtered.first().and_then(|v| match v {
                 ValueOf::Text(t) => Some(t.chars().count()),
@@ -1284,14 +1284,7 @@ impl SynthCtx<'_, '_> {
                     ValueOf::Num(Rational::from(1i128)),
                 ]),
                 Base::Num(NumBase::Time) => Err(Unmade),
-                Base::Chars(Chars::Text) => {
-                    Ok(build_text_candidates(&seeds.priority_texts, &seeds.texts))
-                }
-                Base::Chars(Chars::Path) => Ok(vec![
-                    ValueOf::Text(Box::from("")),
-                    ValueOf::Text(Box::from("a/b")),
-                    ValueOf::Text(Box::from("c/d")),
-                ]),
+                Base::Text => Ok(build_text_candidates(&seeds.priority_texts, &seeds.texts)),
             },
             TyForm::Quantity(_) => Ok(vec![
                 ValueOf::Num(Rational::from(0i128)),
